@@ -11,6 +11,38 @@ trend = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(trend)
 
 
+
+class MarketTaxFailClosedTests(unittest.TestCase):
+    def test_market_tax_returns_value_from_api(self):
+        response = MagicMock()
+        response.json.return_value = {"sellTaxPercentage": 7}
+        with patch.object(trend.requests, "get", return_value=response):
+            self.assertEqual(trend.get_market_tax(), 7.0)
+
+    def test_market_tax_missing_field_returns_none(self):
+        response = MagicMock()
+        response.json.return_value = {}
+        with patch.object(trend.requests, "get", return_value=response):
+            self.assertIsNone(trend.get_market_tax())
+
+    def test_market_tax_request_failure_returns_none(self):
+        import requests
+        with patch.object(trend.requests, "get", side_effect=requests.RequestException("offline")):
+            self.assertIsNone(trend.get_market_tax())
+
+    def test_analyzer_stops_before_database_or_catalog_when_tax_unknown(self):
+        with patch.object(trend, "get_market_tax", return_value=None), \\
+             patch.object(trend, "init_db") as init_db, \\
+             patch.object(trend, "get_item_catalog") as get_item_catalog, \\
+             patch.object(trend.requests, "get") as api_get, \\
+             patch.object(trend.requests, "post") as api_post:
+            trend.analyze_market_trends()
+        init_db.assert_not_called()
+        get_item_catalog.assert_not_called()
+        api_get.assert_not_called()
+        api_post.assert_not_called()
+
+
 class ValidationTests(unittest.TestCase):
     def test_finite_number_rejects_nan_infinity_and_bool(self):
         self.assertFalse(trend._finite_number(float("nan")))
