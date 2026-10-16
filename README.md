@@ -2,7 +2,7 @@
 
 Prywatny projekt narzędzi do analizy rynku Idle Clans. Docelowo łączy dwa moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
 
-> **Status integracji:** decyzja architektoniczna została zaakceptowana, ale scalenie kodu jeszcze nie zostało wykonane. Repozytorium zawiera obecnie skaner; przed przeniesieniem analizatora trzeba zweryfikować aktywny plik `market_trend_analyzer.py` oraz porównać go z `analyze_market_trends.py`.
+> **Status integracji:** moduł `analyze_market_trends.py` został dodany do repozytorium i objęty testami regresyjnymi. Nie został wdrożony na VPS; cron nadal uruchamia starszy `market_trend_analyzer.py`. Przełączenie crona, usunięcie starego pliku i migracja bazy wymagają osobnej zgody.
 
 ## Docelowa architektura
 
