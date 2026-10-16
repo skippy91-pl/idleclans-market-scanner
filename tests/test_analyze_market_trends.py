@@ -1,0 +1,136 @@
+import importlib.util
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "analyze_market_trends.py"
+spec = importlib.util.spec_from_file_location("analyze_market_trends", MODULE_PATH)
+trend = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(trend)
+
+
+class ValidationTests(unittest.TestCase):
+    def test_finite_number_rejects_nan_infinity_and_bool(self):
+        self.assertFalse(trend._finite_number(float("nan")))
+        self.assertFalse(trend._finite_number(float("inf")))
+        self.assertFalse(trend._finite_number(True))
+
+    def test_finite_number_checks_minimum(self):
+        self.assertTrue(trend._finite_number("10", minimum=10))
+        self.assertFalse(trend._finite_number("9", minimum=10))
+
+    def test_minimum_volume_falls_back_for_invalid_values(self):
+        self.assertEqual(trend._read_min_daily_volume("abc"), 10)
+        self.assertEqual(trend._read_min_daily_volume("-1"), 10)
+        self.assertEqual(trend._read_min_daily_volume("0"), 0)
+
+
+class DatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmp.name) / "history.db"
+        self.old_db = trend.DB_FILE
+        self.old_chart = trend.CHART_FILE
+        trend.DB_FILE = self.db_path
+        trend.CHART_FILE = Path(self.tmp.name) / "chart.png"
+        trend.init_db()
+
+    def tearDown(self):
+        trend.DB_FILE = self.old_db
+        trend.CHART_FILE = self.old_chart
+        self.tmp.cleanup()
+
+    def add_snapshot(self, timestamp, item_id, price, volume=20, margin=-5.0):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.execute("""
+                INSERT INTO market_snapshots
+                (timestamp, item_id, volume, first_price, last_price, avg_24h_price, net_margin_pct)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (timestamp, item_id, volume, price, price, price, margin))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_init_db_creates_market_snapshots(self):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            found = conn.execute("""
+                SELECT name FROM sqlite_master WHERE type='table' AND name='market_snapshots'
+            """).fetchone()
+        finally:
+            conn.close()
+        self.assertIsNotNone(found)
+
+    def test_save_snapshot_skips_invalid_numeric_records(self):
+        trend.save_snapshot_to_db([
+            {"id": 1, "volume": 10, "first_price": 100, "last_price": 110,
+             "avg_24h": 105, "net_margin_pct": 4.5},
+            {"id": 2, "volume": float("nan"), "first_price": 100, "last_price": 110,
+             "avg_24h": 105, "net_margin_pct": 4.5},
+        ])
+        conn = sqlite3.connect(self.db_path)
+        try:
+            rows = conn.execute("SELECT item_id FROM market_snapshots").fetchall()
+        finally:
+            conn.close()
+        self.assertEqual(rows, [(1,)])
+
+    def test_rsi_returns_none_until_enough_history(self):
+        self.add_snapshot(100, 1, 100)
+        self.assertIsNone(trend.calculate_rsi(1, periods=2))
+
+    def test_rsi_for_flat_prices_is_neutral(self):
+        for timestamp in range(1, 4):
+            self.add_snapshot(timestamp, 1, 100)
+        self.assertEqual(trend.calculate_rsi(1, periods=2), 50.0)
+
+    def test_rsi_for_only_rising_prices_is_100(self):
+        for timestamp, price in enumerate((100, 110, 120), start=1):
+            self.add_snapshot(timestamp, 1, price)
+        self.assertEqual(trend.calculate_rsi(1, periods=2), 100.0)
+
+    def test_rsi_for_only_falling_prices_is_zero(self):
+        for timestamp, price in enumerate((120, 110, 100), start=1):
+            self.add_snapshot(timestamp, 1, price)
+        self.assertEqual(trend.calculate_rsi(1, periods=2), 0.0)
+
+    def test_delta_guard_sends_on_first_scan(self):
+        self.add_snapshot(100, 1, 100)
+        self.assertTrue(trend.is_delta_significant([{"id": 1, "last_price": 100}]))
+
+    def test_delta_guard_suppresses_unchanged_top_losers(self):
+        self.add_snapshot(100, 1, 100, margin=-5)
+        self.add_snapshot(200, 1, 100, margin=-5)
+        self.assertFalse(trend.is_delta_significant([{"id": 1, "last_price": 100}]))
+
+    def test_delta_guard_detects_changed_loser_set(self):
+        self.add_snapshot(100, 1, 100, margin=-5)
+        self.add_snapshot(200, 2, 100, margin=-5)
+        self.assertTrue(trend.is_delta_significant([{"id": 2, "last_price": 100}]))
+
+    def test_delta_guard_detects_price_change_over_two_percent(self):
+        self.add_snapshot(100, 1, 100, margin=-5)
+        self.add_snapshot(200, 1, 103, margin=-5)
+        self.assertTrue(trend.is_delta_significant([{"id": 1, "last_price": 103}]))
+
+    def test_delta_guard_detects_when_opportunity_list_becomes_empty(self):
+        self.add_snapshot(100, 1, 100, margin=-5)
+        self.add_snapshot(200, 1, 100, margin=1)
+        self.assertTrue(trend.is_delta_significant([]))
+
+    def test_chart_uses_recent_records_in_chronological_order(self):
+        for timestamp in range(1, 61):
+            self.add_snapshot(timestamp, 1, timestamp)
+        fig = MagicMock()
+        ax = MagicMock()
+        with patch.object(trend.plt, "subplots", return_value=(fig, ax)):
+            self.assertTrue(trend.generate_price_chart(1, "Test item"))
+        self.assertEqual(ax.plot.call_args.args[1], list(range(11, 61)))
+        fig.savefig.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
