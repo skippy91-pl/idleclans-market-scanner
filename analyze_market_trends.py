@@ -248,17 +248,19 @@ def is_delta_significant(top_losers):
 
 
 def get_market_tax():
-    """Pobiera podatek rynkowy; błędne odpowiedzi zastępuje domyślnym 5%."""
+    """Zwraca potwierdzony podatek; przy braku danych nie zgaduje stawki."""
     try:
         res = requests.get(f"{BASE_URL}/api/Configuration/market-settings", timeout=10)
         res.raise_for_status()
         payload = res.json()
-        tax = payload.get("sellTaxPercentage", 5.0) if isinstance(payload, dict) else 5.0
+        if not isinstance(payload, dict) or "sellTaxPercentage" not in payload:
+            return None
+        tax = payload["sellTaxPercentage"]
         if _finite_number(tax, minimum=0) and float(tax) <= 100:
             return float(tax)
     except (requests.RequestException, ValueError, TypeError, AttributeError):
         pass
-    return 5.0
+    return None
 
 
 def get_item_catalog():
@@ -309,9 +311,13 @@ def get_comprehensive_depth_and_capital(item_id):
     return {"top1_sell": 0, "top1_buy": 0, "spread_pct": 0.0, "buyout_cost": 0, "buyout_volume": 0}
 
 def analyze_market_trends():
+    sell_tax = get_market_tax()
+    if sell_tax is None:
+        print("❌ Nie można potwierdzić podatku rynkowego; pomijam analizę.")
+        return
+
     init_db()
     catalog = get_item_catalog()
-    sell_tax = get_market_tax()
 
     print("📈 Pobieranie podsumowania trendów rynkowych (1d)...")
     try:
@@ -352,8 +358,7 @@ def analyze_market_trends():
         if avg_24h <= 0:
             continue
         gross_change_pct = ((last_price - first_price) / first_price) * 100.0
-        safe_tax = sell_tax if _finite_number(sell_tax, minimum=0) and float(sell_tax) <= 100 else 5.0
-        net_sell_price = last_price * (1.0 - (safe_tax / 100.0))
+        net_sell_price = last_price * (1.0 - (sell_tax / 100.0))
         net_margin_pct = ((net_sell_price - first_price) / first_price) * 100.0
 
         deviation_from_avg = ((last_price - avg_24h) / avg_24h) * 100.0
