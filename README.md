@@ -1,6 +1,17 @@
-# IdleClans Market Scanner
+# IdleClans Market Suite
 
-Prywatny skaner rynku Idle Clans. Analizuje ceny, wolumen i historię rynku, szacuje zysk po podatku i wysyła najlepsze okazje na Discorda. Opcjonalnie wysyła sygnał PUSH do Uptime Kuma.
+Prywatny projekt narzędzi do analizy rynku Idle Clans. Docelowo łączy dwa moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
+
+> **Status integracji:** decyzja architektoniczna została zaakceptowana, ale scalenie kodu jeszcze nie zostało wykonane. Repozytorium zawiera obecnie skaner; przed przeniesieniem analizatora trzeba zweryfikować aktywny plik `market_trend_analyzer.py` oraz porównać go z `analyze_market_trends.py`.
+
+## Docelowa architektura
+
+- Jeden projekt i wspólna konfiguracja, logowanie oraz obsługa danych.
+- Dwa oddzielne moduły: `market_scanner` i `trend_analyzer`.
+- Osobne tabele dla odmiennych typów danych w jednej, jawnie wskazanej bazie SQLite. Schematy nie będą łączone bez migracji i testów.
+- Moduły pozostaną uruchamiane niezależnie. Początkowo zachowamy obecne harmonogramy; wspólne pobieranie danych można rozważyć dopiero po porównaniu wymagań API.
+- Wszystkie ścieżki plików będą wyznaczane względem katalogu projektu, a nie bieżącego katalogu procesu cron.
+- Brak automatycznego handlu i brak automatycznego wdrażania.
 
 ## Wymagania
 
@@ -8,7 +19,7 @@ Prywatny skaner rynku Idle Clans. Analizuje ceny, wolumen i historię rynku, sza
 - Dostęp sieciowy do API Idle Clans
 - Opcjonalnie webhook Discorda i URL PUSH Uptime Kuma
 
-## Uruchomienie lokalne
+## Uruchomienie obecnego modułu skanera
 
 1. Utwórz środowisko wirtualne:
 
@@ -16,25 +27,23 @@ Prywatny skaner rynku Idle Clans. Analizuje ceny, wolumen i historię rynku, sza
    python -m venv .venv
    ```
 
-2. Aktywuj je:
-
-   - Linux/macOS: `source .venv/bin/activate`
-   - Windows PowerShell: `.venv\\Scripts\\Activate.ps1`
-
-3. Zainstaluj zależności:
+2. Aktywuj środowisko i zainstaluj zależności:
 
    ```bash
+   source .venv/bin/activate
    python -m pip install -r requirements.txt
    ```
 
-4. Skopiuj `.env.example` do `.env` i uzupełnij tylko te wartości, których używasz.
-5. Uruchom skaner:
+3. Skopiuj `.env.example` do `.env` i uzupełnij potrzebne wartości.
+4. Uruchom skaner:
 
    ```bash
    python market_scanner.py
    ```
 
-## Konfiguracja
+Uruchomienie skanera wykonuje zapytania do API, zapisuje lokalną bazę i może wysłać wiadomość na Discorda. Nie używaj go jako testu instalacji ani w testach jednostkowych.
+
+## Konfiguracja skanera
 
 | Zmienna | Domyślna wartość | Znaczenie |
 |---|---:|---|
@@ -49,10 +58,10 @@ Prywatny skaner rynku Idle Clans. Analizuje ceny, wolumen i historię rynku, sza
 
 - `.env` zawiera sekrety i nigdy nie powinien trafiać do repozytorium.
 - `scanner_state.json` przechowuje stan poprzedniego skanowania.
-- `market_history.db` zawiera lokalną historię cen.
-- Powyższe pliki są wykluczone przez `.gitignore`.
-- Nie dodawaj kopii bazy, logów, tokenów ani webhooków do GitHuba.
-- Nie uruchamiaj skryptu na środowisku produkcyjnym wyłącznie po to, by sprawdzić instalację. Uruchomienie skanera wykonuje zapytania do API, zapisuje lokalną bazę i może wysłać wiadomość na Discorda.
+- `market_history.db` zawiera lokalną historię; plików baz danych nie commitujemy.
+- Nie dodawaj sekretów, webhooków, baz SQLite, logów ani plików stanu do GitHuba.
+- Testy muszą używać danych tymczasowych i nie mogą łączyć się z prawdziwym API ani webhookami.
+- VPS pozostaje bez zmian do osobnej, jawnej zgody na wdrożenie.
 
 ## Testy
 
@@ -68,6 +77,6 @@ Kontrola składni:
 python -m py_compile market_scanner.py
 ```
 
-## Status projektu
+## Plan integracji
 
-To bezpieczny punkt startowy. Skrypt bazowy został zachowany bez refaktoryzacji funkcjonalnej. Przed większymi zmianami należy dodać testy regresyjne dla kolejnych reguł skanowania i obsługi błędów.
+Szczegółowy plan, kryteria akceptacji i ograniczenia migracji opisano w [PLAN_REALIZACJI.md](PLAN_REALIZACJI.md). Przed implementacją trzeba ustalić, który analizator trendów jest aktywny oraz jak bezpiecznie zachować dane z dwóch istniejących baz o różnych schematach.
