@@ -99,6 +99,8 @@ jobs:
               current = project / filename
               if current.is_file():
                   shutil.copy2(current, backup_dir / filename)
+          if legacy_state.is_file():
+              shutil.copy2(legacy_state, backup_dir / 'legacy_scanner_state.json')
 
           backup_sqlite(target_db, backup_dir / 'market_history.db')
           backup_sqlite(legacy_db, backup_dir / 'legacy_market_history.db')
@@ -161,6 +163,7 @@ jobs:
               shutil.copy2(source, temporary)
               os.replace(temporary, destination)
 
+          shutil.rmtree(release, ignore_errors=True)
           print(f'Backup: {backup_dir}')
           print(f'Merged legacy price_history rows: {merged}')
           print(f'SQLite integrity: {integrity}')
