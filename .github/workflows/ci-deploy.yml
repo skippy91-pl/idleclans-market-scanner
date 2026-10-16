@@ -1,0 +1,168 @@
+name: IdleClans CI and VPS deploy
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests and syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Compile production modules
+        run: python -m py_compile market_scanner.py analyze_market_trends.py
+
+  deploy:
+    name: Deploy tested main to VPS
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate deployment secrets
+        run: |
+          test -n "$VPS_HOST" || { echo "Missing GitHub Actions secret VPS_HOST"; exit 1; }
+          test -n "$VPS_USER" || { echo "Missing GitHub Actions secret VPS_USER"; exit 1; }
+          test -n "$VPS_SSH_KEY" || { echo "Missing GitHub Actions secret VPS_SSH_KEY"; exit 1; }
+          test -n "$VPS_KNOWN_HOSTS" || { echo "Missing GitHub Actions secret VPS_KNOWN_HOSTS"; exit 1; }
+      - name: Configure SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Install pinned VPS host key
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Stage release
+        run: |
+          release="/tmp/idleclans-release-${GITHUB_SHA}"
+          ssh "$VPS_USER@$VPS_HOST" "mkdir -p '$release'"
+          rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
+            market_scanner.py analyze_market_trends.py \
+            "$VPS_USER@$VPS_HOST:$release/"
+          ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py'"
+      - name: Back up data, merge scanner history, and install
+        run: |
+          ssh "$VPS_USER@$VPS_HOST" "python3 - '${GITHUB_SHA}' <<'PY'
+          import json
+          import os
+          import shutil
+          import sqlite3
+          import sys
+          from datetime import datetime
+          from pathlib import Path
+
+          release_id = sys.argv[1]
+          project = Path('/home/ubuntu/my_project')
+          legacy_db = Path('/home/ubuntu/market_history.db')
+          target_db = project / 'market_history.db'
+          legacy_state = Path('/home/ubuntu/scanner_state.json')
+          target_state = project / 'scanner_state.json'
+          release = Path('/tmp') / f'idleclans-release-{release_id}'
+          backup_dir = project / '.deploy-backups' / datetime.now().strftime('%Y%m%d_%H%M%S')
+          backup_dir.mkdir(parents=True, exist_ok=False)
+
+          def backup_sqlite(source, destination):
+              if not source.is_file():
+                  return
+              with sqlite3.connect(source.resolve().as_uri() + '?mode=ro', uri=True, timeout=10) as src:
+                  with sqlite3.connect(destination) as dst:
+                      src.backup(dst)
+
+          for filename in ('market_scanner.py', 'analyze_market_trends.py', 'market_trend_analyzer.py', 'scanner_state.json'):
+              current = project / filename
+              if current.is_file():
+                  shutil.copy2(current, backup_dir / filename)
+
+          backup_sqlite(target_db, backup_dir / 'market_history.db')
+          backup_sqlite(legacy_db, backup_dir / 'legacy_market_history.db')
+
+          if not target_db.is_file():
+              raise SystemExit(f'Missing expected project database: {target_db}')
+
+          merged = 0
+          if legacy_db.is_file():
+              with sqlite3.connect(target_db, timeout=20) as conn:
+                  conn.execute('ATTACH DATABASE ? AS legacy', (str(legacy_db),))
+                  main_tables = {r[0] for r in conn.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
+                  legacy_tables = {r[0] for r in conn.execute("SELECT name FROM legacy.sqlite_master WHERE type='table'")}
+                  if 'price_history' in main_tables and 'price_history' in legacy_tables:
+                      before = conn.execute('SELECT COUNT(*) FROM main.price_history').fetchone()[0]
+                      conn.execute('BEGIN IMMEDIATE')
+                      conn.execute('''
+                          INSERT INTO main.price_history
+                              (item_id, timestamp, lowest_sell, avg_24h, volume_24h)
+                          SELECT l.item_id, l.timestamp, l.lowest_sell, l.avg_24h, l.volume_24h
+                          FROM legacy.price_history AS l
+                          WHERE NOT EXISTS (
+                              SELECT 1 FROM main.price_history AS p
+                              WHERE p.item_id IS l.item_id
+                                AND p.timestamp IS l.timestamp
+                                AND p.lowest_sell IS l.lowest_sell
+                                AND p.avg_24h IS l.avg_24h
+                                AND p.volume_24h IS l.volume_24h
+                          )
+                      ''')
+                      conn.commit()
+                      after = conn.execute('SELECT COUNT(*) FROM main.price_history').fetchone()[0]
+                      merged = after - before
+                  conn.execute('DETACH DATABASE legacy')
+
+          if legacy_state.is_file():
+              try:
+                  legacy_json = json.loads(legacy_state.read_text(encoding='utf-8'))
+                  if isinstance(legacy_json, dict) and (
+                      not target_state.exists() or legacy_state.stat().st_mtime > target_state.stat().st_mtime
+                  ):
+                      shutil.copy2(legacy_state, target_state)
+              except (OSError, json.JSONDecodeError):
+                  print('Legacy scanner state was not valid JSON; preserving project state.')
+
+          with sqlite3.connect(target_db, timeout=10) as conn:
+              integrity = conn.execute('PRAGMA integrity_check').fetchone()[0]
+              if integrity != 'ok':
+                  raise SystemExit(f'SQLite integrity check failed: {integrity}')
+
+          installs = (
+              (release / 'market_scanner.py', project / 'market_scanner.py'),
+              (release / 'analyze_market_trends.py', project / 'analyze_market_trends.py'),
+              (release / 'analyze_market_trends.py', project / 'market_trend_analyzer.py'),
+          )
+          for source, destination in installs:
+              if not source.is_file():
+                  raise SystemExit(f'Missing staged release file: {source}')
+              temporary = destination.with_suffix(destination.suffix + '.new')
+              shutil.copy2(source, temporary)
+              os.replace(temporary, destination)
+
+          print(f'Backup: {backup_dir}')
+          print(f'Merged legacy price_history rows: {merged}')
+          print(f'SQLite integrity: {integrity}')
+          print('Installed tested scanner and analyzer. Existing cron schedule was not changed.')
+          PY";
