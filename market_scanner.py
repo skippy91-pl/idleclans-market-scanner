@@ -172,7 +172,7 @@ def get_market_volumes(session):
                 continue
             item_id = info.get("itemId")
             volume = info.get("tradeVolume")
-            if is_nonnegative_number(volume):
+            if item_id is not None and is_nonnegative_number(volume):
                 volumes[int(item_id)] = float(volume)
     else:
         raise RuntimeError("Nieznany format odpowiedzi endpointu wolumenu.")
