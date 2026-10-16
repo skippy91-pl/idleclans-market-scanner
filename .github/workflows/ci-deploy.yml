@@ -69,7 +69,7 @@ jobs:
           ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py'"
       - name: Back up data, merge scanner history, and install
         run: |
-          ssh "$VPS_USER@$VPS_HOST" "python3 - '${GITHUB_SHA}' <<'PY'
+          ssh "$VPS_USER@$VPS_HOST" "python3 - '${GITHUB_SHA}'" <<'PY'
           import json
           import os
           import shutil
@@ -168,4 +168,4 @@ jobs:
           print(f'Merged legacy price_history rows: {merged}')
           print(f'SQLite integrity: {integrity}')
           print('Installed tested scanner and analyzer. Existing cron schedule was not changed.')
-          PY";
+          PY
