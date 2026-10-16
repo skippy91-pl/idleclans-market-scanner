@@ -1,0 +1,76 @@
+import unittest
+
+import market_scanner as scanner
+
+
+class NumberValidationTests(unittest.TestCase):
+    def test_positive_number_accepts_positive_finite_values(self):
+        self.assertTrue(scanner.is_positive_number(1))
+        self.assertTrue(scanner.is_positive_number("2.5"))
+
+    def test_positive_number_rejects_zero_negative_and_non_finite(self):
+        for value in (0, -1, "nan", "inf", None, "not-a-number"):
+            with self.subTest(value=value):
+                self.assertFalse(scanner.is_positive_number(value))
+
+    def test_nonnegative_number_accepts_zero(self):
+        self.assertTrue(scanner.is_nonnegative_number(0))
+        self.assertTrue(scanner.is_nonnegative_number("3"))
+
+    def test_nonnegative_number_rejects_negative_and_non_finite(self):
+        for value in (-1, "-0.1", "nan", "inf", None, "invalid"):
+            with self.subTest(value=value):
+                self.assertFalse(scanner.is_nonnegative_number(value))
+
+
+class OpportunityCalculationTests(unittest.TestCase):
+    def setUp(self):
+        self.item_price = {
+            "itemId": 42,
+            "lowestSellPrice": 100,
+            "dailyAveragePrice": 150,
+        }
+        self.catalog = {42: {"name": "Test Item"}}
+        self.volumes = {42: 20}
+        self.averages_7d = {42: 120}
+
+    def calculate(self, **overrides):
+        args = {
+            "item_price": self.item_price,
+            "item_id": 42,
+            "catalog": self.catalog,
+            "volumes": self.volumes,
+            "averages_7d": self.averages_7d,
+            "tax_pct": 10,
+        }
+        args.update(overrides)
+        return scanner.calculate_opportunity(**args)
+
+    def test_calculates_profit_after_tax(self):
+        result = self.calculate()
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Test Item")
+        self.assertEqual(result["buy_price"], 100)
+        self.assertEqual(result["profit"], 35.0)
+        self.assertEqual(result["margin_pct"], 35.0)
+        self.assertTrue(result["is_mega_flip"])
+
+    def test_rejects_missing_or_invalid_price(self):
+        for value in (None, 0, -1, "invalid"):
+            with self.subTest(value=value):
+                item = dict(self.item_price, lowestSellPrice=value)
+                self.assertIsNone(self.calculate(item_price=item))
+
+    def test_rejects_insufficient_volume(self):
+        self.assertIsNone(self.calculate(volumes={42: 9}))
+
+    def test_rejects_missing_seven_day_average(self):
+        self.assertIsNone(self.calculate(averages_7d={}))
+
+    def test_rejects_price_spike(self):
+        item = dict(self.item_price, dailyAveragePrice=200)
+        self.assertIsNone(self.calculate(item_price=item))
+
+
+if __name__ == "__main__":
+    unittest.main()
