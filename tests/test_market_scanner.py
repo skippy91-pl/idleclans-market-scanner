@@ -1,6 +1,18 @@
 import unittest
+from pathlib import Path
 
 import market_scanner as scanner
+
+
+
+class ProjectPathTests(unittest.TestCase):
+    def test_database_and_state_paths_are_anchored_to_script_directory(self):
+        project_dir = Path(scanner.__file__).resolve().parent
+        self.assertEqual(scanner.PROJECT_DIR, project_dir)
+        self.assertEqual(Path(scanner.DB_FILE), project_dir / "market_history.db")
+        self.assertEqual(Path(scanner.STATE_FILE), project_dir / "scanner_state.json")
+        self.assertTrue(Path(scanner.DB_FILE).is_absolute())
+        self.assertTrue(Path(scanner.STATE_FILE).is_absolute())
 
 
 class NumberValidationTests(unittest.TestCase):
