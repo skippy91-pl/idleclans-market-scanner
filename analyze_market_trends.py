@@ -81,40 +81,56 @@ def init_db():
     conn.close()
 
 def save_snapshot_to_db(items_data):
-    """Zapisuje skan do bazy i czyści najstarsze dane po przekroczeniu limitu."""
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
+    """Zapisuje poprawne rekordy i ogranicza rozmiar tabeli historii."""
+    rows = []
     now_ts = int(time.time())
-    
-    rows = [
-        (now_ts, i["id"], i["volume"], i["first_price"], i["last_price"], i["avg_24h"], i["net_margin_pct"])
-        for i in items_data
-    ]
-    cursor.executemany("""
-        INSERT INTO market_snapshots 
-        (timestamp, item_id, volume, first_price, last_price, avg_24h_price, net_margin_pct)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, rows)
-    conn.commit()
-    conn.close()
+    for item in items_data:
+        required = ("id", "volume", "first_price", "last_price", "avg_24h", "net_margin_pct")
+        if not all(key in item for key in required):
+            continue
+        if not _finite_number(item["id"], minimum=0) or not _finite_number(item["volume"], minimum=0):
+            continue
+        if not all(_finite_number(item[key], minimum=0) for key in ("first_price", "last_price", "avg_24h")):
+            continue
+        if not _finite_number(item["net_margin_pct"]):
+            continue
+        rows.append((now_ts, int(item["id"]), int(item["volume"]), float(item["first_price"]),
+                     float(item["last_price"]), float(item["avg_24h"]), float(item["net_margin_pct"])))
+    if not rows:
+        return
 
-    if os.path.exists(DB_FILE):
+    conn = sqlite3.connect(DB_FILE)
+    try:
+        conn.executemany("""
+            INSERT INTO market_snapshots
+            (timestamp, item_id, volume, first_price, last_price, avg_24h_price, net_margin_pct)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, rows)
+        conn.commit()
+    finally:
+        conn.close()
+
+    try:
         db_size_mb = os.path.getsize(DB_FILE) / (1024 * 1024)
-        if db_size_mb > MAX_DB_SIZE_MB:
-            print(f"🧹 Czyszczenie 20% danych (rozmiar {db_size_mb:.1f} MB > {MAX_DB_SIZE_MB} MB)...")
-            conn = sqlite3.connect(DB_FILE)
-            cursor = conn.cursor()
-            cursor.execute("""
-                DELETE FROM market_snapshots 
+    except OSError:
+        return
+    if db_size_mb > MAX_DB_SIZE_MB:
+        print(f"🧹 Czyszczenie 20% danych (rozmiar {db_size_mb:.1f} MB > {MAX_DB_SIZE_MB} MB)...")
+        conn = sqlite3.connect(DB_FILE)
+        try:
+            conn.execute("""
+                DELETE FROM market_snapshots
                 WHERE id IN (
-                    SELECT id FROM market_snapshots 
-                    ORDER BY timestamp ASC 
-                    LIMIT (SELECT COUNT(*) * 0.2 FROM market_snapshots)
+                    SELECT id FROM market_snapshots
+                    ORDER BY timestamp ASC, id ASC
+                    LIMIT (SELECT CAST(COUNT(*) * 0.2 AS INTEGER) FROM market_snapshots)
                 )
             """)
             conn.commit()
-            cursor.execute("VACUUM;")
+            conn.execute("VACUUM")
+        finally:
             conn.close()
+
 
 def calculate_rsi(item_id, periods=14):
     """Oblicza wskaźnik RSI na podstawie historii z bazy SQLite."""
@@ -146,8 +162,12 @@ def calculate_rsi(item_id, periods=14):
     avg_gain = sum(gains) / periods
     avg_loss = sum(losses) / periods
 
+    if avg_loss == 0 and avg_gain == 0:
+        return 50.0
     if avg_loss == 0:
         return 100.0
+    if avg_gain == 0:
+        return 0.0
 
     rs = avg_gain / avg_loss
     rsi = 100.0 - (100.0 / (1.0 + rs))
