@@ -172,7 +172,7 @@ def get_market_volumes(session):
                 continue
             item_id = info.get("itemId")
             volume = info.get("tradeVolume")
-            if item_id is not None and is_nonnegative_number(volume):
+            if is_nonnegative_number(volume):
                 volumes[int(item_id)] = float(volume)
     else:
         raise RuntimeError("Nieznany format odpowiedzi endpointu wolumenu.")
@@ -297,10 +297,16 @@ def calculate_opportunity(
     avg_24h = float(avg_24h)
     volume = volumes.get(item_id, 0)
 
-    if not is_nonnegative_number(volume) or volume < MIN_DAILY_VOLUME:
+    if not is_nonnegative_number(volume):
+        return None
+    volume = float(volume)
+    if volume < MIN_DAILY_VOLUME:
         return None
     if lowest_sell < MIN_BUY_PRICE:
         return None
+    if not is_nonnegative_number(tax_pct) or float(tax_pct) > 100:
+        return None
+    tax_pct = float(tax_pct)
 
     avg_7d = averages_7d.get(item_id)
     if not is_positive_number(avg_7d):
