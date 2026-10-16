@@ -61,8 +61,16 @@ class OpportunityCalculationTests(unittest.TestCase):
                 item = dict(self.item_price, lowestSellPrice=value)
                 self.assertIsNone(self.calculate(item_price=item))
 
+    def test_rejects_minimum_buy_price_below_threshold(self):
+        item = dict(self.item_price, lowestSellPrice=49)
+        self.assertIsNone(self.calculate(item_price=item))
+
     def test_rejects_insufficient_volume(self):
         self.assertIsNone(self.calculate(volumes={42: 9}))
+
+    def test_rejects_margin_below_threshold(self):
+        item = dict(self.item_price, dailyAveragePrice=117)
+        self.assertIsNone(self.calculate(item_price=item))
 
     def test_accepts_numeric_string_volume(self):
         result = self.calculate(volumes={42: "20"})
