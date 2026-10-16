@@ -100,7 +100,7 @@ jobs:
             market_scanner.py analyze_market_trends.py \
             "$VPS_USER@$VPS_HOST:$release/"
           ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py'"
-      - name: Back up data, merge scanner history, and install
+      - name: Back up data, merge scanner history, and install with rollback
         run: |
           ssh "$VPS_USER@$VPS_HOST" "python3 - '${GITHUB_SHA}'" <<'PY'
           import json
@@ -118,8 +118,13 @@ jobs:
           legacy_state = Path('/home/ubuntu/scanner_state.json')
           target_state = project / 'scanner_state.json'
           release = Path('/tmp') / f'idleclans-release-{release_id}'
-          backup_dir = project / '.deploy-backups' / datetime.now().strftime('%Y%m%d_%H%M%S')
+          stamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+          backup_dir = project / '.deploy-backups' / f'{stamp}_{release_id[:8]}'
           backup_dir.mkdir(parents=True, exist_ok=False)
+
+          script_names = ('market_scanner.py', 'analyze_market_trends.py', 'market_trend_analyzer.py')
+          state_name = 'scanner_state.json'
+          original_files = {name: (project / name).is_file() for name in (*script_names, state_name)}
 
           def backup_sqlite(source, destination):
               if not source.is_file():
@@ -128,77 +133,92 @@ jobs:
                   with sqlite3.connect(destination) as dst:
                       src.backup(dst)
 
-          for filename in ('market_scanner.py', 'analyze_market_trends.py', 'market_trend_analyzer.py', 'scanner_state.json'):
+          for filename, existed in original_files.items():
               current = project / filename
-              if current.is_file():
+              if existed:
                   shutil.copy2(current, backup_dir / filename)
           if legacy_state.is_file():
               shutil.copy2(legacy_state, backup_dir / 'legacy_scanner_state.json')
-
           backup_sqlite(target_db, backup_dir / 'market_history.db')
           backup_sqlite(legacy_db, backup_dir / 'legacy_market_history.db')
 
           if not target_db.is_file():
               raise SystemExit(f'Missing expected project database: {target_db}')
+          if not (release / 'market_scanner.py').is_file() or not (release / 'analyze_market_trends.py').is_file():
+              raise SystemExit(f'Missing staged release files in {release}')
 
-          merged = 0
-          if legacy_db.is_file():
-              with sqlite3.connect(target_db, timeout=20) as conn:
-                  conn.execute('ATTACH DATABASE ? AS legacy', (str(legacy_db),))
-                  main_tables = {r[0] for r in conn.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
-                  legacy_tables = {r[0] for r in conn.execute("SELECT name FROM legacy.sqlite_master WHERE type='table'")}
-                  if 'price_history' in main_tables and 'price_history' in legacy_tables:
-                      before = conn.execute('SELECT COUNT(*) FROM main.price_history').fetchone()[0]
-                      conn.execute('BEGIN IMMEDIATE')
-                      conn.execute('''
-                          INSERT INTO main.price_history
-                              (item_id, timestamp, lowest_sell, avg_24h, volume_24h)
-                          SELECT l.item_id, l.timestamp, l.lowest_sell, l.avg_24h, l.volume_24h
-                          FROM legacy.price_history AS l
-                          WHERE NOT EXISTS (
-                              SELECT 1 FROM main.price_history AS p
-                              WHERE p.item_id IS l.item_id
-                                AND p.timestamp IS l.timestamp
-                                AND p.lowest_sell IS l.lowest_sell
-                                AND p.avg_24h IS l.avg_24h
-                                AND p.volume_24h IS l.volume_24h
-                          )
-                      ''')
-                      conn.commit()
-                      after = conn.execute('SELECT COUNT(*) FROM main.price_history').fetchone()[0]
-                      merged = after - before
-                  conn.execute('DETACH DATABASE legacy')
+          try:
+              merged = 0
+              if legacy_db.is_file():
+                  with sqlite3.connect(target_db, timeout=20) as conn:
+                      conn.execute('ATTACH DATABASE ? AS legacy', (str(legacy_db),))
+                      main_tables = {r[0] for r in conn.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
+                      legacy_tables = {r[0] for r in conn.execute("SELECT name FROM legacy.sqlite_master WHERE type='table'")}
+                      if 'price_history' in main_tables and 'price_history' in legacy_tables:
+                          conn.execute('BEGIN IMMEDIATE')
+                          before = conn.execute('SELECT COUNT(*) FROM main.price_history').fetchone()[0]
+                          conn.execute('''
+                              INSERT INTO main.price_history
+                                  (item_id, timestamp, lowest_sell, avg_24h, volume_24h)
+                              SELECT l.item_id, l.timestamp, l.lowest_sell, l.avg_24h, l.volume_24h
+                              FROM legacy.price_history AS l
+                              WHERE NOT EXISTS (
+                                  SELECT 1 FROM main.price_history AS p
+                                  WHERE p.item_id IS l.item_id
+                                    AND p.timestamp IS l.timestamp
+                                    AND p.lowest_sell IS l.lowest_sell
+                                    AND p.avg_24h IS l.avg_24h
+                                    AND p.volume_24h IS l.volume_24h
+                              )
+                          ''')
+                          after = conn.execute('SELECT COUNT(*) FROM main.price_history').fetchone()[0]
+                          merged = after - before
+                          conn.commit()
+                      conn.execute('DETACH DATABASE legacy')
 
-          if legacy_state.is_file():
-              try:
-                  legacy_json = json.loads(legacy_state.read_text(encoding='utf-8'))
-                  if isinstance(legacy_json, dict) and (
-                      not target_state.exists() or legacy_state.stat().st_mtime > target_state.stat().st_mtime
-                  ):
-                      shutil.copy2(legacy_state, target_state)
-              except (OSError, json.JSONDecodeError):
-                  print('Legacy scanner state was not valid JSON; preserving project state.')
+              if legacy_state.is_file():
+                  try:
+                      legacy_json = json.loads(legacy_state.read_text(encoding='utf-8'))
+                      if isinstance(legacy_json, dict) and (
+                          not target_state.exists() or legacy_state.stat().st_mtime > target_state.stat().st_mtime
+                      ):
+                          shutil.copy2(legacy_state, target_state)
+                  except (OSError, json.JSONDecodeError):
+                      print('Legacy scanner state was not valid JSON; preserving project state.')
 
-          with sqlite3.connect(target_db, timeout=10) as conn:
-              integrity = conn.execute('PRAGMA integrity_check').fetchone()[0]
-              if integrity != 'ok':
-                  raise SystemExit(f'SQLite integrity check failed: {integrity}')
+              with sqlite3.connect(target_db, timeout=10) as conn:
+                  integrity = conn.execute('PRAGMA integrity_check').fetchone()[0]
+                  if integrity != 'ok':
+                      raise RuntimeError(f'SQLite integrity check failed: {integrity}')
 
-          installs = (
-              (release / 'market_scanner.py', project / 'market_scanner.py'),
-              (release / 'analyze_market_trends.py', project / 'analyze_market_trends.py'),
-              (release / 'analyze_market_trends.py', project / 'market_trend_analyzer.py'),
-          )
-          for source, destination in installs:
-              if not source.is_file():
-                  raise SystemExit(f'Missing staged release file: {source}')
-              temporary = destination.with_suffix(destination.suffix + '.new')
-              shutil.copy2(source, temporary)
-              os.replace(temporary, destination)
+              installs = (
+                  (release / 'market_scanner.py', project / 'market_scanner.py'),
+                  (release / 'analyze_market_trends.py', project / 'analyze_market_trends.py'),
+                  (release / 'analyze_market_trends.py', project / 'market_trend_analyzer.py'),
+              )
+              for source, destination in installs:
+                  temporary = destination.with_suffix(destination.suffix + '.new')
+                  shutil.copy2(source, temporary)
+                  os.replace(temporary, destination)
 
-          shutil.rmtree(release, ignore_errors=True)
-          print(f'Backup: {backup_dir}')
-          print(f'Merged legacy price_history rows: {merged}')
-          print(f'SQLite integrity: {integrity}')
-          print('Installed tested scanner and analyzer. Existing cron schedule was not changed.')
+              shutil.rmtree(release, ignore_errors=True)
+              print(f'Backup: {backup_dir}')
+              print(f'Merged legacy price_history rows: {merged}')
+              print(f'SQLite integrity: {integrity}')
+              print('Installed tested scanner and analyzer. Existing cron schedule was not changed.')
+          except Exception as exc:
+              print(f'Deployment failed: {exc!r}. Rolling back changed files and project database.')
+              for filename, existed in original_files.items():
+                  destination = project / filename
+                  saved = backup_dir / filename
+                  if existed and saved.is_file():
+                      shutil.copy2(saved, destination)
+                  elif not existed:
+                      destination.unlink(missing_ok=True)
+                  temporary = destination.with_suffix(destination.suffix + '.new')
+                  temporary.unlink(missing_ok=True)
+              db_backup = backup_dir / 'market_history.db'
+              if db_backup.is_file():
+                  shutil.copy2(db_backup, target_db)
+              raise
           PY
