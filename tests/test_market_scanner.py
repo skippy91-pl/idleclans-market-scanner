@@ -64,6 +64,21 @@ class OpportunityCalculationTests(unittest.TestCase):
     def test_rejects_insufficient_volume(self):
         self.assertIsNone(self.calculate(volumes={42: 9}))
 
+    def test_accepts_numeric_string_volume(self):
+        result = self.calculate(volumes={42: "20"})
+        self.assertIsNotNone(result)
+        self.assertEqual(result["volume_24h"], 20)
+
+    def test_rejects_invalid_tax_rate(self):
+        for tax in (-1, 100.1, "nan", "invalid", None):
+            with self.subTest(tax=tax):
+                self.assertIsNone(self.calculate(tax_pct=tax))
+
+    def test_accepts_zero_tax_rate(self):
+        result = self.calculate(tax_pct=0)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["profit"], 50.0)
+
     def test_rejects_missing_seven_day_average(self):
         self.assertIsNone(self.calculate(averages_7d={}))
 
