@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,6 +30,38 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Compile production modules
         run: python -m py_compile market_scanner.py analyze_market_trends.py
+
+  ssh-smoke-test:
+    name: Safe SSH connectivity test
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Validate SSH secrets
+        run: |
+          test -n "$VPS_HOST" || { echo "Missing GitHub Actions secret VPS_HOST"; exit 1; }
+          test -n "$VPS_USER" || { echo "Missing GitHub Actions secret VPS_USER"; exit 1; }
+          test -n "$VPS_SSH_KEY" || { echo "Missing GitHub Actions secret VPS_SSH_KEY"; exit 1; }
+          test -n "$VPS_KNOWN_HOSTS" || { echo "Missing GitHub Actions secret VPS_KNOWN_HOSTS"; exit 1; }
+      - name: Configure SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Install pinned VPS host key
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Verify SSH login and project directory without modifying server
+        run: |
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+            'printf "SSH_OK user="; id -un; test -d /home/ubuntu/my_project && echo PROJECT_DIR_OK'
 
   deploy:
     name: Deploy tested main to VPS
