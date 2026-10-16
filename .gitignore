@@ -1,0 +1,31 @@
+# Sekrety i lokalna konfiguracja
+.env
+.env.*
+!.env.example
+
+# Stan i dane lokalne skanera
+scanner_state.json
+scanner_state.json.tmp
+market_history.db
+market_history.db-*
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Edytory i system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logi i artefakty
+*.log
+coverage.xml
+htmlcov/
+.coverage
