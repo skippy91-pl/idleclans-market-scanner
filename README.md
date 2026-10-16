@@ -80,3 +80,25 @@ python -m py_compile market_scanner.py
 ## Plan integracji
 
 Szczegółowy plan, kryteria akceptacji i ograniczenia migracji opisano w [PLAN_REALIZACJI.md](PLAN_REALIZACJI.md). Przed implementacją trzeba ustalić, który analizator trendów jest aktywny oraz jak bezpiecznie zachować dane z dwóch istniejących baz o różnych schematach.
+
+
+## GitHub Actions i wdrożenie VPS
+
+GitHub jest źródłem prawdy dla kodu. Zmiany trafiają przez Pull Request do `main`; GitHub Actions uruchamia testy i kontrolę składni. Dopiero poprawny push do `main` uruchamia wdrożenie na VPS. Nie ma automatycznego handlu.
+
+W ustawieniach repozytorium w **Settings → Secrets and variables → Actions** skonfiguruj przed scaleniem:
+
+- `VPS_HOST`: adres hosta VPS.
+- `VPS_USER`: użytkownik SSH wdrożeniowego.
+- `VPS_SSH_KEY`: dedykowany klucz prywatny SSH z dostępem do katalogu projektu.
+- `VPS_KNOWN_HOSTS`: wcześniej zweryfikowany wpis klucza hosta SSH dla VPS.
+
+Nie używaj niezweryfikowanego wyniku `ssh-keyscan` jako zaufanego klucza. Klucz hosta powinien być sprawdzony poza procesem wdrożenia.
+
+Po udanym CI wdrożenie:
+- tworzy kopię zapasową skryptów, stanu i obu baz SQLite;
+- scala niepowtarzające się rekordy tabeli `price_history` ze starszej bazy domowej do bazy projektu;
+- zachowuje harmonogram crona i aktualizuje plik analizatora, który ten harmonogram uruchamia;
+- sprawdza integralność SQLite przed instalacją kodu.
+
+Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyjna pozostaje na VPS.
