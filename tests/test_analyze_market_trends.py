@@ -2,6 +2,7 @@ import importlib.util
 import sqlite3
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -9,6 +10,39 @@ MODULE_PATH = Path(__file__).resolve().parents[1] / "analyze_market_trends.py"
 spec = importlib.util.spec_from_file_location("analyze_market_trends", MODULE_PATH)
 trend = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(trend)
+
+
+
+class MarketTaxFailClosedTests(unittest.TestCase):
+    def test_market_tax_returns_value_from_api(self):
+        response = MagicMock()
+        response.json.return_value = {"sellTaxPercentage": 7}
+        with patch.object(trend.requests, "get", return_value=response):
+            self.assertEqual(trend.get_market_tax(), 7.0)
+
+    def test_market_tax_missing_field_returns_none(self):
+        response = MagicMock()
+        response.json.return_value = {}
+        with patch.object(trend.requests, "get", return_value=response):
+            self.assertIsNone(trend.get_market_tax())
+
+    def test_market_tax_request_failure_returns_none(self):
+        import requests
+        with patch.object(trend.requests, "get", side_effect=requests.RequestException("offline")):
+            self.assertIsNone(trend.get_market_tax())
+
+    def test_analyzer_stops_before_database_or_catalog_when_tax_unknown(self):
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(trend, "get_market_tax", return_value=None))
+            init_db = stack.enter_context(patch.object(trend, "init_db"))
+            get_item_catalog = stack.enter_context(patch.object(trend, "get_item_catalog"))
+            api_get = stack.enter_context(patch.object(trend.requests, "get"))
+            api_post = stack.enter_context(patch.object(trend.requests, "post"))
+            trend.analyze_market_trends()
+        init_db.assert_not_called()
+        get_item_catalog.assert_not_called()
+        api_get.assert_not_called()
+        api_post.assert_not_called()
 
 
 class ValidationTests(unittest.TestCase):

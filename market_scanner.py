@@ -10,7 +10,8 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-load_dotenv()
+PROJECT_DIR = Path(__file__).resolve().parent
+load_dotenv(PROJECT_DIR / ".env")
 
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL")
 UPTIME_KUMA_PUSH_URL = os.getenv("UPTIME_KUMA_MARKET_SCANNER_PUSH_URL")
@@ -21,8 +22,8 @@ MIN_DAILY_VOLUME = int(os.getenv("MIN_DAILY_VOLUME", "10"))
 MEGA_FLIP_MARGIN_PCT = float(os.getenv("MEGA_FLIP_MARGIN_PCT", "20.0"))
 
 BASE_URL = "https://query.idleclans.com"
-STATE_FILE = "scanner_state.json"
-DB_FILE = "market_history.db"
+STATE_FILE = PROJECT_DIR / "scanner_state.json"
+DB_FILE = PROJECT_DIR / "market_history.db"
 MIN_HISTORY_POINTS = 3
 ANTI_PUMP_MULTIPLIER = 1.6
 
