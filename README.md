@@ -1,49 +1,50 @@
 # IdleClans Market Suite
 
-Prywatny projekt narzędzi do analizy rynku Idle Clans. Docelowo łączy dwa moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
+Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
 
-> **Status integracji:** moduł `analyze_market_trends.py` został dodany do repozytorium i objęty testami regresyjnymi. Nie został wdrożony na VPS; cron nadal uruchamia starszy `market_trend_analyzer.py`. Przełączenie crona, usunięcie starego pliku i migracja bazy wymagają osobnej zgody.
+> **Status produkcyjny (2026-10-16):** wersja z gałęzi `main` została wdrożona na VPS przez GitHub Actions. Produkcyjny cron uruchamia `market_scanner.py` oraz `market_trend_analyzer.py`; plik `analyze_market_trends.py` pozostaje w repozytorium jako osobny wariant analizatora. Wdrożenie kodu nie zmieniło crona, aktywnej bazy SQLite ani `scanner_state.json`. Nie wykonano migracji danych.
 
-## Docelowa architektura
+## Moduły i środowisko produkcyjne
 
-- Jeden projekt i wspólna konfiguracja, logowanie oraz obsługa danych.
-- Dwa oddzielne moduły: `market_scanner` i `trend_analyzer`.
-- Osobne tabele dla odmiennych typów danych w jednej, jawnie wskazanej bazie SQLite. Schematy nie będą łączone bez migracji i testów.
-- Moduły pozostaną uruchamiane niezależnie. Początkowo zachowamy obecne harmonogramy; wspólne pobieranie danych można rozważyć dopiero po porównaniu wymagań API.
-- Wszystkie ścieżki plików będą wyznaczane względem katalogu projektu, a nie bieżącego katalogu procesu cron.
-- Brak automatycznego handlu. GitHub jest źródłem prawdy: Pull Request uruchamia testy, a merge do `main` uruchamia wdrożenie na VPS po poprawnym CI i przy skonfigurowanych sekretach GitHub Actions.
+- `market_scanner.py`: skanuje rynek i wysyła alerty o potencjalnych okazjach.
+- `market_trend_analyzer.py`: analizuje historię cen i publikuje raport trendów.
+- `analyze_market_trends.py`: wariant analizatora utrzymywany i testowany w repozytorium; nie jest aktualnie plikiem wskazanym przez cron.
+- Na VPS katalog projektu: `/home/ubuntu/my_project`.
+- Produkcyjne środowisko Python: `/home/ubuntu/my_project/venv/bin/python`. Uruchamianie przez systemowe `/usr/bin/python3` może nie znaleźć bibliotek zainstalowanych w `venv`.
+- Harmonogram produkcyjny należy sprawdzić przez `crontab -l`; nie należy uruchamiać ręcznie skryptu w tym samym czasie co cron.
 
-## Wymagania
+Przykłady ręcznego uruchomienia na VPS (wykonują realne operacje):
+
+```bash
+cd /home/ubuntu/my_project
+./venv/bin/python market_scanner.py
+./venv/bin/python market_trend_analyzer.py
+```
+
+Uruchomienie skryptów może wykonywać zapytania do API, zapisywać dane i stan lokalny oraz wysyłać powiadomienia. Nie są to testy instalacji i nie należy uruchamiać ich wielokrotnie ani równolegle z cronem.
+
+## Jak interpretować alerty rynku
+
+Alert oznacza **kandydata do ręcznej weryfikacji**, a nie gwarantowany zysk ani rekomendację automatycznego zakupu. Przed podjęciem decyzji sprawdź co najmniej:
+
+1. aktualne, dostępne oferty kupna i sprzedaży oraz rzeczywistą różnicę cen;
+2. wolumen i płynność rynku; mała liczba transakcji może zniekształcać średnie;
+3. okres, z którego pochodzą średnie ceny, i to, czy są porównywalne z aktualną ofertą;
+4. podatek, koszty i możliwość sprzedaży przedmiotu po zakładanej cenie.
+
+### Ekstremalne procenty i anomalie
+
+Bardzo wysokie wartości procentowe, zwłaszcza przy niskiej cenie bieżącej, niskim wolumenie lub dużej rozbieżności względem średniej, mogą wynikać z nieaktualnych danych, pojedynczych transakcji albo braku płynności. Przykład z raportu produkcyjnego z 2026-10-16: pozycja **Cape** pokazała ofertę sprzedaży 52 monet, średnią 24-godzinną około 5,44 mln i szacowany zysk ponad 5,38 mln monet na sztuce przy wolumenie 43 sztuk. Tak duża rozbieżność powinna być traktowana jako **anomalia wymagająca weryfikacji**, nie jako potwierdzona okazja.
+
+Dokumentacja opisuje sposób interpretacji alertów; sama w sobie nie zmienia filtrów ani logiki skanera. Automatyczny handel nie jest obsługiwany.
+
+## Wymagania i konfiguracja
 
 - Python 3.10 lub nowszy
 - Dostęp sieciowy do API Idle Clans
 - Opcjonalnie webhook Discorda i URL PUSH Uptime Kuma
 
-## Uruchomienie obecnego modułu skanera
-
-1. Utwórz środowisko wirtualne:
-
-   ```bash
-   python -m venv .venv
-   ```
-
-2. Aktywuj środowisko i zainstaluj zależności:
-
-   ```bash
-   source .venv/bin/activate
-   python -m pip install -r requirements.txt
-   ```
-
-3. Skopiuj `.env.example` do `.env` i uzupełnij potrzebne wartości.
-4. Uruchom skaner:
-
-   ```bash
-   python market_scanner.py
-   ```
-
-Uruchomienie skanera wykonuje zapytania do API, zapisuje lokalną bazę i może wysłać wiadomość na Discorda. Nie używaj go jako testu instalacji ani w testach jednostkowych.
-
-## Konfiguracja skanera
+Konfiguracja skanera:
 
 | Zmienna | Domyślna wartość | Znaczenie |
 |---|---:|---|
@@ -61,7 +62,7 @@ Uruchomienie skanera wykonuje zapytania do API, zapisuje lokalną bazę i może 
 - `market_history.db` zawiera lokalną historię; plików baz danych nie commitujemy.
 - Nie dodawaj sekretów, webhooków, baz SQLite, logów ani plików stanu do GitHuba.
 - Testy muszą używać danych tymczasowych i nie mogą łączyć się z prawdziwym API ani webhookami.
-- VPS pozostaje bez zmian do osobnej, jawnej zgody na wdrożenie.
+- Produkcyjna baza i stan skanera nie są modyfikowane przez proces wdrożenia. Migracja danych ze starszej bazy wymaga osobnej procedury i testu na kopiach.
 
 ## Testy
 
@@ -69,24 +70,14 @@ Testy jednostkowe nie wywołują API ani webhooków. GitHub Actions uruchamia je
 
 ```bash
 python -m unittest discover -s tests -v
+python -m py_compile market_scanner.py analyze_market_trends.py market_trend_analyzer.py
 ```
-
-Kontrola składni:
-
-```bash
-python -m py_compile market_scanner.py
-```
-
-## Plan integracji
-
-Szczegółowy plan, kryteria akceptacji i ograniczenia migracji opisano w [PLAN_REALIZACJI.md](PLAN_REALIZACJI.md). Przed implementacją trzeba ustalić, który analizator trendów jest aktywny oraz jak bezpiecznie zachować dane z dwóch istniejących baz o różnych schematach.
-
 
 ## GitHub Actions i wdrożenie VPS
 
-GitHub jest źródłem prawdy dla kodu. Zmiany trafiają przez Pull Request do `main`; GitHub Actions uruchamia testy i kontrolę składni. Dopiero poprawny push do `main` uruchamia wdrożenie na VPS. Nie ma automatycznego handlu.
+GitHub jest źródłem prawdy dla kodu. Zmiany trafiają przez Pull Request do `main`; GitHub Actions uruchamia testy i kontrolę składni. Poprawny push do `main` uruchamia wdrożenie na VPS, jeśli wymagane sekrety GitHub Actions są skonfigurowane.
 
-W ustawieniach repozytorium w **Settings → Secrets and variables → Actions** skonfiguruj przed scaleniem:
+W **Settings → Secrets and variables → Actions**:
 
 - `VPS_HOST`: adres hosta VPS.
 - `VPS_USER`: użytkownik SSH wdrożeniowego.
@@ -100,7 +91,5 @@ Po udanym CI wdrożenie:
 - sprawdza integralność aktywnej bazy w trybie tylko do odczytu;
 - podmienia skrypty atomowo, plik po pliku, i w razie błędu próbuje przywrócić poprzednie wersje skryptów;
 - nie modyfikuje aktywnej bazy SQLite ani `scanner_state.json` i nie zmienia harmonogramu crona.
-
-Migracja danych ze starszej bazy nie jest częścią wdrożenia; wymaga osobnej procedury i testu na kopiach.
 
 Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyjna pozostaje na VPS.
