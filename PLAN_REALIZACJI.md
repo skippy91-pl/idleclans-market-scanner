@@ -19,7 +19,7 @@ Projekt obejmuje wyłącznie skaner. Handel pozostaje ręczny. Każde wdrożenie
 
 **Priorytet: blokujący dla zmian funkcjonalnych**
 
-- [ ] Porównać plik `market_scanner.py` z repozytorium z oryginalnym plikiem pobranym bezpośrednio z VPS.
+- [x] Przywrócić `market_scanner.py` dokładnie z przesłanego pliku pobranego z VPS i potwierdzić zgodność treści po zapisie w GitHubie.
 - [ ] Zidentyfikować i udokumentować różnice; nie nadpisywać działającej produkcji.
 - [ ] Ustalić aktualne zmienne konfiguracyjne, format danych API oraz używane endpointy.
 - [ ] Udokumentować sposób uruchamiania przez cron, częstotliwość i lokalizację logów bez zmieniania konfiguracji VPS.
