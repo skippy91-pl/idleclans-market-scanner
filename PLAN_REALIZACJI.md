@@ -30,10 +30,10 @@ Projekt obejmuje wyłącznie skaner. Handel pozostaje ręczny. Każde wdrożenie
 
 ## Etap 1: Podstawowe testy i bezpieczeństwo obliczeń
 
-- [ ] Dodać lub poprawić testy walidacji liczb, brakujących danych i wartości niepoprawnych.
-- [ ] Sprawdzić obliczenia zysku po podatku i marży na przykładach kontrolnych.
+- [x] Dodać lub poprawić testy walidacji liczb, brakujących danych i wartości niepoprawnych.
+- [x] Sprawdzić obliczenia zysku po podatku i marży na przykładach kontrolnych.
 - [ ] Dodać testy progów minimalnej ceny, wolumenu i marży.
-- [ ] Dodać testy filtra skoków cenowych oraz brakującej historii.
+- [x] Dodać testy filtra skoków cenowych oraz brakującej historii.
 - [ ] Sprawdzić zachowanie przy błędzie API i nieprawidłowym formacie odpowiedzi.
 - [ ] Używać danych testowych i atrap połączeń; testy nie mogą wysyłać prawdziwych wiadomości.
 
