@@ -1,0 +1,461 @@
+import os
+import json
+import time
+import math
+import sqlite3
+from pathlib import Path
+from datetime import datetime
+from dotenv import load_dotenv
+
+# Import biblioteki graficznej z rozszerzeniem bez okna (headless backend)
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+
+# Ścieżki są zakotwiczone w katalogu projektu, niezależnie od katalogu crona.
+PROJECT_DIR = Path(__file__).resolve().parent
+load_dotenv(PROJECT_DIR / ".env")
+
+DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")
+UPTIME_KUMA_PUSH_URL = os.getenv("UPTIME_KUMA_MARKET_TRENDS_PUSH_URL", "")
+BASE_URL = "https://query.idleclans.com"
+CACHE_FILE = PROJECT_DIR / "items_cache.json"
+CACHE_TTL = 86400
+DB_FILE = PROJECT_DIR / "market_history.db"
+MAX_DB_SIZE_MB = 1024
+CHART_FILE = PROJECT_DIR / "top_opportunity_chart.png"
+
+
+def _read_min_daily_volume(value):
+    try:
+        parsed = int(value)
+        return parsed if parsed >= 0 else 10
+    except (TypeError, ValueError):
+        return 10
+
+
+MIN_DAILY_VOLUME = _read_min_daily_volume(os.getenv("MIN_DAILY_VOLUME", "10"))
+
+
+def _finite_number(value, *, minimum=None):
+    if isinstance(value, bool):
+        return False
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return math.isfinite(parsed) and (minimum is None or parsed >= minimum)
+
+
+def send_push_to_uptime_kuma():
+    """Wysyła sygnał PUSH do Uptime Kuma."""
+    if not UPTIME_KUMA_PUSH_URL:
+        print("⚠️ Brak UPTIME_KUMA_MARKET_TRENDS_PUSH_URL w .env")
+        return
+    try:
+        res = requests.get(UPTIME_KUMA_PUSH_URL, timeout=10)
+        if res.status_code == 200:
+            print("🟢 Sygnał PUSH wysłany pomyślnie do Uptime Kuma.")
+        else:
+            print(f"⚠️ Uptime Kuma odpowiedział kodem: {res.status_code}")
+    except Exception as e:
+        print(f"⚠️ Błąd wysyłania PUSH do Uptime Kuma: {e}")
+
+def init_db():
+    """Inicjalizuje bazę SQLite."""
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS market_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp INTEGER,
+            item_id INTEGER,
+            volume INTEGER,
+            first_price REAL,
+            last_price REAL,
+            avg_24h_price REAL,
+            net_margin_pct REAL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+def save_snapshot_to_db(items_data):
+    """Zapisuje skan do bazy i czyści najstarsze dane po przekroczeniu limitu."""
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    now_ts = int(time.time())
+    
+    rows = [
+        (now_ts, i["id"], i["volume"], i["first_price"], i["last_price"], i["avg_24h"], i["net_margin_pct"])
+        for i in items_data
+    ]
+    cursor.executemany("""
+        INSERT INTO market_snapshots 
+        (timestamp, item_id, volume, first_price, last_price, avg_24h_price, net_margin_pct)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, rows)
+    conn.commit()
+    conn.close()
+
+    if os.path.exists(DB_FILE):
+        db_size_mb = os.path.getsize(DB_FILE) / (1024 * 1024)
+        if db_size_mb > MAX_DB_SIZE_MB:
+            print(f"🧹 Czyszczenie 20% danych (rozmiar {db_size_mb:.1f} MB > {MAX_DB_SIZE_MB} MB)...")
+            conn = sqlite3.connect(DB_FILE)
+            cursor = conn.cursor()
+            cursor.execute("""
+                DELETE FROM market_snapshots 
+                WHERE id IN (
+                    SELECT id FROM market_snapshots 
+                    ORDER BY timestamp ASC 
+                    LIMIT (SELECT COUNT(*) * 0.2 FROM market_snapshots)
+                )
+            """)
+            conn.commit()
+            cursor.execute("VACUUM;")
+            conn.close()
+
+def calculate_rsi(item_id, periods=14):
+    """Oblicza wskaźnik RSI na podstawie historii z bazy SQLite."""
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT last_price FROM market_snapshots 
+        WHERE item_id = ? ORDER BY timestamp DESC LIMIT ?
+    """, (item_id, periods + 1))
+    rows = cursor.fetchall()
+    conn.close()
+
+    if len(rows) < periods + 1:
+        return None
+
+    prices = [r[0] for r in reversed(rows)]
+    gains = []
+    losses = []
+
+    for i in range(1, len(prices)):
+        change = prices[i] - prices[i - 1]
+        if change > 0:
+            gains.append(change)
+            losses.append(0)
+        else:
+            gains.append(0)
+            losses.append(abs(change))
+
+    avg_gain = sum(gains) / periods
+    avg_loss = sum(losses) / periods
+
+    if avg_loss == 0:
+        return 100.0
+
+    rs = avg_gain / avg_loss
+    rsi = 100.0 - (100.0 / (1.0 + rs))
+    return round(rsi, 1)
+
+def generate_price_chart(item_id, item_name):
+    """Rysuje wykres z 50 najnowszych pomiarów w kolejności chronologicznej."""
+    conn = sqlite3.connect(DB_FILE)
+    try:
+        rows = conn.execute("""
+            SELECT timestamp, last_price FROM market_snapshots
+            WHERE item_id = ? ORDER BY timestamp DESC, id DESC LIMIT 50
+        """, (item_id,)).fetchall()
+    finally:
+        conn.close()
+    rows.reverse()
+    if len(rows) < 2:
+        return False
+    dates = [datetime.fromtimestamp(r[0]).strftime("%m-%d %H:%M") for r in rows]
+    prices = [r[1] for r in rows]
+    fig, ax = plt.subplots(figsize=(8, 4))
+    try:
+        ax.plot(dates, prices, marker="o", color="#2ecc71", linewidth=2, markersize=4)
+        ax.set_title(f"Trend cenowy: {item_name}", fontsize=12, fontweight="bold", color="white")
+        ax.set_xlabel("Czas", fontsize=9, color="white")
+        ax.set_ylabel("Cena (Gold)", fontsize=9, color="white")
+        ax.tick_params(axis="x", labelrotation=45, colors="white", labelsize=8)
+        ax.tick_params(axis="y", colors="white", labelsize=8)
+        ax.grid(True, linestyle="--", alpha=0.3)
+        ax.set_facecolor("#2c2f33")
+        fig.patch.set_facecolor("#23272a")
+        fig.tight_layout()
+        fig.savefig(CHART_FILE, dpi=120, facecolor=fig.get_facecolor())
+    finally:
+        plt.close(fig)
+    return True
+
+
+def is_delta_significant(top_losers):
+    """Wysyła raport, gdy zmienia się skład Top 5 okazji lub cena o >2%."""
+    conn = sqlite3.connect(DB_FILE)
+    try:
+        timestamps = conn.execute(
+            "SELECT DISTINCT timestamp FROM market_snapshots ORDER BY timestamp DESC LIMIT 2"
+        ).fetchall()
+        if len(timestamps) < 2:
+            return True
+        prev_ts = timestamps[1][0]
+        prev_rows = conn.execute("""
+            SELECT item_id, last_price, volume, net_margin_pct
+            FROM market_snapshots WHERE timestamp = ?
+        """, (prev_ts,)).fetchall()
+    finally:
+        conn.close()
+    prev_prices = {row[0]: row[1] for row in prev_rows}
+    previous_losers = [
+        row for row in prev_rows
+        if _finite_number(row[2], minimum=MIN_DAILY_VOLUME)
+        and _finite_number(row[3]) and float(row[3]) < 0
+    ]
+    previous_losers.sort(key=lambda row: float(row[3]))
+    previous_ids = {row[0] for row in previous_losers[:5]}
+    current_ids = {item["id"] for item in top_losers}
+    if current_ids != previous_ids:
+        return True
+    for item in top_losers:
+        previous_price = prev_prices.get(item["id"])
+        current_price = item.get("last_price")
+        if not _finite_number(previous_price, minimum=0) or not _finite_number(current_price, minimum=0):
+            return True
+        if previous_price == 0:
+            if current_price != 0:
+                return True
+        elif abs(float(current_price) - float(previous_price)) / float(previous_price) > 0.02:
+            return True
+    return False
+
+
+def get_market_tax():
+    """Pobiera podatek rynkowy; błędne odpowiedzi zastępuje domyślnym 5%."""
+    try:
+        res = requests.get(f"{BASE_URL}/api/Configuration/market-settings", timeout=10)
+        res.raise_for_status()
+        payload = res.json()
+        tax = payload.get("sellTaxPercentage", 5.0) if isinstance(payload, dict) else 5.0
+        if _finite_number(tax, minimum=0) and float(tax) <= 100:
+            return float(tax)
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        pass
+    return 5.0
+
+
+def get_item_catalog():
+    """Pobiera katalog przedmiotów z cache."""
+    if os.path.exists(CACHE_FILE):
+        if time.time() - os.path.getmtime(CACHE_FILE) < CACHE_TTL:
+            try:
+                with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                    return {int(k): v for k, v in json.load(f).items()}
+            except Exception:
+                pass
+
+    try:
+        res = requests.get(f"{BASE_URL}/api/Items/metadata", timeout=10)
+        res.raise_for_status()
+        catalog = {item["id"]: item.get("name", f"Item #{item['id']}") for item in res.json()}
+        with open(CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(catalog, f, ensure_ascii=False, indent=2)
+        return catalog
+    except Exception:
+        return {}
+
+def get_comprehensive_depth_and_capital(item_id):
+    """Pobiera głębokość rynku i koszt wykupu."""
+    try:
+        res = requests.get(f"{BASE_URL}/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}", timeout=5)
+        if res.status_code == 200:
+            data = res.json()
+            lowest_offers = data.get("lowestPrices", [])
+            highest_buy_offers = data.get("highestPrices", [])
+            
+            top1_sell = lowest_offers[0]["price"] if lowest_offers else 0
+            top1_buy = highest_buy_offers[0]["price"] if highest_buy_offers else 0
+            
+            spread_pct = round(((top1_sell - top1_buy) / top1_sell) * 100.0, 1) if top1_sell > 0 and top1_buy > 0 else 0.0
+            buyout_cost = sum(o.get("price", 0) * o.get("amount", 0) for o in lowest_offers[:5])
+            buyout_volume = sum(o.get("amount", 0) for o in lowest_offers[:5])
+
+            return {
+                "top1_sell": top1_sell,
+                "top1_buy": top1_buy,
+                "spread_pct": spread_pct,
+                "buyout_cost": buyout_cost,
+                "buyout_volume": buyout_volume
+            }
+    except Exception:
+        pass
+    return {"top1_sell": 0, "top1_buy": 0, "spread_pct": 0.0, "buyout_cost": 0, "buyout_volume": 0}
+
+def analyze_market_trends():
+    init_db()
+    catalog = get_item_catalog()
+    sell_tax = get_market_tax()
+
+    print("📈 Pobieranie podsumowania trendów rynkowych (1d)...")
+    try:
+        res = requests.get(f"{BASE_URL}/api/PlayerMarket/items/prices/summary?period=1d", timeout=10)
+        res.raise_for_status()
+        data = res.json()
+    except Exception as e:
+        print(f"❌ Wyjątek podczas pobierania trendów: {e}")
+        return
+
+    items_analysis = []
+    if not isinstance(data, dict):
+        print("❌ Nieprawidłowy format odpowiedzi API trendów.")
+        return
+    for item_id_str, summary in data.items():
+        try:
+            item_id = int(item_id_str)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(summary, dict):
+            continue
+        item_name = catalog.get(item_id, f"Item #{item_id}")
+        volume = summary.get("tradeVolume", 0)
+        prices = summary.get("prices", [])
+        if not _finite_number(volume, minimum=0) or float(volume) <= 0:
+            continue
+        volume = int(float(volume))
+        if volume <= 0 or not isinstance(prices, list) or len(prices) < 2:
+            continue
+        if not all(_finite_number(price, minimum=0) for price in prices):
+            continue
+        prices = [float(price) for price in prices]
+        first_price = prices[0]
+        last_price = prices[-1]
+        if first_price <= 0:
+            continue
+        avg_24h = sum(prices) / len(prices)
+        if avg_24h <= 0:
+            continue
+        gross_change_pct = ((last_price - first_price) / first_price) * 100.0
+        safe_tax = sell_tax if _finite_number(sell_tax, minimum=0) and float(sell_tax) <= 100 else 5.0
+        net_sell_price = last_price * (1.0 - (safe_tax / 100.0))
+        net_margin_pct = ((net_sell_price - first_price) / first_price) * 100.0
+
+        deviation_from_avg = ((last_price - avg_24h) / avg_24h) * 100.0
+        is_anomaly = abs(deviation_from_avg) >= 50.0 and volume >= MIN_DAILY_VOLUME
+
+        # Liquidity Exit Time (szacowanie czasu wyjścia z pozycji dla 100 sztuk)
+        hourly_vol = volume / 24.0
+        exit_time_hours = round(100.0 / hourly_vol, 1) if hourly_vol > 0 else 999.0
+
+        items_analysis.append({
+            "id": item_id,
+            "name": item_name,
+            "volume": volume,
+            "first_price": first_price,
+            "last_price": last_price,
+            "avg_24h": avg_24h,
+            "gross_change_pct": round(gross_change_pct, 1),
+            "net_margin_pct": round(net_margin_pct, 1),
+            "is_anomaly": is_anomaly,
+            "exit_time_hours": exit_time_hours
+        })
+
+    if not items_analysis:
+        print("ℹ️ Brak wystarczających danych transakcyjnych.")
+        return
+
+    save_snapshot_to_db(items_analysis)
+
+    top_volume = sorted(items_analysis, key=lambda x: x["volume"], reverse=True)[:5]
+    liquid_items = [x for x in items_analysis if x["volume"] >= MIN_DAILY_VOLUME]
+
+    top_gainers = sorted([x for x in liquid_items if x["gross_change_pct"] > 0], key=lambda x: x["gross_change_pct"], reverse=True)[:5]
+    top_losers = sorted([x for x in liquid_items if x["net_margin_pct"] < 0], key=lambda x: x["net_margin_pct"])[:5]
+
+    # Delta Raport — sprawdzenie czy są zmiany warte wysłania na Discorda
+    if not is_delta_significant(top_losers):
+        print("ℹ️ Brak istotnych zmian cenowych na rynku (Delta Guard). Pomijam wysyłkę na Discorda.")
+        send_push_to_uptime_kuma()
+        return
+
+    print("🔍 Analiza głębokości rynku, RSI i wskaźników...")
+    for item in top_losers:
+        depth = get_comprehensive_depth_and_capital(item["id"])
+        item.update(depth)
+        item["rsi"] = calculate_rsi(item["id"])
+
+    # Generowanie wykresu cenowego dla Top 1 Okazji
+    chart_generated = False
+    if top_losers:
+        chart_generated = generate_price_chart(top_losers[0]["id"], top_losers[0]["name"])
+
+    # Budowanie Embedu Discorda
+    fields = []
+    fields.append({
+        "name": "🔥 TOP 5 NAJPOPULARNIEJSZYCH (WOLUMEN 24H)",
+        "value": "\n".join([f"• **{i['name']}**: `{i['volume']:,} szt.` (Cena: `{int(i['last_price']):,} gold`)" for i in top_volume]) or "Brak danych",
+        "inline": False
+    })
+
+    gainers_lines = []
+    for i in top_gainers:
+        anomaly_tag = " ⚠️ **[ANOMALIA / PUMP]**" if i["is_anomaly"] else ""
+        gainers_lines.append(f"• 🟢 **{i['name']}**: **+{i['gross_change_pct']}%** (`{int(i['first_price']):,}` ➔ `{int(i['last_price']):,} gold`){anomaly_tag}")
+
+    fields.append({
+        "name": f"🚀 TOP 5 WZROSTÓW CENOWYCH (Wolumen ≥ {MIN_DAILY_VOLUME})",
+        "value": "\n".join(gainers_lines) or "Brak wzrostów",
+        "inline": False
+    })
+
+    losers_lines = []
+    for i in top_losers:
+        rsi_str = f" | RSI: `{i['rsi']}`" if i.get("rsi") is not None else ""
+        craft_tag = " 🛠️ **[TANIO DLA CRAFTINGU]**" if i["gross_change_pct"] <= -20.0 else ""
+        capital_str = f"Wykup Top 5: `{i['buyout_cost']:,} gold` ({i['buyout_volume']:,} szt.)" if i['buyout_cost'] > 0 else ""
+        exit_str = f"Wyjście (100 szt.): ~{i['exit_time_hours']}h"
+
+        line = (
+            f"• 🔴 **{i['name']}**{craft_tag}: **{i['gross_change_pct']}%** (Netto: **{i['net_margin_pct']}%**)\n"
+            f"  ➔ `{int(i['first_price']):,}` ➔ `{int(i['last_price']):,} gold` | Spread: `{i['spread_pct']}%`{rsi_str}\n"
+            f"  ➔ 💰 {capital_str} | ⏱️ {exit_str}"
+        )
+        losers_lines.append(line)
+
+    fields.append({
+        "name": f"📉 TOP 5 SPADKÓW / OKAZJE (Podatek: {sell_tax}%, Wolumen ≥ {MIN_DAILY_VOLUME})",
+        "value": "\n".join(losers_lines) or "Brak spadków spełniających kryteria",
+        "inline": False
+    })
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    embed = {
+        "title": "📊 MARKET TREND ANALYZER – ADVANCED INTELLIGENCE",
+        "description": f"Analityka trendów, marż, RSI, płynności i wykresów cenowych (`{now_str}`).",
+        "color": 3447003,
+        "fields": fields,
+        "footer": {"text": f"Skippy Intelligence • DB: Active (1GB Limit) • Tax: {sell_tax}%"}
+    }
+
+    if chart_generated:
+        embed["image"] = {"url": f"attachment://{Path(CHART_FILE).name}"}
+
+    try:
+        if not DISCORD_WEBHOOK_URL:
+            print("⚠️ Brak DISCORD_WEBHOOK_URL w .env; raport nie został wysłany.")
+        else:
+            if chart_generated and os.path.exists(CHART_FILE):
+                with open(CHART_FILE, "rb") as f:
+                    response = requests.post(
+                        DISCORD_WEBHOOK_URL,
+                        data={"payload_json": json.dumps({"embeds": [embed]})},
+                        files={"file": (Path(CHART_FILE).name, f, "image/png")},
+                        timeout=10
+                    )
+                    response.raise_for_status()
+            else:
+                response = requests.post(DISCORD_WEBHOOK_URL, json={"embeds": [embed]}, timeout=5)
+                response.raise_for_status()
+            print(f"✅ Analiza ukończona! Wygenerowano pełny raport z wykresem.")
+    except Exception as e:
+        print(f"⚠️ Błąd wysyłania na Discorda: {e}")
+    finally:
+        send_push_to_uptime_kuma()
+
+if __name__ == "__main__":
+    analyze_market_trends()
