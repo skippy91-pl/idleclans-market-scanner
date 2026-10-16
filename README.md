@@ -2,7 +2,7 @@
 
 Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
 
-> **Stan bazowy produkcji (audyt 2026-10-16):** cron użytkownika `ubuntu` uruchamia `market_trend_analyzer.py` o 08:00, 11:00, 14:00, 17:00, 20:00 i 23:00 oraz `market_scanner.py` o 09:30, 12:30, 15:30, 18:30 i 21:30. Na VPS pliki `market_trend_analyzer.py` i `analyze_market_trends.py` miały identyczną sumę SHA-256 podczas audytu. Wdrożenie kodu nie zmienia crona ani danych produkcyjnych. **Nie wykonano migracji baz ani plików stanu.**
+> **Stan produkcji po sprzątaniu (potwierdzenie właściciela, 2026-10-16):** aktywne pozostają `market_trend_analyzer.py` (08:00, 11:00, 14:00, 17:00, 20:00, 23:00) i `market_scanner.py` (09:30, 12:30, 15:30, 18:30, 21:30). Trzy starsze skrypty do monitorowania kamieni milowych/statystyk oraz `/home/ubuntu/market_history.db` zostały usunięte z VPS; wpis crona dla starego analizatora jest zakomentowany. Główna baza projektu przeszła `PRAGMA integrity_check = ok`. Historyczne wyniki audytu sprzed sprzątania są zachowane w `AUDYT_BAZOWY_2026-10-16.md`.
 
 ## Moduły i środowisko produkcyjne
 
@@ -32,23 +32,27 @@ Uruchomienie skryptów może wykonywać zapytania do API, zapisywać dane i stan
 
 ## Stan baz danych i plików runtime
 
-Podczas audytu 2026-10-16 znaleziono dwie odrębne bazy SQLite:
+### Aktualny stan potwierdzony po sprzątaniu — 2026-10-16
 
-| Baza | Tabele i liczba rekordów | Integralność |
-|---|---|---|
-| `/home/ubuntu/my_project/market_history.db` | `price_history`: 3 778; `market_snapshots`: 3 281; `processed_milestones`: 102; `character_snapshots`: 8 | `PRAGMA integrity_check = ok` |
-| `/home/ubuntu/market_history.db` | `price_history`: 7 553; `processed_milestones`: 288 | `PRAGMA integrity_check = ok` |
+Główna baza SQLite pozostaje w `/home/ubuntu/my_project/market_history.db`. Właściciel zweryfikował ją przez Python `sqlite3` w trybie tylko do odczytu; `PRAGMA integrity_check` zwróciło `ok`.
 
-W tym audycie nie znaleziono wspólnych kluczy `item_id + timestamp` w `price_history` ani wspólnych `milestone_id` w `processed_milestones`. Nie oznacza to samo w sobie, że jedna baza jest zbędna; mogą zawierać niezależne okresy lub zestawy danych.
+| Tabela | Liczba rekordów po sprzątaniu |
+|---|---:|
+| `price_history` | 4 410 |
+| `market_snapshots` | 3 281 |
+| `character_snapshots` | 8 |
+| `processed_milestones` | 102 |
 
-Znaleziono także dwa pliki stanu:
+Baza `/home/ubuntu/market_history.db` została usunięta z VPS na polecenie właściciela. Jej historyczne 7 553 rekordy `price_history` i 288 rekordów `processed_milestones` nie zostały scalone z bazą projektu. Nie zakładaj, że dane te są dostępne w głównej bazie.
+
+Usunięto również z VPS stare pliki `idleclans_trend_analyzer.py`, `milestone_whale_watcher.py` i `my_character_stats.py`. W cronie wpis dla `idleclans_trend_analyzer.py` jest zakomentowany; pozostałe zadania zostały zachowane.
+
+### Pliki stanu
 
 - `/home/ubuntu/my_project/scanner_state.json` — używany przez aktualny skaner, którego ścieżka jest zakotwiczona w katalogu projektu.
-- `/home/ubuntu/scanner_state.json` — inny zestaw stanu; jego pochodzenie i dalsze zastosowanie nie zostały potwierdzone.
+- Podczas audytu istniał też `/home/ubuntu/scanner_state.json`, z inną zawartością. Jego aktualny stan po sprzątaniu nie został ponownie zweryfikowany.
 
-**Nie usuwaj, nie nadpisuj ani nie łącz tych baz lub plików stanu bez osobnego planu migracji, kopii zapasowych i testów na kopiach.** Obie bazy przeszły kontrolę integralności, ale nie jest to dowód kompletności danych ani ich wzajemnej zamienności.
-
-Aktualny `market_scanner.py` i `analyze_market_trends.py` wskazują bazę przez ścieżkę względem katalogu skryptu. Inne skrypty obecne na VPS, m.in. `idleclans_trend_analyzer.py`, `milestone_whale_watcher.py` i `my_character_stats.py`, deklarują względną ścieżkę `market_history.db`. Względne ścieżki zależą od katalogu roboczego procesu. W odczytanym cronie nie znaleziono zadań dla tych trzech skryptów; nie wyklucza to uruchomień ręcznych ani innych mechanizmów.
+Aktualny `market_scanner.py` i `analyze_market_trends.py` wskazują bazę przez ścieżkę względem katalogu skryptu. Nie commituj baz SQLite ani plików stanu. Zmiany produkcyjne oraz kolejne wdrożenia powinny zachowywać istniejący harmonogram i aktywną bazę, chyba że właściciel osobno zatwierdzi inną operację.
 
 ## Jak interpretować alerty rynku
 
@@ -89,7 +93,7 @@ Konfiguracja skanera:
 - `market_history.db` zawiera lokalną historię; plików baz danych nie commitujemy.
 - Nie dodawaj sekretów, webhooków, baz SQLite, logów ani plików stanu do GitHuba.
 - Testy muszą używać danych tymczasowych i nie mogą łączyć się z prawdziwym API ani webhookami.
-- Proces wdrożenia nie zmienia aktywnej bazy SQLite, pliku stanu ani crona. Migracja danych ze starszej bazy wymaga osobnej procedury i testu na kopiach.
+- Proces wdrożenia nie zmienia aktywnej bazy SQLite, pliku stanu ani crona. Starsza baza domowa została usunięta i nie była migrowana; nie odtwarzaj jej ani nie próbuj scalać jej danych bez nowej, jawnej decyzji właściciela.
 
 ## Testy
 

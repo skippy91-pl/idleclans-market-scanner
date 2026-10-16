@@ -110,3 +110,38 @@ Log wdrożenia GitHub Actions z 2026-10-16 wskazywał, że workflow kopiuje `mar
 5. Wszelkie zmiany produkcyjne wykonywać dopiero po osobnej zgodzie, kopii zapasowej i planie rollbacku.
 
 **W czasie tego audytu nie zmieniono kodu na VPS, crona, baz danych ani plików stanu.**
+
+## 6. Sprzątanie po audycie — potwierdzenie właściciela (2026-10-16)
+
+Ta sekcja aktualizuje stan operacyjny po historycznym audycie opisanym powyżej. Nie zmienia wyników pomiarów wykonanych przed sprzątaniem.
+
+Właściciel wykonał na VPS następujące działania i przekazał wyniki weryfikacji:
+
+- usunięto `/home/ubuntu/market_history.db`;
+- usunięto `/home/ubuntu/my_project/idleclans_trend_analyzer.py`, `milestone_whale_watcher.py` i `my_character_stats.py`;
+- wpis crona uruchamiający `idleclans_trend_analyzer.py` został zakomentowany; pozostałe widoczne zadania cron pozostały aktywne;
+- sprawdzenie obecności plików potwierdziło, że wskazane cztery ścieżki nie istnieją;
+- logi skanera i analizatora zawierały ostatnie komunikaty o zapisach/analizie zakończonych sukcesem oraz sygnały Uptime Kuma.
+
+### Stan głównej bazy po sprzątaniu
+
+Ścieżka: `/home/ubuntu/my_project/market_history.db`
+
+Kontrola przez moduł `sqlite3` biblioteki standardowej Pythona, w trybie tylko do odczytu, zwróciła `PRAGMA integrity_check = ok`.
+
+| Tabela | Liczba rekordów po sprzątaniu |
+|---|---:|
+| `price_history` | 4 410 |
+| `market_snapshots` | 3 281 |
+| `character_snapshots` | 8 |
+| `processed_milestones` | 102 |
+
+### Skutek dla historii danych
+
+Baza domowa zawierała w pomiarze przed usunięciem 7 553 rekordy `price_history` i 288 rekordów `processed_milestones`. Właściciel zdecydował o usunięciu pliku bez scalania tych rekordów z bazą projektu. Nie należy przedstawiać tych danych jako zmigrowanych ani dostępnych w aktywnej bazie. Ten dokument zachowuje ich historyczne pomiary wyłącznie jako zapis audytu.
+
+Podczas końcowej kontroli nie znaleziono w cronie aktywnego polecenia dla usuniętego analizatora; linia pozostaje jako komentarz. Nie ma potwierdzenia, że stan pliku `/home/ubuntu/scanner_state.json` został po sprzątaniu ponownie sprawdzony.
+
+### Zakres potwierdzenia
+
+Potwierdzenie opiera się na wynikach poleceń przekazanych przez właściciela. Nie stanowi niezależnego połączenia ani ciągłego monitoringu VPS. Nie wykonano tutaj zmian w produkcji ani wdrożenia z GitHuba.

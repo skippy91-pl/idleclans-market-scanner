@@ -26,12 +26,12 @@ Docelowo:
 - ścieżki do bazy, stanu, cache i logów wyznaczane względem katalogu projektu, a nie bieżącego katalogu roboczego crona;
 - moduły początkowo uruchamiane jako oddzielne zadania cron, z zachowaniem dotychczasowych częstotliwości. Wspólne pobieranie danych można rozważyć dopiero po analizie wymagań API i testach.
 
-**Status:** decyzja architektoniczna zatwierdzona. `analyze_market_trends.py` jest w repozytorium i ma testy regresyjne. Audyt produkcji z 2026-10-16 potwierdził, że cron uruchamia `market_trend_analyzer.py`, a ten plik na VPS miał identyczną sumę SHA-256 jak `analyze_market_trends.py`. Skaner i analizator wskazują bazę oraz stan względem katalogu projektu. Nadal wymagają prac: ustalenie pochodzenia drugiej bazy i drugiego pliku stanu, potwierdzenie izolacji testów/replay oraz zaprojektowanie migracji na kopiach. Szczegóły: `AUDYT_BAZOWY_2026-10-16.md`.
+**Status:** decyzja architektoniczna zatwierdzona. `analyze_market_trends.py` jest w repozytorium i ma testy regresyjne. Audyt produkcji z 2026-10-16 potwierdził, że cron uruchamia `market_trend_analyzer.py`, a ten plik na VPS miał identyczną sumę SHA-256 jak `analyze_market_trends.py`. Po audycie właściciel usunął z VPS starsze skrypty `idleclans_trend_analyzer.py`, `milestone_whale_watcher.py`, `my_character_stats.py` oraz bazę `/home/ubuntu/market_history.db`; wpis crona dla starego analizatora został zakomentowany. Baza domowa nie została scalona z bazą projektu. Skaner i analizator wskazują bazę oraz stan względem katalogu projektu. Nadal wymagają prac: ustalenie statusu drugiego pliku stanu, potwierdzenie izolacji testów/replay i testy ścieżek niezależnych od katalogu roboczego. Szczegóły: `AUDYT_BAZOWY_2026-10-16.md`.
 
 ### Blokujące ustalenia przed implementacją
 
 1. [Wstępnie zakończone] Porównanie `market_trend_analyzer.py` (plik cron) z `analyze_market_trends.py`: na VPS miały identyczną sumę SHA-256 w audycie 2026-10-16. Powtórzyć porównanie po kolejnych wdrożeniach, jeśli pliki się zmienią.
-2. [Wstępnie zakończone] Audyt schematów obu baz wykonano 2026-10-16. Baza projektu zawiera `price_history`, `market_snapshots`, `processed_milestones` i `character_snapshots`; baza domowa zawiera `price_history` i `processed_milestones`. Obie przeszły `PRAGMA integrity_check`, ale badane klucze historii cen i milestone były rozłączne. Pochodzenie i plan migracji nadal wymagają ustalenia. Szczegóły: `AUDYT_BAZOWY_2026-10-16.md`.
+2. [x] Audyt schematów obu baz wykonano 2026-10-16. Po audycie właściciel usunął bazę domową bez scalania jej danych z bazą projektu. Aktualna baza projektu przeszła ponowną kontrolę `PRAGMA integrity_check = ok`; szczegóły i historyczne liczby rekordów opisuje `AUDYT_BAZOWY_2026-10-16.md`.
 3. Ustalić właściciela każdego pliku runtime (`scanner_state.json`, cache, wykresy, logi) i wskazać docelową lokalizację. Audyt potwierdził dwa różne pliki `scanner_state.json`; przeznaczenie pliku w katalogu domowym pozostaje nieustalone.
 4. Zaprojektować migrację, która zachowa dane i nie będzie wykonywana automatycznie na produkcji.
 5. Dodać testy, które potwierdzą, że oba moduły otwierają właściwą bazę niezależnie od katalogu roboczego.
@@ -80,8 +80,8 @@ Na podstawie odpowiedzi właściciela:
 
 - [ ] Zdecydować o docelowym katalogu projektu i układzie modułów.
 - [ ] Wyodrębnić wspólną konfigurację oraz bezpieczne, jawne ścieżki do bazy, cache, stanu i logów.
-- [ ] Zaprojektować migrację schematu z zachowaniem obu źródeł danych; nigdy nie nadpisywać źródłowej bazy podczas migracji.
-- [ ] Dodać testy migracji na kopiach tymczasowych baz, nie na VPS.
+- [ ] Udokumentować schemat aktywnej bazy projektu i projektować ewentualne migracje schematu na kopiach tymczasowych, nie na VPS.
+- [x] Decyzja właściciela po audycie: usunąć bazę domową bez migracji; jej dane nie zostały scalone z bazą projektu.
 - [ ] Upewnić się, że każdy moduł może działać niezależnie i awaria wykresów nie blokuje skanera.
 - [ ] Zachować harmonogramy cron na pierwszym etapie; wspólne pobieranie danych oceniać osobno.
 
