@@ -26,13 +26,13 @@ Docelowo:
 - ścieżki do bazy, stanu, cache i logów wyznaczane względem katalogu projektu, a nie bieżącego katalogu roboczego crona;
 - moduły początkowo uruchamiane jako oddzielne zadania cron, z zachowaniem dotychczasowych częstotliwości. Wspólne pobieranie danych można rozważyć dopiero po analizie wymagań API i testach.
 
-**Status:** decyzja architektoniczna zatwierdzona. `analyze_market_trends.py` dodano do repozytorium i przygotowano testy regresyjne dla walidacji danych, RSI, Delta Guard i wykresu. Moduły nie są jeszcze przełączone na VPS; integracja konfiguracji i migracja danych nadal wymagają prac.
+**Status:** decyzja architektoniczna zatwierdzona. `analyze_market_trends.py` jest w repozytorium i ma testy regresyjne. Audyt produkcji z 2026-10-16 potwierdził, że cron uruchamia `market_trend_analyzer.py`, a ten plik na VPS miał identyczną sumę SHA-256 jak `analyze_market_trends.py`. Skaner i analizator wskazują bazę oraz stan względem katalogu projektu. Nadal wymagają prac: ustalenie pochodzenia drugiej bazy i drugiego pliku stanu, potwierdzenie izolacji testów/replay oraz zaprojektowanie migracji na kopiach. Szczegóły: `AUDYT_BAZOWY_2026-10-16.md`.
 
 ### Blokujące ustalenia przed implementacją
 
-1. Porównać `market_trend_analyzer.py` (plik uruchamiany przez pokazany cron) z `analyze_market_trends.py` (alternatywny plik znaleziony na VPS) i ustalić, który kod jest aktualny oraz czy funkcje się dublują.
-2. Przeanalizować schematy obu baz. Baza w katalogu projektu zawierała `price_history` i `market_snapshots`, natomiast baza w katalogu domowym zawierała `price_history` i `processed_milestones`. Nie wolno zakładać, że są zamienne.
-3. Ustalić właściciela każdego pliku runtime (`scanner_state.json`, cache, wykresy, logi) i wskazać nową lokalizację.
+1. [Wstępnie zakończone] Porównanie `market_trend_analyzer.py` (plik cron) z `analyze_market_trends.py`: na VPS miały identyczną sumę SHA-256 w audycie 2026-10-16. Powtórzyć porównanie po kolejnych wdrożeniach, jeśli pliki się zmienią.
+2. [Wstępnie zakończone] Audyt schematów obu baz wykonano 2026-10-16. Baza projektu zawiera `price_history`, `market_snapshots`, `processed_milestones` i `character_snapshots`; baza domowa zawiera `price_history` i `processed_milestones`. Obie przeszły `PRAGMA integrity_check`, ale badane klucze historii cen i milestone były rozłączne. Pochodzenie i plan migracji nadal wymagają ustalenia. Szczegóły: `AUDYT_BAZOWY_2026-10-16.md`.
+3. Ustalić właściciela każdego pliku runtime (`scanner_state.json`, cache, wykresy, logi) i wskazać docelową lokalizację. Audyt potwierdził dwa różne pliki `scanner_state.json`; przeznaczenie pliku w katalogu domowym pozostaje nieustalone.
 4. Zaprojektować migrację, która zachowa dane i nie będzie wykonywana automatycznie na produkcji.
 5. Dodać testy, które potwierdzą, że oba moduły otwierają właściwą bazę niezależnie od katalogu roboczego.
 
@@ -57,12 +57,12 @@ Na podstawie odpowiedzi właściciela:
 **Priorytet: blokujący dla oceny na danych historycznych**
 
 - [x] Przywrócić `market_scanner.py` dokładnie z przesłanego pliku pobranego z VPS i potwierdzić zgodność treści po zapisie w GitHubie.
-- [ ] Zidentyfikować i udokumentować różnice; nie nadpisywać działającej produkcji.
+- [x] Udokumentować różnice bazowe z audytu 2026-10-16; nie nadpisywać działającej produkcji.
 - [ ] Zidentyfikować zmienne konfiguracyjne, endpointy API oraz formaty odpowiedzi na podstawie specyfikacji API i kodu.
-- [x] Ustalić, że na VPS istnieją różne pliki baz danych w katalogu domowym i katalogu projektu; ustalić dokładną migrację przed zmianą ścieżek.
+- [x] Potwierdzić istnienie dwóch baz w katalogu domowym i projektu oraz porównać ich schematy i klucze. [ ] Ustalić pochodzenie drugiej bazy i zaprojektować migrację przed zmianą ścieżek.
 - [x] Udokumentować cron, częstotliwość i lokalizację logów bez zmiany konfiguracji VPS.
 - [ ] Potwierdzić, że testy i replay historyczny nie łączą się z API i nie wysyłają prawdziwych webhooków.
-- [ ] Potwierdzić aktywną wersję analizatora trendów.
+- [x] Potwierdzić nazwę pliku analizatora wskazanego przez cron i zgodność SHA-256 z `analyze_market_trends.py` w chwili audytu.
 
 **Kryterium zakończenia:** znany punkt bazowy, potwierdzone źródła kodu oraz dostępność i jakość danych do porównania.
 
@@ -124,7 +124,7 @@ Na podstawie odpowiedzi właściciela:
 ## Zasady pracy w GitHubie
 
 - Repozytorium: `skippy91-pl/idleclans-market-scanner`.
-- Preferowany tryb pracy to bezpośrednie commity na `main); każda większa zmiana powinna być mała, opisana i przetestowana przed wdrożeniem.
+- Preferowany tryb pracy to Pull Requesty; zmiany w `main` mogą uruchamiać wdrożenie na VPS, dlatego należy sprawdzić workflow przed scaleniem i nie traktować zmian dokumentacji jako automatycznie pozbawionych skutków produkcyjnych.
 - Nie commitować sekretów, lokalnych danych ani plików runtime.
 - Nie konfigurować automatycznego wdrażania na VPS.
 - Każdy ukończony etap powinien mieć krótki opis zmian i wynik testów.
