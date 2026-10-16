@@ -26,7 +26,7 @@ Docelowo:
 - ścieżki do bazy, stanu, cache i logów wyznaczane względem katalogu projektu, a nie bieżącego katalogu roboczego crona;
 - moduły początkowo uruchamiane jako oddzielne zadania cron, z zachowaniem dotychczasowych częstotliwości. Wspólne pobieranie danych można rozważyć dopiero po analizie wymagań API i testach.
 
-**Status:** decyzja architektoniczna zatwierdzona; implementacja integracji nie została jeszcze wykonana.
+**Status:** decyzja architektoniczna zatwierdzona. `analyze_market_trends.py` dodano do repozytorium i przygotowano testy regresyjne dla walidacji danych, RSI, Delta Guard i wykresu. Moduły nie są jeszcze przełączone na VPS; integracja konfiguracji i migracja danych nadal wymagają prac.
 
 ### Blokujące ustalenia przed implementacją
 
