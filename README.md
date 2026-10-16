@@ -96,9 +96,11 @@ W ustawieniach repozytorium w **Settings → Secrets and variables → Actions**
 Nie używaj niezweryfikowanego wyniku `ssh-keyscan` jako zaufanego klucza. Klucz hosta powinien być sprawdzony poza procesem wdrożenia.
 
 Po udanym CI wdrożenie:
-- tworzy kopię zapasową skryptów, stanu i obu baz SQLite;
-- scala niepowtarzające się rekordy tabeli `price_history` ze starszej bazy domowej do bazy projektu;
-- zachowuje harmonogram crona i aktualizuje plik analizatora, który ten harmonogram uruchamia;
-- sprawdza integralność SQLite przed instalacją kodu.
+- tworzy kopię zapasową skryptów oraz spójną kopię aktywnej bazy SQLite przez SQLite Backup API;
+- sprawdza integralność aktywnej bazy w trybie tylko do odczytu;
+- podmienia skrypty atomowo, plik po pliku, i w razie błędu próbuje przywrócić poprzednie wersje skryptów;
+- nie modyfikuje aktywnej bazy SQLite ani `scanner_state.json` i nie zmienia harmonogramu crona.
+
+Migracja danych ze starszej bazy nie jest częścią wdrożenia; wymaga osobnej procedury i testu na kopiach.
 
 Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyjna pozostaje na VPS.
