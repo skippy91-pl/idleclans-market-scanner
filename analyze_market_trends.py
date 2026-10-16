@@ -3,6 +3,7 @@ import json
 import time
 import math
 import sqlite3
+import requests
 from pathlib import Path
 from datetime import datetime
 from dotenv import load_dotenv
