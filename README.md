@@ -11,7 +11,7 @@ Prywatny projekt narzędzi do analizy rynku Idle Clans. Docelowo łączy dwa mod
 - Osobne tabele dla odmiennych typów danych w jednej, jawnie wskazanej bazie SQLite. Schematy nie będą łączone bez migracji i testów.
 - Moduły pozostaną uruchamiane niezależnie. Początkowo zachowamy obecne harmonogramy; wspólne pobieranie danych można rozważyć dopiero po porównaniu wymagań API.
 - Wszystkie ścieżki plików będą wyznaczane względem katalogu projektu, a nie bieżącego katalogu procesu cron.
-- Brak automatycznego handlu i brak automatycznego wdrażania.
+- Brak automatycznego handlu. GitHub jest źródłem prawdy: Pull Request uruchamia testy, a merge do `main` uruchamia wdrożenie na VPS po poprawnym CI i przy skonfigurowanych sekretach GitHub Actions.
 
 ## Wymagania
 
@@ -65,7 +65,7 @@ Uruchomienie skanera wykonuje zapytania do API, zapisuje lokalną bazę i może 
 
 ## Testy
 
-Testy jednostkowe nie wywołują API ani webhooków:
+Testy jednostkowe nie wywołują API ani webhooków. GitHub Actions uruchamia je dla Pull Requestów i zmian w `main`:
 
 ```bash
 python -m unittest discover -s tests -v
