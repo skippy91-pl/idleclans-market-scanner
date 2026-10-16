@@ -1,21 +1,42 @@
-# Plan realizacji projektu: IdleClans Market Scanner
+# Plan realizacji projektu: IdleClans Market Suite
 
 ## Cel
 
-Rozwijać skaner rynku Idle Clans tak, aby lepiej identyfikował opłacalne i wiarygodne okazje oraz wysyłał na Discorda krótką listę najlepszych sygnałów.
-
-Projekt obejmuje wyłącznie skaner. Handel pozostaje ręczny. Każde wdrożenie na VPS wymaga jawnej zgody właściciela.
+Rozwijać narzędzia rynku Idle Clans w jednym projekcie, tak aby skaner identyfikował opłacalne i wiarygodne okazje, a analizator trendów dostarczał kontekstu historycznego, wskaźników i wykresów. Alerty mają być krótkie i użyteczne. Handel pozostaje ręczny.
 
 ## Niezmienniki bezpieczeństwa
 
-- VPS pozostaje środowiskiem produkcyjnym i nie jest modyfikowany w ramach prac rozwojowych bez osobnej zgody.
+- VPS pozostaje środowiskiem produkcyjnym i nie jest modyfikowany w ramach prac rozwojowych bez osobnej, jawnej zgody właściciela.
 - Nie uruchamiać testów na produkcyjnej bazie danych, pliku stanu ani prawdziwych webhookach.
-- Nie umieszczać w repozytorium pliku `.env`, sekretów, bazy SQLite ani plików stanu.
+- Nie umieszczać w repozytorium pliku `.env`, sekretów, bazy SQLite, logów ani plików stanu.
 - Nie włączać automatycznego handlu ani automatycznego wdrażania.
 - Każde wdrożenie musi mieć kopię zapasową, instrukcję wycofania i ręczne zatwierdzenie.
 - Nie zakładać, że wersja kodu w repozytorium jest identyczna z plikiem z VPS, dopóki nie zostanie to sprawdzone.
+- Nie łączyć baz ani tabel o różnych schematach bez jawnego planu migracji, kopii bezpieczeństwa i testów.
 
-## Ustalone założenia strategii
+## Zaakceptowana decyzja architektoniczna
+
+Właściciel zaakceptował połączenie skanera rynku i analizatora trendów w **jeden projekt z dwoma niezależnymi modułami**, zamiast jednego dużego pliku.
+
+Docelowo:
+- jeden katalog projektu, wspólna konfiguracja, logowanie i warstwa dostępu do danych;
+- osobny moduł Market Scanner do wykrywania okazji, obliczeń zysku po podatku, filtrów jakości i alertów;
+- osobny moduł Trend Analyzer do analizy historii, wskaźników i wykresów;
+- jeden jawnie wskazany plik bazy SQLite z osobnymi tabelami i kontrolowaną migracją schematu;
+- ścieżki do bazy, stanu, cache i logów wyznaczane względem katalogu projektu, a nie bieżącego katalogu roboczego crona;
+- moduły początkowo uruchamiane jako oddzielne zadania cron, z zachowaniem dotychczasowych częstotliwości. Wspólne pobieranie danych można rozważyć dopiero po analizie wymagań API i testach.
+
+**Status:** decyzja architektoniczna zatwierdzona; implementacja integracji nie została jeszcze wykonana.
+
+### Blokujące ustalenia przed implementacją
+
+1. Porównać `market_trend_analyzer.py` (plik uruchamiany przez pokazany cron) z `analyze_market_trends.py` (alternatywny plik znaleziony na VPS) i ustalić, który kod jest aktualny oraz czy funkcje się dublują.
+2. Przeanalizować schematy obu baz. Baza w katalogu projektu zawierała `price_history` i `market_snapshots`, natomiast baza w katalogu domowym zawierała `price_history` i `processed_milestones`. Nie wolno zakładać, że są zamienne.
+3. Ustalić właściciela każdego pliku runtime (`scanner_state.json`, cache, wykresy, logi) i wskazać nową lokalizację.
+4. Zaprojektować migrację, która zachowa dane i nie będzie wykonywana automatycznie na produkcji.
+5. Dodać testy, które potwierdzą, że oba moduły otwierają właściwą bazę niezależnie od katalogu roboczego.
+
+## Ustalone założenia strategii skanera
 
 Na podstawie odpowiedzi właściciela:
 
@@ -38,11 +59,12 @@ Na podstawie odpowiedzi właściciela:
 - [x] Przywrócić `market_scanner.py` dokładnie z przesłanego pliku pobranego z VPS i potwierdzić zgodność treści po zapisie w GitHubie.
 - [ ] Zidentyfikować i udokumentować różnice; nie nadpisywać działającej produkcji.
 - [ ] Zidentyfikować zmienne konfiguracyjne, endpointy API oraz formaty odpowiedzi na podstawie specyfikacji API i kodu.
-- [ ] Ustalić, czy baza SQLite i plik stanu istnieją na VPS, jaki mają rozmiar i jak długo przechowują dane. Nie pobierać sekretów.
-- [ ] Udokumentować cron, częstotliwość i lokalizację logów bez zmiany konfiguracji VPS.
+- [x] Ustalić, że na VPS istnieją różne pliki baz danych w katalogu domowym i katalogu projektu; ustalić dokładną migrację przed zmianą ścieżek.
+- [x] Udokumentować cron, częstotliwość i lokalizację logów bez zmiany konfiguracji VPS.
 - [ ] Potwierdzić, że testy i replay historyczny nie łączą się z API i nie wysyłają prawdziwych webhooków.
+- [ ] Potwierdzić aktywną wersję analizatora trendów.
 
-**Kryterium zakończenia:** znany punkt bazowy oraz potwierdzona dostępność i jakość danych do porównania.
+**Kryterium zakończenia:** znany punkt bazowy, potwierdzone źródła kodu oraz dostępność i jakość danych do porównania.
 
 ## Etap 1: Testy i bezpieczeństwo obliczeń
 
@@ -54,7 +76,18 @@ Na podstawie odpowiedzi właściciela:
 
 **Kryterium zakończenia:** testy przechodzą bez usług zewnętrznych i bez skutków ubocznych.
 
-## Etap 2: Ocena jakości i ranking okazji
+## Etap 2: Wspólna infrastruktura i migracja danych
+
+- [ ] Zdecydować o docelowym katalogu projektu i układzie modułów.
+- [ ] Wyodrębnić wspólną konfigurację oraz bezpieczne, jawne ścieżki do bazy, cache, stanu i logów.
+- [ ] Zaprojektować migrację schematu z zachowaniem obu źródeł danych; nigdy nie nadpisywać źródłowej bazy podczas migracji.
+- [ ] Dodać testy migracji na kopiach tymczasowych baz, nie na VPS.
+- [ ] Upewnić się, że każdy moduł może działać niezależnie i awaria wykresów nie blokuje skanera.
+- [ ] Zachować harmonogramy cron na pierwszym etapie; wspólne pobieranie danych oceniać osobno.
+
+**Kryterium zakończenia:** oba moduły używają jednoznacznej konfiguracji i przewidywalnego schematu, a migracja jest przetestowana i odwracalna.
+
+## Etap 3: Ocena jakości i ranking okazji
 
 - [ ] Zdefiniować jawny wynik jakości sygnału, ale zachować zysk netto na sztuce jako główny klucz rankingu.
 - [ ] Wprowadzić dynamiczny próg marży na podstawie stabilności ceny, jakości historii i ryzyka skoku. Konkretne wagi i progi ustalić dopiero po analizie danych.
@@ -67,7 +100,7 @@ Na podstawie odpowiedzi właściciela:
 
 **Kryterium zakończenia:** ranking deterministyczny, wyjaśnialny i porównany ze starą wersją na tych samych danych.
 
-## Etap 3: Alerty Discord i duplikaty
+## Etap 4: Alerty Discord i duplikaty
 
 - [ ] Wysyłać maksymalnie 10 najlepszych okazji; wysyłać mniej, gdy tylko tyle przejdzie filtry jakości.
 - [ ] Dla każdej okazji pokazywać zysk po podatku, marżę, cenę zakupu, średnią 24h i 7d, wolumen oraz ostrzeżenie o ryzyku, gdy ma zastosowanie.
@@ -77,7 +110,7 @@ Na podstawie odpowiedzi właściciela:
 
 **Kryterium zakończenia:** Discord pokazuje do 10 użytecznych, niskiego ryzyka sygnałów bez zbędnych powtórek.
 
-## Etap 4: Test historyczny i decyzja o wdrożeniu
+## Etap 5: Test historyczny i decyzja o wdrożeniu
 
 - [ ] Zbudować replay na zapisanych danych z zamrożonym zestawem wejściowym; bez API, bazy produkcyjnej i webhooków.
 - [ ] Uruchomić starą i nową logikę na tych samych danych i porównać wyniki.
@@ -90,8 +123,8 @@ Na podstawie odpowiedzi właściciela:
 
 ## Zasady pracy w GitHubie
 
-- Zmiany są rozwijane w repozytorium `skippy91-pl/idleclans-market-scanner`.
-- Preferowany przez właściciela tryb pracy to bezpośrednie commity na `main`; mimo tego każda większa zmiana powinna być mała, opisana i przetestowana przed wdrożeniem.
+- Repozytorium: `skippy91-pl/idleclans-market-scanner`.
+- Preferowany tryb pracy to bezpośrednie commity na `main); każda większa zmiana powinna być mała, opisana i przetestowana przed wdrożeniem.
 - Nie commitować sekretów, lokalnych danych ani plików runtime.
 - Nie konfigurować automatycznego wdrażania na VPS.
 - Każdy ukończony etap powinien mieć krótki opis zmian i wynik testów.
@@ -100,13 +133,14 @@ Na podstawie odpowiedzi właściciela:
 
 - Automatyczny zakup lub sprzedaż w grze.
 - Automatyczne wdrażanie na VPS.
-- Zmiany w innych projektach lub usługach.
+- Zmiany w innych projektach lub usługach poza uzgodnioną integracją skanera i analizatora trendów.
 - Zmiany w działającej produkcji bez osobnego zatwierdzenia.
 
 ## Kolejność priorytetów
 
-1. Potwierdzenie kodu bazowego.
+1. Potwierdzenie kodu bazowego i aktywnej wersji analizatora.
 2. Testy obliczeń i walidacji.
-3. Ranking oraz filtrowanie jakości sygnałów.
-4. Ulepszenia Discorda i ograniczenie duplikatów.
-5. Ręczna weryfikacja, kopia zapasowa i zatwierdzone wdrożenie.
+3. Projekt wspólnej infrastruktury oraz bezpieczna migracja baz.
+4. Ranking oraz filtrowanie jakości sygnałów.
+5. Ulepszenia Discorda i ograniczenie duplikatów.
+6. Ręczna weryfikacja, kopia zapasowa i zatwierdzone wdrożenie.
