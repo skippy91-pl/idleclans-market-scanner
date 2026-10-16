@@ -2,6 +2,7 @@ import importlib.util
 import sqlite3
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -31,11 +32,12 @@ class MarketTaxFailClosedTests(unittest.TestCase):
             self.assertIsNone(trend.get_market_tax())
 
     def test_analyzer_stops_before_database_or_catalog_when_tax_unknown(self):
-        with patch.object(trend, "get_market_tax", return_value=None), \\
-             patch.object(trend, "init_db") as init_db, \\
-             patch.object(trend, "get_item_catalog") as get_item_catalog, \\
-             patch.object(trend.requests, "get") as api_get, \\
-             patch.object(trend.requests, "post") as api_post:
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(trend, "get_market_tax", return_value=None))
+            init_db = stack.enter_context(patch.object(trend, "init_db"))
+            get_item_catalog = stack.enter_context(patch.object(trend, "get_item_catalog"))
+            api_get = stack.enter_context(patch.object(trend.requests, "get"))
+            api_post = stack.enter_context(patch.object(trend.requests, "post"))
             trend.analyze_market_trends()
         init_db.assert_not_called()
         get_item_catalog.assert_not_called()
