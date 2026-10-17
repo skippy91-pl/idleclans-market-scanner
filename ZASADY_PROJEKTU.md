@@ -82,7 +82,7 @@ Replay ma być izolowany: bez aktywnej bazy produkcyjnej, prawdziwego API i praw
 - Przed wdrożeniem wymagane są testy, kopia zapasowa, plan rollbacku i weryfikacja zakresu zmiany.
 - Nie zakładać, że zmiana dokumentacji jest automatycznie bezpieczna produkcyjnie: workflow może uruchamiać wdrożenie po zmianie `main`.
 
-**Stan poprawki na 2026-10-17:** gałąź `docs/project-rules-2026-10-17` zawiera zmianę workflow, która usuwa wdrożenie po pushu i pozwala wdrażać wyłącznie przez ręczne `workflow_dispatch` uruchomione na `main` z obowiązkowym potwierdzeniem `confirm_production_deploy=true`. Zmiana jest w PR #8 i nie została jeszcze scalona. Do czasu jej scalenia domyślna gałąź `main` nadal zawiera poprzedni mechanizm automatycznego wdrożenia. Po scaleniu należy sprawdzić konfigurację i wynik CI. Ta zmiana workflow nie została uruchomiona do wdrożenia na VPS.
+**Stan poprawki na 2026-10-17:** gałąź `docs/project-rules-2026-10-17` zawiera zmianę workflow, która usuwa wdrożenie po pushu i pozwala wdrażać wyłącznie przez ręczne `workflow_dispatch` uruchomione na `main` z obowiązkowym potwierdzeniem `confirm_production_deploy=true`. Osobna diagnostyka SSH wymaga dodatkowo `allow_vps_smoke_test=true`, domyślnie wyłączonego. Zmiana jest w PR #8 i nie została jeszcze scalona. Do czasu jej scalenia domyślna gałąź `main` nadal zawiera poprzedni mechanizm automatycznego wdrożenia. Po scaleniu należy sprawdzić konfigurację i wynik CI. Ta zmiana workflow nie została uruchomiona do wdrożenia na VPS.
 
 ## 8. Parametry wymagające doprecyzowania przed implementacją
 
