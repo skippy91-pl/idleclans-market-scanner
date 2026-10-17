@@ -17,6 +17,11 @@ on:
         required: true
         type: boolean
         default: false
+      allow_state_audit:
+        description: "Zezwalam na tylko do odczytu audyt metadanych plików stanu i crona"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,12 +72,106 @@ jobs:
         run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
-          printf '%s\\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
       - name: Verify SSH login and project directory without modifying server
         run: |
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
             'printf "SSH_OK user="; id -un; test -d /home/ubuntu/my_project && echo PROJECT_DIR_OK'
+
+  state-audit:
+    name: Read-only scanner state audit
+    if: github.event_name == 'workflow_dispatch' && inputs.allow_state_audit == true
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Validate SSH secrets
+        run: |
+          test -n "$VPS_HOST" || { echo "Missing GitHub Actions secret VPS_HOST"; exit 1; }
+          test -n "$VPS_USER" || { echo "Missing GitHub Actions secret VPS_USER"; exit 1; }
+          test -n "$VPS_SSH_KEY" || { echo "Missing GitHub Actions secret VPS_SSH_KEY"; exit 1; }
+          test -n "$VPS_KNOWN_HOSTS" || { echo "Missing GitHub Actions secret VPS_KNOWN_HOSTS"; exit 1; }
+      - name: Configure SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Install pinned VPS host key
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Inspect state metadata without exposing values or modifying files
+        run: |
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" 'python3 -' <<'PY'
+          import hashlib
+          import json
+          import re
+          import subprocess
+          from pathlib import Path
+
+          paths = (
+              Path("/home/ubuntu/my_project/scanner_state.json"),
+              Path("/home/ubuntu/scanner_state.json"),
+          )
+          for path in paths:
+              print(f"FILE {path}")
+              try:
+                  info = path.stat()
+                  print(f"  exists=yes size={info.st_size} mtime={int(info.st_mtime)} uid={info.st_uid} gid={info.st_gid} mode={oct(info.st_mode & 0o777)}")
+                  digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                  print(f"  sha256={digest}")
+                  try:
+                      payload = json.loads(path.read_text(encoding="utf-8"))
+                      if isinstance(payload, dict):
+                          print(f"  json_type=dict keys={sorted(str(k) for k in payload.keys())}")
+                          print("  value_types=" + str({str(k): type(v).__name__ for k, v in payload.items()}))
+                      else:
+                          print(f"  json_type={type(payload).__name__}")
+                  except Exception as exc:
+                      print(f"  json_parse_error={type(exc).__name__}")
+              except FileNotFoundError:
+                  print("  exists=no")
+              except PermissionError:
+                  print("  access=denied")
+          cron = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+          print("CRON scanner entries:")
+          if cron.returncode != 0:
+              print(f"  unavailable exit={cron.returncode}")
+          else:
+              found = False
+              for line_number, line in enumerate(cron.stdout.splitlines(), 1):
+                  if "market_scanner.py" in line or "scanner_state.json" in line:
+                      found = True
+                      fields = line.split()
+                      schedule = " ".join(fields[:5]) if len(fields) >= 5 else "<nonstandard>"
+                      scripts = re.findall(r"(/[A-Za-z0-9_./-]*market_scanner\.py)", line)
+                      print(f"  line={line_number} schedule={schedule!r} script_paths={scripts}")
+              if not found:
+                  print("  no matching crontab entries")
+          print("RUNNING scanner processes:")
+          found = False
+          for proc in Path("/proc").iterdir():
+              if not proc.name.isdigit():
+                  continue
+              try:
+                  args = (proc / "cmdline").read_bytes().split(b"\0")
+                  args = [arg.decode(errors="replace") for arg in args if arg]
+              except (OSError, PermissionError):
+                  continue
+              matching = [arg for arg in args if "market_scanner.py" in arg]
+              if matching:
+                  found = True
+                  print(f"  pid={proc.name} scanner_args={[Path(arg).name if arg.endswith('.py') else '<arg>' for arg in matching]}")
+          if not found:
+              print("  no matching process observed at audit time")
+          print("AUDIT_READ_ONLY=YES")
+          PY
 
   deploy:
     name: Deploy tested main to VPS
