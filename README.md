@@ -108,7 +108,7 @@ python -m py_compile market_scanner.py analyze_market_trends.py
 
 ## GitHub Actions i wdrożenie VPS
 
-GitHub jest źródłem prawdy dla kodu. Zmiany dokumentacji powinny przechodzić przez Pull Request. Sprawdź workflow przed scaleniem zmian w `main`, ponieważ push do `main` może uruchomić wdrożenie na VPS, jeśli wymagane sekrety GitHub Actions są skonfigurowane.
+GitHub jest źródłem prawdy dla kodu. Zmiany dokumentacji powinny przechodzić przez Pull Request. **Uwaga:** aktualna gałąź `main` nadal ma starszy workflow, który może wdrażać po pushu. PR #8 zawiera poprawkę: po jej scaleniu wdrożenie będzie dostępne wyłącznie przez ręczne `workflow_dispatch` na `main` z obowiązkowym potwierdzeniem `confirm_production_deploy=true`. Nie scalaj zmian do czasu przejrzenia diffu workflow.
 
 W **Settings → Secrets and variables → Actions**:
 
