@@ -57,3 +57,17 @@ Commit z dodatkowymi testami: `368fcdcfca2c37326f6e4150ca6467d98a75848e`. Run #5
 Te decyzje pozostają osobne, ponieważ wpływają na semantykę alertów. Nie zmieniono ich bez dodatkowej reguły biznesowej.
 
 Testy dokumentują aktualne zachowanie, nie przesądzają, że wszystkie te reguły są optymalne.
+
+
+## Realizacje uzupełniające w PR #15
+
+- Ranking jest teraz testowany przez `scan_all_market_opportunities()`, a asercja sprawdza kolejność elementów w payloadzie Discord. Test nie duplikuje klucza sortowania w samym teście.
+- Pusty skan nie nadpisuje pliku stanu pustym słownikiem. Zachowuje ostatnią pamięć cen/alertów, aby chwilowy brak kwalifikujących się danych nie resetował ochrony przed duplikatami.
+- Dla pozycji poza top 5 zachowywana jest poprzednia cena bazowa. Zmiana poza top 5 nie generuje osobnego alertu i nie jest konsumowana przez zapis stanu; gdy pozycja awansuje do top 5, zmiana może zostać wykryta. Nowa pozycja spoza top 5 nie jest zapisywana jako obserwowana, więc zostanie rozpoznana po wejściu do top 5.
+- Dodano regresję błędu webhooka: stan nie jest zapisywany, gdy Discord nie potwierdzi wysyłki.
+- Zmiany są ograniczone do gałęzi PR #15. Nie uruchamiano skanera produkcyjnego, API gry, bazy VPS ani prawdziwych webhooków.
+
+## Ograniczenia nadal obowiązujące
+
+- Zapis migawki DB pozostaje best-effort, ponieważ `save_snapshot_to_db` łapie i loguje wyjątki. To zachowanie jest jawne, ale nadal wymaga decyzji, czy brak historii powinien blokować alert.
+- Testy syntetyczne sprawdzają deterministyczną kolejność i skutki uboczne przez atrapy; nie stanowią backtestu rynku ani dowodu zrealizowanego zysku.
