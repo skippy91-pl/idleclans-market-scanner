@@ -64,7 +64,7 @@ class ScannerEdgeCaseTests(unittest.TestCase):
         self.session.post.assert_not_called()
 
     def test_opportunity_returning_after_empty_state_is_treated_as_new(self):
-        # Existing implementation clears the state when no opportunities qualify.
+        # A prior state survives the empty scan; a genuinely absent state still treats the item as new.
         self.run_scan([1], [None], {"1": 100})
         self.session.post.reset_mock()
 
@@ -89,6 +89,15 @@ class ScannerEdgeCaseTests(unittest.TestCase):
         # Pozycja poza top 5 nie może nadpisać ceny bazowej bez alertu.
         self.assertEqual(saved["6"], 100)
 
+    def test_webhook_failure_does_not_advance_saved_state(self):
+        candidate = opportunity(1, 25)
+        self.session.post.return_value.raise_for_status.side_effect = RuntimeError("webhook failed")
+
+        _, save_state, _ = self.run_scan([1], [candidate], {})
+
+        self.session.post.assert_called_once()
+        save_state.assert_not_called()
+
     def test_ranking_uses_raw_profit_in_main_scan_and_discord_payload(self):
         first = opportunity(1, 20.0, volume=20)
         first["profit_raw"] = 20.04
@@ -100,19 +109,6 @@ class ScannerEdgeCaseTests(unittest.TestCase):
         payload = self.session.post.call_args.kwargs["json"]
         names = [field["name"] for field in payload["embeds"][0]["fields"]]
         self.assertEqual(names, ["🛒 Item 1", "🛒 Item 2"])
-
-
-        self.assertEqual(first["profit"], 20.0)
-        self.assertEqual(second["profit"], 20.0)
-        self.assertAlmostEqual(first["profit_raw"], 20.04)
-        self.assertAlmostEqual(second["profit_raw"], 20.03)
-        ranked = sorted(
-            [first, second],
-            key=lambda item: (item.get("profit_raw", item["profit"]), item["volume_24h"]),
-            reverse=True,
-        )
-        # Widoczny zysk jest zaokrąglony, ale ranking nadal używa wartości surowej.
-        self.assertEqual([item["item_id"] for item in ranked], [1, 2])
 
 
 if __name__ == "__main__":
