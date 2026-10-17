@@ -4,6 +4,8 @@
 !.env.example
 
 # Stan i dane lokalne skanera
+items_cache.json
+top_opportunity_chart.png
 scanner_state.json
 scanner_state.json.tmp
 market_history.db
