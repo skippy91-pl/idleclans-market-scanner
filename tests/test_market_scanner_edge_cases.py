@@ -53,13 +53,13 @@ class ScannerEdgeCaseTests(unittest.TestCase):
             scanner.scan_all_market_opportunities()
         return load_state, save_state, push
 
-    def test_empty_opportunity_set_clears_state_without_discord_alert(self):
+    def test_empty_opportunity_set_preserves_state_without_discord_alert(self):
         load_state, save_state, push = self.run_scan(
             [1], [None], {"1": 100}
         )
 
         load_state.assert_not_called()
-        save_state.assert_called_once_with({})
+        save_state.assert_not_called()
         push.assert_called_once_with()
         self.session.post.assert_not_called()
 
@@ -86,17 +86,21 @@ class ScannerEdgeCaseTests(unittest.TestCase):
         load_state.assert_called_once_with()
         self.session.post.assert_not_called()
         saved = save_state.call_args.args[0]
-        self.assertEqual(saved["6"], 90)
+        # Pozycja poza top 5 nie może nadpisać ceny bazowej bez alertu.
+        self.assertEqual(saved["6"], 100)
 
-    def test_ranking_uses_raw_profit_before_volume_tiebreaker(self):
-        first = scanner.calculate_opportunity(
-            {"lowestSellPrice": 100, "dailyAveragePrice": 120.04},
-            1, {1: {"name": "Raw profit 20.04"}}, {1: 20}, {1: 100}, 0,
-        )
-        second = scanner.calculate_opportunity(
-            {"lowestSellPrice": 100, "dailyAveragePrice": 120.03},
-            2, {2: {"name": "Raw profit 20.03"}}, {2: 30}, {2: 100}, 0,
-        )
+    def test_ranking_uses_raw_profit_in_main_scan_and_discord_payload(self):
+        first = opportunity(1, 20.0, volume=20)
+        first["profit_raw"] = 20.04
+        second = opportunity(2, 20.0, volume=30)
+        second["profit_raw"] = 20.03
+
+        self.run_scan([1, 2], [second, first], {})
+
+        payload = self.session.post.call_args.kwargs["json"]
+        names = [field["name"] for field in payload["embeds"][0]["fields"]]
+        self.assertEqual(names, ["🛒 Item 1", "🛒 Item 2"])
+
 
         self.assertEqual(first["profit"], 20.0)
         self.assertEqual(second["profit"], 20.0)
