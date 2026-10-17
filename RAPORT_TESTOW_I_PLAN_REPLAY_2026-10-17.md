@@ -5,19 +5,19 @@
 
 ## Wyniki walidacji
 
-- \`python -m unittest discover -s tests -v\`: **46 testów zaliczonych**.
-- \`python -m py_compile market_scanner.py analyze_market_trends.py\`: **zaliczone**.
+- `python -m unittest discover -s tests -v`: **46 testów zaliczonych**.
+- `python -m py_compile market_scanner.py analyze_market_trends.py`: **zaliczone**.
 - CI: [przebieg weryfikacyjny](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39022721464).
 - Testy używają atrap odpowiedzi i katalogów tymczasowych. Nie wysyłają żądań do prawdziwego API ani webhooków.
 - Zadania SSH i deploy w workflow zostały pominięte.
-- Dodano reguły ignorowania \`items_cache.json\` i \`top_opportunity_chart.png\`, czyli artefaktów generowanych przez analizator.
+- Dodano reguły ignorowania `items_cache.json` i `top_opportunity_chart.png`, czyli artefaktów generowanych przez analizator.
 
 ## Problemy i rozwiązania
 
-1. **Nieustalony status dwóch plików stanu na VPS.** Kod skanera wskazuje na \`scanner_state.json\` w katalogu projektu, ale to nie ustala pochodzenia \`/home/ubuntu/scanner_state.json\`. Nie odczytywano serwera bez osobnej zgody.  
+1. **Nieustalony status dwóch plików stanu na VPS.** Kod skanera wskazuje na `scanner_state.json` w katalogu projektu, ale to nie ustala pochodzenia `/home/ubuntu/scanner_state.json`. Nie odczytywano serwera bez osobnej zgody.  
    **Rozwiązanie:** wykonać później jawnie zatwierdzony, tylko do odczytu audyt obu plików i sprawdzić ścieżkę używaną przez aktywny proces/cron. Niczego nie usuwać ani nie nadpisywać.
 
-2. **Obecny zapis historii skanera nie zawiera wszystkich wejść potrzebnych do wiernego replay.** Tabela \`price_history\` zapisuje cenę najniższej oferty, średnią 24h i wolumen, ale nie zapisuje historycznej średniej 7d ani historycznej stawki podatku. Nie można więc uczciwie odtworzyć rankingu tak, jak został obliczony w danym momencie, korzystając wyłącznie z tych kolumn.  
+2. **Obecny zapis historii skanera nie zawiera wszystkich wejść potrzebnych do wiernego replay.** Tabela `price_history` zapisuje cenę najniższej oferty, średnią 24h i wolumen, ale nie zapisuje historycznej średniej 7d ani historycznej stawki podatku. Nie można więc uczciwie odtworzyć rankingu tak, jak został obliczony w danym momencie, korzystając wyłącznie z tych kolumn.  
    **Rozwiązanie:** przed replay pozyskać zatwierdzony, zamrożony zestaw wejściowych odpowiedzi/danych z wymaganymi polami. Nie odczytywać produkcyjnej bazy ani nie zmieniać jej schematu w ramach tego PR.
 
 ## Plan bezpiecznego replay
