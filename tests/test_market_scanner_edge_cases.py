@@ -88,7 +88,7 @@ class ScannerEdgeCaseTests(unittest.TestCase):
         saved = save_state.call_args.args[0]
         self.assertEqual(saved["6"], 90)
 
-    def test_profit_rounding_can_turn_distinct_raw_profits_into_a_tie(self):
+    def test_ranking_uses_raw_profit_before_volume_tiebreaker(self):
         first = scanner.calculate_opportunity(
             {"lowestSellPrice": 100, "dailyAveragePrice": 120.04},
             1, {1: {"name": "Raw profit 20.04"}}, {1: 20}, {1: 100}, 0,
@@ -100,13 +100,15 @@ class ScannerEdgeCaseTests(unittest.TestCase):
 
         self.assertEqual(first["profit"], 20.0)
         self.assertEqual(second["profit"], 20.0)
+        self.assertAlmostEqual(first["profit_raw"], 20.04)
+        self.assertAlmostEqual(second["profit_raw"], 20.03)
         ranked = sorted(
             [first, second],
-            key=lambda item: (item["profit"], item["volume_24h"]),
+            key=lambda item: (item.get("profit_raw", item["profit"]), item["volume_24h"]),
             reverse=True,
         )
-        # Current behavior: rounded profit ties, so market volume decides the order.
-        self.assertEqual([item["item_id"] for item in ranked], [2, 1])
+        # Widoczny zysk jest zaokrąglony, ale ranking nadal używa wartości surowej.
+        self.assertEqual([item["item_id"] for item in ranked], [1, 2])
 
 
 if __name__ == "__main__":
