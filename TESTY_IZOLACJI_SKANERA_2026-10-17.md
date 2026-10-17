@@ -33,9 +33,9 @@ Dodano `tests/test_market_scanner_isolation.py` z dwoma testami regresyjnymi. Ws
 
 Dodano `tests/test_market_scanner_edge_cases.py` z czterema testami:
 
-1. **Brak okazji:** obecny kod zapisuje pusty stan i nie wysyła alertu Discord. Test dokumentuje tę semantykę.
+1. **Brak okazji:** kod nie zapisuje nowego stanu i nie wysyła alertu Discord; zachowuje poprzednią pamięć antyduplikacyjną.
 2. **Powrót okazji po pustym skanie:** ponieważ stan jest czyszczony, okazja pojawiająca się ponownie jest traktowana jako nowa i powoduje alert. To zachowanie zostało uchwycone testem, ale decyzja, czy jest pożądane, pozostaje otwarta.
-3. **Zmiana ceny poza pierwszą piątką:** obecny kod nie wysyła alertu, jeśli zmiana dotyczy pozycji poza top 5 i pierwsza piątka nie zawiera nowych okazji ani niższych cen. Mimo braku alertu nowa cena zostaje zapisana w stanie, więc późniejsza zmiana tej samej ceny może nie wywołać alertu. To potencjalny problem projektowy, nie poprawiano go w tej zmianie.
+3. **Zmiana ceny poza pierwszą piątką:** sama nie wysyła alertu. Poprawka zachowuje jednak poprzednią cenę bazową zamiast konsumować zmianę w stanie, więc spadek może zostać wykryty, gdy pozycja wejdzie do top 5.
 4. **Ranking zysku:** pola prezentacyjne `profit` nadal są zaokrąglane do jednego miejsca, ale dodano `profit_raw` i sortowanie używa tej niezaokrąglonej wartości. Wolumen jest rozstrzygającym kluczem dopiero przy identycznym zysku surowym. Test regresyjny dla 20,04 vs 20,03 sprawdza, że większy zysk wygrywa mimo niższego wolumenu.
 
 ## Status CI dla rozszerzonych testów
@@ -49,12 +49,11 @@ Commit z dodatkowymi testami: `368fcdcfca2c37326f6e4150ca6467d98a75848e`. Run #5
 - Dodano test regresyjny: zysk 20,04 z wolumenem 20 powinien wyprzedzić zysk 20,03 z wolumenem 30, mimo że oba są prezentowane jako 20,0.
 - Zakres tej poprawki nie zmienia progów kwalifikacji, obliczenia podatku, top 5 ani zasad powiadomień.
 
-## Otwarte decyzje algorytmu
+## Przyjęte reguły stanu i alertów
 
-1. Czy pusty skan powinien czyścić stan, czy zachować pamięć ostatnich okazji.
-2. Czy zmiana ceny poza top 5 ma powodować alert, czy tylko aktualizować stan.
-
-Te decyzje pozostają osobne, ponieważ wpływają na semantykę alertów. Nie zmieniono ich bez dodatkowej reguły biznesowej.
+1. Pusty skan zachowuje poprzedni stan, by chwilowy brak okazji nie resetował ochrony przed duplikatami.
+2. Alerty pozostają ograniczone do top 5. Dla pozycji poza top 5 poprzednia cena bazowa nie jest aktualizowana bez alertu; pozycja może zostać ponownie oceniona, gdy awansuje.
+3. Stan po alercie zapisuje się dopiero po potwierdzeniu wysyłki webhooka.
 
 Testy dokumentują aktualne zachowanie, nie przesądzają, że wszystkie te reguły są optymalne.
 
@@ -71,3 +70,10 @@ Testy dokumentują aktualne zachowanie, nie przesądzają, że wszystkie te regu
 
 - Zapis migawki DB pozostaje best-effort, ponieważ `save_snapshot_to_db` łapie i loguje wyjątki. To zachowanie jest jawne, ale nadal wymaga decyzji, czy brak historii powinien blokować alert.
 - Testy syntetyczne sprawdzają deterministyczną kolejność i skutki uboczne przez atrapy; nie stanowią backtestu rynku ani dowodu zrealizowanego zysku.
+
+
+## Test syntetyczny a backtest
+
+Weryfikacja syntetyczna potwierdza regułę rankingu w głównym przepływie: 20,04 ma pierwszeństwo przed 20,03 mimo identycznego zaokrąglonego pola prezentacyjnego i większego wolumenu drugiej pozycji. Nie wykonano jeszcze pełnego replayu historycznego, ponieważ wymagane jest zamrożone, bezpieczne wejście z historią cen i konfiguracją podatku; nie wolno zastępować go danymi produkcyjnymi ani wywoływać skanera na VPS.
+
+**Aktualny CI:** ostatni commit PR #15 nie ma jeszcze potwierdzonego runu testowego. Wcześniejsze zielone runy nie walidują najnowszych zmian.
