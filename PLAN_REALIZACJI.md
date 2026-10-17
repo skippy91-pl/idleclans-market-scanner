@@ -72,7 +72,7 @@ Na podstawie odpowiedzi właściciela:
 - [x] Sprawdzić obliczenia zysku po podatku i marży na przykładach kontrolnych.
 - [x] Dodać testy progów ceny, wolumenu i marży oraz filtra skoków cenowych i brakującej historii.
 - [ ] Dodać testy nieprawidłowych odpowiedzi API, błędów sieci i braku danych, używając atrap.
-- [ ] Potwierdzić pełny zestaw testów w czystym środowisku repozytorium.
+- [ ] Potwierdzić pełny zestaw testów w czystym środowisku repozytorium (nowe testy integracyjne są w PR #15; wynik musi pochodzić z aktualnego commita).
 
 **Kryterium zakończenia:** testy przechodzą bez usług zewnętrznych i bez skutków ubocznych.
 
@@ -145,3 +145,11 @@ Na podstawie odpowiedzi właściciela:
 4. Ranking oraz filtrowanie jakości sygnałów.
 5. Ulepszenia Discorda i ograniczenie duplikatów.
 6. Ręczna weryfikacja, kopia zapasowa i zatwierdzone wdrożenie.
+
+
+## Uzupełnienie decyzji o stanie i alertach
+
+- Pusty skan zachowuje ostatni zapisany stan; nie jest traktowany jako dowód, że wcześniejsze okazje zniknęły na tyle trwale, by resetować pamięć antyduplikacyjną.
+- Zmiany cen są konsumowane dla top 5, które mogą być pokazane w alercie. Dla pozycji poza top 5 przechowujemy poprzednią cenę, by awans do top 5 ujawnił zmianę zamiast ją ukryć. Sam alert nadal nie zawiera okazji spoza top 5.
+- Nieudany webhook nie aktualizuje stanu, aby kolejny przebieg mógł ponowić próbę.
+- Te decyzje są implementowane i testowane wyłącznie w PR #15. Nie oznacza to zgody na merge ani deploy.
