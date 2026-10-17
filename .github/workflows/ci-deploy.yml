@@ -208,6 +208,70 @@ jobs:
           chmod 700 ~/.ssh
           printf '%s\\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+      - name: Compare production source structure without printing source
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/production"
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+            'tar -czf - -C /home/ubuntu/my_project market_scanner.py analyze_market_trends.py market_trend_analyzer.py 2>/dev/null || true' \
+            | tar -xzf - -C "$tmp/production" || true
+          python - "$tmp/production" <<'PY'
+          import ast
+          import difflib
+          import hashlib
+          import sys
+          from pathlib import Path
+
+          prod = Path(sys.argv[1])
+          pairs = (
+              ("market_scanner.py", "market_scanner.py"),
+              ("analyze_market_trends.py", "analyze_market_trends.py"),
+              ("market_trend_analyzer.py", "analyze_market_trends.py"),
+          )
+          def signatures(text):
+              try:
+                  tree = ast.parse(text)
+              except SyntaxError as exc:
+                  return [f"SYNTAX_ERROR:{exc.lineno}"]
+              result = []
+              for node in tree.body:
+                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                      result.append(f"{type(node).__name__}:{node.name}@{node.lineno}")
+              return result
+
+          print("=== SOURCE STRUCTURE COMPARISON (NO SOURCE LINES PRINTED) ===")
+          for deployed_name, repo_name in pairs:
+              deployed = prod / deployed_name
+              expected = Path(repo_name)
+              if not deployed.is_file():
+                  print(f"COMPARE {deployed_name} vs repo/{repo_name}: PRODUCTION_FILE_MISSING")
+                  continue
+              if not expected.is_file():
+                  print(f"COMPARE {deployed_name} vs repo/{repo_name}: REPO_FILE_MISSING")
+                  continue
+              old = deployed.read_text(encoding="utf-8", errors="replace").splitlines()
+              new = expected.read_text(encoding="utf-8", errors="replace").splitlines()
+              old_hash = hashlib.sha256(deployed.read_bytes()).hexdigest()
+              new_hash = hashlib.sha256(expected.read_bytes()).hexdigest()
+              print(f"COMPARE {deployed_name} vs repo/{repo_name}: {'IDENTICAL' if old_hash == new_hash else 'DIFFERENT'}")
+              print(f"  deployed_lines={len(old)} repo_lines={len(new)} deployed_sha256={old_hash} repo_sha256={new_hash}")
+              matcher = difflib.SequenceMatcher(a=old, b=new, autojunk=False)
+              hunks = 0
+              for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+                  if tag != "equal":
+                      hunks += 1
+                      print(f"  change_{hunks}: kind={tag} production_lines={i1+1}-{i2} repo_lines={j1+1}-{j2}")
+              if hunks == 0:
+                  print("  changed_ranges=none")
+              old_sig, new_sig = signatures("\n".join(old)), signatures("\n".join(new))
+              if old_sig != new_sig:
+                  print(f"  top_level_definitions_differ=yes production={old_sig} repo={new_sig}")
+              else:
+                  print("  top_level_definitions_differ=no")
+          print("SOURCE_COMPARISON_READ_ONLY=YES")
+          PY
       - name: Compare deployed source and inspect production without writes
         env:
           EXPECTED_SCANNER_SHA: ${{ hashFiles('market_scanner.py') }}
