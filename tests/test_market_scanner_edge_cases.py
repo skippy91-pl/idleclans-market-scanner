@@ -65,16 +65,25 @@ class ScannerEdgeCaseTests(unittest.TestCase):
         push.assert_called_once_with()
         self.session.post.assert_not_called()
 
-    def test_opportunity_returning_after_empty_state_is_treated_as_new(self):
-        # A prior state survives the empty scan; a genuinely absent state still treats the item as new.
+    def test_opportunity_returning_after_empty_scan_keeps_previous_dedup_state(self):
+        # Decyzja 1A-A: pusty skan nie resetuje stanu. Ta sama cena po powrocie
+        # okazji nie powinna wywołać duplikatu alertu.
+        _, save_state, _ = self.run_scan([1], [None], {"1": 100})
+        save_state.assert_not_called()
+        self.session.post.reset_mock()
+
+        self.run_scan([1], [opportunity(1, 25, buy_price=100)], {"1": 100})
+
+        self.session.post.assert_not_called()
+
+    def test_lower_price_after_empty_scan_triggers_alert_against_preserved_state(self):
+        # Stan sprzed pustego skanu nadal pozwala wykryć realny spadek ceny.
         self.run_scan([1], [None], {"1": 100})
         self.session.post.reset_mock()
 
-        self.run_scan([1], [opportunity(1, 25)], {})
+        self.run_scan([1], [opportunity(1, 25, buy_price=90)], {"1": 100})
 
         self.session.post.assert_called_once()
-        payload = self.session.post.call_args.kwargs["json"]
-        self.assertIn("Item 1", payload["embeds"][0]["fields"][0]["name"])
 
     def test_price_change_outside_top_five_does_not_trigger_alert(self):
         candidates = [opportunity(i, 100 - i, volume=20, buy_price=100) for i in range(1, 7)]
