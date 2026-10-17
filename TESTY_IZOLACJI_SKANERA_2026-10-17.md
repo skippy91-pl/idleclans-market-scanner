@@ -36,16 +36,24 @@ Dodano `tests/test_market_scanner_edge_cases.py` z czterema testami:
 1. **Brak okazji:** obecny kod zapisuje pusty stan i nie wysyła alertu Discord. Test dokumentuje tę semantykę.
 2. **Powrót okazji po pustym skanie:** ponieważ stan jest czyszczony, okazja pojawiająca się ponownie jest traktowana jako nowa i powoduje alert. To zachowanie zostało uchwycone testem, ale decyzja, czy jest pożądane, pozostaje otwarta.
 3. **Zmiana ceny poza pierwszą piątką:** obecny kod nie wysyła alertu, jeśli zmiana dotyczy pozycji poza top 5 i pierwsza piątka nie zawiera nowych okazji ani niższych cen. Mimo braku alertu nowa cena zostaje zapisana w stanie, więc późniejsza zmiana tej samej ceny może nie wywołać alertu. To potencjalny problem projektowy, nie poprawiano go w tej zmianie.
-4. **Zysk po zaokrągleniu:** surowe zyski 20,04 i 20,03 są oba zwracane jako 20,0; ranking przechodzi wtedy do drugiego klucza, wolumenu. Test potwierdza obecne zachowanie. Nie zmieniano jeszcze rankingu na podstawie surowych wartości.
+4. **Ranking zysku:** pola prezentacyjne `profit` nadal są zaokrąglane do jednego miejsca, ale dodano `profit_raw` i sortowanie używa tej niezaokrąglonej wartości. Wolumen jest rozstrzygającym kluczem dopiero przy identycznym zysku surowym. Test regresyjny dla 20,04 vs 20,03 sprawdza, że większy zysk wygrywa mimo niższego wolumenu.
 
 ## Status CI dla rozszerzonych testów
 
 Commit z dodatkowymi testami: `368fcdcfca2c37326f6e4150ca6467d98a75848e`. Run #54 (`39030396167`) zakończył job `Tests and syntax` wynikiem **success**. Kroki `Run regression tests` i `Compile production modules` zakończyły się sukcesem. Zadania audytu produkcji, audytu stanu, SSH smoke test i deploy zostały pominięte.
 
-## Następny krok
+## Poprawka algorytmu w PR #15
 
-1. Uzyskać wynik CI dla rozszerzonych testów.
-2. Podjąć świadomą decyzję, czy reset stanu po pustym skanie jest zamierzony oraz czy zmiany poza top 5 mają generować alert.
-3. Jeśli zmieniamy ranking, przejść na sortowanie według niezaokrąglonego zysku i zaokrąglać dopiero prezentację, po dodaniu porównania regresyjnego.
+- `calculate_opportunity` zachowuje surowy zysk netto w polu wewnętrznym `profit_raw`; `profit` pozostaje zaokrąglony do prezentacji.
+- Ranking sortuje malejąco po `profit_raw`, a następnie po `volume_24h`. Wolumen nie może już wyprzedzić różnicy zysku, którą ukrywa zaokrąglenie prezentacyjne.
+- Dodano test regresyjny: zysk 20,04 z wolumenem 20 powinien wyprzedzić zysk 20,03 z wolumenem 30, mimo że oba są prezentowane jako 20,0.
+- Zakres tej poprawki nie zmienia progów kwalifikacji, obliczenia podatku, top 5 ani zasad powiadomień.
+
+## Otwarte decyzje algorytmu
+
+1. Czy pusty skan powinien czyścić stan, czy zachować pamięć ostatnich okazji.
+2. Czy zmiana ceny poza top 5 ma powodować alert, czy tylko aktualizować stan.
+
+Te decyzje pozostają osobne, ponieważ wpływają na semantykę alertów. Nie zmieniono ich bez dodatkowej reguły biznesowej.
 
 Testy dokumentują aktualne zachowanie, nie przesądzają, że wszystkie te reguły są optymalne.
