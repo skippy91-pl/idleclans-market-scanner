@@ -1,10 +1,13 @@
 import importlib.util
+import os
 import sqlite3
 import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+import requests
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "analyze_market_trends.py"
 spec = importlib.util.spec_from_file_location("analyze_market_trends", MODULE_PATH)
@@ -168,3 +171,58 @@ class DatabaseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class AnalyzerApiFailureIsolationTests(unittest.TestCase):
+    def test_market_tax_returns_none_for_http_and_invalid_json_responses(self):
+        http_response = MagicMock()
+        http_response.raise_for_status.side_effect = requests.HTTPError("503")
+        invalid_json_response = MagicMock()
+        invalid_json_response.raise_for_status.return_value = None
+        invalid_json_response.json.side_effect = ValueError("invalid JSON")
+
+        for response in (http_response, invalid_json_response):
+            with self.subTest(response=response):
+                with patch.object(trend.requests, "get", return_value=response):
+                    self.assertIsNone(trend.get_market_tax())
+
+    def test_catalog_network_failure_returns_empty_without_writing_cache(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_path = Path(temp_dir) / "items_cache.json"
+            with patch.object(trend, "CACHE_FILE", cache_path), \
+                 patch.object(trend.os.path, "exists", return_value=False), \
+                 patch.object(trend.requests, "get", side_effect=requests.ConnectionError("offline")):
+                self.assertEqual(trend.get_item_catalog(), {})
+            self.assertFalse(cache_path.exists())
+
+    def test_push_is_skipped_when_no_url_is_configured(self):
+        with patch.object(trend, "UPTIME_KUMA_PUSH_URL", ""), \
+             patch.object(trend.requests, "get") as api_get:
+            trend.send_push_to_uptime_kuma()
+        api_get.assert_not_called()
+
+
+class AnalyzerWorkingDirectoryTests(unittest.TestCase):
+    def test_database_and_cache_paths_are_absolute_and_project_anchored(self):
+        project_dir = Path(trend.__file__).resolve().parent
+        self.assertEqual(trend.PROJECT_DIR, project_dir)
+        self.assertEqual(Path(trend.DB_FILE), project_dir / "market_history.db")
+        self.assertEqual(Path(trend.CACHE_FILE), project_dir / "items_cache.json")
+        self.assertEqual(Path(trend.CHART_FILE), project_dir / "top_opportunity_chart.png")
+        self.assertTrue(Path(trend.DB_FILE).is_absolute())
+        self.assertTrue(Path(trend.CACHE_FILE).is_absolute())
+        self.assertTrue(Path(trend.CHART_FILE).is_absolute())
+
+    def test_catalog_cache_reads_from_configured_absolute_path_outside_project_cwd(self):
+        with tempfile.TemporaryDirectory() as temp_dir, tempfile.TemporaryDirectory() as other_dir:
+            cache_path = Path(temp_dir) / "items_cache.json"
+            cache_path.write_text('{"42": "Test Item"}', encoding="utf-8")
+            original_cwd = Path.cwd()
+            try:
+                os.chdir(other_dir)
+                with patch.object(trend, "CACHE_FILE", cache_path):
+                    with patch.object(trend.time, "time", return_value=cache_path.stat().st_mtime + 1):
+                        self.assertEqual(trend.get_item_catalog(), {42: "Test Item"})
+            finally:
+                os.chdir(original_cwd)
