@@ -221,6 +221,7 @@ jobs:
           import re
           import sqlite3
           import subprocess
+          import sys
           from pathlib import Path
 
           project = Path("/home/ubuntu/my_project")
