@@ -12,6 +12,11 @@ on:
         required: true
         type: boolean
         default: false
+      allow_vps_smoke_test:
+        description: "Zezwalam także na bezpieczny test połączenia SSH z VPS"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,7 +44,7 @@ jobs:
 
   ssh-smoke-test:
     name: Safe SSH connectivity test
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.allow_vps_smoke_test == true
     needs: test
     runs-on: ubuntu-latest
     env:
