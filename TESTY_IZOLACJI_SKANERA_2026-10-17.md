@@ -40,7 +40,7 @@ Dodano `tests/test_market_scanner_edge_cases.py` z czterema testami:
 
 ## Status CI dla rozszerzonych testów
 
-Commit z dodatkowymi testami: `368fcdcfca2c37326f6e4150ca6467d98a75848e`. W chwili aktualizacji nie znaleziono przypisanego runu workflow ani statusu check dla tego commita. **Nie twierdzimy więc, że nowe testy przeszły CI.** Wcześniejszy run #52 potwierdzał sukces poprzedniego zestawu testów, przed dodaniem tych czterech przypadków.
+Commit z dodatkowymi testami: `368fcdcfca2c37326f6e4150ca6467d98a75848e`. Run #54 (`39030396167`) zakończył job `Tests and syntax` wynikiem **success**. Kroki `Run regression tests` i `Compile production modules` zakończyły się sukcesem. Zadania audytu produkcji, audytu stanu, SSH smoke test i deploy zostały pominięte.
 
 ## Następny krok
 
