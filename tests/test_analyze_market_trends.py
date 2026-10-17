@@ -169,8 +169,6 @@ class DatabaseTests(unittest.TestCase):
         fig.savefig.assert_called_once()
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 
@@ -226,3 +224,7 @@ class AnalyzerWorkingDirectoryTests(unittest.TestCase):
                         self.assertEqual(trend.get_item_catalog(), {42: "Test Item"})
             finally:
                 os.chdir(original_cwd)
+
+
+if __name__ == "__main__":
+    unittest.main()
