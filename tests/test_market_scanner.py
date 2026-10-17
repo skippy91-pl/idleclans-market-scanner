@@ -1,4 +1,3 @@
-import json
 import os
 import tempfile
 import unittest
@@ -113,8 +112,6 @@ class OpportunityCalculationTests(unittest.TestCase):
         self.assertIsNone(self.calculate(item_price=item))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 
@@ -190,3 +187,7 @@ class StatePathIsolationTests(unittest.TestCase):
                     self.assertFalse((Path(other_dir) / "scanner_state.json").exists())
                 finally:
                     os.chdir(original_cwd)
+
+
+if __name__ == "__main__":
+    unittest.main()
