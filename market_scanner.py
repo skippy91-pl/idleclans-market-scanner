@@ -330,6 +330,8 @@ def calculate_opportunity(
         "buy_price": int(lowest_sell) if lowest_sell.is_integer() else lowest_sell,
         "avg_24h": round(avg_24h, 1),
         "avg_7d": round(float(avg_7d), 1),
+        # Zachowujemy precyzję do rankingu; zaokrąglenie jest wyłącznie prezentacyjne.
+        "profit_raw": profit,
         "profit": round(profit, 1),
         "margin_pct": round(margin_pct, 1),
         "volume_24h": int(volume),
@@ -382,7 +384,10 @@ def scan_all_market_opportunities():
 
             # Nie udajemy, że wolumen całego rynku jest zyskiem z jednego slotu.
             opportunities.sort(
-                key=lambda item: (item["profit"], item["volume_24h"]),
+                key=lambda item: (
+                    item.get("profit_raw", item["profit"]),
+                    item["volume_24h"],
+                ),
                 reverse=True,
             )
 
