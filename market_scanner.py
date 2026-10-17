@@ -392,21 +392,31 @@ def scan_all_market_opportunities():
             )
 
             if not opportunities:
-                print("ℹ️ Brak okazji spełniających kryteria.")
-                save_current_state({})
+                # Pusty wynik nie dowodzi, że poprzednie okazje przestały istnieć:
+                # może to być chwilowy brak/zmiana danych. Zachowaj pamięć alertów.
+                print("ℹ️ Brak okazji spełniających kryteria; poprzedni stan pozostaje bez zmian.")
                 send_push_to_uptime_kuma()
                 return
 
             previous_state = load_previous_state()
+            top_items = opportunities[:5]
+            top_ids = {str(item["item_id"]) for item in top_items}
             current_state = {
                 str(item["item_id"]): item["buy_price"]
-                for item in opportunities
+                for item in top_items
             }
+            # Poza top 5 zachowujemy poprzednią cenę obserwowaną. Dzięki temu
+            # spadek ceny w tle nie zostaje skonsumowany bez alertu; nowa pozycja
+            # poza top 5 zostanie wykryta jako nowa, gdy wejdzie do top 5.
+            for item in opportunities[5:]:
+                item_key = str(item["item_id"])
+                if item_key in previous_state:
+                    current_state[item_key] = previous_state[item_key]
 
             has_new_deals = any(
                 previous_state.get(str(item["item_id"])) is None
                 or item["buy_price"] < previous_state.get(str(item["item_id"]), float("inf"))
-                for item in opportunities[:5]
+                for item in top_items
             )
 
             if not has_new_deals and previous_state:
