@@ -26,13 +26,13 @@ Docelowo:
 - ścieżki do bazy, stanu, cache i logów wyznaczane względem katalogu projektu, a nie bieżącego katalogu roboczego crona;
 - moduły początkowo uruchamiane jako oddzielne zadania cron, z zachowaniem dotychczasowych częstotliwości. Wspólne pobieranie danych można rozważyć dopiero po analizie wymagań API i testach.
 
-**Status:** decyzja architektoniczna zatwierdzona. `analyze_market_trends.py` jest w repozytorium i ma testy regresyjne. Audyt produkcji z 2026-10-16 potwierdził, że cron uruchamia `market_trend_analyzer.py`, a ten plik na VPS miał identyczną sumę SHA-256 jak `analyze_market_trends.py`. Po audycie właściciel usunął z VPS starsze skrypty `idleclans_trend_analyzer.py`, `milestone_whale_watcher.py`, `my_character_stats.py` oraz bazę `/home/ubuntu/market_history.db`; wpis crona dla starego analizatora został zakomentowany. Baza domowa nie została scalona z bazą projektu. Skaner i analizator wskazują bazę oraz stan względem katalogu projektu. Nadal wymagają prac: ustalenie statusu drugiego pliku stanu, potwierdzenie izolacji testów/replay i testy ścieżek niezależnych od katalogu roboczego. Szczegóły: `AUDYT_BAZOWY_2026-10-16.md`.
+**Status:** decyzja architektoniczna zatwierdzona. `analyze_market_trends.py` jest w repozytorium i ma testy regresyjne. Audyt produkcji z 2026-10-16 potwierdził, że cron uruchamia `market_trend_analyzer.py`, a ten plik na VPS miał identyczną sumę SHA-256 jak `analyze_market_trends.py`. Po audycie właściciel usunął z VPS starsze skrypty `idleclans_trend_analyzer.py`, `milestone_whale_watcher.py`, `my_character_stats.py` oraz bazę `/home/ubuntu/market_history.db`; wpis crona dla starego analizatora został zakomentowany. Baza domowa nie została scalona z bazą projektu. Skaner i analizator wskazują bazę oraz stan względem katalogu projektu. Nadal wymagają prac: potwierdzenie izolacji testów/replay i testy ścieżek niezależnych od katalogu roboczego. Zewnętrzny `/home/ubuntu/scanner_state.json` został usunięty przez właściciela 2026-10-17 po porównaniu SHA-256; aktywny `/home/ubuntu/my_project/scanner_state.json` pozostawiono bez zmian. Pochodzenie usuniętego pliku pozostało nieustalone. Szczegóły: `AUDYT_BAZOWY_2026-10-16.md`, `AUDYT_UZUPELNIAJACY_2026-10-17.md` i `POSTEP_PRAC_2026-10-17.md`.
 
 ### Blokujące ustalenia przed implementacją
 
 1. [Wstępnie zakończone] Porównanie `market_trend_analyzer.py` (plik cron) z `analyze_market_trends.py`: na VPS miały identyczną sumę SHA-256 w audycie 2026-10-16. Powtórzyć porównanie po kolejnych wdrożeniach, jeśli pliki się zmienią.
 2. [x] Audyt schematów obu baz wykonano 2026-10-16. Po audycie właściciel usunął bazę domową bez scalania jej danych z bazą projektu. Aktualna baza projektu przeszła ponowną kontrolę `PRAGMA integrity_check = ok`; szczegóły i historyczne liczby rekordów opisuje `AUDYT_BAZOWY_2026-10-16.md`.
-3. Ustalić właściciela każdego pliku runtime (`scanner_state.json`, cache, wykresy, logi) i wskazać docelową lokalizację. Audyt potwierdził dwa różne pliki `scanner_state.json`; przeznaczenie pliku w katalogu domowym pozostaje nieustalone.
+3. [x] Ustalono aktywną lokalizację `scanner_state.json` w katalogu projektu. Właściciel usunął `/home/ubuntu/scanner_state.json` 2026-10-17 po weryfikacji sumy SHA-256. Pochodzenie usuniętego pliku pozostaje nieustalone; plik aktywny w katalogu projektu nie był modyfikowany.
 4. Zaprojektować migrację, która zachowa dane i nie będzie wykonywana automatycznie na produkcji.
 5. Dodać testy, które potwierdzą, że oba moduły otwierają właściwą bazę niezależnie od katalogu roboczego.
 
@@ -61,7 +61,7 @@ Na podstawie odpowiedzi właściciela:
 - [ ] Zidentyfikować zmienne konfiguracyjne, endpointy API oraz formaty odpowiedzi na podstawie specyfikacji API i kodu.
 - [x] Potwierdzić istnienie dwóch baz w katalogu domowym i projektu oraz porównać ich schematy i klucze. [ ] Ustalić pochodzenie drugiej bazy i zaprojektować migrację przed zmianą ścieżek.
 - [x] Udokumentować cron, częstotliwość i lokalizację logów bez zmiany konfiguracji VPS.
-- [ ] Potwierdzić, że testy i replay historyczny nie łączą się z API i nie wysyłają prawdziwych webhooków.
+- [ ] Potwierdzić izolację testów i replay: brak prawdziwych wywołań API, webhooków Discord/PUSH oraz użycia produkcyjnej bazy i pliku stanu.
 - [x] Potwierdzić nazwę pliku analizatora wskazanego przez cron i zgodność SHA-256 z `analyze_market_trends.py` w chwili audytu.
 
 **Kryterium zakończenia:** znany punkt bazowy, potwierdzone źródła kodu oraz dostępność i jakość danych do porównania.
@@ -127,6 +127,7 @@ Na podstawie odpowiedzi właściciela:
 - Preferowany tryb pracy to Pull Requesty; zmiany w `main` mogą uruchamiać wdrożenie na VPS, dlatego należy sprawdzić workflow przed scaleniem i nie traktować zmian dokumentacji jako automatycznie pozbawionych skutków produkcyjnych.
 - Nie commitować sekretów, lokalnych danych ani plików runtime.
 - Nie konfigurować automatycznego wdrażania na VPS.
+- PR-y mogą dokumentować audyty, ale ich merge nie zastępuje osobnej zgody na deploy. Wyniki workflow #45 i #46 z 2026-10-17 potwierdziły pominięcie deployu; szczegóły zapisano w `POSTEP_PRAC_2026-10-17.md`.
 - Każdy ukończony etap powinien mieć krótki opis zmian i wynik testów.
 
 ## Poza zakresem
