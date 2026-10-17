@@ -1,5 +1,10 @@
+import os
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import requests
 
 import market_scanner as scanner
 
@@ -105,6 +110,83 @@ class OpportunityCalculationTests(unittest.TestCase):
     def test_rejects_price_spike(self):
         item = dict(self.item_price, dailyAveragePrice=200)
         self.assertIsNone(self.calculate(item_price=item))
+
+
+
+
+
+class MarketApiFailureTests(unittest.TestCase):
+    def response(self, payload=None, *, json_error=None):
+        response = MagicMock()
+        response.raise_for_status.return_value = None
+        if json_error is not None:
+            response.json.side_effect = json_error
+        else:
+            response.json.return_value = payload
+        return response
+
+    def test_market_tax_propagates_network_failure(self):
+        with requests.Session() as session:
+            with patch.object(session, "get", side_effect=requests.ConnectionError("offline")):
+                with self.assertRaises(requests.ConnectionError):
+                    scanner.get_market_tax(session)
+
+    def test_market_tax_rejects_invalid_json(self):
+        response = self.response(json_error=ValueError("invalid JSON"))
+        with requests.Session() as session:
+            with patch.object(session, "get", return_value=response):
+                with self.assertRaises(ValueError):
+                    scanner.get_market_tax(session)
+
+    def test_catalog_rejects_non_list_and_empty_responses(self):
+        for payload in ({"items": []}, []):
+            with self.subTest(payload=payload):
+                with requests.Session() as session:
+                    with patch.object(session, "get", return_value=self.response(payload)):
+                        with self.assertRaises(RuntimeError):
+                            scanner.get_all_items_catalog(session)
+
+    def test_catalog_rejects_list_without_valid_ids(self):
+        with requests.Session() as session:
+            with patch.object(session, "get", return_value=self.response([{"id": "bad"}])):
+                with self.assertRaises(RuntimeError):
+                    scanner.get_all_items_catalog(session)
+
+    def test_volumes_rejects_unknown_format_and_empty_valid_data(self):
+        for payload in ("unexpected", {}):
+            with self.subTest(payload=payload):
+                with requests.Session() as session:
+                    with patch.object(session, "get", return_value=self.response(payload)):
+                        with self.assertRaises(RuntimeError):
+                            scanner.get_market_volumes(session)
+
+    def test_history_rejects_unknown_format_and_insufficient_points(self):
+        cases = (
+            "unexpected",
+            {"42": [{"averagePrice": 100, "tradeVolume": 1}]},
+        )
+        for payload in cases:
+            with self.subTest(payload=payload):
+                with requests.Session() as session:
+                    with patch.object(session, "get", return_value=self.response(payload)):
+                        with self.assertRaises(RuntimeError):
+                            scanner.get_7d_price_averages(session)
+
+
+class StatePathIsolationTests(unittest.TestCase):
+    def test_load_and_save_state_work_from_an_unrelated_working_directory(self):
+        original_cwd = Path.cwd()
+        with tempfile.TemporaryDirectory() as project_dir, tempfile.TemporaryDirectory() as other_dir:
+            state_path = Path(project_dir) / "scanner_state.json"
+            expected = {"42": 123}
+            with patch.object(scanner, "STATE_FILE", state_path):
+                try:
+                    os.chdir(other_dir)
+                    self.assertTrue(scanner.save_current_state(expected))
+                    self.assertEqual(scanner.load_previous_state(), expected)
+                    self.assertFalse((Path(other_dir) / "scanner_state.json").exists())
+                finally:
+                    os.chdir(original_cwd)
 
 
 if __name__ == "__main__":
