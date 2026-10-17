@@ -29,9 +29,23 @@ Dodano `tests/test_market_scanner_isolation.py` z dwoma testami regresyjnymi. Ws
 - `Compile production modules`: **success**.
 - Read-only production audit, state audit, SSH smoke test i deploy: **skipped**. Nie uruchomiono żadnych z tych zadań.
 
-## Co dalej
+## Dodatkowe przypadki brzegowe dodane do PR
 
-1. Rozszerzyć testy o przypadki brzegowe: pusta lista okazji i reset stanu, powrót okazji po przerwie, zmiana ceny poza pierwszą piątką oraz bardzo zbliżone zyski po zaokrągleniu.
-2. Przed zmianą zachowania stanu lub dokładności rankingu uzgodnić oczekiwany rezultat i przygotować porównanie na stałym zbiorze wejściowym.
+Dodano `tests/test_market_scanner_edge_cases.py` z czterema testami:
 
-Ten wpis odróżnia potwierdzony wynik CI od testów, których jeszcze nie dodano.
+1. **Brak okazji:** obecny kod zapisuje pusty stan i nie wysyła alertu Discord. Test dokumentuje tę semantykę.
+2. **Powrót okazji po pustym skanie:** ponieważ stan jest czyszczony, okazja pojawiająca się ponownie jest traktowana jako nowa i powoduje alert. To zachowanie zostało uchwycone testem, ale decyzja, czy jest pożądane, pozostaje otwarta.
+3. **Zmiana ceny poza pierwszą piątką:** obecny kod nie wysyła alertu, jeśli zmiana dotyczy pozycji poza top 5 i pierwsza piątka nie zawiera nowych okazji ani niższych cen. Mimo braku alertu nowa cena zostaje zapisana w stanie, więc późniejsza zmiana tej samej ceny może nie wywołać alertu. To potencjalny problem projektowy, nie poprawiano go w tej zmianie.
+4. **Zysk po zaokrągleniu:** surowe zyski 20,04 i 20,03 są oba zwracane jako 20,0; ranking przechodzi wtedy do drugiego klucza, wolumenu. Test potwierdza obecne zachowanie. Nie zmieniano jeszcze rankingu na podstawie surowych wartości.
+
+## Status CI dla rozszerzonych testów
+
+Commit z dodatkowymi testami: `368fcdcfca2c37326f6e4150ca6467d98a75848e`. W chwili aktualizacji nie znaleziono przypisanego runu workflow ani statusu check dla tego commita. **Nie twierdzimy więc, że nowe testy przeszły CI.** Wcześniejszy run #52 potwierdzał sukces poprzedniego zestawu testów, przed dodaniem tych czterech przypadków.
+
+## Następny krok
+
+1. Uzyskać wynik CI dla rozszerzonych testów.
+2. Podjąć świadomą decyzję, czy reset stanu po pustym skanie jest zamierzony oraz czy zmiany poza top 5 mają generować alert.
+3. Jeśli zmieniamy ranking, przejść na sortowanie według niezaokrąglonego zysku i zaokrąglać dopiero prezentację, po dodaniu porównania regresyjnego.
+
+Testy dokumentują aktualne zachowanie, nie przesądzają, że wszystkie te reguły są optymalne.
