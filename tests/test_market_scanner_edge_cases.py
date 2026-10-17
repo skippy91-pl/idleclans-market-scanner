@@ -34,7 +34,7 @@ class ScannerEdgeCaseTests(unittest.TestCase):
         self.webhook_patch.start()
         self.addCleanup(self.webhook_patch.stop)
 
-    def run_scan(self, item_ids, calculated, previous_state):
+    def run_scan(self, item_ids, calculated, previous_state, snapshot_writer=None):
         response = MagicMock()
         response.json.return_value = [
             {"itemId": item_id, "lowestSellPrice": 100, "dailyAveragePrice": 150}
@@ -47,7 +47,7 @@ class ScannerEdgeCaseTests(unittest.TestCase):
              patch.object(scanner, "get_market_volumes", return_value={i: 20 for i in item_ids}), \
              patch.object(scanner, "get_7d_price_averages", return_value={i: 120 for i in item_ids}), \
              patch.object(scanner, "init_db"), \
-             patch.object(scanner, "save_snapshot_to_db"), \
+             patch.object(scanner, "save_snapshot_to_db", side_effect=snapshot_writer), \
              patch.object(scanner, "calculate_opportunity", side_effect=calculated), \
              patch.object(scanner, "load_previous_state", return_value=previous_state) as load_state, \
              patch.object(scanner, "save_current_state", return_value=True) as save_state, \
@@ -109,6 +109,20 @@ class ScannerEdgeCaseTests(unittest.TestCase):
             )
 
         self.assertTrue(any("Błąd zapisu do SQLite" in str(call) for call in log.call_args_list))
+
+    def test_snapshot_database_failure_does_not_block_discord_alert(self):
+        candidate = opportunity(1, 25)
+
+        def failed_snapshot(*args, **kwargs):
+            print("⚠️ Błąd zapisu do SQLite: OSError: disk unavailable")
+
+        with patch("builtins.print") as log:
+            self.run_scan([1], [candidate], {}, snapshot_writer=failed_snapshot)
+
+        self.assertTrue(any("Błąd zapisu do SQLite" in str(call) for call in log.call_args_list))
+        self.session.post.assert_called_once()
+        payload = self.session.post.call_args.kwargs["json"]
+        self.assertIn("Item 1", payload["embeds"][0]["fields"][0]["name"])
 
     def test_state_write_failure_returns_false_and_cleans_temp_file(self):
         with tempfile.TemporaryDirectory() as temp_dir:
