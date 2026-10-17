@@ -2,6 +2,8 @@
 
 Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
 
+**Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
+
 > **Stan produkcji po sprzątaniu (potwierdzenie właściciela, 2026-10-16):** aktywne pozostają `market_trend_analyzer.py` (08:00, 11:00, 14:00, 17:00, 20:00, 23:00) i `market_scanner.py` (09:30, 12:30, 15:30, 18:30, 21:30). Trzy starsze skrypty do monitorowania kamieni milowych/statystyk oraz `/home/ubuntu/market_history.db` zostały usunięte z VPS; wpis crona dla starego analizatora jest zakomentowany. Główna baza projektu przeszła `PRAGMA integrity_check = ok`. Historyczne wyniki audytu sprzed sprzątania są zachowane w `AUDYT_BAZOWY_2026-10-16.md`.
 
 ## Moduły i środowisko produkcyjne
@@ -106,7 +108,7 @@ python -m py_compile market_scanner.py analyze_market_trends.py
 
 ## GitHub Actions i wdrożenie VPS
 
-GitHub jest źródłem prawdy dla kodu. Zmiany dokumentacji powinny przechodzić przez Pull Request. Sprawdź workflow przed scaleniem zmian w `main`, ponieważ push do `main` może uruchomić wdrożenie na VPS, jeśli wymagane sekrety GitHub Actions są skonfigurowane.
+GitHub jest źródłem prawdy dla kodu. Zmiany dokumentacji powinny przechodzić przez Pull Request. **Uwaga:** aktualna gałąź `main` nadal ma starszy workflow, który może wdrażać po pushu. PR #8 zawiera poprawkę: po jej scaleniu wdrożenie będzie dostępne wyłącznie przez ręczne `workflow_dispatch` na `main` z obowiązkowym potwierdzeniem `confirm_production_deploy=true`. Bezpieczny test SSH ma osobne potwierdzenie `allow_vps_smoke_test=true`, domyślnie wyłączone. Nie scalaj zmian do czasu przejrzenia diffu workflow.
 
 W **Settings → Secrets and variables → Actions**:
 
