@@ -118,6 +118,7 @@ jobs:
           import json
           import re
           import subprocess
+          import sys
           from pathlib import Path
 
           paths = (
@@ -212,7 +213,7 @@ jobs:
           EXPECTED_SCANNER_SHA: ${{ hashFiles('market_scanner.py') }}
           EXPECTED_ANALYZER_SHA: ${{ hashFiles('analyze_market_trends.py') }}
         run: |
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" 'python3 -' <<'PY'
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "python3 - '$EXPECTED_SCANNER_SHA' '$EXPECTED_ANALYZER_SHA'" <<'PY'
           import ast
           import hashlib
           import json
@@ -225,8 +226,8 @@ jobs:
           project = Path("/home/ubuntu/my_project")
           home = Path("/home/ubuntu")
           expected = {
-              "market_scanner.py": os.environ.get("EXPECTED_SCANNER_SHA", ""),
-              "analyze_market_trends.py": os.environ.get("EXPECTED_ANALYZER_SHA", ""),
+              "market_scanner.py": sys.argv[1] if len(sys.argv) > 1 else "",
+              "analyze_market_trends.py": sys.argv[2] if len(sys.argv) > 2 else "",
           }
           print("=== DEPLOYED SOURCE ===")
           for name in ("market_scanner.py", "analyze_market_trends.py", "market_trend_analyzer.py"):
