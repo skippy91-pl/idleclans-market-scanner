@@ -262,7 +262,7 @@ jobs:
               if not proc.name.isdigit():
                   continue
               try:
-                  args = (proc / "cmdline").read_bytes().replace(b"\\0", b" ").decode(errors="replace")
+                  args = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
               except OSError:
                   continue
               if any(token in args for token in ("market_scanner.py", "market_trend_analyzer.py", "analyze_market_trends.py", "idleclans_trend_analyzer.py")):
@@ -327,8 +327,8 @@ jobs:
                           tail.append(line)
                           if len(tail) > 1000:
                               tail.pop(0)
-                  error_count = sum(bool(re.search(r"(?i)\\b(error|exception|traceback|failed|błąd|przerwan)", line)) for line in tail)
-                  timestamp_candidates = [line[:40].strip() for line in tail if re.search(r"\\d{4}-\\d{2}-\\d{2}|\\d{2}\\.\\d{2}\\.\\d{4}", line)]
+                  error_count = sum(bool(re.search(r"(?i)\b(error|exception|traceback|failed|błąd|przerwan)", line)) for line in tail)
+                  timestamp_candidates = [line[:40].strip() for line in tail if re.search(r"\d{4}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4}", line)]
                   last_timestamp = timestamp_candidates[-1] if timestamp_candidates else "not-detected"
                   print(f"LOG {path.name}: bytes={st.st_size} mtime={int(st.st_mtime)} lines_scanned={len(tail)} error_pattern_count_last_1000={error_count} last_timestamp_prefix={last_timestamp!r}")
               except Exception as exc:
