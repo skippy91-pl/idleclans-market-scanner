@@ -15,15 +15,23 @@ Dodano `tests/test_market_scanner_isolation.py` z dwoma testami regresyjnymi. Ws
 ## Wynik w chwili utworzenia wpisu
 
 - Plik testowy dodany do gałęzi PR #15.
-- Testów nie uruchamiano lokalnie w tej sesji; nie należy traktować ich jako potwierdzonych sukcesem, dopóki CI nie zakończy joba `Tests and syntax`.
+- **CI potwierdziło sukces** w runie #52 (`39030291727`, commit `8002ff2569a82e95fac5f0985e0856635a997f2d`): job `Tests and syntax` zakończył się `success`; kroki `Run regression tests` i `Compile production modules` zakończyły się sukcesem.
 - Nie zmieniano `market_scanner.py`, konfiguracji CI ani kodu produkcyjnego.
 - Nie wykonywano żadnych połączeń z API gry, zapisów do bazy/stanu ani rzeczywistych webhooków.
 - Nie uruchamiano deployu i nie zmieniano VPS.
 
-## Co dalej po zielonym CI
+## Wynik workflow
 
-1. Odczytać wynik CI dla aktualnego head commita PR #15.
-2. Rozszerzyć testy o przypadki brzegowe: pusta lista okazji i reset stanu, powrót okazji po przerwie, zmiana ceny poza pierwszą piątką oraz bardzo zbliżone zyski po zaokrągleniu.
-3. Przed zmianą zachowania stanu lub dokładności rankingu uzgodnić oczekiwany rezultat i przygotować porównanie na stałym zbiorze wejściowym.
+- Workflow: [run #52](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39030291727).
+- Commit: `8002ff2569a82e95fac5f0985e0856635a997f2d`.
+- `Tests and syntax`: **success**.
+- `Run regression tests`: **success**.
+- `Compile production modules`: **success**.
+- Read-only production audit, state audit, SSH smoke test i deploy: **skipped**. Nie uruchomiono żadnych z tych zadań.
 
-Ten wpis dokumentuje testy i ich zakres; nie jest dowodem, że testy już przeszły.
+## Co dalej
+
+1. Rozszerzyć testy o przypadki brzegowe: pusta lista okazji i reset stanu, powrót okazji po przerwie, zmiana ceny poza pierwszą piątką oraz bardzo zbliżone zyski po zaokrągleniu.
+2. Przed zmianą zachowania stanu lub dokładności rankingu uzgodnić oczekiwany rezultat i przygotować porównanie na stałym zbiorze wejściowym.
+
+Ten wpis odróżnia potwierdzony wynik CI od testów, których jeszcze nie dodano.
