@@ -150,7 +150,7 @@ jobs:
                       found = True
                       fields = line.split()
                       schedule = " ".join(fields[:5]) if len(fields) >= 5 else "<nonstandard>"
-                      scripts = re.findall(r"(/[A-Za-z0-9_./-]*market_scanner\\.py)", line)
+                      scripts = re.findall(r"(/[A-Za-z0-9_./-]*market_scanner\.py)", line)
                       print(f"  line={line_number} schedule={schedule!r} script_paths={scripts}")
               if not found:
                   print("  no matching crontab entries")
@@ -160,7 +160,7 @@ jobs:
               if not proc.name.isdigit():
                   continue
               try:
-                  args = (proc / "cmdline").read_bytes().split(b"\\0")
+                  args = (proc / "cmdline").read_bytes().split(b"\0")
                   args = [arg.decode(errors="replace") for arg in args if arg]
               except (OSError, PermissionError):
                   continue
