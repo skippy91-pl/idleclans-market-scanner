@@ -64,3 +64,16 @@ Przed rankingiem i replayem należy potwierdzić:
 6. Testy przechodzą w czystym środowisku repozytorium.
 
 Dopiero po tym etapie należy przygotować zakres zmian rankingu i replayu. Ten raport nie stanowi zgody na zmianę produkcji ani wdrożenie.
+
+
+## Uzupełnienie prac w PR #15
+
+W kolejnej iteracji poprawiono trzy zidentyfikowane ryzyka przepływu:
+
+1. Ranking ma test integracyjny na poziomie głównego przepływu skanera i kolejności pól payloadu Discord, w tym przypadek zysków 20,04 i 20,03 zaokrąglonych prezentacyjnie do 20,0.
+2. Pusty skan nie czyści już zapisanego stanu, więc chwilowy brak okazji nie kasuje pamięci antyduplikacyjnej.
+3. Dla okazji poza top 5 zachowujemy poprzednią cenę bazową zamiast bezgłośnie zapisywać zmianę, która nie wywołała alertu. Stan nadal aktualizuje ceny top 5; alerty pozostają ograniczone do top 5.
+
+Dodano też test, że nieudana wysyłka webhooka nie przesuwa zapisanego stanu. Wynik CI dla tych zmian należy ocenić na aktualnym commicie PR, nie przenosić wcześniejszego sukcesu runu #59 na nowy kod.
+
+**Bezpieczeństwo:** nie wykonano merge, deployu ani zmian na VPS/DB/state. PR #15 pozostaje do przeglądu.
