@@ -400,7 +400,6 @@ def scan_all_market_opportunities():
 
             previous_state = load_previous_state()
             top_items = opportunities[:5]
-            top_ids = {str(item["item_id"]) for item in top_items}
             current_state = {
                 str(item["item_id"]): item["buy_price"]
                 for item in top_items
