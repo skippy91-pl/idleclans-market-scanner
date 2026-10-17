@@ -22,6 +22,11 @@ on:
         required: true
         type: boolean
         default: false
+      allow_production_readonly_audit:
+        description: "Zezwalam na audyt tylko do odczytu: wersje wdrożone, logi, schemat DB i archiwa danych"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -113,6 +118,7 @@ jobs:
           import json
           import re
           import subprocess
+          import sys
           from pathlib import Path
 
           paths = (
@@ -171,6 +177,189 @@ jobs:
           if not found:
               print("  no matching process observed at audit time")
           print("AUDIT_READ_ONLY=YES")
+          PY
+
+  production-readonly-audit:
+    name: Read-only post-deploy and historical-data audit
+    if: github.event_name == 'workflow_dispatch' && inputs.allow_production_readonly_audit == true
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Validate SSH secrets
+        run: |
+          test -n "$VPS_HOST" || { echo "Missing GitHub Actions secret VPS_HOST"; exit 1; }
+          test -n "$VPS_USER" || { echo "Missing GitHub Actions secret VPS_USER"; exit 1; }
+          test -n "$VPS_SSH_KEY" || { echo "Missing GitHub Actions secret VPS_SSH_KEY"; exit 1; }
+          test -n "$VPS_KNOWN_HOSTS" || { echo "Missing GitHub Actions secret VPS_KNOWN_HOSTS"; exit 1; }
+      - name: Configure SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Install pinned VPS host key
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Compare deployed source and inspect production without writes
+        env:
+          EXPECTED_SCANNER_SHA: ${{ hashFiles('market_scanner.py') }}
+          EXPECTED_ANALYZER_SHA: ${{ hashFiles('analyze_market_trends.py') }}
+        run: |
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "python3 - '$EXPECTED_SCANNER_SHA' '$EXPECTED_ANALYZER_SHA'" <<'PY'
+          import ast
+          import hashlib
+          import json
+          import os
+          import re
+          import sqlite3
+          import subprocess
+          from pathlib import Path
+
+          project = Path("/home/ubuntu/my_project")
+          home = Path("/home/ubuntu")
+          expected = {
+              "market_scanner.py": sys.argv[1] if len(sys.argv) > 1 else "",
+              "analyze_market_trends.py": sys.argv[2] if len(sys.argv) > 2 else "",
+          }
+          print("=== DEPLOYED SOURCE ===")
+          for name in ("market_scanner.py", "analyze_market_trends.py", "market_trend_analyzer.py"):
+              path = project / name
+              if not path.is_file():
+                  print(f"SOURCE {name}: MISSING")
+                  continue
+              raw = path.read_bytes()
+              digest = hashlib.sha256(raw).hexdigest()
+              try:
+                  ast.parse(raw.decode("utf-8"), filename=name)
+                  syntax = "OK"
+              except Exception as exc:
+                  syntax = type(exc).__name__
+              compare_name = "analyze_market_trends.py" if name == "market_trend_analyzer.py" else name
+              expected_sha = expected.get(compare_name, "")
+              match = "MATCH" if expected_sha and digest == expected_sha else ("DIFF" if expected_sha else "UNAVAILABLE")
+              print(f"SOURCE {name}: sha256={digest} expected={expected_sha or 'unavailable'} comparison={match} syntax={syntax}")
+
+          print("=== CRON REFERENCES ===")
+          cron = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+          if cron.returncode != 0:
+              print(f"CRON unavailable exit={cron.returncode}")
+          else:
+              for number, line in enumerate(cron.stdout.splitlines(), 1):
+                  if not line.lstrip().startswith("#") and any(token in line for token in ("market_scanner.py", "market_trend_analyzer.py", "analyze_market_trends.py", "idleclans_trend_analyzer.py")):
+                      print(f"CRON line={number}: {line.strip()}")
+
+          print("=== RUNNING PROCESSES ===")
+          matches = []
+          for proc in Path("/proc").iterdir():
+              if not proc.name.isdigit():
+                  continue
+              try:
+                  args = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+              except OSError:
+                  continue
+              if any(token in args for token in ("market_scanner.py", "market_trend_analyzer.py", "analyze_market_trends.py", "idleclans_trend_analyzer.py")):
+                  matches.append((proc.name, args))
+          if matches:
+              for pid, args in matches:
+                  safe_args = [part for part in args.split() if part.endswith(".py")]
+                  print(f"PROCESS pid={pid} scripts={safe_args}")
+          else:
+              print("PROCESS none observed at audit time")
+
+          print("=== STATE FILE METADATA ONLY ===")
+          for path in (project / "scanner_state.json", home / "scanner_state.json"):
+              try:
+                  st = path.stat()
+                  digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                  print(f"STATE {path}: exists=yes bytes={st.st_size} mtime={int(st.st_mtime)} mode={oct(st.st_mode & 0o777)} sha256={digest}")
+              except FileNotFoundError:
+                  print(f"STATE {path}: exists=no")
+
+          print("=== DATABASE READ-ONLY CHECK ===")
+          db_paths = [project / "market_history.db"]
+          backup_root = project / ".deploy-backups"
+          if backup_root.is_dir():
+              db_paths.extend(sorted(backup_root.glob("**/*.db"), key=lambda p: p.stat().st_mtime, reverse=True)[:20])
+          for path in db_paths:
+              if not path.is_file():
+                  print(f"DB {path}: MISSING")
+                  continue
+              try:
+                  uri = path.resolve().as_uri() + "?mode=ro"
+                  with sqlite3.connect(uri, uri=True, timeout=10) as conn:
+                      integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+                      tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+                      print(f"DB {path}: bytes={path.stat().st_size} integrity={integrity} tables={tables}")
+                      for table in tables:
+                          if table.startswith("sqlite_"):
+                              continue
+                          columns = [row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')]
+                          count = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                          print(f"  TABLE {table}: rows={count} columns={columns}")
+                          if table == "price_history":
+                              names = {c.lower() for c in columns}
+                              time_col = next((c for c in columns if c.lower() in ("timestamp", "observed_at", "created_at")), None)
+                              if time_col:
+                                  bounds = conn.execute(f'SELECT MIN("{time_col}"), MAX("{time_col}") FROM "{table}"').fetchone()
+                                  print(f"  HISTORY_RANGE {table}: min={bounds[0]} max={bounds[1]}")
+                              print(f"  REPLAY_FIELDS {table}: avg_7d={'yes' if any('7d' in c for c in names) else 'no'} tax={'yes' if any('tax' in c for c in names) else 'no'}")
+              except Exception as exc:
+                  print(f"DB {path}: READ_ERROR={type(exc).__name__}")
+
+          print("=== LOG HEALTH SUMMARY (NO LOG CONTENT) ===")
+          for path in (project / "market_scanner.log", project / "market_analyzer.log"):
+              if not path.is_file():
+                  print(f"LOG {path}: MISSING")
+                  continue
+              st = path.stat()
+              try:
+                  with path.open("r", encoding="utf-8", errors="replace") as handle:
+                      tail = []
+                      for line in handle:
+                          tail.append(line)
+                          if len(tail) > 1000:
+                              tail.pop(0)
+                  error_count = sum(bool(re.search(r"(?i)\b(error|exception|traceback|failed|błąd|przerwan)", line)) for line in tail)
+                  timestamp_candidates = [line[:40].strip() for line in tail if re.search(r"\d{4}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4}", line)]
+                  last_timestamp = timestamp_candidates[-1] if timestamp_candidates else "not-detected"
+                  print(f"LOG {path.name}: bytes={st.st_size} mtime={int(st.st_mtime)} lines_scanned={len(tail)} error_pattern_count_last_1000={error_count} last_timestamp_prefix={last_timestamp!r}")
+              except Exception as exc:
+                  print(f"LOG {path.name}: READ_ERROR={type(exc).__name__}")
+
+          print("=== ARCHIVE / SNAPSHOT INVENTORY (NAMES AND METADATA ONLY) ===")
+          extensions = {".db", ".sqlite", ".sqlite3", ".json", ".jsonl", ".csv", ".zip", ".gz", ".tar", ".parquet"}
+          keywords = ("backup", "archive", "history", "snapshot", "export", "market", "price", "replay")
+          skip_dirs = {"venv", ".git", ".cache", ".local", "node_modules", "__pycache__"}
+          found = []
+          for root in (project, home):
+              if not root.is_dir():
+                  continue
+              for current, dirs, files in os.walk(root):
+                  current_path = Path(current)
+                  depth = len(current_path.relative_to(root).parts)
+                  dirs[:] = [d for d in dirs if d not in skip_dirs and depth < 4]
+                  for filename in files:
+                      p = current_path / filename
+                      if p.suffix.lower() not in extensions and not any(k in filename.lower() for k in keywords):
+                          continue
+                      try:
+                          st = p.stat()
+                      except OSError:
+                          continue
+                      found.append((st.st_mtime, str(p), st.st_size))
+          found.sort(reverse=True)
+          for mtime, path, size in found[:100]:
+              print(f"ARCHIVE_CANDIDATE bytes={size} mtime={int(mtime)} path={path}")
+          print(f"ARCHIVE_CANDIDATE_COUNT={len(found)} listed={min(100, len(found))}")
+          print("READ_ONLY_AUDIT=YES")
           PY
 
   deploy:
