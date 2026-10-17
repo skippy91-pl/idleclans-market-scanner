@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import market_scanner as scanner
@@ -88,6 +90,28 @@ class ScannerEdgeCaseTests(unittest.TestCase):
         saved = save_state.call_args.args[0]
         # Pozycja poza top 5 nie może nadpisać ceny bazowej bez alertu.
         self.assertEqual(saved["6"], 100)
+
+    def test_snapshot_database_failure_is_logged_and_contained(self):
+        with patch.object(scanner.sqlite3, "connect", side_effect=OSError("disk unavailable")), \
+             patch("builtins.print") as log:
+            scanner.save_snapshot_to_db(
+                [{"itemId": 1, "lowestSellPrice": 100, "dailyAveragePrice": 120}],
+                {1: 10},
+            )
+
+        self.assertTrue(any("Błąd zapisu do SQLite" in str(call) for call in log.call_args_list))
+
+    def test_state_write_failure_returns_false_and_cleans_temp_file(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_path = Path(temp_dir) / "scanner_state.json"
+            temp_path = state_path.with_suffix(".json.tmp")
+            with patch.object(scanner, "STATE_FILE", state_path), \
+                 patch.object(scanner.os, "replace", side_effect=OSError("replace failed")):
+                result = scanner.save_current_state({"1": 100})
+
+            self.assertFalse(result)
+            self.assertFalse(temp_path.exists())
+            self.assertFalse(state_path.exists())
 
     def test_webhook_failure_does_not_advance_saved_state(self):
         candidate = opportunity(1, 25)
