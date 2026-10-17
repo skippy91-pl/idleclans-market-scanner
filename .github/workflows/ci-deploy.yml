@@ -145,21 +145,23 @@ jobs:
                   print("  exists=no")
               except PermissionError:
                   print("  access=denied")
+          cron_user = subprocess.run(["id", "-un"], capture_output=True, text=True)
+          print(f"CRON audit_user={cron_user.stdout.strip()!r} uid_matches_expected={cron_user.stdout.strip() == 'ubuntu'}")
           cron = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
-          print("CRON scanner entries:")
+          print("CRON scanner/analyzer entries for the SSH user:")
           if cron.returncode != 0:
-              print(f"  unavailable exit={cron.returncode}")
+              print(f"  unavailable exit={cron.returncode} stderr={cron.stderr.strip()!r}")
           else:
               found = False
               for line_number, line in enumerate(cron.stdout.splitlines(), 1):
-                  if "market_scanner.py" in line or "scanner_state.json" in line:
+                  if not line.lstrip().startswith("#") and any(token in line for token in ("market_scanner.py", "market_trend_analyzer.py", "analyze_market_trends.py", "scanner_state.json")):
                       found = True
                       fields = line.split()
                       schedule = " ".join(fields[:5]) if len(fields) >= 5 else "<nonstandard>"
-                      scripts = re.findall(r"(/[A-Za-z0-9_./-]*market_scanner\.py)", line)
+                      scripts = re.findall(r"(/[A-Za-z0-9_./-]*(?:market_scanner|market_trend_analyzer|analyze_market_trends)\.py)", line)
                       print(f"  line={line_number} schedule={schedule!r} script_paths={scripts}")
               if not found:
-                  print("  no matching crontab entries")
+                  print("  no matching crontab entries for current SSH user")
           print("RUNNING scanner processes:")
           found = False
           for proc in Path("/proc").iterdir():
@@ -273,10 +275,12 @@ jobs:
           print("SOURCE_COMPARISON_READ_ONLY=YES")
           PY
       - name: Compare deployed source and inspect production without writes
-        env:
-          EXPECTED_SCANNER_SHA: ${{ hashFiles('market_scanner.py') }}
-          EXPECTED_ANALYZER_SHA: ${{ hashFiles('analyze_market_trends.py') }}
         run: |
+          # hashFiles() hashes the matched file set, not the raw bytes of one file.
+          # Compute raw SHA-256 locally so it is comparable to sha256sum on the VPS.
+          EXPECTED_SCANNER_SHA="$(sha256sum market_scanner.py | awk '{print $1}')"
+          EXPECTED_ANALYZER_SHA="$(sha256sum analyze_market_trends.py | awk '{print $1}')"
+          echo "Expected source hashes computed from checked-out files."
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "python3 - '$EXPECTED_SCANNER_SHA' '$EXPECTED_ANALYZER_SHA'" <<'PY'
           import ast
           import hashlib
