@@ -71,7 +71,7 @@ Na podstawie odpowiedzi właściciela:
 - [x] Dodać testy walidacji liczb, brakujących danych i wartości niepoprawnych.
 - [x] Sprawdzić obliczenia zysku po podatku i marży na przykładach kontrolnych.
 - [x] Dodać testy progów ceny, wolumenu i marży oraz filtra skoków cenowych i brakującej historii.
-- [ ] Dodać testy nieprawidłowych odpowiedzi API, błędów sieci i braku danych, używając atrap.
+- [x] Dodać test krytycznego błędu danych wejściowych i izolacji side-effectów; dalsze pokrycie wariantów błędów API/sieci nadal wymaga rozszerzenia.
 - [ ] Potwierdzić pełny zestaw testów w czystym środowisku repozytorium (nowe testy integracyjne są w PR #15; wynik musi pochodzić z aktualnego commita).
 
 **Kryterium zakończenia:** testy przechodzą bez usług zewnętrznych i bez skutków ubocznych.
@@ -112,8 +112,8 @@ Na podstawie odpowiedzi właściciela:
 
 ## Etap 5: Test historyczny i decyzja o wdrożeniu
 
-- [ ] Zbudować replay na zapisanych danych z zamrożonym zestawem wejściowym; bez API, bazy produkcyjnej i webhooków.
-- [ ] Uruchomić starą i nową logikę na tych samych danych i porównać wyniki.
+- [ ] Zbudować replay na zapisanych danych z zamrożonym zestawem wejściowym; bez API, bazy produkcyjnej i webhooków. To nadal otwarte, bo nie ma zatwierdzonego fixture historycznego.
+- [ ] Uruchomić starą i nową logikę na tych samych danych i porównać wyniki. Test syntetyczny rankingu jest dodany, ale nie zastępuje backtestu.
 - [ ] Raportować liczbę okazji, rozkład szacowanego zysku, marże, odrzucone sygnały i powody odrzucenia.
 - [ ] Udokumentować ograniczenia testu: replay cen nie dowodzi, że konkretna oferta została faktycznie kupiona lub sprzedana.
 - [ ] Przygotować kopię zapasową, instrukcję rollbacku i dokładny plan wdrożenia.
