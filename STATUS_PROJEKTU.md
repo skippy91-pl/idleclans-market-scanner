@@ -45,7 +45,7 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 1. Traktować rozbieżność surowych SHA jako różnicę bajtową; znormalizowany AST skryptów jest zgodny na VPS i w `main`.
 2. Sprawdzenie izolacji testów i niezależności ścieżek od katalogu roboczego: zakończone przeglądem testów oraz 57 lokalnymi testami.
 3. Sprawdzić, czy istnieją dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
-4. Przed zmianą rankingu ustalić metodologię oceny jakości okazji i próg istotnej poprawy dla powtórnych alertów.
+4. Przygotować replay dostępnych danych; jako główną miarę porównania zastosować szacowany zysk netto na sztukę, a ograniczenia danych opisać w raporcie.
 5. Produkcja pozostaje bez zmian; każde przyszłe wdrożenie wymaga osobnej, jawnej zgody.
 
 ## Uzgodnione parametry i kwestie otwarte
@@ -54,10 +54,10 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Minimalny wolumen: 10 sztuk dziennie.
 - Minimalna marża: zachować 8% do czasu kalibracji.
 - Szacowany horyzont sprzedaży: maksymalnie 12 godzin.
-- Maksymalnie 10 alertów na cykl; bez wymogu minimalnej liczby.
+- Ustalony limit wysyłki: top 5 okazji na cykl; nie ma wymogu wysłania pięciu.
 - Historia referencyjna: 7 dni, jeśli dane pozwalają na rzetelne porównanie.
-- Do decyzji: metodologia/miary jakości rankingu, próg istotnej poprawy dla powtórnych alertów, wystarczalność danych do replayu.
-- PR #15 opisuje zachowanie alertów w top 5, a ustalony limit wynosi maksymalnie 10. Porównać z kodem i ustalić, czy wymaga to zmiany, przed implementacją.
+- Główna miara replayu: szacowany zysk netto na sztukę. Używać dostępnych danych i jasno opisać brakujące pola oraz ograniczenia wniosków.
+- Właściciel potwierdził pozostawienie top 5 jako limitu alertu. Powtórny alert: spadek ceny zakupu albo co najmniej 10% wzrostu szacowanego zysku netto na sztukę względem poprzedniego skutecznie wysłanego alertu.
 - `sources/swagger.json` w projekcie ChatGPT jest specyfikacją API v1, nie gwarancją bieżącego zachowania usługi. `sources/plan_prac_2026-10-17.md` to historyczny plan. Pliki w `sources/` są tylko do odczytu.
 
 ## Zasady pracy
