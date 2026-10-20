@@ -85,6 +85,36 @@ class ScannerEdgeCaseTests(unittest.TestCase):
 
         self.session.post.assert_called_once()
 
+    def test_ten_percent_net_profit_increase_triggers_repeat_alert(self):
+        self.run_scan(
+            [1],
+            [opportunity(1, 27.5)],
+            {"1": {"buy_price": 100, "profit_raw": 25.0}},
+        )
+
+        self.session.post.assert_called_once()
+
+    def test_profit_increase_below_ten_percent_does_not_trigger_alert(self):
+        _, save_state, _ = self.run_scan(
+            [1],
+            [opportunity(1, 27.49)],
+            {"1": {"buy_price": 100, "profit_raw": 25.0}},
+        )
+
+        self.session.post.assert_not_called()
+        saved = save_state.call_args.args[0]
+        self.assertEqual(saved["1"]["profit_raw"], 25.0)
+
+    def test_successful_alert_advances_profit_baseline(self):
+        _, save_state, _ = self.run_scan(
+            [1],
+            [opportunity(1, 27.5)],
+            {"1": {"buy_price": 100, "profit_raw": 25.0}},
+        )
+
+        self.session.post.assert_called_once()
+        self.assertEqual(save_state.call_args.args[0]["1"]["profit_raw"], 27.5)
+
     def test_price_change_outside_top_five_does_not_trigger_alert(self):
         candidates = [opportunity(i, 100 - i, volume=20, buy_price=100) for i in range(1, 7)]
         candidates[-1]["buy_price"] = 90
