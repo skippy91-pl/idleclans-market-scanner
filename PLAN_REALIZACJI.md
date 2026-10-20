@@ -1,6 +1,6 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Status na 2026-10-20:** PR #17 jest scalony; PR #18 zawiera implementację progu ponownego alertu 10%, decyzje właściciela oraz aktualizację notatki statusowej. Lokalne testy: 60/60; CI dla commita PR #18 zawierającego kod i testy (run #86) zakończyło się sukcesem; późniejsze zmiany w PR były dokumentacyjne i nie miały osobnego wyniku workflow. Bieżący etap: replay dostępnych danych z opisem braków i ograniczeń. Odczytowy audyt VPS wykonano 2026-10-20; szczegóły: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Produkcji nie zmieniano.
+> **Status na 2026-10-20:** PR #18 jest scalony i wdrożony na VPS (commit `ca310d0`, ręczny GitHub Actions run [#90](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410126841)). Testy/składnia i job deployu zakończyły się sukcesem; aktywna baza przeszła `PRAGMA integrity_check = ok`. Workflow utworzył backup bazy i skryptów, a baza, stan skanera i cron nie zostały zmienione. Smoke test SSH i osobne audyty read-only nie były uruchamiane. Szczegóły: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Następny etap: replay dostępnych danych z opisem ograniczeń. **Ostrzeżenie przed kolejnym deployem:** zaktualizować `webfactory/ssh-agent@v0.9.0` (ostrzeżenie o wymuszonym Node.js 24) do wersji zgodnej z Node.js 24 i sprawdzić CI.
 
 ## Cel
 
