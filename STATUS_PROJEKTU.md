@@ -15,8 +15,8 @@ Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji r
 - PR #16 jest scalony; jego commit `c78ec7f` poprawił wykrywanie wpisów cron i porównanie raw SHA-256 w audycie read-only.
 - PR #15 dodał testy regresyjne przepływu skanera, rankingu i obsługi stanu alertów.
 - PR #8 ustawił workflow: testy uruchamiają się dla PR, pushu na `main` i ręcznego dispatchu. Produkcyjny deploy wymaga ręcznego dispatchu na `main` z `confirm_production_deploy=true`; smoke test i audyty mają osobne zgody, domyślnie `false`.
-- Lokalnie uruchomiono 57 testów jednostkowych: wszystkie przeszły po ustawieniu kodowania konsoli UTF-8. CI dla pierwszego commita PR #18 (run #81) zakończyło się sukcesem; dla późniejszego commita aktualizującego notatkę nie było widocznego wyniku workflow w chwili sprawdzenia. Bez UTF-8 część testów kończyła się błędem kodowania emoji do windowsowej strony kodowej, a nie błędem logiki.
-- `py_compile` zakończył się poprawnie dla skryptów Pythona. Przegląd testów potwierdził atrapowanie wywołań HTTP, webhooków i PUSH oraz użycie baz/plików tymczasowych. Testy sprawdzają też ścieżki zakotwiczone w katalogu skryptów i działanie z innego katalogu roboczego. Zależności testowe zainstalowano poza repozytorium; nie zmieniono plików runtime projektu.
+- Lokalnie uruchomiono 60 testów jednostkowych: wszystkie przeszły po ustawieniu kodowania konsoli UTF-8. CI dla pierwszego commita PR #18 (run #81) zakończyło się sukcesem; dla późniejszego commita aktualizującego notatkę nie było widocznego wyniku workflow w chwili sprawdzenia. Bez UTF-8 część testów kończyła się błędem kodowania emoji do windowsowej strony kodowej, a nie błędem logiki.
+- `py_compile` zakończył się poprawnie dla skryptów Pythona. Przegląd testów potwierdził atrapowanie wywołań HTTP, webhooków i PUSH oraz użycie baz/plików tymczasowych. Dodano testy progu 10% wzrostu zysku, braku alertu poniżej progu i aktualizacji punktu odniesienia dopiero po skutecznej wysyłce. Testy sprawdzają też ścieżki zakotwiczone w katalogu skryptów i działanie z innego katalogu roboczego. Zależności testowe zainstalowano poza repozytorium; nie zmieniono plików runtime projektu.
 - GitHub pozostaje źródłem prawdy dla kodu. Wynik testów lokalnych nie potwierdza działania VPS.
 
 ## Odczytowy audyt VPS — 2026-10-20
@@ -57,7 +57,7 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Ustalony limit wysyłki: top 5 okazji na cykl; nie ma wymogu wysłania pięciu.
 - Historia referencyjna: 7 dni, jeśli dane pozwalają na rzetelne porównanie.
 - Główna miara replayu: szacowany zysk netto na sztukę. Używać dostępnych danych i jasno opisać brakujące pola oraz ograniczenia wniosków.
-- Właściciel potwierdził pozostawienie top 5 jako limitu alertu. Powtórny alert: spadek ceny zakupu albo co najmniej 10% wzrostu szacowanego zysku netto na sztukę względem poprzedniego skutecznie wysłanego alertu.
+- Właściciel potwierdził pozostawienie top 5 jako limitu alertu. Powtórny alert: spadek ceny zakupu albo co najmniej 10% wzrostu szacowanego zysku netto na sztukę względem poprzedniego skutecznie wysłanego alertu. PR #18 implementuje próg i przechowuje zysk w stanie; stare wpisy stanu zawierające tylko cenę pozostają obsługiwane. Dla takiego wpisu próg zysku zacznie działać po kolejnym skutecznym alercie zapisującym zysk.
 - `sources/swagger.json` w projekcie ChatGPT jest specyfikacją API v1, nie gwarancją bieżącego zachowania usługi. `sources/plan_prac_2026-10-17.md` to historyczny plan. Pliki w `sources/` są tylko do odczytu.
 
 ## Zasady pracy
