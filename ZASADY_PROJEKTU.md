@@ -56,10 +56,11 @@ Horyzont 12 godzin jest limitem szacunkowym, nie gwarancją sprzedaży. Próg 8%
 
 ## 5. Alerty Discord
 
-- Wysyłać maksymalnie **10** okazji w jednym cyklu.
+- Wysyłać maksymalnie **5** okazji w jednym cyklu (właściciel wybrał zachowanie top 5).
 - Nie ma minimalnej liczby alertów: wysyłać tylko okazje, które przejdą filtry. Jeśli kwalifikuje się jedna, wysłać jedną; jeśli żadna, nie wysyłać żadnej.
-- Ponawiać alert dla tej samej okazji, gdy cena zakupu spadnie albo szacowany zysk netto istotnie wzrośnie.
-- Przed implementacją ustalić jawny próg istotnej zmiany, aby uniknąć spamu. Nie utożsamiać go z progiem marży 8%.
+- Ponawiać alert dla tej samej okazji, gdy cena zakupu spadnie albo szacowany zysk netto na sztukę wzrośnie o co najmniej **10%** względem wartości z poprzedniego skutecznie wysłanego alertu.
+- Dla wzrostu zysku liczyć zmianę względną: `(nowy zysk netto - poprzedni zysk netto) / poprzedni zysk netto`. Próg 10% dotyczy powtórnego alertu i jest odrębny od filtra marży 8%.
+- Starsze wpisy `scanner_state.json` przechowujące wyłącznie cenę nadal działają dla alertów przy spadku ceny. Ponieważ nie zawierają zysku z poprzedniego alertu, próg 10% zaczyna obowiązywać dla danej okazji po pierwszym skutecznym alercie zapisującym nowy punkt odniesienia.
 - Wysyłka testowa nie może docierać na prawdziwy kanał Discord.
 - Stan informujący o wysłanym alercie aktualizować dopiero po potwierdzonej wysyłce; obsługiwać błędy webhooka i duplikaty.
 
@@ -86,7 +87,7 @@ Replay ma być izolowany: bez aktywnej bazy produkcyjnej, prawdziwego API i praw
 
 ## 8. Parametry wymagające doprecyzowania przed implementacją
 
-- Próg spadku ceny zakupu i próg istotnego wzrostu zysku netto dla powtórnego alertu.
+- Szczegóły raportowania replayu: porównywać szacowany zysk netto na sztukę jako główną miarę, a braki danych i ograniczenia opisać jawnie.
 - Dokładna definicja zysku netto i lista uwzględnianych opłat/kosztów zgodna z aktualnym modelem.
 - Metoda szacowania czasu sprzedaży i zachowanie przy niewystarczających danych.
 - Okres historii i szczegółowa metodologia replayu, utrzymywane stałe w porównaniu starej i nowej logiki.
