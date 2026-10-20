@@ -130,7 +130,7 @@ Na podstawie odpowiedzi właściciela:
 ## Zasady pracy w GitHubie
 
 - Repozytorium: `skippy91-pl/idleclans-market-scanner`.
-- Preferowany tryb pracy to Pull Requesty. Aktualny `.github/workflows/ci-deploy.yml` uruchamia testy przy PR, pushu do `main` i ręcznym dispatchu. Deploy jest ograniczony do ręcznego `workflow_dispatch` na `main` z `confirm_production_deploy=true`.
+- Preferowany tryb pracy to Pull Requesty. Aktualny `.github/workflows/ci-deploy.yml` uruchamia testy przy PR, pushu do `main` i ręcznym dispatchu. Deploy jest ograniczony do ręcznego `workflow_dispatch` na `main` z `confirm_production_deploy=true`; merge dokumentacji do `main` sam nie spełnia warunku deployu.
 - SSH smoke test i audyty read-only mają osobne inputy zgody, domyślnie wyłączone. Przed zmianą zasad workflow sprawdzić sam plik YAML na `main`.
 - Nie commitować sekretów, lokalnych danych ani plików runtime.
 - Nie konfigurować automatycznego wdrażania na VPS. Ręczne potwierdzenie w workflow nie zastępuje osobnej, jawnej zgody właściciela.
