@@ -1,6 +1,6 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Status na 2026-10-20:** PR #17 jest scalony; PR #18 zawiera implementację progu ponownego alertu 10%, decyzje właściciela oraz aktualizację notatki statusowej. Lokalne testy: 60/60; CI dla aktualnego PR #18 (run #86) zakończyło się sukcesem. Bieżący etap: replay dostępnych danych z opisem braków i ograniczeń. Odczytowy audyt VPS wykonano 2026-10-20; szczegóły: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Produkcji nie zmieniano.
+> **Status na 2026-10-20:** PR #17 jest scalony; PR #18 zawiera implementację progu ponownego alertu 10%, decyzje właściciela oraz aktualizację notatki statusowej. Lokalne testy: 60/60; CI dla commita PR #18 zawierającego kod i testy (run #86) zakończyło się sukcesem; późniejsze zmiany w PR były dokumentacyjne i nie miały osobnego wyniku workflow. Bieżący etap: replay dostępnych danych z opisem braków i ograniczeń. Odczytowy audyt VPS wykonano 2026-10-20; szczegóły: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Produkcji nie zmieniano.
 
 ## Cel
 
