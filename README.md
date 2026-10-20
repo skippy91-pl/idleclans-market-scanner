@@ -2,6 +2,8 @@
 
 Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
 
+**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). To pierwsze miejsce do sprawdzenia po otwarciu projektu; opisuje stan repozytorium i następny krok, nie bieżący monitoring VPS.
+
 **Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
 
 > **Stan produkcji po sprzątaniu (potwierdzenie właściciela, 2026-10-16):** aktywne pozostają `market_trend_analyzer.py` (08:00, 11:00, 14:00, 17:00, 20:00, 23:00) i `market_scanner.py` (09:30, 12:30, 15:30, 18:30, 21:30). Trzy starsze skrypty do monitorowania kamieni milowych/statystyk oraz `/home/ubuntu/market_history.db` zostały usunięte z VPS; wpis crona dla starego analizatora jest zakomentowany. Główna baza projektu przeszła `PRAGMA integrity_check = ok`. Historyczne wyniki audytu sprzed sprzątania są zachowane w `AUDYT_BAZOWY_2026-10-16.md`.
@@ -34,7 +36,7 @@ Uruchomienie skryptów może wykonywać zapytania do API, zapisywać dane i stan
 
 ## Stan baz danych i plików runtime
 
-### Aktualny stan potwierdzony po sprzątaniu — 2026-10-16
+### Migawka audytu po sprzątaniu — 2026-10-16
 
 Główna baza SQLite pozostaje w `/home/ubuntu/my_project/market_history.db`. Właściciel zweryfikował ją przez Python `sqlite3` w trybie tylko do odczytu; `PRAGMA integrity_check` zwróciło `ok`.
 
@@ -52,7 +54,7 @@ Usunięto również z VPS stare pliki `idleclans_trend_analyzer.py`, `milestone_
 ### Pliki stanu
 
 - `/home/ubuntu/my_project/scanner_state.json` — używany przez aktualny skaner, którego ścieżka jest zakotwiczona w katalogu projektu.
-- Podczas audytu istniał też `/home/ubuntu/scanner_state.json`, z inną zawartością. Jego aktualny stan po sprzątaniu nie został ponownie zweryfikowany.
+- Osobny `/home/ubuntu/scanner_state.json` został usunięty przez właściciela 2026-10-17 po porównaniu SHA-256; plik w katalogu projektu pozostawiono bez zmian. Pochodzenie usuniętego pliku pozostało nieustalone. Szczegóły: `AUDYT_UZUPELNIAJACY_2026-10-17.md`.
 
 Aktualny `market_scanner.py` i `analyze_market_trends.py` wskazują bazę przez ścieżkę względem katalogu skryptu. Nie commituj baz SQLite ani plików stanu. Zmiany produkcyjne oraz kolejne wdrożenia powinny zachowywać istniejący harmonogram i aktywną bazę, chyba że właściciel osobno zatwierdzi inną operację.
 
@@ -108,7 +110,7 @@ python -m py_compile market_scanner.py analyze_market_trends.py
 
 ## GitHub Actions i wdrożenie VPS
 
-GitHub jest źródłem prawdy dla kodu. Zmiany dokumentacji powinny przechodzić przez Pull Request. **Uwaga:** aktualna gałąź `main` nadal ma starszy workflow, który może wdrażać po pushu. PR #8 zawiera poprawkę: po jej scaleniu wdrożenie będzie dostępne wyłącznie przez ręczne `workflow_dispatch` na `main` z obowiązkowym potwierdzeniem `confirm_production_deploy=true`. Bezpieczny test SSH ma osobne potwierdzenie `allow_vps_smoke_test=true`, domyślnie wyłączone. Nie scalaj zmian do czasu przejrzenia diffu workflow.
+GitHub jest źródłem prawdy dla kodu. Zmiany dokumentacji powinny przechodzić przez Pull Request. PR #8 został scalony. Aktualny `.github/workflows/ci-deploy.yml` uruchamia testy przy PR, pushu do `main` i ręcznym dispatchu. Deploy jest ograniczony do ręcznego `workflow_dispatch` na `main` z `confirm_production_deploy=true`. Test SSH oraz audyty read-only wymagają osobnych inputów zgody, domyślnie wyłączonych. Merge PR-a sam w sobie nie uruchamia deployu. Każde wdrożenie wymaga także osobnej, jawnej zgody właściciela poza samym mechanizmem workflow.
 
 W **Settings → Secrets and variables → Actions**:
 

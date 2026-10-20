@@ -1,3 +1,5 @@
+> **Raport historyczny ze stanu na 2026-10-17.** Status PR-ów, CI, danych produkcyjnych i plików runtime poniżej opisuje wyłącznie tamten dzień. PR #15 został później scalony, a bieżący status projektu i następne zadania znajdują się w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Nie traktuj tego raportu jako bieżącego monitoringu VPS.
+
 # Raport postępu prac — 2026-10-17
 
 ## Cel etapu
@@ -41,7 +43,7 @@ Aktywny skaner wskazuje `/home/ubuntu/my_project/scanner_state.json`. Osobny `/h
 
 Właściciel podjął jawnie decyzję o usunięciu zewnętrznego pliku. Przed usunięciem potwierdzono oczekiwaną sumę SHA-256, a po poleceniu `rm` kontrola zwróciła `OK: PLIK USUNIETY`. Aktywny plik stanu w katalogu projektu pozostawiono bez zmian.
 
-W repozytorium na aktualnym `main` nie ma pliku `scanner_state.json`, a `.gitignore` wyklucza `scanner_state.json` i `scanner_state.json.tmp`. Nie wykonano pełnego audytu historii wszystkich commitów ani wszystkich możliwych ścieżek kopiowania w deployu.
+W repozytorium na `main` w chwili audytu nie było pliku `scanner_state.json`, a `.gitignore` wyklucza `scanner_state.json` i `scanner_state.json.tmp`. Nie wykonano pełnego audytu historii wszystkich commitów ani wszystkich możliwych ścieżek kopiowania w deployu.
 
 ## Bezpieczeństwo i zakres
 

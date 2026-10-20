@@ -80,9 +80,9 @@ Replay ma być izolowany: bez aktywnej bazy produkcyjnej, prawdziwego API i praw
 - Nie scalać PR-ów samodzielnie.
 - Każde wdrożenie wymaga osobnej, jawnej zgody właściciela.
 - Przed wdrożeniem wymagane są testy, kopia zapasowa, plan rollbacku i weryfikacja zakresu zmiany.
-- Nie zakładać, że zmiana dokumentacji jest automatycznie bezpieczna produkcyjnie: workflow może uruchamiać wdrożenie po zmianie `main`.
+- Przed zmianą zasad wdrożenia sprawdzić aktualny workflow na `main`. W konfiguracji zweryfikowanej 2026-10-20 push/merge uruchamia testy, a deploy wymaga osobnego ręcznego dispatchu z potwierdzeniem oraz jawnej zgody właściciela.
 
-**Stan poprawki na 2026-10-17:** gałąź `docs/project-rules-2026-10-17` zawiera zmianę workflow, która usuwa wdrożenie po pushu i pozwala wdrażać wyłącznie przez ręczne `workflow_dispatch` uruchomione na `main` z obowiązkowym potwierdzeniem `confirm_production_deploy=true`. Osobna diagnostyka SSH wymaga dodatkowo `allow_vps_smoke_test=true`, domyślnie wyłączonego. Zmiana jest w PR #8 i nie została jeszcze scalona. Do czasu jej scalenia domyślna gałąź `main` nadal zawiera poprzedni mechanizm automatycznego wdrożenia. Po scaleniu należy sprawdzić konfigurację i wynik CI. Ta zmiana workflow nie została uruchomiona do wdrożenia na VPS.
+**Stan workflow zweryfikowany na `main` 2026-10-20:** PR #8 został scalony. Plik `.github/workflows/ci-deploy.yml` uruchamia testy przy PR, pushu do `main` i ręcznym `workflow_dispatch`. Job deploy ma warunek: dispatch ręczny na `refs/heads/main` oraz `confirm_production_deploy=true`. Smoke test SSH i audyty read-only wymagają osobnych inputów, domyślnie `false`. Sam push/merge do `main` nie spełnia warunku joba deploy. To opis konfiguracji workflow; każde wdrożenie nadal wymaga osobnej, jawnej zgody właściciela. PR #8 nie stanowi potwierdzenia, że deploy został wykonany.
 
 ## 8. Parametry wymagające doprecyzowania przed implementacją
 
