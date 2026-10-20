@@ -15,8 +15,8 @@ Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji r
 - PR #16 jest scalony; jego commit `c78ec7f` poprawił wykrywanie wpisów cron i porównanie raw SHA-256 w audycie read-only.
 - PR #15 dodał testy regresyjne przepływu skanera, rankingu i obsługi stanu alertów.
 - PR #8 ustawił workflow: testy uruchamiają się dla PR, pushu na `main` i ręcznego dispatchu. Produkcyjny deploy wymaga ręcznego dispatchu na `main` z `confirm_production_deploy=true`; smoke test i audyty mają osobne zgody, domyślnie `false`.
-- Lokalnie uruchomiono 57 testów jednostkowych: wszystkie przeszły po ustawieniu kodowania konsoli UTF-8. CI dla PR #18 (run #81) również zakończyło się sukcesem. Bez UTF-8 część testów kończyła się błędem kodowania emoji do windowsowej strony kodowej, a nie błędem logiki.
-- `py_compile` zakończył się poprawnie dla skryptów Pythona. Zależności do lokalnego uruchomienia testów zainstalowano poza repozytorium; nie zmieniono plików runtime projektu.
+- Lokalnie uruchomiono 57 testów jednostkowych: wszystkie przeszły po ustawieniu kodowania konsoli UTF-8. CI dla pierwszego commita PR #18 (run #81) zakończyło się sukcesem; dla późniejszego commita aktualizującego notatkę nie było widocznego wyniku workflow w chwili sprawdzenia. Bez UTF-8 część testów kończyła się błędem kodowania emoji do windowsowej strony kodowej, a nie błędem logiki.
+- `py_compile` zakończył się poprawnie dla skryptów Pythona. Przegląd testów potwierdził atrapowanie wywołań HTTP, webhooków i PUSH oraz użycie baz/plików tymczasowych. Testy sprawdzają też ścieżki zakotwiczone w katalogu skryptów i działanie z innego katalogu roboczego. Zależności testowe zainstalowano poza repozytorium; nie zmieniono plików runtime projektu.
 - GitHub pozostaje źródłem prawdy dla kodu. Wynik testów lokalnych nie potwierdza działania VPS.
 
 ## Odczytowy audyt VPS — 2026-10-20
@@ -43,7 +43,7 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 ## Następne zadania
 
 1. Traktować rozbieżność surowych SHA jako różnicę bajtową; znormalizowany AST skryptów jest zgodny na VPS i w `main`.
-2. Dokończyć weryfikację izolacji testów oraz niezależności ścieżek od bieżącego katalogu.
+2. Sprawdzenie izolacji testów i niezależności ścieżek od katalogu roboczego: zakończone przeglądem testów oraz 57 lokalnymi testami.
 3. Sprawdzić, czy istnieją dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
 4. Przed zmianą rankingu ustalić metodologię oceny jakości okazji i próg istotnej poprawy dla powtórnych alertów.
 5. Produkcja pozostaje bez zmian; każde przyszłe wdrożenie wymaga osobnej, jawnej zgody.
