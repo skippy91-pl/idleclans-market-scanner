@@ -11,7 +11,7 @@ Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji r
 
 ## Stan repozytorium na 2026-10-20
 
-- PR #17 został scalony. Bieżący HEAD `main`: `f373995` — `docs: establish current project handoff status (#17)`.
+- PR #18 został scalony. Bieżący HEAD `main`: `ca310d0` — `feat: alert on ten percent net profit improvement`.
 - PR #16 jest scalony; jego commit `c78ec7f` poprawił wykrywanie wpisów cron i porównanie raw SHA-256 w audycie read-only.
 - PR #15 dodał testy regresyjne przepływu skanera, rankingu i obsługi stanu alertów.
 - PR #8 ustawił workflow: testy uruchamiają się dla PR, pushu na `main` i ręcznego dispatchu. Produkcyjny deploy wymaga ręcznego dispatchu na `main` z `confirm_production_deploy=true`; smoke test i audyty mają osobne zgody, domyślnie `false`.
@@ -32,6 +32,14 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Porównanie znormalizowanego AST wykazało identyczną strukturę całego modułu dla obu skryptów. SHA-256 znormalizowanego AST: skaner `f32bedc91c0d0619a3d1ea894047bcd41c75bfffcca523bfb129d422a87f10f2`, analizator `6c5bd2c7060c9ff9d71213157fa61eb7c01163131a8464ade377326879a766bd`; skróty AST każdej funkcji również były identyczne. Surowe pliki różnią się bajtowo (np. formatowaniem, komentarzami lub końcami linii), ale normalny AST nie wykazuje różnic w strukturze programu. Audyt nie porównywał konfiguracji, zależności ani środowiska runtime. Nie ma obecnie podstaw do zmiany kodu; nie wdrażać ani nie nadpisywać plików VPS.
 - Audyt zwrócił kod zakończenia 1 wyłącznie dlatego, że brakujący zewnętrzny plik stanu został przekazany do `stat`; odczyty wskazanych istniejących plików zakończyły się poprawnie.
 
+## Wdrożenie PR #18 — 2026-10-20
+
+- PR #18 wdrożono na VPS z `main` (`ca310d00ac7ec9943d899f5995abb25156ff2db6`) przez ręczny GitHub Actions workflow #90: [wynik workflow](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410126841).
+- Joby testów/składni oraz deployu zakończyły się sukcesem. Deploy zajął 14 s; `PRAGMA integrity_check` aktywnej bazy zwróciło `ok`.
+- Workflow wykonał kopię aktywnej bazy i skryptów w `/home/ubuntu/my_project/.deploy-backups/20261020_124540_381572_ca310d00`.
+- Zainstalowano `market_scanner.py`, `analyze_market_trends.py` oraz kopię analizatora pod nazwą `market_trend_analyzer.py`.
+- Workflow potwierdził, że baza, stan skanera i cron nie zostały zmienione. Osobne joby smoke testu SSH i audytów read-only były pominięte (nie włączono ich w dispatchu); wynik deployu potwierdza wykonanie procedury, nie pełny audyt powdrożeniowy.
+- Ostrzeżenie CI: `webfactory/ssh-agent@v0.9.0` celuje w Node.js 20, które GitHub wycofuje i wymusza Node.js 24. Nie wpłynęło to na wdrożenie. Zaplanować aktualizację akcji do wersji kompatybilnej z Node.js 24 i sprawdzić ją w CI przed kolejnym deployem.
 ## Wykonane i potwierdzone
 
 - PR #9 dodał izolowane testy błędów API/sieci i separacji ścieżek.
@@ -46,7 +54,8 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 2. Sprawdzenie izolacji testów i niezależności ścieżek od katalogu roboczego: zakończone przeglądem testów oraz 57 lokalnymi testami.
 3. Sprawdzić, czy istnieją dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
 4. Przygotować replay dostępnych danych; jako główną miarę porównania zastosować szacowany zysk netto na sztukę, a ograniczenia danych opisać w raporcie.
-5. Produkcja pozostaje bez zmian; każde przyszłe wdrożenie wymaga osobnej, jawnej zgody.
+5. Przed kolejnym wdrożeniem zaktualizować `webfactory/ssh-agent` do wydania zgodnego z Node.js 24; uruchomić CI i potwierdzić brak ostrzeżenia deprecacyjnego.
+6. Każde przyszłe wdrożenie wymaga osobnej, jawnej zgody, kopii zapasowej i planu rollbacku.
 
 ## Uzgodnione parametry i kwestie otwarte
 
