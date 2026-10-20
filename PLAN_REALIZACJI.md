@@ -1,6 +1,6 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Status na 2026-10-20:** bieżący etap to pełna weryfikacja izolacji testów i ścieżek, a następnie przygotowanie replayu historycznego. PR #15 i #16 są scalone; ostatni znany workflow CI dla commita PR #16 (run #75) zakończył się sukcesem. Szczegóły bieżącego stanu i granice weryfikacji: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Stan produkcji nie był ponownie sprawdzany 2026-10-20.
+> **Status na 2026-10-20:** bieżący etap to pełna weryfikacja izolacji testów i ścieżek, a następnie przygotowanie replayu historycznego. PR #15 i #16 są scalone; ostatni znany workflow CI dla commita PR #16 (run #75) zakończył się sukcesem. Szczegóły bieżącego stanu i granice weryfikacji: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Odczytowy audyt VPS wykonano 2026-10-20; szczegóły w `STATUS_PROJEKTU.md`.
 
 ## Cel
 
@@ -47,11 +47,11 @@ Na podstawie odpowiedzi właściciela:
 - Podstawowy ranking: najwyższy szacowany zysk w monetach na sztuce, po podatku.
 - Minimalna marża: dynamiczna, zależna od przedmiotu i ryzyka; nie ustalono jeszcze wzoru ani progów.
 - Minimalny wolumen: 10 sztuk dziennie jako obecny próg startowy.
-- Discord: do 10 okazji, ale tylko jeśli przejdą filtry jakości; limit nie oznacza obowiązku wysłania 10 sygnałów.
-- Powtórny alert: gdy cena zakupu spadnie lub okazja rzeczywiście się poprawi.
+- Discord: top 5 okazji, tylko jeśli przejdą filtry jakości; limit nie oznacza obowiązku wysłania pięciu sygnałów.
+- Powtórny alert: gdy cena zakupu spadnie lub szacowany zysk netto na sztukę wzrośnie o co najmniej 10% względem poprzedniego skutecznie wysłanego alertu.
 - Historia odniesienia: 7 dni.
-- Dane historyczne i ograniczenia API: do sprawdzenia; nie zakładać, że baza SQLite zawiera wystarczającą historię.
-- Walidacja nowego rankingu: porównanie starego i nowego wyniku na tym samym zapisanym zbiorze danych.
+- Dane historyczne i ograniczenia API: przed replayem sprawdzić dostępne pola; użyć tego, co jest dostępne, i jasno opisać ograniczenia oraz wnioski, których dane nie pozwalają wyciągnąć.
+- Walidacja rankingu: porównać szacowany zysk netto na sztukę jako główną miarę starej i nowej logiki na tych samych dostępnych danych; wszelkie braki i ograniczenia opisać.
 - VPS pozostaje bez zmian. Nie wdrażać bez osobnej, jawnej zgody.
 
 ## Etap 0: Potwierdzenie punktu bazowego
@@ -63,7 +63,7 @@ Na podstawie odpowiedzi właściciela:
 - [ ] Zidentyfikować zmienne konfiguracyjne, endpointy API oraz formaty odpowiedzi na podstawie specyfikacji API i kodu.
 - [x] Potwierdzić istnienie dwóch baz i porównać ich schematy. Właściciel usunął bazę domową bez migracji; jej dane nie są częścią aktywnej bazy. Nie planować migracji tych danych bez nowej decyzji właściciela.
 - [x] Udokumentować cron, częstotliwość i lokalizację logów bez zmiany konfiguracji VPS.
-- [ ] Potwierdzić izolację testów i replay: brak prawdziwych wywołań API, webhooków Discord/PUSH oraz użycia produkcyjnej bazy i pliku stanu.
+- [x] Potwierdzić izolację lokalnych testów: wywołania HTTP i webhooków są atrapowane, a ścieżki danych są tymczasowe lub zakotwiczone w repozytorium.
 - [x] Potwierdzić nazwę pliku analizatora wskazanego przez cron i zgodność SHA-256 z `analyze_market_trends.py` w chwili audytu.
 
 **Kryterium zakończenia:** znany punkt bazowy, potwierdzone źródła kodu oraz dostępność i jakość danych do porównania.
@@ -75,7 +75,7 @@ Na podstawie odpowiedzi właściciela:
 - [x] Dodać testy progów ceny, wolumenu i marży oraz filtra skoków cenowych i brakującej historii.
 - [x] Dodać test krytycznego błędu danych wejściowych i izolacji side-effectów; dalsze pokrycie wariantów błędów API/sieci nadal wymaga rozszerzenia.
 - [x] Testy regresyjne z PR #15 są scalone; CI dla późniejszego commita PR #16 (run #75) zakończyło się sukcesem.
-- [ ] Dokończyć audyt izolacji: tymczasowa baza/atrapy, brak prawdziwego API i webhooków oraz ścieżki niezależne od katalogu roboczego.
+- [x] Audyt izolacji testów: atrapy usług, tymczasowe bazy/ścieżki i testy odporności na zmianę katalogu roboczego.
 
 **Kryterium zakończenia:** testy przechodzą bez usług zewnętrznych i bez skutków ubocznych.
 
@@ -106,19 +106,19 @@ Na podstawie odpowiedzi właściciela:
 
 ## Etap 4: Alerty Discord i duplikaty
 
-- [ ] Wysyłać maksymalnie 10 najlepszych okazji; wysyłać mniej, gdy tylko tyle przejdzie filtry jakości.
+- [ ] Wysyłać maksymalnie 5 najlepszych okazji; wysyłać mniej, gdy tylko tyle przejdzie filtry jakości.
 - [ ] Dla każdej okazji pokazywać zysk po podatku, marżę, cenę zakupu, średnią 24h i 7d, wolumen oraz ostrzeżenie o ryzyku, gdy ma zastosowanie.
-- [ ] Ponawiać alert, gdy cena zakupu spadnie lub wynik jakości poprawi się o ustalony próg.
+- [ ] Ponawiać alert, gdy cena zakupu spadnie albo szacowany zysk netto na sztukę wzrośnie o co najmniej 10% od poprzedniego skutecznego alertu.
 - [x] PR #15 poprawił zachowanie stanu przy pustym skanie, okazjach poza top 5 i błędzie webhooka.
-- [ ] Porównać faktyczny zakres top 5 z regułą maksimum 10 i ustalić, czy wymaga zmiany.
-- [ ] Ustalić próg istotnej zmiany dla powtórnego alertu; nie utożsamiać go z progiem marży 8%.
+- [x] Ustalić limit alertu: top 5 (decyzja właściciela z 2026-10-20).
+- [x] Ustalić próg istotnej zmiany powtórnego alertu: co najmniej 10% szacowanego zysku netto na sztukę; nie utożsamiać z progiem marży 8%.
 - [ ] Zapisywać stan dopiero po potwierdzonej wysyłce i obsługiwać błędy webhooka.
 
 **Kryterium zakończenia:** Discord pokazuje do 10 użytecznych, niskiego ryzyka sygnałów bez zbędnych powtórek.
 
 ## Etap 5: Test historyczny i decyzja o wdrożeniu
 
-- [ ] Zbudować replay na zapisanych danych z zamrożonym zestawem wejściowym; bez API, bazy produkcyjnej i webhooków. To nadal otwarte, bo nie ma zatwierdzonego fixture historycznego.
+- [ ] Przygotować replay dostępnych danych na zamrożonym zestawie wejściowym, bez API, aktywnej bazy produkcyjnej i webhooków; opisać braki danych i ograniczenia wniosków.
 - [ ] Uruchomić starą i nową logikę na tych samych danych i porównać wyniki. Test syntetyczny rankingu jest dodany, ale nie zastępuje backtestu.
 - [ ] Raportować liczbę okazji, rozkład szacowanego zysku, marże, odrzucone sygnały i powody odrzucenia.
 - [ ] Udokumentować ograniczenia testu: replay cen nie dowodzi, że konkretna oferta została faktycznie kupiona lub sprzedana.
@@ -148,7 +148,7 @@ Na podstawie odpowiedzi właściciela:
 
 1. Dokończenie audytu izolacji testów i ścieżek.
 2. Przygotowanie fixture i bezpiecznego replayu historycznego.
-3. Porównanie rankingu na identycznych danych i uzgodnienie nierozstrzygniętych progów.
+3. Porównanie rankingu na identycznych dostępnych danych; udokumentowanie ograniczeń replayu.
 4. Ulepszenia alertów/duplikatów po decyzjach właściciela.
 5. Backup, rollback i osobna zgoda przed ewentualnym wdrożeniem.
 
