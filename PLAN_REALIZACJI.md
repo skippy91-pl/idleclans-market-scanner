@@ -1,6 +1,6 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Status na 2026-10-20:** bieżący etap to pełna weryfikacja izolacji testów i ścieżek, a następnie przygotowanie replayu historycznego. PR #15 i #16 są scalone; ostatni znany workflow CI dla commita PR #16 (run #75) zakończył się sukcesem. Szczegóły bieżącego stanu i granice weryfikacji: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Odczytowy audyt VPS wykonano 2026-10-20; szczegóły w `STATUS_PROJEKTU.md`.
+> **Status na 2026-10-20:** PR #17 jest scalony; PR #18 zawiera implementację progu ponownego alertu 10%, decyzje właściciela oraz aktualizację notatki statusowej. Lokalne testy: 60/60; CI dla aktualnego PR #18 (run #86) zakończyło się sukcesem. Bieżący etap: replay dostępnych danych z opisem braków i ograniczeń. Odczytowy audyt VPS wykonano 2026-10-20; szczegóły: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Produkcji nie zmieniano.
 
 ## Cel
 
@@ -114,7 +114,7 @@ Na podstawie odpowiedzi właściciela:
 - [x] Ustalić próg istotnej zmiany powtórnego alertu: co najmniej 10% szacowanego zysku netto na sztukę; nie utożsamiać z progiem marży 8%.
 - [ ] Zapisywać stan dopiero po potwierdzonej wysyłce i obsługiwać błędy webhooka.
 
-**Kryterium zakończenia:** Discord pokazuje do 10 użytecznych, niskiego ryzyka sygnałów bez zbędnych powtórek.
+**Kryterium zakończenia:** Discord pokazuje do 5 użytecznych, niskiego ryzyka sygnałów bez zbędnych powtórek.
 
 ## Etap 5: Test historyczny i decyzja o wdrożeniu
 
@@ -146,8 +146,7 @@ Na podstawie odpowiedzi właściciela:
 
 ## Kolejność priorytetów
 
-1. Dokończenie audytu izolacji testów i ścieżek.
-2. Przygotowanie fixture i bezpiecznego replayu historycznego.
+1. Przygotowanie fixture i bezpiecznego replayu na dostępnych danych, z opisem ograniczeń.
 3. Porównanie rankingu na identycznych dostępnych danych według szacowanego zysku netto na sztukę; udokumentowanie ograniczeń replayu.
 4. Ulepszenia alertów/duplikatów po decyzjach właściciela.
 5. Backup, rollback i osobna zgoda przed ewentualnym wdrożeniem.
