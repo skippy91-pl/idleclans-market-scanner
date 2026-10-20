@@ -1,5 +1,7 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
+> **Status na 2026-10-20:** bieżący etap to pełna weryfikacja izolacji testów i ścieżek, a następnie przygotowanie replayu historycznego. PR #15 i #16 są scalone; ostatni znany workflow CI dla commita PR #16 (run #75) zakończył się sukcesem. Szczegóły bieżącego stanu i granice weryfikacji: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Stan produkcji nie był ponownie sprawdzany 2026-10-20.
+
 ## Cel
 
 Rozwijać narzędzia rynku Idle Clans w jednym projekcie, tak aby skaner identyfikował opłacalne i wiarygodne okazje, a analizator trendów dostarczał kontekstu historycznego, wskaźników i wykresów. Alerty mają być krótkie i użyteczne. Handel pozostaje ręczny.
@@ -33,7 +35,7 @@ Docelowo:
 1. [Wstępnie zakończone] Porównanie `market_trend_analyzer.py` (plik cron) z `analyze_market_trends.py`: na VPS miały identyczną sumę SHA-256 w audycie 2026-10-16. Powtórzyć porównanie po kolejnych wdrożeniach, jeśli pliki się zmienią.
 2. [x] Audyt schematów obu baz wykonano 2026-10-16. Po audycie właściciel usunął bazę domową bez scalania jej danych z bazą projektu. Aktualna baza projektu przeszła ponowną kontrolę `PRAGMA integrity_check = ok`; szczegóły i historyczne liczby rekordów opisuje `AUDYT_BAZOWY_2026-10-16.md`.
 3. [x] Ustalono aktywną lokalizację `scanner_state.json` w katalogu projektu. Właściciel usunął `/home/ubuntu/scanner_state.json` 2026-10-17 po weryfikacji sumy SHA-256. Pochodzenie usuniętego pliku pozostaje nieustalone; plik aktywny w katalogu projektu nie był modyfikowany.
-4. Zaprojektować migrację, która zachowa dane i nie będzie wykonywana automatycznie na produkcji.
+4. Nie migrować danych ze starej bazy domowej: właściciel zdecydował o jej usunięciu bez scalania. Ponowna migracja wymagałaby nowego planu i jawnej zgody.
 5. Dodać testy, które potwierdzą, że oba moduły otwierają właściwą bazę niezależnie od katalogu roboczego.
 
 ## Ustalone założenia strategii skanera
@@ -59,7 +61,7 @@ Na podstawie odpowiedzi właściciela:
 - [x] Przywrócić `market_scanner.py` dokładnie z przesłanego pliku pobranego z VPS i potwierdzić zgodność treści po zapisie w GitHubie.
 - [x] Udokumentować różnice bazowe z audytu 2026-10-16; nie nadpisywać działającej produkcji.
 - [ ] Zidentyfikować zmienne konfiguracyjne, endpointy API oraz formaty odpowiedzi na podstawie specyfikacji API i kodu.
-- [x] Potwierdzić istnienie dwóch baz w katalogu domowym i projektu oraz porównać ich schematy i klucze. [ ] Ustalić pochodzenie drugiej bazy i zaprojektować migrację przed zmianą ścieżek.
+- [x] Potwierdzić istnienie dwóch baz i porównać ich schematy. Właściciel usunął bazę domową bez migracji; jej dane nie są częścią aktywnej bazy. Nie planować migracji tych danych bez nowej decyzji właściciela.
 - [x] Udokumentować cron, częstotliwość i lokalizację logów bez zmiany konfiguracji VPS.
 - [ ] Potwierdzić izolację testów i replay: brak prawdziwych wywołań API, webhooków Discord/PUSH oraz użycia produkcyjnej bazy i pliku stanu.
 - [x] Potwierdzić nazwę pliku analizatora wskazanego przez cron i zgodność SHA-256 z `analyze_market_trends.py` w chwili audytu.
@@ -72,7 +74,8 @@ Na podstawie odpowiedzi właściciela:
 - [x] Sprawdzić obliczenia zysku po podatku i marży na przykładach kontrolnych.
 - [x] Dodać testy progów ceny, wolumenu i marży oraz filtra skoków cenowych i brakującej historii.
 - [x] Dodać test krytycznego błędu danych wejściowych i izolacji side-effectów; dalsze pokrycie wariantów błędów API/sieci nadal wymaga rozszerzenia.
-- [ ] Potwierdzić pełny zestaw testów w czystym środowisku repozytorium (nowe testy integracyjne są w PR #15; wynik musi pochodzić z aktualnego commita).
+- [x] Testy regresyjne z PR #15 są scalone; CI dla późniejszego commita PR #16 (run #75) zakończyło się sukcesem.
+- [ ] Dokończyć audyt izolacji: tymczasowa baza/atrapy, brak prawdziwego API i webhooków oraz ścieżki niezależne od katalogu roboczego.
 
 **Kryterium zakończenia:** testy przechodzą bez usług zewnętrznych i bez skutków ubocznych.
 
@@ -83,9 +86,10 @@ Na podstawie odpowiedzi właściciela:
 - [ ] Udokumentować schemat aktywnej bazy projektu i projektować ewentualne migracje schematu na kopiach tymczasowych, nie na VPS.
 - [x] Decyzja właściciela po audycie: usunąć bazę domową bez migracji; jej dane nie zostały scalone z bazą projektu.
 - [ ] Upewnić się, że każdy moduł może działać niezależnie i awaria wykresów nie blokuje skanera.
+- Stara baza domowa została usunięta bez migracji; migracja jej danych nie jest zadaniem, chyba że właściciel podejmie nową, jawną decyzję.
 - [ ] Zachować harmonogramy cron na pierwszym etapie; wspólne pobieranie danych oceniać osobno.
 
-**Kryterium zakończenia:** oba moduły używają jednoznacznej konfiguracji i przewidywalnego schematu, a migracja jest przetestowana i odwracalna.
+**Kryterium zakończenia:** oba moduły używają jednoznacznej konfiguracji i przewidywalnego schematu; ewentualne przyszłe migracje schematu są testowane na kopiach i mają plan wycofania.
 
 ## Etap 3: Ocena jakości i ranking okazji
 
@@ -105,7 +109,9 @@ Na podstawie odpowiedzi właściciela:
 - [ ] Wysyłać maksymalnie 10 najlepszych okazji; wysyłać mniej, gdy tylko tyle przejdzie filtry jakości.
 - [ ] Dla każdej okazji pokazywać zysk po podatku, marżę, cenę zakupu, średnią 24h i 7d, wolumen oraz ostrzeżenie o ryzyku, gdy ma zastosowanie.
 - [ ] Ponawiać alert, gdy cena zakupu spadnie lub wynik jakości poprawi się o ustalony próg.
-- [ ] Ustalić, jak zapobiegać duplikatom, nie gubiąc poprawionych okazji po restarcie skanera.
+- [x] PR #15 poprawił zachowanie stanu przy pustym skanie, okazjach poza top 5 i błędzie webhooka.
+- [ ] Porównać faktyczny zakres top 5 z regułą maksimum 10 i ustalić, czy wymaga zmiany.
+- [ ] Ustalić próg istotnej zmiany dla powtórnego alertu; nie utożsamiać go z progiem marży 8%.
 - [ ] Zapisywać stan dopiero po potwierdzonej wysyłce i obsługiwać błędy webhooka.
 
 **Kryterium zakończenia:** Discord pokazuje do 10 użytecznych, niskiego ryzyka sygnałów bez zbędnych powtórek.
@@ -124,10 +130,11 @@ Na podstawie odpowiedzi właściciela:
 ## Zasady pracy w GitHubie
 
 - Repozytorium: `skippy91-pl/idleclans-market-scanner`.
-- Preferowany tryb pracy to Pull Requesty; zmiany w `main` mogą uruchamiać wdrożenie na VPS, dlatego należy sprawdzić workflow przed scaleniem i nie traktować zmian dokumentacji jako automatycznie pozbawionych skutków produkcyjnych.
+- Preferowany tryb pracy to Pull Requesty. Aktualny `.github/workflows/ci-deploy.yml` uruchamia testy przy PR, pushu do `main` i ręcznym dispatchu. Deploy jest ograniczony do ręcznego `workflow_dispatch` na `main` z `confirm_production_deploy=true`.
+- SSH smoke test i audyty read-only mają osobne inputy zgody, domyślnie wyłączone. Przed zmianą zasad workflow sprawdzić sam plik YAML na `main`.
 - Nie commitować sekretów, lokalnych danych ani plików runtime.
-- Nie konfigurować automatycznego wdrażania na VPS.
-- PR-y mogą dokumentować audyty, ale ich merge nie zastępuje osobnej zgody na deploy. Wyniki workflow #45 i #46 z 2026-10-17 potwierdziły pominięcie deployu; szczegóły zapisano w `POSTEP_PRAC_2026-10-17.md`.
+- Nie konfigurować automatycznego wdrażania na VPS. Ręczne potwierdzenie w workflow nie zastępuje osobnej, jawnej zgody właściciela.
+- PR-y mogą dokumentować audyty, ale ich merge nie zastępuje osobnej zgody na deploy. Wyniki workflow #45 i #46 są historycznymi wynikami z 2026-10-17, opisanymi w `POSTEP_PRAC_2026-10-17.md`.
 - Każdy ukończony etap powinien mieć krótki opis zmian i wynik testów.
 
 ## Poza zakresem
@@ -139,12 +146,11 @@ Na podstawie odpowiedzi właściciela:
 
 ## Kolejność priorytetów
 
-1. Potwierdzenie kodu bazowego i aktywnej wersji analizatora.
-2. Testy obliczeń i walidacji.
-3. Projekt wspólnej infrastruktury oraz bezpieczna migracja baz.
-4. Ranking oraz filtrowanie jakości sygnałów.
-5. Ulepszenia Discorda i ograniczenie duplikatów.
-6. Ręczna weryfikacja, kopia zapasowa i zatwierdzone wdrożenie.
+1. Dokończenie audytu izolacji testów i ścieżek.
+2. Przygotowanie fixture i bezpiecznego replayu historycznego.
+3. Porównanie rankingu na identycznych danych i uzgodnienie nierozstrzygniętych progów.
+4. Ulepszenia alertów/duplikatów po decyzjach właściciela.
+5. Backup, rollback i osobna zgoda przed ewentualnym wdrożeniem.
 
 
 ## Uzupełnienie decyzji o stanie i alertach
@@ -152,4 +158,4 @@ Na podstawie odpowiedzi właściciela:
 - Pusty skan zachowuje ostatni zapisany stan; nie jest traktowany jako dowód, że wcześniejsze okazje zniknęły na tyle trwale, by resetować pamięć antyduplikacyjną.
 - Zmiany cen są konsumowane dla top 5, które mogą być pokazane w alercie. Dla pozycji poza top 5 przechowujemy poprzednią cenę, by awans do top 5 ujawnił zmianę zamiast ją ukryć. Sam alert nadal nie zawiera okazji spoza top 5.
 - Nieudany webhook nie aktualizuje stanu, aby kolejny przebieg mógł ponowić próbę.
-- Te decyzje są implementowane i testowane wyłącznie w PR #15. Nie oznacza to zgody na merge ani deploy.
+- Te decyzje zostały scalone w PR #15. Nie oznacza to zgody na zmianę VPS ani deploy.
