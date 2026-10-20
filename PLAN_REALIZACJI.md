@@ -106,9 +106,9 @@ Na podstawie odpowiedzi właściciela:
 
 ## Etap 4: Alerty Discord i duplikaty
 
-- [ ] Wysyłać maksymalnie 5 najlepszych okazji; wysyłać mniej, gdy tylko tyle przejdzie filtry jakości.
+- [x] Utrzymać limit top 5; wysyłać mniej, gdy tylko tyle przejdzie filtry jakości (decyzja właściciela; zgodne z bieżącym skanerem).
 - [ ] Dla każdej okazji pokazywać zysk po podatku, marżę, cenę zakupu, średnią 24h i 7d, wolumen oraz ostrzeżenie o ryzyku, gdy ma zastosowanie.
-- [ ] Ponawiać alert, gdy cena zakupu spadnie albo szacowany zysk netto na sztukę wzrośnie o co najmniej 10% od poprzedniego skutecznego alertu.
+- [x] Ponawiać alert, gdy cena zakupu spadnie albo szacowany zysk netto na sztukę wzrośnie o co najmniej 10% od poprzedniego skutecznego alertu (PR #18; testy lokalne).
 - [x] PR #15 poprawił zachowanie stanu przy pustym skanie, okazjach poza top 5 i błędzie webhooka.
 - [x] Ustalić limit alertu: top 5 (decyzja właściciela z 2026-10-20).
 - [x] Ustalić próg istotnej zmiany powtórnego alertu: co najmniej 10% szacowanego zysku netto na sztukę; nie utożsamiać z progiem marży 8%.
@@ -118,7 +118,7 @@ Na podstawie odpowiedzi właściciela:
 
 ## Etap 5: Test historyczny i decyzja o wdrożeniu
 
-- [ ] Przygotować replay dostępnych danych na zamrożonym zestawie wejściowym, bez API, aktywnej bazy produkcyjnej i webhooków; opisać braki danych i ograniczenia wniosków.
+- [ ] Przygotować replay dostępnych danych na zamrożonym zestawie wejściowym, bez API, aktywnej bazy produkcyjnej i webhooków; jako główną miarę porównania zastosować szacowany zysk netto na sztukę, a braki danych i ograniczenia wniosków opisać w raporcie.
 - [ ] Uruchomić starą i nową logikę na tych samych danych i porównać wyniki. Test syntetyczny rankingu jest dodany, ale nie zastępuje backtestu.
 - [ ] Raportować liczbę okazji, rozkład szacowanego zysku, marże, odrzucone sygnały i powody odrzucenia.
 - [ ] Udokumentować ograniczenia testu: replay cen nie dowodzi, że konkretna oferta została faktycznie kupiona lub sprzedana.
@@ -148,7 +148,7 @@ Na podstawie odpowiedzi właściciela:
 
 1. Dokończenie audytu izolacji testów i ścieżek.
 2. Przygotowanie fixture i bezpiecznego replayu historycznego.
-3. Porównanie rankingu na identycznych dostępnych danych; udokumentowanie ograniczeń replayu.
+3. Porównanie rankingu na identycznych dostępnych danych według szacowanego zysku netto na sztukę; udokumentowanie ograniczeń replayu.
 4. Ulepszenia alertów/duplikatów po decyzjach właściciela.
 5. Backup, rollback i osobna zgoda przed ewentualnym wdrożeniem.
 
