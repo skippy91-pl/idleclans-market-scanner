@@ -60,6 +60,7 @@ Horyzont 12 godzin jest limitem szacunkowym, nie gwarancją sprzedaży. Próg 8%
 - Nie ma minimalnej liczby alertów: wysyłać tylko okazje, które przejdą filtry. Jeśli kwalifikuje się jedna, wysłać jedną; jeśli żadna, nie wysyłać żadnej.
 - Ponawiać alert dla tej samej okazji, gdy cena zakupu spadnie albo szacowany zysk netto na sztukę wzrośnie o co najmniej **10%** względem wartości z poprzedniego skutecznie wysłanego alertu.
 - Dla wzrostu zysku liczyć zmianę względną: `(nowy zysk netto - poprzedni zysk netto) / poprzedni zysk netto`. Próg 10% dotyczy powtórnego alertu i jest odrębny od filtra marży 8%.
+- Starsze wpisy `scanner_state.json` przechowujące wyłącznie cenę nadal działają dla alertów przy spadku ceny. Ponieważ nie zawierają zysku z poprzedniego alertu, próg 10% zaczyna obowiązywać dla danej okazji po pierwszym skutecznym alercie zapisującym nowy punkt odniesienia.
 - Wysyłka testowa nie może docierać na prawdziwy kanał Discord.
 - Stan informujący o wysłanym alercie aktualizować dopiero po potwierdzonej wysyłce; obsługiwać błędy webhooka i duplikaty.
 
