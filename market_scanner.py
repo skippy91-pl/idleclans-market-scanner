@@ -264,6 +264,31 @@ def load_previous_state():
         return {}
 
 
+def _state_buy_price(state_entry):
+    if isinstance(state_entry, dict):
+        return state_entry.get("buy_price")
+    # Obsługa starszego formatu, w którym wartością była sama cena.
+    return state_entry
+
+
+def _state_profit(state_entry):
+    if isinstance(state_entry, dict):
+        return state_entry.get("profit_raw")
+    # W starym formacie nie zapisywano zysku z poprzedniego alertu.
+    return None
+
+
+def _profit_improved_by_ten_percent(item, previous_entry):
+    previous_profit = _state_profit(previous_entry)
+    current_profit = item.get("profit_raw", item.get("profit"))
+    if not is_positive_number(previous_profit) or not is_positive_number(current_profit):
+        return False
+    threshold = float(previous_profit) * 1.10
+    return float(current_profit) >= threshold or math.isclose(
+        float(current_profit), threshold, rel_tol=1e-12
+    )
+
+
 def save_current_state(state):
     """Zapis atomowy, aby przerwanie procesu nie zostawiło połowy pliku."""
     path = Path(STATE_FILE)
@@ -400,23 +425,41 @@ def scan_all_market_opportunities():
 
             previous_state = load_previous_state()
             top_items = opportunities[:5]
-            current_state = {
-                str(item["item_id"]): item["buy_price"]
-                for item in top_items
-            }
-            # Poza top 5 zachowujemy poprzednią cenę obserwowaną. Dzięki temu
-            # spadek ceny w tle nie zostaje skonsumowany bez alertu; nowa pozycja
-            # poza top 5 zostanie wykryta jako nowa, gdy wejdzie do top 5.
+            current_state = {}
+            for item in top_items:
+                item_key = str(item["item_id"])
+                previous_entry = previous_state.get(item_key)
+                current_state[item_key] = {
+                    "buy_price": item["buy_price"],
+                    # Zysk jest punktem odniesienia ostatniego skutecznego
+                    # alertu; nie aktualizujemy go przy skanie bez alertu.
+                    "profit_raw": _state_profit(previous_entry),
+                }
+
+            # Poza top 5 zachowujemy poprzedni stan, aby nie konsumować zmian,
+            # zanim okazja będzie ponownie widoczna w alercie.
             for item in opportunities[5:]:
                 item_key = str(item["item_id"])
                 if item_key in previous_state:
                     current_state[item_key] = previous_state[item_key]
 
-            has_new_deals = any(
-                previous_state.get(str(item["item_id"])) is None
-                or item["buy_price"] < previous_state.get(str(item["item_id"]), float("inf"))
-                for item in top_items
-            )
+            def has_alert_worthy_change(item):
+                item_key = str(item["item_id"])
+                previous_entry = previous_state.get(item_key)
+                if previous_entry is None:
+                    return True
+
+                previous_buy_price = _state_buy_price(previous_entry)
+                price_decreased = (
+                    is_positive_number(previous_buy_price)
+                    and item["buy_price"] < float(previous_buy_price)
+                )
+                profit_improved = _profit_improved_by_ten_percent(
+                    item, previous_entry
+                )
+                return price_decreased or profit_improved
+
+            has_new_deals = any(has_alert_worthy_change(item) for item in top_items)
 
             if not has_new_deals and previous_state:
                 print("ℹ️ Brak nowych okazji lub niższych cen w pierwszej piątce.")
@@ -464,6 +507,12 @@ def scan_all_market_opportunities():
                     )
                 },
             }
+
+            # Dopiero skuteczna wysyłka przesuwa próg zysku dla top 5.
+            for item in top_items:
+                current_state[str(item["item_id"])]["profit_raw"] = item.get(
+                    "profit_raw", item.get("profit")
+                )
 
             # Stan zapisujemy dopiero po potwierdzeniu wysyłki.
             discord_response = session.post(
