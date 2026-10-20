@@ -15,7 +15,7 @@ Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji r
 - PR #16 jest scalony; jego commit `c78ec7f` poprawił wykrywanie wpisów cron i porównanie raw SHA-256 w audycie read-only.
 - PR #15 dodał testy regresyjne przepływu skanera, rankingu i obsługi stanu alertów.
 - PR #8 ustawił workflow: testy uruchamiają się dla PR, pushu na `main` i ręcznego dispatchu. Produkcyjny deploy wymaga ręcznego dispatchu na `main` z `confirm_production_deploy=true`; smoke test i audyty mają osobne zgody, domyślnie `false`.
-- Lokalnie uruchomiono 57 testów jednostkowych: wszystkie przeszły po ustawieniu kodowania konsoli UTF-8. Bez UTF-8 część testów kończyła się błędem kodowania emoji do windowsowej strony kodowej, a nie błędem logiki.
+- Lokalnie uruchomiono 57 testów jednostkowych: wszystkie przeszły po ustawieniu kodowania konsoli UTF-8. CI dla PR #18 (run #81) również zakończyło się sukcesem. Bez UTF-8 część testów kończyła się błędem kodowania emoji do windowsowej strony kodowej, a nie błędem logiki.
 - `py_compile` zakończył się poprawnie dla skryptów Pythona. Zależności do lokalnego uruchomienia testów zainstalowano poza repozytorium; nie zmieniono plików runtime projektu.
 - GitHub pozostaje źródłem prawdy dla kodu. Wynik testów lokalnych nie potwierdza działania VPS.
 
@@ -29,7 +29,7 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Aktywny stan skanera: `/home/ubuntu/my_project/scanner_state.json`; 76 bajtów, mtime 2026-10-20 09:30:04 +02:00. Zewnętrzny `/home/ubuntu/scanner_state.json` nie istnieje; jego usunięcie właściciel potwierdził 2026-10-17.
 - SHA-256 na VPS: `market_scanner.py` — `a0ec395cde9a0299648590757140947ac85e59a80014014e50917d3d13ed1853`; `analyze_market_trends.py` — `427294cad49ce0fd54625fe0c78da3fe8afd4e6c5a38d4f2e293fe46b01f6d0e`; `market_trend_analyzer.py` ma taki sam hash jak ten drugi plik.
 - SHA-256 bieżącej wersji repozytorium `main`: `market_scanner.py` — `257bb9700a305711b7da419fa2beA707eaFC70C5FC02E7449023BF7AFCA62D51`; `analyze_market_trends.py` — `701139695ed9bac7aac4c4c9c7637ee7e0e0d8a2cacc7feaffA292e68c0ff93`. Oba różnią się od produkcyjnych plików. To potwierdza rozjazd bajt-po-bajcie, ale nie wyjaśnia jeszcze pochodzenia ani zakresu różnic.
-- Następny krok: przejrzeć różnice kodu przez zatwierdzony, ograniczony audyt read-only i ustalić, czy produkcja celowo używa starszej wersji. Nie wdrażać ani nie nadpisywać plików w ramach tego kroku.
+- Porównanie znormalizowanego AST wykazało identyczną strukturę całego modułu dla obu skryptów. SHA-256 znormalizowanego AST: skaner `f32bedc91c0d0619a3d1ea894047bcd41c75bfffcca523bfb129d422a87f10f2`, analizator `6c5bd2c7060c9ff9d71213157fa61eb7c01163131a8464ade377326879a766bd`; skróty AST każdej funkcji również były identyczne. Surowe pliki różnią się bajtowo (np. formatowaniem, komentarzami lub końcami linii), ale normalny AST nie wykazuje różnic w strukturze programu. Audyt nie porównywał konfiguracji, zależności ani środowiska runtime. Nie ma obecnie podstaw do zmiany kodu; nie wdrażać ani nie nadpisywać plików VPS.
 - Audyt zwrócił kod zakończenia 1 wyłącznie dlatego, że brakujący zewnętrzny plik stanu został przekazany do `stat`; odczyty wskazanych istniejących plików zakończyły się poprawnie.
 
 ## Wykonane i potwierdzone
@@ -42,12 +42,11 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 
 ## Następne zadania
 
-1. Porównać kod produkcyjny z `main` na poziomie funkcji/zmienionych fragmentów w read-only, bez kopiowania danych runtime do repozytorium.
-2. Ustalić, czy rozbieżność wynika z braku wdrożenia zmian z PR #15, z odrębnej wersji produkcyjnej czy z innej przyczyny.
-3. Dokończyć sprawdzenie izolacji testów i niezależności ścieżek od bieżącego katalogu.
-4. Sprawdzić, czy istnieją dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
-5. Dopiero po audycie kodu ustalić zakres prac i przygotować zmiany na osobnej gałęzi/PR. Produkcja pozostaje bez zmian do osobnej zgody.
-6. Przed zmianą rankingu ustalić metodologię oceny jakości okazji i próg istotnej poprawy dla powtórnych alertów.
+1. Traktować rozbieżność surowych SHA jako różnicę bajtową; znormalizowany AST skryptów jest zgodny na VPS i w `main`.
+2. Dokończyć weryfikację izolacji testów oraz niezależności ścieżek od bieżącego katalogu.
+3. Sprawdzić, czy istnieją dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
+4. Przed zmianą rankingu ustalić metodologię oceny jakości okazji i próg istotnej poprawy dla powtórnych alertów.
+5. Produkcja pozostaje bez zmian; każde przyszłe wdrożenie wymaga osobnej, jawnej zgody.
 
 ## Uzgodnione parametry i kwestie otwarte
 
