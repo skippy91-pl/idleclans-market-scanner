@@ -102,7 +102,7 @@ Konfiguracja skanera:
 
 ## Testy
 
-**Kontrakt danych rynku po stronie klienta:** [docs/MARKET_API_CONTRACT.md](docs/MARKET_API_CONTRACT.md). Fixture'y są syntetyczne i nie stanowią potwierdzenia rzeczywistego payloadu serwera.
+**Kontrakt danych rynku po stronie klienta:** [dokumentacja](docs/MARKET_API_CONTRACT.md) i [suplement OpenAPI](docs/market-api-client-contract.openapi.json). Fixture'y są syntetyczne i nie stanowią potwierdzenia rzeczywistego payloadu serwera.
 
 Testy jednostkowe uruchamiaj w środowisku deweloperskim; nie uruchamiaj ich na produkcyjnej bazie ani z prawdziwymi webhookami:
 
