@@ -149,5 +149,71 @@ class MarketApiConsumerContractTests(unittest.TestCase):
         self.assertEqual(depth["buyout_volume"], 8)
 
 
+
+
+class MarketOpenApiConsumerContractTests(unittest.TestCase):
+    def test_openapi_contract_has_server_operation_ids_and_response_schemas(self):
+        contract_path = Path(__file__).resolve().parents[1] / "docs" / "market-api-client-contract.openapi.json"
+        with contract_path.open("r", encoding="utf-8") as handle:
+            contract = json.load(handle)
+
+        self.assertEqual(contract["servers"][0]["url"], scanner.BASE_URL)
+        self.assertIn("consumer-side contract", contract["info"]["description"].lower())
+        expected_paths = (
+            "/api/Configuration/market-settings",
+            "/api/Items/metadata",
+            "/api/PlayerMarket/items/prices/latest",
+            "/api/PlayerMarket/items/prices/summary",
+            "/api/PlayerMarket/items/prices/history",
+            "/api/PlayerMarket/items/prices/latest/comprehensive/{itemId}",
+        )
+        for path in expected_paths:
+            with self.subTest(path=path):
+                operation = contract["paths"][path]["get"]
+                self.assertTrue(operation["operationId"])
+                response_schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
+                self.assertTrue(response_schema)
+
+    def test_unverified_upstream_response_schemas_are_marked_explicitly(self):
+        contract_path = Path(__file__).resolve().parents[1] / "docs" / "market-api-client-contract.openapi.json"
+        with contract_path.open("r", encoding="utf-8") as handle:
+            contract = json.load(handle)
+
+        unverified_paths = (
+            "/api/PlayerMarket/items/prices/latest",
+            "/api/PlayerMarket/items/prices/summary",
+            "/api/PlayerMarket/items/prices/history",
+            "/api/PlayerMarket/items/prices/latest/comprehensive/{itemId}",
+        )
+        for path in unverified_paths:
+            with self.subTest(path=path):
+                response = contract["paths"][path]["get"]["responses"]["200"]
+                self.assertIs(response["x-upstream-schema-present"], False)
+
+    def test_synthetic_fixtures_contain_the_consumer_contract_fields(self):
+        settings = load_fixture("market_settings.json")
+        metadata = load_fixture("items_metadata.json")
+        latest = load_fixture("prices_latest.json")
+        summary = load_fixture("prices_summary_1d.json")
+        history = load_fixture("prices_history_7d.json")
+        comprehensive = load_fixture("prices_comprehensive_42.json")
+
+        self.assertIn("sellTaxPercentage", settings)
+        self.assertTrue(all("id" in item for item in metadata))
+        self.assertTrue(all({"itemId", "lowestSellPrice", "dailyAveragePrice"}.issubset(item) for item in latest))
+        self.assertTrue(all({"tradeVolume", "prices"}.issubset(item) for item in summary.values()))
+        self.assertTrue(all(
+            {"averagePrice", "tradeVolume"}.issubset(point)
+            for points in history.values()
+            for point in points
+        ))
+        self.assertTrue({"lowestPrices", "highestPrices"}.issubset(comprehensive))
+        self.assertTrue(all(
+            {"price", "amount"}.issubset(offer)
+            for key in ("lowestPrices", "highestPrices")
+            for offer in comprehensive[key]
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
