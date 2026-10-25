@@ -66,7 +66,7 @@ Na podstawie odpowiedzi właściciela:
 - [x] Potwierdzić izolację lokalnych testów: wywołania HTTP i webhooków są atrapowane, a ścieżki danych są tymczasowe lub zakotwiczone w repozytorium.
 - [x] Potwierdzić nazwę pliku analizatora wskazanego przez cron i zgodność SHA-256 z `analyze_market_trends.py` w chwili audytu.
 
-**Kryterium zakończenia:** znany punkt bazowy, potwierdzone źródła kodu oraz dostępność i jakość danych do porównania.
+**Kryterium zakończenia:** znany punkt bazowy, potwierdzone źródła kodu oraz jawnie opisane ograniczenia dostępności i jakości danych do porównania. Jeśli wymagane wejścia historyczne nie są dostępne, replay pozostaje zablokowany do czasu przygotowania dopuszczonego fixture.
 
 ## Etap 1: Testy i bezpieczeństwo obliczeń
 
