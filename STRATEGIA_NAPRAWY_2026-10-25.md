@@ -32,12 +32,13 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 
 ## Krok 2. Uzupełnienie kontraktu API
 
-**Status: kontrakt konsumenta i testy offline przygotowane w [PR #22](https://github.com/skippy91-pl/idleclans-market-scanner/pull/22); PR otwarty, nie scalony.** CI run [40234306159](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40234306159) zaliczył 67 testów i kompilację składniową. Zmiany w tej fazie nie modyfikują kodu runtime.
+**Status: kontrakt konsumenta i testy offline przygotowane w [PR #22](https://github.com/skippy91-pl/idleclans-market-scanner/pull/22); PR otwarty, nie scalony.** Ostatni zakończony CI run [40234618995](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40234618995) zaliczył 70 testów i kompilację składniową. Bieżący commit zawiera późniejsze korekty suplementu OpenAPI i dodatkowe asercje, dla których nie pojawił się jeszcze nowy przebieg CI; struktura OpenAPI i ograniczenia `exclusiveMinimum` zostały sprawdzone przez osobną walidację pliku. Zmiany nie modyfikują kodu runtime.
 
 ### Wykonane w PR #22
 - Dodano `docs/MARKET_API_CONTRACT.md` z sześcioma endpointami, polami konsumowanymi przez oba moduły, zasadami walidacji i otwartymi kwestiami.
+- Dodano `docs/market-api-client-contract.openapi.json`: suplement OpenAPI 3.0.3 po stronie konsumenta z `servers`, sześcioma `operationId` i schematami oczekiwanymi przez kod. Dla czterech nieudokumentowanych odpowiedzi PlayerMarket zastosowano `x-upstream-schema-present: false`; plik nie udaje oficjalnej gwarancji serwera.
 - Dodano sześć syntetycznych fixture'ów dla ustawień rynku, metadanych, latest prices, summary 1d, history 7d i comprehensive depth.
-- Dodano `tests/test_market_api_contract.py`, które testuje odpowiedzi na funkcjach parsujących i obliczeniach klienta. Testy nie wysyłają żądań sieciowych ani webhooków.
+- Dodano `tests/test_market_api_contract.py`, które testuje odpowiedzi na funkcjach parsujących i obliczeniach klienta, strukturę suplementu OpenAPI i minimalne pola fixture'ów. Testy nie wysyłają żądań sieciowych ani webhooków.
 - Zachowano jednoznaczną etykietę: fixture'y są syntetyczne, nie przechwycone z API. Zielone testy sprawdzają zgodność klienta z przykładowym kształtem, nie gwarantują formatu odpowiedzi serwera.
 
 ### Nierozstrzygnięte kwestie upstream
