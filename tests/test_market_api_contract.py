@@ -148,7 +148,18 @@ class MarketApiConsumerContractTests(unittest.TestCase):
         self.assertEqual(depth["buyout_cost"], 805)
         self.assertEqual(depth["buyout_volume"], 8)
 
-
+    def test_comprehensive_parser_returns_zeroes_for_unknown_offer_shape(self):
+        response = json_response({
+            "itemId": 42,
+            "lowestSellPricesWithVolume": [{"price": 100, "amount": 3}],
+            "highestBuyPricesWithVolume": [{"price": 95, "amount": 4}],
+        })
+        with patch.object(trend.requests, "get", return_value=response):
+            depth = trend.get_comprehensive_depth_and_capital(42)
+        self.assertEqual(depth["top1_sell"], 0)
+        self.assertEqual(depth["top1_buy"], 0)
+        self.assertEqual(depth["buyout_cost"], 0)
+        self.assertEqual(depth["buyout_volume"], 0)
 
 
 class MarketOpenApiConsumerContractTests(unittest.TestCase):
@@ -222,10 +233,10 @@ class MarketOpenApiConsumerContractTests(unittest.TestCase):
             for points in history.values()
             for point in points
         ))
-        self.assertTrue({"lowestPrices", "highestPrices"}.issubset(comprehensive))
+        self.assertTrue({"itemId", "lowestSellPricesWithVolume", "highestBuyPricesWithVolume"}.issubset(comprehensive))
         self.assertTrue(all(
-            {"price", "amount"}.issubset(offer)
-            for key in ("lowestPrices", "highestPrices")
+            {"key", "value"}.issubset(offer)
+            for key in ("lowestSellPricesWithVolume", "highestBuyPricesWithVolume")
             for offer in comprehensive[key]
         ))
 
