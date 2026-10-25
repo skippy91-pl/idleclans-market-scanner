@@ -159,6 +159,21 @@ class MarketOpenApiConsumerContractTests(unittest.TestCase):
 
         self.assertEqual(contract["servers"][0]["url"], scanner.BASE_URL)
         self.assertIn("consumer-side contract", contract["info"]["description"].lower())
+        latest_parameters = contract["paths"]["/api/PlayerMarket/items/prices/latest"]["get"]["parameters"]
+        include_average = next(parameter for parameter in latest_parameters if parameter["name"] == "includeAveragePrice")
+        self.assertFalse(include_average["schema"]["default"])
+
+        def assert_openapi_30_exclusive_bounds(value):
+            if isinstance(value, dict):
+                if "exclusiveMinimum" in value:
+                    self.assertIsInstance(value["exclusiveMinimum"], bool)
+                for nested in value.values():
+                    assert_openapi_30_exclusive_bounds(nested)
+            elif isinstance(value, list):
+                for nested in value:
+                    assert_openapi_30_exclusive_bounds(nested)
+
+        assert_openapi_30_exclusive_bounds(contract)
         expected_paths = (
             "/api/Configuration/market-settings",
             "/api/Items/metadata",
