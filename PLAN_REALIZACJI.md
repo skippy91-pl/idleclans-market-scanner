@@ -76,6 +76,7 @@ Na podstawie odpowiedzi właściciela:
 - [x] Dodać testy krytycznych błędów danych wejściowych i izolacji skutków ubocznych. Pozostałe luki kontraktu API i przypadków odpowiedzi opisuje `STRATEGIA_NAPRAWY_2026-10-25.md`.
 - [x] Testy regresyjne z PR #15 są scalone; CI dla późniejszego commita PR #16 (run #75) zakończyło się sukcesem.
 - [x] Audyt izolacji testów: atrapy usług, tymczasowe bazy/ścieżki i testy odporności na zmianę katalogu roboczego.
+- [x] Dodać dokumentację kontraktu klienta API oraz syntetyczne fixture'y i offline testy kontraktowe w `docs/MARKET_API_CONTRACT.md` i `tests/test_market_api_contract.py`. Fixture'y nie są rzeczywistymi odpowiedziami serwera; nierozstrzygnięte pola endpointów rynkowych pozostają jawnie opisane.
 
 **Kryterium zakończenia:** testy przechodzą bez usług zewnętrznych i bez skutków ubocznych.
 
