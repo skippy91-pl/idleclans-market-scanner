@@ -26,6 +26,8 @@ STATE_FILE = PROJECT_DIR / "scanner_state.json"
 DB_FILE = PROJECT_DIR / "market_history.db"
 MIN_HISTORY_POINTS = 3
 ANTI_PUMP_MULTIPLIER = 1.6
+MAX_DEPTH_SNAPSHOT_ITEMS = 5
+DEPTH_REQUEST_TIMEOUT_SECONDS = 5
 
 
 def init_db():
@@ -40,6 +42,40 @@ def init_db():
                 avg_24h REAL,
                 volume_24h INTEGER
             )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS market_depth_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                observed_at_utc TEXT NOT NULL,
+                item_id INTEGER NOT NULL,
+                item_name TEXT NOT NULL,
+                source_rank INTEGER NOT NULL,
+                candidate_buy_price REAL NOT NULL,
+                avg_24h_price REAL NOT NULL,
+                avg_7d_price REAL NOT NULL,
+                tax_pct REAL NOT NULL,
+                estimated_profit_per_item REAL NOT NULL,
+                estimated_margin_pct REAL NOT NULL,
+                volume_24h REAL NOT NULL,
+                top1_sell_price REAL,
+                top1_sell_amount REAL,
+                top1_buy_price REAL,
+                top1_buy_amount REAL,
+                spread_pct REAL,
+                sell_depth_5_volume REAL,
+                sell_depth_5_cost REAL,
+                buy_depth_5_volume REAL,
+                buy_depth_5_value REAL,
+                depth_status TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_market_depth_observed_item
+            ON market_depth_snapshots (observed_at_utc, item_id)
+        """)
+        conn.execute("""
+            DELETE FROM market_depth_snapshots
+            WHERE julianday(observed_at_utc) < julianday('now', '-30 days')
         """)
 
 
@@ -94,6 +130,134 @@ def is_nonnegative_number(value):
         return math.isfinite(number) and number >= 0
     except (TypeError, ValueError):
         return False
+
+
+def _empty_market_depth_snapshot(status):
+    return {
+        "top1_sell_price": None,
+        "top1_sell_amount": None,
+        "top1_buy_price": None,
+        "top1_buy_amount": None,
+        "spread_pct": None,
+        "sell_depth_5_volume": None,
+        "sell_depth_5_cost": None,
+        "buy_depth_5_volume": None,
+        "buy_depth_5_value": None,
+        "depth_status": status,
+    }
+
+
+def _parse_market_offer_levels(raw_offers, *, reverse):
+    offers = []
+    for offer in raw_offers:
+        if not isinstance(offer, dict):
+            continue
+        price = offer.get("key")
+        amount = offer.get("value")
+        if not is_positive_number(price) or not is_positive_number(amount):
+            continue
+        offers.append({
+            "price": float(price),
+            "amount": float(amount),
+        })
+    return sorted(offers, key=lambda offer: offer["price"], reverse=reverse)
+
+
+def parse_market_depth_payload(payload):
+    """Parse API order levels where key=price and value=amount."""
+    empty = _empty_market_depth_snapshot("invalid_payload")
+    if not isinstance(payload, dict):
+        return empty
+
+    raw_sell = payload.get("lowestSellPricesWithVolume")
+    raw_buy = payload.get("highestBuyPricesWithVolume")
+    if not isinstance(raw_sell, list) or not isinstance(raw_buy, list):
+        return empty
+
+    sell_offers = _parse_market_offer_levels(raw_sell, reverse=False)
+    buy_offers = _parse_market_offer_levels(raw_buy, reverse=True)
+    if (raw_sell and not sell_offers) or (raw_buy and not buy_offers):
+        return empty
+
+    if sell_offers and buy_offers:
+        status = "ok"
+    elif sell_offers or buy_offers:
+        status = "partial"
+    else:
+        status = "empty"
+
+    result = _empty_market_depth_snapshot(status)
+    if sell_offers:
+        result["top1_sell_price"] = sell_offers[0]["price"]
+        result["top1_sell_amount"] = sell_offers[0]["amount"]
+        sell_top5 = sell_offers[:5]
+        result["sell_depth_5_volume"] = sum(offer["amount"] for offer in sell_top5)
+        result["sell_depth_5_cost"] = sum(
+            offer["price"] * offer["amount"] for offer in sell_top5
+        )
+
+    if buy_offers:
+        result["top1_buy_price"] = buy_offers[0]["price"]
+        result["top1_buy_amount"] = buy_offers[0]["amount"]
+        buy_top5 = buy_offers[:5]
+        result["buy_depth_5_volume"] = sum(offer["amount"] for offer in buy_top5)
+        result["buy_depth_5_value"] = sum(
+            offer["price"] * offer["amount"] for offer in buy_top5
+        )
+
+    if sell_offers and buy_offers:
+        ask = sell_offers[0]["price"]
+        bid = buy_offers[0]["price"]
+        result["spread_pct"] = ((ask - bid) / ask) * 100.0
+
+    return result
+
+
+def fetch_market_depth_snapshot(session, item_id):
+    """Fetch one order book using GET only. Caller limits requests per scan."""
+    try:
+        response = session.get(
+            f"{BASE_URL}/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+            timeout=DEPTH_REQUEST_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+    except requests.RequestException:
+        return _empty_market_depth_snapshot("request_error")
+
+    try:
+        payload = response.json()
+    except (ValueError, TypeError):
+        return _empty_market_depth_snapshot("invalid_payload")
+    return parse_market_depth_payload(payload)
+
+
+def save_market_depth_snapshots(records):
+    """Persist candidate model inputs and observed top-five order-book depth."""
+    if not records:
+        return
+
+    columns = (
+        "observed_at_utc", "item_id", "item_name", "source_rank",
+        "candidate_buy_price", "avg_24h_price", "avg_7d_price", "tax_pct",
+        "estimated_profit_per_item", "estimated_margin_pct", "volume_24h",
+        "top1_sell_price", "top1_sell_amount", "top1_buy_price", "top1_buy_amount",
+        "spread_pct", "sell_depth_5_volume", "sell_depth_5_cost",
+        "buy_depth_5_volume", "buy_depth_5_value", "depth_status",
+    )
+    rows = [tuple(record.get(column) for column in columns) for record in records]
+    placeholders = ", ".join("?" for _ in columns)
+    column_sql = ", ".join(columns)
+
+    try:
+        with sqlite3.connect(DB_FILE) as conn:
+            conn.executemany(
+                f"INSERT INTO market_depth_snapshots ({column_sql}) VALUES ({placeholders})",
+                rows,
+            )
+        print(f"💾 Zapisano snapshoty głębokości rynku: {len(rows)}.")
+    except (sqlite3.Error, TypeError, ValueError) as exc:
+        # Telemetry must not suppress the main scanner alert.
+        print(f"⚠️ Nie zapisano snapshotów głębokości rynku: {type(exc).__name__}: {exc}")
 
 
 def send_push_to_uptime_kuma():
@@ -355,10 +519,13 @@ def calculate_opportunity(
         "buy_price": int(lowest_sell) if lowest_sell.is_integer() else lowest_sell,
         "avg_24h": round(avg_24h, 1),
         "avg_7d": round(float(avg_7d), 1),
+        "avg_24h_raw": avg_24h,
+        "avg_7d_raw": float(avg_7d),
         # Zachowujemy precyzję do rankingu; zaokrąglenie jest wyłącznie prezentacyjne.
         "profit_raw": profit,
         "profit": round(profit, 1),
         "margin_pct": round(margin_pct, 1),
+        "margin_pct_raw": margin_pct,
         "volume_24h": int(volume),
         "is_mega_flip": (
             margin_pct >= MEGA_FLIP_MARGIN_PCT
@@ -422,6 +589,29 @@ def scan_all_market_opportunities():
                 print("ℹ️ Brak okazji spełniających kryteria; poprzedni stan pozostaje bez zmian.")
                 send_push_to_uptime_kuma()
                 return
+
+            # Capture depth on each successful scan, not only when an alert changes.
+            # The cap bounds extra read-only GET requests to five items per scan.
+            depth_records = []
+            for source_rank, item in enumerate(
+                opportunities[:MAX_DEPTH_SNAPSHOT_ITEMS], start=1
+            ):
+                depth = fetch_market_depth_snapshot(session, item["item_id"])
+                depth_records.append({
+                    "observed_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "item_id": item["item_id"],
+                    "item_name": item["name"],
+                    "source_rank": source_rank,
+                    "candidate_buy_price": item["buy_price"],
+                    "avg_24h_price": item["avg_24h_raw"],
+                    "avg_7d_price": item["avg_7d_raw"],
+                    "tax_pct": tax_pct,
+                    "estimated_profit_per_item": item["profit_raw"],
+                    "estimated_margin_pct": item["margin_pct_raw"],
+                    "volume_24h": item["volume_24h"],
+                    **depth,
+                })
+            save_market_depth_snapshots(depth_records)
 
             previous_state = load_previous_state()
             top_items = opportunities[:5]
