@@ -62,6 +62,238 @@ def send_push_to_uptime_kuma():
     except Exception as e:
         print(f"⚠️ Błąd wysyłania PUSH do Uptime Kuma: {e}")
 
+DISCORD_MAX_FIELD_VALUE_CHARS = 1024
+DISCORD_MAX_FIELD_NAME_CHARS = 256
+DISCORD_MAX_EMBED_TEXT_CHARS = 6000
+
+
+def _discord_text_length(value):
+    """Count UTF-16 code units, matching Discord's JavaScript-side length limits."""
+    return len(str(value).encode("utf-16-le")) // 2
+
+
+def _truncate_discord_text(value, max_chars):
+    """Truncate text to a Discord UTF-16 character limit without splitting a code point."""
+    text = str(value or "")
+    if max_chars <= 0:
+        return ""
+    if _discord_text_length(text) <= max_chars:
+        return text
+
+    room = max_chars - 1
+    output = []
+    used = 0
+    for char in text:
+        units = 2 if ord(char) > 0xFFFF else 1
+        if used + units > room:
+            break
+        output.append(char)
+        used += units
+    return "".join(output) + "…"
+
+
+def _split_discord_line(line, max_chars):
+    """Split a single line by Discord UTF-16 length, keeping Unicode intact."""
+    chunks = []
+    current = []
+    used = 0
+    for char in line:
+        units = 2 if ord(char) > 0xFFFF else 1
+        if current and used + units > max_chars:
+            chunks.append("".join(current))
+            current = []
+            used = 0
+        current.append(char)
+        used += units
+    if current or not chunks:
+        chunks.append("".join(current))
+    return chunks
+
+
+def _split_discord_field(field):
+    """Split overlong field values into multiple valid fields rather than losing report lines."""
+    name = _truncate_discord_text(field.get("name", "Informacja"), DISCORD_MAX_FIELD_NAME_CHARS)
+    value = str(field.get("value") or "Brak danych")
+    inline = bool(field.get("inline", False))
+
+    pieces = []
+    for line in value.splitlines() or [value]:
+        pieces.extend(_split_discord_line(line, DISCORD_MAX_FIELD_VALUE_CHARS))
+
+    chunks = []
+    current = ""
+    for piece in pieces:
+        combined_length = _discord_text_length(current) + (1 if current else 0) + _discord_text_length(piece)
+        if current and combined_length > DISCORD_MAX_FIELD_VALUE_CHARS:
+            chunks.append(current)
+            current = piece
+        elif not current:
+            current = piece
+        else:
+            current += "\n" + piece
+    if current or not chunks:
+        chunks.append(current or "—")
+
+    result = []
+    for index, chunk in enumerate(chunks):
+        if index == 0:
+            chunk_name = name
+        else:
+            suffix = f" (ciąg dalszy {index + 1})"
+            chunk_name = _truncate_discord_text(
+                name, max(1, DISCORD_MAX_FIELD_NAME_CHARS - _discord_text_length(suffix))
+            ) + suffix
+        result.append({"name": chunk_name, "value": chunk or "—", "inline": inline})
+    return result
+
+
+def _discord_embed_text_length(embed):
+    total = _discord_text_length(embed.get("title", ""))
+    total += _discord_text_length(embed.get("description", ""))
+    footer = embed.get("footer")
+    if isinstance(footer, dict):
+        total += _discord_text_length(footer.get("text", ""))
+    author = embed.get("author")
+    if isinstance(author, dict):
+        total += _discord_text_length(author.get("name", ""))
+    for field in embed.get("fields", []):
+        total += _discord_text_length(field.get("name", ""))
+        total += _discord_text_length(field.get("value", ""))
+    return total
+
+
+def _prepare_discord_embed(embed):
+    """Return an embed that fits Discord's per-field and aggregate text limits."""
+    result = dict(embed)
+    result["title"] = _truncate_discord_text(result.get("title", ""), 256)
+    result["description"] = _truncate_discord_text(result.get("description", ""), 4096)
+
+    footer = result.get("footer")
+    if isinstance(footer, dict):
+        footer = dict(footer)
+        footer["text"] = _truncate_discord_text(footer.get("text", ""), 2048)
+        result["footer"] = footer
+
+    author = result.get("author")
+    if isinstance(author, dict):
+        author = dict(author)
+        author["name"] = _truncate_discord_text(author.get("name", ""), 256)
+        result["author"] = author
+
+    fields = []
+    for field in result.get("fields", []):
+        if isinstance(field, dict):
+            fields.extend(_split_discord_field(field))
+    if len(fields) > 25:
+        print("⚠️ Raport Discord: przekroczono limit 25 pól; końcowe pola zostały pominięte.")
+        fields = fields[:25]
+    result["fields"] = fields
+
+    # Prefer trimming the last sections if the aggregate 6000-character embed limit is exceeded.
+    while _discord_embed_text_length(result) > DISCORD_MAX_EMBED_TEXT_CHARS:
+        excess = _discord_embed_text_length(result) - DISCORD_MAX_EMBED_TEXT_CHARS
+        changed = False
+        for field in reversed(result["fields"]):
+            current = field["value"]
+            current_length = _discord_text_length(current)
+            if current_length <= 1:
+                continue
+            target_length = max(1, current_length - excess)
+            field["value"] = _truncate_discord_text(current, target_length)
+            changed = True
+            break
+        if changed:
+            continue
+
+        footer = result.get("footer")
+        if isinstance(footer, dict) and _discord_text_length(footer.get("text", "")) > 1:
+            footer_text = footer["text"]
+            footer["text"] = _truncate_discord_text(
+                footer_text, max(1, _discord_text_length(footer_text) - excess)
+            )
+            continue
+        description = result.get("description", "")
+        if _discord_text_length(description) > 1:
+            result["description"] = _truncate_discord_text(
+                description, max(1, _discord_text_length(description) - excess)
+            )
+            continue
+        title = result.get("title", "")
+        if _discord_text_length(title) > 1:
+            result["title"] = _truncate_discord_text(
+                title, max(1, _discord_text_length(title) - excess)
+            )
+            continue
+        for field in reversed(result["fields"]):
+            if _discord_text_length(field.get("name", "")) > 1:
+                field["name"] = _truncate_discord_text(
+                    field["name"], max(1, _discord_text_length(field["name"]) - excess)
+                )
+                changed = True
+                break
+        if not changed:
+            break
+    return result
+
+
+def send_discord_embed(embed):
+    """Send a report while keeping secrets out of logs and exposing Discord's API error body."""
+    if not DISCORD_WEBHOOK_URL:
+        print("⚠️ Brak DISCORD_WEBHOOK_URL w .env; raport nie został wysłany.")
+        return False
+
+    safe_embed = _prepare_discord_embed(embed)
+    chart_path = Path(CHART_FILE)
+    attachment_url = f"attachment://{chart_path.name}"
+    attach_chart = (
+        isinstance(safe_embed.get("image"), dict)
+        and safe_embed["image"].get("url") == attachment_url
+        and chart_path.is_file()
+    )
+    if safe_embed.get("image") and not attach_chart:
+        # Never send an attachment:// reference without the matching uploaded file.
+        safe_embed.pop("image", None)
+
+    try:
+        payload = {"embeds": [safe_embed]}
+        if attach_chart:
+            with chart_path.open("rb") as image_file:
+                response = requests.post(
+                    DISCORD_WEBHOOK_URL,
+                    data={"payload_json": json.dumps(payload, ensure_ascii=False)},
+                    files={"file": (chart_path.name, image_file, "image/png")},
+                    timeout=10,
+                )
+                response.raise_for_status()
+        else:
+            response = requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=10)
+            response.raise_for_status()
+    except requests.HTTPError as exc:
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", "unknown")
+        body = str(getattr(response, "text", "") or "").strip()
+        if body:
+            print(f"⚠️ Discord odrzucił raport (HTTP {status_code}): {body[:1000]}")
+        else:
+            print(f"⚠️ Discord odrzucił raport (HTTP {status_code}); odpowiedź nie zawiera treści.")
+        return False
+    except requests.RequestException as exc:
+        print(
+            f"⚠️ Błąd połączenia z Discordem ({type(exc).__name__}); "
+            "raport nie został wysłany."
+        )
+        return False
+    except OSError as exc:
+        print(
+            f"⚠️ Nie można odczytać wykresu dla Discorda ({type(exc).__name__}); "
+            "raport nie został wysłany."
+        )
+        return False
+
+    print("✅ Analiza ukończona! Wysłano raport do Discorda.")
+    return True
+
+
 def init_db():
     """Inicjalizuje bazę SQLite."""
     conn = sqlite3.connect(DB_FILE)
@@ -516,24 +748,7 @@ def analyze_market_trends():
         embed["image"] = {"url": f"attachment://{Path(CHART_FILE).name}"}
 
     try:
-        if not DISCORD_WEBHOOK_URL:
-            print("⚠️ Brak DISCORD_WEBHOOK_URL w .env; raport nie został wysłany.")
-        else:
-            if chart_generated and os.path.exists(CHART_FILE):
-                with open(CHART_FILE, "rb") as f:
-                    response = requests.post(
-                        DISCORD_WEBHOOK_URL,
-                        data={"payload_json": json.dumps({"embeds": [embed]})},
-                        files={"file": (Path(CHART_FILE).name, f, "image/png")},
-                        timeout=10
-                    )
-                    response.raise_for_status()
-            else:
-                response = requests.post(DISCORD_WEBHOOK_URL, json={"embeds": [embed]}, timeout=5)
-                response.raise_for_status()
-            print(f"✅ Analiza ukończona! Wygenerowano pełny raport z wykresem.")
-    except Exception as e:
-        print(f"⚠️ Błąd wysyłania na Discorda: {e}")
+        send_discord_embed(embed)
     finally:
         send_push_to_uptime_kuma()
 

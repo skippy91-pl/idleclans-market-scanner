@@ -226,5 +226,63 @@ class AnalyzerWorkingDirectoryTests(unittest.TestCase):
                 os.chdir(original_cwd)
 
 
+class DiscordEmbedValidationTests(unittest.TestCase):
+    def test_long_field_value_is_split_without_exceeding_discord_field_limit(self):
+        lines = [f"przedmiot-{index:03d}-" + ("x" * 180) for index in range(12)]
+        embed = trend._prepare_discord_embed({
+            "title": "Raport",
+            "description": "Test",
+            "fields": [{"name": "Sekcja", "value": "\n".join(lines)}],
+        })
+        self.assertGreater(len(embed["fields"]), 1)
+        self.assertTrue(all(trend._discord_text_length(f["value"]) <= 1024 for f in embed["fields"]))
+        joined = "\n".join(f["value"] for f in embed["fields"])
+        for line in lines:
+            self.assertIn(line, joined)
+
+    def test_embed_total_text_is_capped_at_discord_limit(self):
+        oversized = {
+            "title": "T" * 300,
+            "description": "D" * 5000,
+            "footer": {"text": "F" * 2500},
+            "fields": [
+                {"name": "Pole " + str(index), "value": ("wartość " * 200)}
+                for index in range(10)
+            ],
+        }
+        embed = trend._prepare_discord_embed(oversized)
+        self.assertLessEqual(trend._discord_embed_text_length(embed), 6000)
+        self.assertLessEqual(trend._discord_text_length(embed["title"]), 256)
+        self.assertLessEqual(trend._discord_text_length(embed["description"]), 4096)
+        self.assertLessEqual(trend._discord_text_length(embed["footer"]["text"]), 2048)
+        self.assertTrue(all(
+            trend._discord_text_length(field["name"]) <= 256
+            and trend._discord_text_length(field["value"]) <= 1024
+            for field in embed["fields"]
+        ))
+
+    def test_http_400_logs_discord_response_body_without_webhook_secret(self):
+        response = MagicMock()
+        response.status_code = 400
+        response.text = '{"message":"Invalid Form Body","errors":{"embeds":"too long"}}'
+        response.raise_for_status.side_effect = requests.HTTPError(response=response)
+
+        webhook_url = "https://discord.com/api/webhooks/123456/VERY_SECRET_TOKEN"
+        with patch.object(trend, "DISCORD_WEBHOOK_URL", webhook_url), \
+             patch.object(trend.requests, "post", return_value=response), \
+             patch.object(trend, "CHART_FILE", Path("/tmp/nonexistent-discord-chart.png")), \
+             patch("builtins.print") as output:
+            result = trend.send_discord_embed({"title": "Test", "fields": []})
+
+        self.assertFalse(result)
+        logged = "\n".join(str(call.args[0]) for call in output.call_args_list)
+        self.assertIn("Invalid Form Body", logged)
+        self.assertIn("400", logged)
+        self.assertNotIn(webhook_url, logged)
+        self.assertNotIn("VERY_SECRET_TOKEN", logged)
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
