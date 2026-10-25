@@ -1,6 +1,8 @@
 import hashlib
 import importlib.util
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -52,6 +54,21 @@ class OfflineMarketReplayTests(unittest.TestCase):
             },
         )
         self.assertEqual(first["comparison"]["status"], "blocked_no_candidate")
+
+    def test_cli_runs_and_emits_machine_readable_report(self):
+        result = subprocess.run(
+            [sys.executable, str(REPLAY_PATH)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["report_type"], "offline-market-ranking-replay")
+        self.assertEqual(report["fixture"]["sha256"], self.digest)
+        self.assertEqual(report["baseline"]["eligible_count"], 6)
+        self.assertEqual(report["comparison"]["status"], "blocked_no_candidate")
 
     def test_replay_does_not_access_network_database_or_notification_services(self):
         with patch.object(replay.scanner.requests, "get", side_effect=AssertionError("network forbidden")), \
