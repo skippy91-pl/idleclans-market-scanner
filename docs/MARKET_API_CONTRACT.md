@@ -87,6 +87,19 @@ Wszystkie pliki z `tests/fixtures/market_api/` są **syntetycznymi minimalnymi p
 
 Testy korzystają z nich bez sieci. Gdy zostanie pozyskana dopuszczona, rzeczywista próbka odpowiedzi serwera, należy dodać osobny fixture z metadanymi źródła, datą pozyskania i usuniętymi ewentualnymi danymi wrażliwymi. Nie wolno po cichu zastępować syntetycznych przykładów odpowiedziami, których pochodzenie nie jest znane.
 
+## Jak pobrać rzeczywistą próbkę odpowiedzi
+
+Repozytorium zawiera ręczny, tylko do odczytu skrypt diagnostyczny: [`tools/probe_market_api_contract.py`](../tools/probe_market_api_contract.py). Z poziomu katalogu głównego klona, na komputerze deweloperskim z dostępem do internetu, uruchom:
+
+```bash
+python -m pip install -r requirements.txt
+python tools/probe_market_api_contract.py
+```
+
+Skrypt wykonuje tylko żądania GET do `market-settings`, `Items/metadata`, `prices/latest`, `prices/summary?period=1d`, `prices/history?period=7d` i `prices/latest/comprehensive/{itemId}`. ID dla ostatniego endpointu wybiera z odpowiedzi latest; można je też przekazać jawnie przez `--item-id 42`. Wypisuje status HTTP, Content-Type, nazwy pól, typy, długości tablic i ograniczone próbki wartości, zamiast zrzucać wielkie payloady.
+
+Skrypt nie zapisuje plików, nie otwiera bazy SQLite, nie ładuje stanu projektu i nie wysyła webhooków. Nie wymaga klucza ani sekretów. Uruchom go lokalnie, nie przez ręczne uruchamianie produkcyjnego skanera na VPS. Zapisz lub wklej wynik JSON diagnostyki, aby porównać rzeczywisty kształt odpowiedzi z poniższymi założeniami. Jeśli DNS/sieć jest zablokowana, raport pokaże błąd połączenia; nie oznacza to błędu schematu API.
+
 ## Kwestie nierozstrzygnięte
 
 1. Potwierdzić faktyczne nazwy/kształt pól w odpowiedziach `latest`, `summary`, `history` i `comprehensive`.
