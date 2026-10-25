@@ -3,7 +3,7 @@
   "info": {
     "title": "IdleClans Market Scanner — consumer-side API contract",
     "version": "1.0.0",
-    "description": "Consumer-side contract based on repository code and a live read-only shape probe on 2026-10-25. The probe confirmed the top-level names for latest, summary, history, and comprehensive responses; it did not capture complete payloads or nested offer fields. This remains a consumer supplement, not the upstream server specification."
+    "description": "Consumer-side contract based on repository code and a live read-only shape probe on 2026-10-25. The probe confirmed the top-level names for latest, summary, history, and comprehensive responses; it did not capture complete payloads. Comprehensive offer entries were subsequently confirmed as objects with numeric `key` (price) and `value` (quantity). This remains a consumer supplement, not the upstream server specification."
   },
   "servers": [
     {
@@ -183,7 +183,7 @@
       "get": {
         "operationId": "getComprehensiveMarketDepth",
         "summary": "Read detailed offers for one item",
-        "description": "Live read-only probe on 2026-10-25 confirmed top-level fields itemId, lowestSellPricesWithVolume, highestBuyPricesWithVolume, averagePrice1Day, averagePrice7Days, averagePrice30Days, and tradeVolume1Day. Nested offer fields were not captured by the compact probe; the current analyzer's lowestPrices/highestPrices assumptions are known to be mismatched.",
+        "description": "Live read-only probes on 2026-10-25 confirmed the top-level fields and that offer entries in lowestSellPricesWithVolume and highestBuyPricesWithVolume have key (price) and value (quantity).",
         "parameters": [
           {
             "name": "itemId",
@@ -404,15 +404,13 @@
           "lowestSellPricesWithVolume": {
             "type": "array",
             "items": {
-              "type": "object",
-              "description": "Nested offer fields not captured by the compact live probe."
+              "$ref": "#/components/schemas/MarketOfferConsumer"
             }
           },
           "highestBuyPricesWithVolume": {
             "type": "array",
             "items": {
-              "type": "object",
-              "description": "Nested offer fields not captured by the compact live probe."
+              "$ref": "#/components/schemas/MarketOfferConsumer"
             }
           },
           "averagePrice1Day": {
@@ -437,20 +435,25 @@
       "MarketOfferConsumer": {
         "type": "object",
         "required": [
-          "price",
-          "amount"
+          "key",
+          "value"
         ],
         "properties": {
-          "price": {
+          "key": {
             "type": "number",
-            "minimum": 0
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "description": "Offer price observed in the live response."
           },
-          "amount": {
+          "value": {
             "type": "number",
-            "minimum": 0
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "description": "Offer quantity observed in the live response."
           }
         },
-        "x-upstream-schema-present": false
+        "x-upstream-schema-present": false,
+        "description": "Entry observed in lowestSellPricesWithVolume and highestBuyPricesWithVolume in live probes on 2026-10-25."
       }
     }
   }
