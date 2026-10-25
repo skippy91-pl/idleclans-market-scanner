@@ -4,6 +4,8 @@ Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie
 
 **Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). To pierwsze miejsce do sprawdzenia po otwarciu projektu; opisuje stan repozytorium i następny krok, nie bieżący monitoring VPS.
 
+**Strategia naprawy i kolejność rozwoju:** [STRATEGIA_NAPRAWY_2026-10-25.md](STRATEGIA_NAPRAWY_2026-10-25.md). Dokument rozdziela porządkowanie dokumentacji, kontrakt API, replay offline, ranking, architekturę i warunki ewentualnego wdrożenia.
+
 **Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
 
 > **Stan produkcji po sprzątaniu (potwierdzenie właściciela, 2026-10-16):** aktywne pozostają `market_trend_analyzer.py` (08:00, 11:00, 14:00, 17:00, 20:00, 23:00) i `market_scanner.py` (09:30, 12:30, 15:30, 18:30, 21:30). Trzy starsze skrypty do monitorowania kamieni milowych/statystyk oraz `/home/ubuntu/market_history.db` zostały usunięte z VPS; wpis crona dla starego analizatora jest zakomentowany. Główna baza projektu przeszła `PRAGMA integrity_check = ok`. Historyczne wyniki audytu sprzed sprzątania są zachowane w `AUDYT_BAZOWY_2026-10-16.md`.
