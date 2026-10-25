@@ -134,6 +134,14 @@ Według logu wdrożenia z 2026-10-16 workflow:
 Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyjna pozostaje na VPS.
 
 
+## Analiza trendów historycznych
+
+- Narzędzie offline: `python tools/analyze_market_history_trends.py`
+- Instrukcja metodologii i wyników: [docs/MARKET_HISTORY_TREND_ANALYSIS.md](docs/MARKET_HISTORY_TREND_ANALYSIS.md)
+- Generuje raport Markdown, podsumowanie JSON oraz CSV z metrykami per przedmiot.
+- Liczy porównania tylko dla dokładnych timestampów krańcowych; nie interpoluje brakujących punktów i pamięta, że API pomija kubełki bez transakcji.
+- To analiza opisowa tygodniowych zagregowanych obserwacji, a nie historyczny backtest ani dowód możliwości realizacji arbitrażu.
+
 ## Historyczne raporty z nazwami przedmiotów
 
 - Narzędzie offline: `python tools/enrich_market_history_names.py`
