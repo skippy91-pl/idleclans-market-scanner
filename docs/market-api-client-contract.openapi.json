@@ -103,7 +103,7 @@
       "get": {
         "operationId": "getMarketPriceSummary",
         "summary": "Read per-item market summary",
-        "description": "Live read-only probe on 2026-10-25 confirmed object keyed by item ID; each sampled entry includes itemId, tradeVolume, lastTradeTimestamp, maxTradePrice, prices (numeric array), and volumes (numeric array). The order/semantics of buckets remain unverified.",
+        "description": "Live read-only probe on 2026-10-25 confirmed object keyed by item ID; sampled entries include itemId, tradeVolume, lastTradeTimestamp, maxTradePrice, prices (numeric array), and volumes (numeric array). The supplied Swagger description confirms that prices and volumes are parallel arrays of average price and volume per bucket, ordered oldest-first, with buckets having no trades omitted. Bucket duration and exact aggregation method are not specified by the provided Swagger.",
         "parameters": [
           {
             "name": "period",
@@ -299,8 +299,12 @@
       "MarketSummaryItemConsumer": {
         "type": "object",
         "required": [
+          "itemId",
           "tradeVolume",
-          "prices"
+          "lastTradeTimestamp",
+          "maxTradePrice",
+          "prices",
+          "volumes"
         ],
         "properties": {
           "tradeVolume": {
@@ -313,7 +317,7 @@
               "type": "number"
             },
             "minItems": 2,
-            "description": "Analyzer expects oldest-first numeric price samples. Exact upstream field name and semantics are unverified."
+            "description": "Numeric average-price samples paired by index with volumes; ordered oldest-first according to upstream Swagger. Buckets with no trades are omitted. Bucket duration and exact aggregation method remain unspecified."
           },
           "itemId": {
             "type": "integer",
@@ -332,7 +336,8 @@
             "items": {
               "type": "number",
               "minimum": 0
-            }
+            },
+            "description": "Numeric volume samples parallel to prices by index, ordered oldest-first according to upstream Swagger; buckets with no trades are omitted."
           }
         },
         "x-upstream-schema-present": false
