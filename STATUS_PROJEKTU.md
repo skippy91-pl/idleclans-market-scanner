@@ -98,7 +98,7 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Dostarczony Swagger potwierdza, że `summary.prices` i `summary.volumes` to równoległe tablice kubełków ułożone oldest-first, a kubełki bez transakcji są pomijane. Nadal nie podaje długości kubełka ani dokładnej metody agregacji średniej ceny.
 - Dodano testowy harness offline i fixture syntetyczny, który sprawdza deterministyczność obliczeń obecnego rankingu, SHA-256 wejścia, liczbę kwalifikujących się/odrzuconych pozycji oraz powody odrzucenia. To test techniczny, nie backtest historyczny.
 - Nie ma jeszcze zatwierdzonego, rzeczywistego datasetu historycznego w repozytorium. Porównanie starego i nowego rankingu pozostaje zablokowane, bo nie zdefiniowano osobnej implementacji kandydata.
-- CI dla kodu i testów w PR #23: [run 40237148738](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40237148738) zakończył się sukcesem: **82 testy zaliczone**, `py_compile` zakończony sukcesem. Deploy, SSH smoke test i audyty VPS zostały pominięte.
+- CI dla aktualnej gałęzi PR #23: [run 40239830399](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40239830399) zakończył się sukcesem: **89 testów zaliczonych**, `py_compile` zakończony sukcesem. To zawiera 7 nowych testów wzbogacania historii o nazwy. Deploy, SSH smoke test i audyty VPS zostały pominięte.
 - **Produkcja pozostaje nietknięta.** Ostatnia udokumentowana weryfikacja VPS nadal pochodzi z 2026-10-20; zielone CI nie jest audytem VPS ani zgodą na wdrożenie.
 
 ## Wzbogacanie raportów historii o nazwy — 2026-10-25
