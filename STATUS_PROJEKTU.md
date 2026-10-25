@@ -100,3 +100,11 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Nie ma jeszcze zatwierdzonego, rzeczywistego datasetu historycznego w repozytorium. Porównanie starego i nowego rankingu pozostaje zablokowane, bo nie zdefiniowano osobnej implementacji kandydata.
 - CI dla kodu i testów w PR #23: [run 40237148738](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40237148738) zakończył się sukcesem: **82 testy zaliczone**, `py_compile` zakończony sukcesem. Deploy, SSH smoke test i audyty VPS zostały pominięte.
 - **Produkcja pozostaje nietknięta.** Ostatnia udokumentowana weryfikacja VPS nadal pochodzi z 2026-10-20; zielone CI nie jest audytem VPS ani zgodą na wdrożenie.
+
+## Wzbogacanie raportów historii o nazwy — 2026-10-25
+
+- Dodano `tools/enrich_market_history_names.py`, offline narzędzie dopasowujące `item_name` po `item_id` w CSV i CSV.GZ. Instrukcja: [docs/MARKET_HISTORY_NAME_ENRICHMENT.md](docs/MARKET_HISTORY_NAME_ENRICHMENT.md).
+- Sprawdzono narzędzie na przekazanym archiwum metadanych z API: 1009 rekordów metadanych z niepustą nazwą, 31 538 wierszy historii, 639 wierszy pokrycia i 583 wiersze porównania cen. Brak ID bez dopasowanej nazwy we wszystkich trzech raportach.
+- Testy narzędzia obejmują gzip, zachowanie kolumn i liczby wierszy, brak nazw, duplikaty ID oraz uruchomienie CLI. Testy są izolowane; narzędzie nie ma dostępu sieciowego.
+- Dane historyczne, JSON metadanych i wygenerowane raporty nie są commitowane. To pozostaje lokalny materiał do analizy, nie fixture CI.
+- Zmiany w tej gałęzi są propozycją w PR #23. Nie wykonywano merge, deploy ani operacji na VPS.
