@@ -68,6 +68,12 @@ Scanner potrzebuje z tego endpointu tylko `tradeVolume`. Wspólny endpoint nie o
 - Koszt wykupu i ilość wyliczane są z maksymalnie pierwszych 5 ofert z `lowestPrices`.
 - Jeśli żądanie lub parsowanie się nie powiedzie, obecna funkcja zwraca zera dla pól głębokości. To bieżące zachowanie aplikacji, a nie stwierdzenie, że serwer zwrócił cenę 0.
 
+## Suplement OpenAPI po stronie klienta
+
+Plik [`market-api-client-contract.openapi.json`](market-api-client-contract.openapi.json) jest formalnym, uzupełniającym kontraktem **konsumenta**. Dodaje `servers`, `operationId` i jawne schematy danych, których aktualny kod oczekuje. Nie zastępuje oficjalnego `swagger.json`. Dla czterech odpowiedzi PlayerMarket, których schematy nie występują w dostarczonej specyfikacji, wpis `x-upstream-schema-present: false` jawnie sygnalizuje, że pola nadal wymagają weryfikacji z rzeczywistą odpowiedzią.
+
+Testy sprawdzają obecność serwera, identyfikatorów operacji, schematów odpowiedzi i oznaczeń niepewności, a także minimalne pola w syntetycznych fixture'ach.
+
 ## Zamrożone fixture'y
 
 Wszystkie pliki z `tests/fixtures/market_api/` są **syntetycznymi minimalnymi przykładami zgodnymi z oczekiwaniami obecnego klienta**. Nie zawierają sekretów ani danych z produkcyjnej bazy.
