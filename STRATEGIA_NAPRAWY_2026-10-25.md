@@ -32,7 +32,20 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 
 ## Krok 2. Uzupełnienie kontraktu API
 
-**Priorytet: P0; przed zmianą algorytmu.**
+**Priorytet: P0; rozpoczęte w PR.** Dokument `docs/MARKET_API_CONTRACT.md`, sześć syntetycznych fixture'ów w `tests/fixtures/market_api/` i testy w `tests/test_market_api_contract.py` zostały przygotowane w gałęzi `docs/api-contract-and-fixtures-2026-10-25`. Fixture'y są wyraźnie oznaczone jako syntetyczne: nie udało się pozyskać wiarygodnej odpowiedzi JSON upstream w ramach tej pracy, więc nie deklarujemy ich jako przechwyconych payloadów.
+
+### Wykonane w gałęzi
+- Spisano 6 endpointów używanych przez oba moduły oraz minimalne pola konsumowane przez kod.
+- Opisano potwierdzone przez Swagger schematy `MarketSettingsInfo` i `ItemMetadata`, a także braki schematów odpowiedzi rynku.
+- Dodano fixture'y dla ustawień podatku, katalogu, cen latest, podsumowania 1d, historii 7d i głębokości ofert.
+- Dodano offline testy wykonywane na funkcjach parsujących i obliczeniach obu modułów; nie są wykonywane prawdziwe żądania API.
+
+### Nadal nierozstrzygnięte
+- Swagger nie definiuje dokładnego schematu odpowiedzi `200` dla cen latest/history/summary/comprehensive.
+- Analyzer odczytuje `summary["prices"]`, lecz opis Swaggera nie potwierdza dokładnej nazwy tego pola. To ryzyko zgodności, a nie fakt rozstrzygnięty przez fixture testowy.
+- Schemat `ApiKey` (`X-Api-Key`) istnieje w Swaggerze, ale nie ma globalnych ani przypisanych operacjom reguł security. Nie ustalono, które endpointy wymagają klucza.
+
+**Kryterium zakończenia:** testy kontraktu konsumenta przechodzą offline i otwarte rozbieżności upstream są jawnie opisane. Pełne potwierdzenie kontraktu serwera wymaga rzeczywistej, dopuszczonej próbki odpowiedzi albo pełniejszej oficjalnej specyfikacji.
 
 1. Udokumentować endpointy używane przez oba moduły, ich metody, query/path parameters, przykładowe odpowiedzi JSON i wymagane pola.
 2. Uzupełnić OpenAPI o `servers`, `operationId`, jednoznaczne schematy odpowiedzi (w szczególności pola cen, historii, wolumenu i głębokości rynku), kody błędów oraz jednoznaczne wymagania uwierzytelnienia.
