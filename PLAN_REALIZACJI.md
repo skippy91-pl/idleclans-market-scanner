@@ -123,6 +123,7 @@ Na podstawie odpowiedzi właściciela:
 - [ ] Zdefiniować osobną wersję kandydującego rankingu po zatwierdzeniu kryteriów, a następnie uruchomić wersję bazową i kandydata na tych samych rzeczywistych danych. W tej iteracji nie ma jeszcze kandydata, więc porównanie jest zablokowane.
 - [x] Baseline replay raportuje liczbę kwalifikujących się i odrzuconych pozycji, powody odrzucenia, ranking oraz Top 5.
 - [x] Dodać offline narzędzie do wzbogacania historycznych CSV/CSV.GZ o nazwy po `item_id`, z raportem SHA-256 i testami bez sieci. Przetestowano na przekazanym zbiorze: 31 538 punktów, 639 przedmiotów i 0 ID bez nazwy. Narzędzie nie zastępuje backtestu rankingu.
+- [x] Dodać deterministyczny analizator trendów na zagregowanej historii: zmiany 13-tygodniowe i całego dostępnego zakresu, rozkłady, rankingi ruchów oraz raport ograniczeń. Na danych lokalnych policzono 583 porównania 13w (mediana +6,6%) i 550 porównań krańców zakresu (mediana -14,2%). To analiza opisowa, nie backtest rankingu.
 - [ ] Dodać porównanie rozkładów zysku/marż i zmian rankingu po pozyskaniu rzeczywistych danych oraz implementacji kandydata.
 - [ ] Udokumentować ograniczenia testu: replay cen nie dowodzi, że konkretna oferta została faktycznie kupiona lub sprzedana.
 - [ ] Przygotować kopię zapasową, instrukcję rollbacku i dokładny plan wdrożenia.
