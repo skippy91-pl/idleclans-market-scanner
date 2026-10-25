@@ -1,18 +1,23 @@
 {
-  "lowestPrices": [
+  "itemId": 42,
+  "lowestSellPricesWithVolume": [
     {
-      "price": 100,
-      "amount": 3
+      "key": 100,
+      "value": 3
     },
     {
-      "price": 101,
-      "amount": 5
+      "key": 101,
+      "value": 5
     }
   ],
-  "highestPrices": [
+  "highestBuyPricesWithVolume": [
     {
-      "price": 95,
-      "amount": 4
+      "key": 95,
+      "value": 4
     }
-  ]
+  ],
+  "averagePrice1Day": 110,
+  "averagePrice7Days": 108,
+  "averagePrice30Days": 105,
+  "tradeVolume1Day": 24
 }
