@@ -52,12 +52,13 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 
 ## Następne zadania
 
-1. Uzupełnić kontrakt API: dokumentacja obecnie nie opisuje wystarczająco schematów odpowiedzi używanych endpointów rynku; szczegóły i kryteria są w [`STRATEGIA_NAPRAWY_2026-10-25.md`](STRATEGIA_NAPRAWY_2026-10-25.md).
-2. Sprawdzić, czy dostępne są dozwolone dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
+1. **Krok #2 — kontrakt klienta API:** w gałęzi [`docs/api-contract-and-fixtures-2026-10-25`](https://github.com/skippy91-pl/idleclans-market-scanner/tree/docs/api-contract-and-fixtures-2026-10-25) przygotowano `docs/MARKET_API_CONTRACT.md`, 6 syntetycznych fixture'ów i testy kontraktowe offline. To opisuje kształty oczekiwane przez kod; nie potwierdza jeszcze odpowiedzi upstream. Pozostają do sprawdzenia nazwy pól `prices`/wolumenu i schematy endpointów rynku na dozwolonej, rzeczywistej próbce.
+2. Sprawdzić, czy dostępne są dozwolone dane do zamrożonego replayu offline. Nie umieszczać danych runtime w repozytorium.
 3. Przygotować replay dostępnych danych i porównać starą oraz nową logikę na identycznym zbiorze; główną miarą pozostaje szacowany zysk netto na sztukę.
 4. Po replayu ocenić dynamiczny próg marży, jawne powody odrzucenia oraz semantykę punktów odniesienia alertów.
 5. Przed kolejnym wdrożeniem zaktualizować `webfactory/ssh-agent` do wersji zgodnej z Node.js 24 i potwierdzić brak ostrzeżenia deprecacyjnego w CI.
 6. Każde przyszłe wdrożenie wymaga osobnej, jawnej zgody, kopii zapasowej i planu rollbacku.
+
 ## Uzgodnione parametry i kwestie otwarte
 
 - Główny klucz rankingu: szacowany zysk netto po podatku na sztukę, po przejściu filtrów jakości.
