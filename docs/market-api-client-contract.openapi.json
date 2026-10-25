@@ -1,0 +1,382 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "IdleClans Market Scanner — consumer-side API contract",
+    "version": "1.0.0",
+    "description": "This is a consumer-side contract for the response shapes required by this repository's market scanner and trend analyzer. It is not the upstream server specification. The official swagger.json supplied for review omits schemas for several PlayerMarket 200 responses. Shapes derived from current code are explicitly marked as unverified upstream; do not treat synthetic fixtures or this document as evidence that the live service returns them."
+  },
+  "servers": [
+    {
+      "url": "https://query.idleclans.com",
+      "description": "Base URL currently configured in the repository's runtime code; availability of each operation must be confirmed against the upstream service."
+    }
+  ],
+  "paths": {
+    "/api/Configuration/market-settings": {
+      "get": {
+        "operationId": "getMarketSettingsForMarketClients",
+        "summary": "Read seller market tax settings",
+        "description": "Client uses sellTaxPercentage to calculate post-tax sale value. Upstream Swagger defines MarketSettingsInfo, but does not mark this field required.",
+        "responses": {
+          "200": {
+            "description": "Consumer expectation. Upstream schema is present for MarketSettingsInfo, but field optionality differs from the fail-closed client requirement.",
+            "x-upstream-schema-present": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketSettingsConsumer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Non-success response; current clients must not treat it as valid market settings."
+          }
+        }
+      }
+    },
+    "/api/Items/metadata": {
+      "get": {
+        "operationId": "getItemsMetadataForMarketClients",
+        "summary": "Read item metadata",
+        "description": "Used to map item IDs to display names.",
+        "responses": {
+          "200": {
+            "description": "Array of item metadata. Upstream Swagger defines ItemMetadata.",
+            "x-upstream-schema-present": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemMetadataConsumer"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Non-success response."
+          }
+        }
+      }
+    },
+    "/api/PlayerMarket/items/prices/latest": {
+      "get": {
+        "operationId": "getLatestPricesForMarketScanner",
+        "summary": "Read latest price snapshot for all items",
+        "description": "The scanner requests includeAveragePrice=true and requires itemId, lowestSellPrice and dailyAveragePrice. The supplied upstream Swagger has no 200 response schema, so these property names are consumer assumptions until verified against an actual response.",
+        "parameters": [
+          {
+            "name": "includeAveragePrice",
+            "in": "query",
+            "required": false,
+            "description": "Request average price from the previous 24 hours. The scanner sets this to true.",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unverified consumer-side expected array shape, not an asserted upstream guarantee.",
+            "x-upstream-schema-present": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LatestMarketPriceConsumer"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Non-success response. Exact upstream error mapping is not captured by the supplied schema."
+          }
+        }
+      }
+    },
+    "/api/PlayerMarket/items/prices/summary": {
+      "get": {
+        "operationId": "getMarketPriceSummary",
+        "summary": "Read per-item market summary",
+        "description": "Scanner needs tradeVolume. Trend Analyzer additionally reads prices as an oldest-first array of numeric price samples. The upstream summary description discusses parallel price/volume bucket arrays but does not name properties in a response schema. `prices` is therefore an unverified consumer assumption.",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1d",
+                "7d",
+                "30d",
+                "1y"
+              ],
+              "default": "1d"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Canonical consumer expectation: an object keyed by item ID. Scanner also accepts a list as a compatibility branch, but Trend Analyzer requires the keyed object.",
+            "x-upstream-schema-present": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketSummaryConsumer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Non-success response; exact upstream status codes are not defined here."
+          }
+        }
+      }
+    },
+    "/api/PlayerMarket/items/prices/history": {
+      "get": {
+        "operationId": "getBulkMarketPriceHistory",
+        "summary": "Read price history grouped by item",
+        "description": "Scanner computes a 7-day volume-weighted average from averagePrice and tradeVolume values. The supplied upstream Swagger says results are grouped by item ID but omits the response schema and exact field names.",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1d",
+                "7d",
+                "30d",
+                "1y"
+              ],
+              "default": "7d"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unverified consumer expectation: object keyed by item ID, each value a list of price/volume points. The current scanner also has a list-form compatibility branch.",
+            "x-upstream-schema-present": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketPriceHistoryConsumer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Non-success response; exact upstream status codes are not defined here."
+          }
+        }
+      }
+    },
+    "/api/PlayerMarket/items/prices/latest/comprehensive/{itemId}": {
+      "get": {
+        "operationId": "getComprehensiveMarketDepth",
+        "summary": "Read detailed offers for one item",
+        "description": "Trend Analyzer reads lowestPrices and highestPrices arrays with price and amount properties. The supplied upstream Swagger describes lowest/highest offers and rolling averages but omits the response schema and exact property names.",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unverified consumer-side expected object shape.",
+            "x-upstream-schema-present": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComprehensiveMarketDepthConsumer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Non-success response; exact upstream error codes are not defined here."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "MarketSettingsConsumer": {
+        "type": "object",
+        "required": [
+          "sellTaxPercentage"
+        ],
+        "properties": {
+          "sellTaxPercentage": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Seller-side tax percentage; client fails closed if missing or outside range."
+          }
+        },
+        "x-upstream-schema-present": true,
+        "x-client-required-fields": [
+          "sellTaxPercentage"
+        ]
+      },
+      "ItemMetadataConsumer": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "x-upstream-schema-present": true
+      },
+      "LatestMarketPriceConsumer": {
+        "type": "object",
+        "required": [
+          "itemId",
+          "lowestSellPrice",
+          "dailyAveragePrice"
+        ],
+        "properties": {
+          "itemId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lowestSellPrice": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true
+          },
+          "dailyAveragePrice": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true
+          }
+        },
+        "x-upstream-schema-present": false
+      },
+      "MarketSummaryConsumer": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/MarketSummaryItemConsumer"
+        },
+        "x-upstream-schema-present": false,
+        "x-alternate-shape": "The scanner alone also accepts a list form; the analyzer does not."
+      },
+      "MarketSummaryItemConsumer": {
+        "type": "object",
+        "required": [
+          "tradeVolume",
+          "prices"
+        ],
+        "properties": {
+          "tradeVolume": {
+            "type": "number",
+            "minimum": 0
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "description": "Analyzer expects oldest-first numeric price samples. Exact upstream field name and semantics are unverified."
+          }
+        },
+        "x-upstream-schema-present": false
+      },
+      "MarketPriceHistoryConsumer": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/MarketPriceHistoryPointConsumer"
+          }
+        },
+        "x-upstream-schema-present": false,
+        "x-alternate-shape": "The scanner also accepts a list whose records include itemId, averagePrice and tradeVolume."
+      },
+      "MarketPriceHistoryPointConsumer": {
+        "type": "object",
+        "required": [
+          "averagePrice",
+          "tradeVolume"
+        ],
+        "properties": {
+          "averagePrice": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true
+          },
+          "tradeVolume": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true
+          }
+        },
+        "x-upstream-schema-present": false
+      },
+      "ComprehensiveMarketDepthConsumer": {
+        "type": "object",
+        "required": [
+          "lowestPrices",
+          "highestPrices"
+        ],
+        "properties": {
+          "lowestPrices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketOfferConsumer"
+            }
+          },
+          "highestPrices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketOfferConsumer"
+            }
+          }
+        },
+        "x-upstream-schema-present": false
+      },
+      "MarketOfferConsumer": {
+        "type": "object",
+        "required": [
+          "price",
+          "amount"
+        ],
+        "properties": {
+          "price": {
+            "type": "number",
+            "minimum": 0
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "x-upstream-schema-present": false
+      }
+    }
+  }
+}
