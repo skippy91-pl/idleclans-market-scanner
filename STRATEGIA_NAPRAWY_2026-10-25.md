@@ -32,7 +32,7 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 
 ## Krok 2. Uzupełnienie kontraktu API
 
-**Status:** rzeczywiste kształty sześciu endpointów sprawdzono przez read-only probe wykonany przez użytkownika na Androidzie/Google Colab 2026-10-25. Parser comprehensive dopasowano do odpowiedzi live w tej roboczej gałęzi. Zielone CI dla najnowszej rewizji nadal jest wymagane przed merge; VPS ani stan produkcyjny nie były modyfikowane.
+**Status:** rzeczywiste kształty sześciu endpointów sprawdzono przez read-only probe wykonany przez użytkownika na Androidzie/Google Colab 2026-10-25. Parser comprehensive dopasowano do odpowiedzi live. Aktualna rewizja PR #23 przechodzi CI: [run 40237041787](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40237041787), 81 testów i `py_compile` zaliczone. Deploy, SSH smoke test i audyty VPS zostały pominięte; produkcja nie była modyfikowana.
 
 ### Wykonane
 - Dodano `docs/MARKET_API_CONTRACT.md` oraz suplement konsumenta OpenAPI 3.0.3.
