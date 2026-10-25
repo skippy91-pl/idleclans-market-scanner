@@ -1,6 +1,6 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Status na 2026-10-20:** PR #18 jest scalony i wdrożony na VPS (commit `ca310d0`, ręczny GitHub Actions run [#90](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410126841)). Testy/składnia i job deployu zakończyły się sukcesem; aktywna baza przeszła `PRAGMA integrity_check = ok`. Workflow utworzył backup bazy i skryptów, a baza, stan skanera i cron nie zostały zmienione. Smoke test SSH i osobne audyty read-only nie były uruchamiane. Szczegóły: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Następny etap: replay dostępnych danych z opisem ograniczeń. **Ostrzeżenie przed kolejnym deployem:** zaktualizować `webfactory/ssh-agent@v0.9.0` (ostrzeżenie o wymuszonym Node.js 24) do wersji zgodnej z Node.js 24 i sprawdzić CI.
+> **Stan odczytany 2026-10-25:** najnowszy commit zastany na `main` to `389e254` (`docs: align consumer OpenAPI schema syntax`); kod ostatnio wdrożony na VPS to `ca310d0` (PR #18, wdrożenie 2026-10-20). Przebieg CI dla `main` [39410653812](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410653812) zaliczył 60 testów i kompilację; deploy, SSH smoke test i audyty produkcyjne były pominięte. Ostatnia udokumentowana weryfikacja VPS: 2026-10-20, nie jest to monitoring bieżący. Zobacz [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md) oraz [STRATEGIA_NAPRAWY_2026-10-25.md](STRATEGIA_NAPRAWY_2026-10-25.md). Przed kolejnym deployem zaktualizować `webfactory/ssh-agent@v0.9.0` do wydania zgodnego z Node.js 24 i potwierdzić CI.
 
 ## Cel
 
@@ -60,22 +60,23 @@ Na podstawie odpowiedzi właściciela:
 
 - [x] Przywrócić `market_scanner.py` dokładnie z przesłanego pliku pobranego z VPS i potwierdzić zgodność treści po zapisie w GitHubie.
 - [x] Udokumentować różnice bazowe z audytu 2026-10-16; nie nadpisywać działającej produkcji.
-- [ ] Zidentyfikować zmienne konfiguracyjne, endpointy API oraz formaty odpowiedzi na podstawie specyfikacji API i kodu.
+- [x] Zidentyfikować zmienne konfiguracyjne, endpointy i formaty odpowiedzi oczekiwane przez kod. Audyt ujawnił braki w OpenAPI (m.in. `servers` i schematy kluczowych odpowiedzi rynkowych); uzupełnienie kontraktu jest osobnym krokiem 2 strategii naprawy.
 - [x] Potwierdzić istnienie dwóch baz i porównać ich schematy. Właściciel usunął bazę domową bez migracji; jej dane nie są częścią aktywnej bazy. Nie planować migracji tych danych bez nowej decyzji właściciela.
 - [x] Udokumentować cron, częstotliwość i lokalizację logów bez zmiany konfiguracji VPS.
 - [x] Potwierdzić izolację lokalnych testów: wywołania HTTP i webhooków są atrapowane, a ścieżki danych są tymczasowe lub zakotwiczone w repozytorium.
 - [x] Potwierdzić nazwę pliku analizatora wskazanego przez cron i zgodność SHA-256 z `analyze_market_trends.py` w chwili audytu.
 
-**Kryterium zakończenia:** znany punkt bazowy, potwierdzone źródła kodu oraz dostępność i jakość danych do porównania.
+**Kryterium zakończenia:** znany punkt bazowy, potwierdzone źródła kodu oraz jawnie opisane ograniczenia dostępności i jakości danych do porównania. Jeśli wymagane wejścia historyczne nie są dostępne, replay pozostaje zablokowany do czasu przygotowania dopuszczonego fixture.
 
 ## Etap 1: Testy i bezpieczeństwo obliczeń
 
 - [x] Dodać testy walidacji liczb, brakujących danych i wartości niepoprawnych.
 - [x] Sprawdzić obliczenia zysku po podatku i marży na przykładach kontrolnych.
 - [x] Dodać testy progów ceny, wolumenu i marży oraz filtra skoków cenowych i brakującej historii.
-- [x] Dodać test krytycznego błędu danych wejściowych i izolacji side-effectów; dalsze pokrycie wariantów błędów API/sieci nadal wymaga rozszerzenia.
+- [x] Dodać testy krytycznych błędów danych wejściowych i izolacji skutków ubocznych. Pozostałe luki kontraktu API i przypadków odpowiedzi opisuje `STRATEGIA_NAPRAWY_2026-10-25.md`.
 - [x] Testy regresyjne z PR #15 są scalone; CI dla późniejszego commita PR #16 (run #75) zakończyło się sukcesem.
 - [x] Audyt izolacji testów: atrapy usług, tymczasowe bazy/ścieżki i testy odporności na zmianę katalogu roboczego.
+- [x] Dodać kontrakt klienta API i sześć syntetycznych fixture'ów oraz testy offline w [PR #22](https://github.com/skippy91-pl/idleclans-market-scanner/pull/22). Testy nie dowodzą zgodności rzeczywistego API; braki schematów upstream i nierozstrzygnięte pola opisano w `docs/MARKET_API_CONTRACT.md`.
 
 **Kryterium zakończenia:** testy przechodzą bez usług zewnętrznych i bez skutków ubocznych.
 
@@ -112,15 +113,18 @@ Na podstawie odpowiedzi właściciela:
 - [x] PR #15 poprawił zachowanie stanu przy pustym skanie, okazjach poza top 5 i błędzie webhooka.
 - [x] Ustalić limit alertu: top 5 (decyzja właściciela z 2026-10-20).
 - [x] Ustalić próg istotnej zmiany powtórnego alertu: co najmniej 10% szacowanego zysku netto na sztukę; nie utożsamiać z progiem marży 8%.
-- [ ] Zapisywać stan dopiero po potwierdzonej wysyłce i obsługiwać błędy webhooka.
+- [x] Nie przesuwać punktu odniesienia zysku z ostatniego alertu (`profit_raw`) przed potwierdzoną wysyłką; testy pokrywają sukces, wzrost poniżej progu i błąd webhooka. **Doprecyzowanie:** `buy_price` może zostać zaktualizowany podczas skanu bez nowego alertu; nie jest tym samym co punkt odniesienia zysku alertu.
 
 **Kryterium zakończenia:** Discord pokazuje do 5 użytecznych, niskiego ryzyka sygnałów bez zbędnych powtórek.
 
 ## Etap 5: Test historyczny i decyzja o wdrożeniu
 
 - [ ] Przygotować replay dostępnych danych na zamrożonym zestawie wejściowym, bez API, aktywnej bazy produkcyjnej i webhooków; jako główną miarę porównania zastosować szacowany zysk netto na sztukę, a braki danych i ograniczenia wniosków opisać w raporcie.
-- [ ] Uruchomić starą i nową logikę na tych samych danych i porównać wyniki. Test syntetyczny rankingu jest dodany, ale nie zastępuje backtestu.
-- [ ] Raportować liczbę okazji, rozkład szacowanego zysku, marże, odrzucone sygnały i powody odrzucenia.
+- [ ] Zdefiniować osobną wersję kandydującego rankingu po zatwierdzeniu kryteriów, a następnie uruchomić wersję bazową i kandydata na tych samych rzeczywistych danych. W tej iteracji nie ma jeszcze kandydata, więc porównanie jest zablokowane.
+- [x] Baseline replay raportuje liczbę kwalifikujących się i odrzuconych pozycji, powody odrzucenia, ranking oraz Top 5.
+- [x] Dodać offline narzędzie do wzbogacania historycznych CSV/CSV.GZ o nazwy po `item_id`, z raportem SHA-256 i testami bez sieci. Przetestowano na przekazanym zbiorze: 31 538 punktów, 639 przedmiotów i 0 ID bez nazwy. Narzędzie nie zastępuje backtestu rankingu.
+- [x] Dodać deterministyczny analizator trendów na zagregowanej historii: zmiany 13-tygodniowe i całego dostępnego zakresu, rozkłady, rankingi ruchów oraz raport ograniczeń. Na danych lokalnych policzono 583 porównania 13w (mediana +6,6%) i 550 porównań krańców zakresu (mediana -14,2%). To analiza opisowa, nie backtest rankingu.
+- [ ] Dodać porównanie rozkładów zysku/marż i zmian rankingu po pozyskaniu rzeczywistych danych oraz implementacji kandydata.
 - [ ] Udokumentować ograniczenia testu: replay cen nie dowodzi, że konkretna oferta została faktycznie kupiona lub sprzedana.
 - [ ] Przygotować kopię zapasową, instrukcję rollbacku i dokładny plan wdrożenia.
 - [ ] Uzyskać osobną, jawną zgodę właściciela przed jakąkolwiek zmianą na VPS.
@@ -146,10 +150,12 @@ Na podstawie odpowiedzi właściciela:
 
 ## Kolejność priorytetów
 
-1. Przygotowanie fixture i bezpiecznego replayu na dostępnych danych, z opisem ograniczeń.
-3. Porównanie rankingu na identycznych dostępnych danych według szacowanego zysku netto na sztukę; udokumentowanie ograniczeń replayu.
-4. Ulepszenia alertów/duplikatów po decyzjach właściciela.
-5. Backup, rollback i osobna zgoda przed ewentualnym wdrożeniem.
+1. Ujednolicić dokumentację statusu i checklisty oraz zsynchronizować otwarte Issues.
+2. Uzupełnić kontrakt API i dodać testy kontraktowe bez sieci.
+3. Przygotować fixture i deterministyczny replay na identycznych wejściach, z jawnym opisem ograniczeń.
+4. Na podstawie replayu ocenić ranking, filtry ryzyka i zachowanie powtórnych alertów.
+5. Zaplanować wspólną infrastrukturę bez łączenia niezależnych modułów ani niezatwierdzonej migracji danych.
+6. Przygotować backup, rollback i uzyskać osobną zgodę przed ewentualnym wdrożeniem.
 
 
 ## Uzupełnienie decyzji o stanie i alertach

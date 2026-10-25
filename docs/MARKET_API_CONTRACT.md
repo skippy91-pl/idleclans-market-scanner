@@ -1,0 +1,111 @@
+# Kontrakt klienta API rynku Idle Clans
+
+**Data:** 2026-10-25 (uzupełniono rzeczywistą próbką API)  
+**Zakres:** odpowiedzi, które obecny `market_scanner.py` i `analyze_market_trends.py` konsumują.  
+**Status:** kontrakt po stronie klienta; nie jest zastępstwem oficjalnego kontraktu serwera ani dowodem, że każdy opisany kształt jest gwarantowany przez API.
+
+## Źródła i poziomy pewności
+
+1. Kod repozytorium ustala faktyczne ścieżki żądań i pola odczytywane przez aplikację.
+2. Dostarczony plik `swagger.json` opisuje OpenAPI 3.0.1, tytuł `IdleClansLeaderboardsService`, wersję `v1` oraz 43 operacje. Określa schematy dla `MarketSettingsInfo` i `ItemMetadata`, ale wiele operacji PlayerMarket ma odpowiedź `200` bez schematu.
+3. Ręczny, tylko do odczytu test z Androida/Google Colab otrzymał HTTP 200 dla wszystkich sześciu endpointów dnia 2026-10-25. Próbka potwierdziła nazwy pól i kształty opisane poniżej. Zapisano jedynie skrócony raport kształtu, nie pełne payloady.
+4. Wnioski o semantyce, której próbka nie dowodzi (np. kolejność próbek cenowych), pozostają oznaczone jako niepotwierdzone. Testy na syntetycznych fixture'ach nadal nie dowodzą zgodności całego payloadu serwera.
+
+## Wspólne zasady
+
+- Base URL używany przez kod: `https://query.idleclans.com`.
+- Wszystkie odnotowane wywołania aplikacji to `GET`. Moduły mają timeouty, a skaner wywołuje `raise_for_status()` dla krytycznych żądań.
+- Nie ustawiono klucza API w nagłówkach przez kod tych modułów. Swagger definiuje schemat `ApiKey` (`X-Api-Key`), ale nie przypisuje go globalnie ani do konkretnych operacji. Nie zakładamy, że wszystkie endpointy wymagają klucza; zakres ochrony i limity należy potwierdzić u źródła.
+- Liczby muszą być skończone. Składnia JSON i typ pola nie wystarczają do potwierdzenia świeżości danych.
+- Testy kontraktowe nie wykonują żądań sieciowych. Używają tylko plików fixture i atrap odpowiedzi HTTP.
+
+## Endpointy
+
+| Endpoint | Użycie | Oczekiwanie po stronie klienta | Stan źródła |
+|---|---|---|---|
+| `GET /api/Configuration/market-settings` | Scanner i Analyzer pobierają stawkę podatku | Obiekt z numerycznym `sellTaxPercentage` w zakresie 0–100 | Swagger definiuje `MarketSettingsInfo`; pole nie jest oznaczone jako wymagane w schemacie, ale kod wymaga go do dalszej pracy |
+| `GET /api/Items/metadata` | Nazwy i metadane przedmiotów | Niepusta lista obiektów z całkowitoliczbowym `id`; `name` może być null/nieobecne | Swagger definiuje `ItemMetadata` |
+| `GET /api/PlayerMarket/items/prices/latest?includeAveragePrice=true` | Scanner | Lista obiektów; do obliczeń potrzebne są `itemId`, `lowestSellPrice` i `dailyAveragePrice` | Swagger opisuje najniższą/najwyższą cenę i opcjonalną średnią, ale odpowiedź `200` nie ma schematu; dokładne nazwy pól wymagają potwierdzenia |
+| `GET /api/PlayerMarket/items/prices/summary?period=1d` | Scanner: wolumen; Analyzer: przebieg cen w okresie | Scanner akceptuje obiekt indeksowany ID przedmiotu (`tradeVolume`) lub listę (`itemId`, `tradeVolume`). Analyzer wymaga obiektu indeksowanego ID, a wewnątrz `tradeVolume` i listy numerycznej `prices` zawierającej co najmniej 2 wartości | Swagger opisuje wolumen, czas ostatniej transakcji, najwyższą transakcję oraz równoległe tablice cen/volumenów ułożone od najstarszych, ale nie definiuje schematu ani nazw tych pól |
+| `GET /api/PlayerMarket/items/prices/history?period=7d` | Scanner: średnia ważona 7 dni | Preferowany kształt obiektu: klucz ID → lista wpisów `averagePrice` + `tradeVolume`; kod ma też ścieżkę kompatybilności dla listy z `itemId`. Co najmniej 3 poprawne punkty na przedmiot; cena i wolumen muszą być dodatnie | Swagger opisuje wynik pogrupowany po ID przedmiotu, ale odpowiedź `200` nie ma schematu; nazwy pól wynikają z oczekiwań kodu |
+| `GET /api/PlayerMarket/items/prices/latest/comprehensive/{itemId}` | Analyzer: głębokość rynku | Obiekt z `itemId`, `lowestSellPricesWithVolume`, `highestBuyPricesWithVolume`, `averagePrice1Day`, `averagePrice7Days`, `averagePrice30Days`, `tradeVolume1Day` | **Potwierdzono rzeczywistą próbą** nazwy pól najwyższego poziomu. Zapisany raport nie zawiera pól wewnątrz tablic ofert, więc ich strukturę trzeba jeszcze pobrać przed poprawą parsera |
+
+## Używane pola i reguły walidacji
+
+### Market settings
+
+- `sellTaxPercentage`: procent podatku płaconego przez sprzedającego, nie przez kupującego. Kod akceptuje 0–100; brak, wartość niefinitywna lub poza zakresem przerywa skan/analitykę.
+- Pozostałe właściwości opisane przez Swagger to `maxOfferSlotsPremium` i `maxOfferSlotsFree`; bieżący ranking ich nie odczytuje.
+
+### Item metadata
+
+- `id`: identyfikator całkowity. Scanner odrzuca wpisy bez poprawnego całkowitoliczbowego ID.
+- `name`: opcjonalna nazwa prezentacyjna; kod ma nazwę zastępczą, gdy jej nie ma.
+
+### Latest prices
+
+- `itemId`: całkowitoliczbowe ID przedmiotu.
+- `lowestSellPrice`: cena używana jako szacowany koszt zakupu.
+- `dailyAveragePrice`: cena używana jako średnia 24h do szacowania wartości sprzedaży przed podatkiem.
+- Oba pola cenowe muszą być dodatnie i skończone. Przed zmianą nazewnictwa lub mapowania należy potwierdzić nazwy z rzeczywistą odpowiedzią API.
+
+### Market summary: nazwy potwierdzone, semantyka częściowo niepotwierdzona
+
+Aktualny Analyzer odczytuje `summary["prices"]`, traktuje pierwszy i ostatni element jako najstarszą i najnowszą próbkę, a średnią liczy arytmetycznie ze wszystkich elementów. Opis Swagger wspomina o dwóch równoległych tablicach średnich cen i wolumenów dla kubełków czasowych, ale nie podaje nazw pól. Rzeczywista próbka z 2026-10-25 potwierdza, że `prices` to tablica liczb, `volumes` to równoległa tablica liczb, a rekord zawiera także `itemId`, `tradeVolume`, `lastTradeTimestamp` i `maxTradePrice`. Dostarczony Swagger opisuje `prices` i `volumes` jako równoległe tablice kubełków średniej ceny i wolumenu ułożone **od najstarszego do najnowszego**; kubełki bez transakcji są pomijane. Zgodnie zatem z dokumentacją, pierwsza/ostatnia próbka może służyć jako początek/koniec przedziału, o ile dane nie są puste. Nadal nieudokumentowane pozostają rozmiar poszczególnego kubełka i dokładna metoda obliczenia średniej ceny. Analyzer liczy średnią arytmetyczną po tablicy `prices`; nie należy traktować jej jako średniej ważonej wolumenem bez dodatkowego potwierdzenia.
+
+Scanner potrzebuje z tego endpointu tylko `tradeVolume`. Wspólny endpoint nie oznacza, że oba moduły mają identyczne wymagania dotyczące całego payloadu.
+
+### Price history 7d
+
+Rzeczywista próbka potwierdziła obiekt indeksowany ID, którego wartością jest tablica rekordów z `itemId`, `timestamp`, `lowesSellPrice`, `highestSellPrice`, `averagePrice` i `tradeVolume`. Uwaga: upstream używa dokładnie pisowni `lowesSellPrice` (jedno „t” w `lowest` brakuje). Nie należy normalizować tej nazwy w parserze bez uwzględnienia rzeczywistego klucza.
+
+- Każdy wpis używany do średniej zawiera `averagePrice` i `tradeVolume`.
+- Średnia jest ważona sumą wolumenów: `sum(averagePrice * tradeVolume) / sum(tradeVolume)`.
+- Kod pomija wpisy niepoprawne i przedmiot bez minimum 3 poprawnych punktów. To reguła klienta, a nie limit potwierdzony przez API.
+- Kod nie zapisuje historycznej średniej 7d ani historycznej stawki podatku w `price_history`; istniejąca baza nie wystarcza sama w sobie do wiernego replayu historycznego rankingu.
+
+### Comprehensive depth
+
+Próbka rzeczywista z 2026-10-25 potwierdziła pola najwyższego poziomu: `itemId`, `lowestSellPricesWithVolume`, `highestBuyPricesWithVolume`, `averagePrice1Day`, `averagePrice7Days`, `averagePrice30Days`, `tradeVolume1Day`. Dalsza próbka potwierdziła, że każda pozycja w obu tablicach ma postać `{ "key": cena, "value": ilość }`. `key` traktujemy jako cenę, a `value` jako ilość oferty. Poprzednia implementacja odczytywała nieistniejące pola `lowestPrices` i `highestPrices`, przez co głębokość rynku kończyła się zerami. Parser został dostosowany do nazewnictwa i struktury rzeczywistej odpowiedzi.
+
+- Parser bierze pierwszą poprawną ofertę sprzedaży i kupna do wyznaczenia cen Top 1. Szacunek wykupu sumuje maksymalnie pierwszych 5 poprawnych poziomów sprzedaży. Pozycje bez dodatniej, skończonej ceny lub ilości są pomijane.
+- Jeśli żądanie lub parsowanie się nie powiedzie, obecna funkcja zwraca zera dla pól głębokości. To bieżące zachowanie aplikacji, a nie stwierdzenie, że serwer zwrócił cenę 0.
+
+## Suplement OpenAPI po stronie klienta
+
+Plik [`market-api-client-contract.openapi.json`](market-api-client-contract.openapi.json) jest formalnym, uzupełniającym kontraktem **konsumenta**. Dodaje `servers`, `operationId` i jawne schematy danych, których aktualny kod oczekuje. Nie zastępuje oficjalnego `swagger.json`. Dla czterech odpowiedzi PlayerMarket, których schematy nie występują w dostarczonej specyfikacji, wpis `x-upstream-schema-present: false` jawnie sygnalizuje, że pola nadal wymagają weryfikacji z rzeczywistą odpowiedzią.
+
+Testy sprawdzają obecność serwera, identyfikatorów operacji, schematów odpowiedzi i oznaczeń niepewności, a także minimalne pola w syntetycznych fixture'ach.
+
+## Zamrożone fixture'y
+
+Wszystkie pliki z `tests/fixtures/market_api/` są **syntetycznymi minimalnymi przykładami zgodnymi z oczekiwaniami obecnego klienta**. Nie zawierają sekretów ani danych z produkcyjnej bazy.
+
+- `market_settings.json`
+- `items_metadata.json`
+- `prices_latest.json`
+- `prices_summary_1d.json`
+- `prices_history_7d.json`
+- `prices_comprehensive_42.json`
+
+Testy korzystają z nich bez sieci. Gdy zostanie pozyskana dopuszczona, rzeczywista próbka odpowiedzi serwera, należy dodać osobny fixture z metadanymi źródła, datą pozyskania i usuniętymi ewentualnymi danymi wrażliwymi. Nie wolno po cichu zastępować syntetycznych przykładów odpowiedziami, których pochodzenie nie jest znane.
+
+## Jak pobrać rzeczywistą próbkę odpowiedzi
+
+Repozytorium zawiera ręczny, tylko do odczytu skrypt diagnostyczny: [`tools/probe_market_api_contract.py`](../tools/probe_market_api_contract.py). Z poziomu katalogu głównego klona, na komputerze deweloperskim z dostępem do internetu, uruchom:
+
+```bash
+python -m pip install -r requirements.txt
+python tools/probe_market_api_contract.py
+```
+
+Skrypt wykonuje tylko żądania GET do `market-settings`, `Items/metadata`, `prices/latest`, `prices/summary?period=1d`, `prices/history?period=7d` i `prices/latest/comprehensive/{itemId}`. ID dla ostatniego endpointu wybiera z odpowiedzi latest; można je też przekazać jawnie przez `--item-id 42`. Wypisuje status HTTP, Content-Type, nazwy pól, typy, długości tablic i ograniczone próbki wartości, zamiast zrzucać wielkie payloady.
+
+Skrypt nie zapisuje plików, nie otwiera bazy SQLite, nie ładuje stanu projektu i nie wysyła webhooków. Nie wymaga klucza ani sekretów. Uruchom go lokalnie, nie przez ręczne uruchamianie produkcyjnego skanera na VPS. Zapisz lub wklej wynik JSON diagnostyki, aby porównać rzeczywisty kształt odpowiedzi z poniższymi założeniami. Jeśli DNS/sieć jest zablokowana, raport pokaże błąd połączenia; nie oznacza to błędu schematu API.
+
+## Kwestie nierozstrzygnięte
+
+1. Zweryfikować semantykę i jednostki tablic `prices` i `volumes` w odpowiedzi `summary` (wartości kubełków, kolejność, granice okresu).
+3. Ustalić, które operacje wymagają `X-Api-Key`, jakie są limity żądań i czy istnieje nagłówek/field informujący o limitach.
+4. Ustalić, czy odpowiedzi mają metadane czasu generowania, aby klient mógł odrzucać dane nieaktualne.
+5. Po potwierdzeniu odpowiedzi upstream rozszerzyć źródłowy OpenAPI lub utrzymywać uzgodnione rozszerzenie kontraktu, z jawnym źródłem i datą weryfikacji.

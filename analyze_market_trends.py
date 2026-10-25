@@ -284,31 +284,85 @@ def get_item_catalog():
         return {}
 
 def get_comprehensive_depth_and_capital(item_id):
-    """Pobiera głębokość rynku i koszt wykupu."""
-    try:
-        res = requests.get(f"{BASE_URL}/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}", timeout=5)
-        if res.status_code == 200:
-            data = res.json()
-            lowest_offers = data.get("lowestPrices", [])
-            highest_buy_offers = data.get("highestPrices", [])
-            
-            top1_sell = lowest_offers[0]["price"] if lowest_offers else 0
-            top1_buy = highest_buy_offers[0]["price"] if highest_buy_offers else 0
-            
-            spread_pct = round(((top1_sell - top1_buy) / top1_sell) * 100.0, 1) if top1_sell > 0 and top1_buy > 0 else 0.0
-            buyout_cost = sum(o.get("price", 0) * o.get("amount", 0) for o in lowest_offers[:5])
-            buyout_volume = sum(o.get("amount", 0) for o in lowest_offers[:5])
+    """Pobiera głębokość rynku z formatu API: key=price, value=amount."""
+    empty_result = {
+        "top1_sell": 0,
+        "top1_buy": 0,
+        "spread_pct": 0.0,
+        "buyout_cost": 0,
+        "buyout_volume": 0,
+    }
 
-            return {
-                "top1_sell": top1_sell,
-                "top1_buy": top1_buy,
-                "spread_pct": spread_pct,
-                "buyout_cost": buyout_cost,
-                "buyout_volume": buyout_volume
-            }
-    except Exception:
-        pass
-    return {"top1_sell": 0, "top1_buy": 0, "spread_pct": 0.0, "buyout_cost": 0, "buyout_volume": 0}
+    try:
+        res = requests.get(
+            f"{BASE_URL}/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+            timeout=5,
+        )
+        if res.status_code != 200:
+            return empty_result
+
+        data = res.json()
+        if not isinstance(data, dict):
+            return empty_result
+
+        def parse_offers(field):
+            raw_offers = data.get(field, [])
+            if not isinstance(raw_offers, list):
+                return []
+
+            offers = []
+            for offer in raw_offers:
+                if not isinstance(offer, dict):
+                    continue
+                price = offer.get("key")
+                amount = offer.get("value")
+                if (
+                    not _finite_number(price, minimum=0)
+                    or float(price) <= 0
+                    or not _finite_number(amount, minimum=0)
+                    or float(amount) <= 0
+                ):
+                    continue
+
+                price = float(price)
+                amount = float(amount)
+                offers.append({
+                    "price": int(price) if price.is_integer() else price,
+                    "amount": int(amount) if amount.is_integer() else amount,
+                })
+            return offers
+
+        lowest_offers = parse_offers("lowestSellPricesWithVolume")
+        highest_buy_offers = parse_offers("highestBuyPricesWithVolume")
+
+        top1_sell = lowest_offers[0]["price"] if lowest_offers else 0
+        top1_buy = highest_buy_offers[0]["price"] if highest_buy_offers else 0
+        spread_pct = (
+            round(((top1_sell - top1_buy) / top1_sell) * 100.0, 1)
+            if top1_sell > 0 and top1_buy > 0
+            else 0.0
+        )
+
+        # API orders are price/volume pairs: key=price and value=quantity.
+        # Use at most the first five valid sell offers for the buyout estimate.
+        buyout_cost = sum(
+            offer["price"] * offer["amount"] for offer in lowest_offers[:5]
+        )
+        buyout_volume = sum(offer["amount"] for offer in lowest_offers[:5])
+        if isinstance(buyout_cost, float) and buyout_cost.is_integer():
+            buyout_cost = int(buyout_cost)
+        if isinstance(buyout_volume, float) and buyout_volume.is_integer():
+            buyout_volume = int(buyout_volume)
+
+        return {
+            "top1_sell": top1_sell,
+            "top1_buy": top1_buy,
+            "spread_pct": spread_pct,
+            "buyout_cost": buyout_cost,
+            "buyout_volume": buyout_volume,
+        }
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        return empty_result
 
 def analyze_market_trends():
     sell_tax = get_market_tax()

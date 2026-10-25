@@ -1,0 +1,16 @@
+{
+  "42": [
+    {
+      "averagePrice": 100,
+      "tradeVolume": 1
+    },
+    {
+      "averagePrice": 110,
+      "tradeVolume": 2
+    },
+    {
+      "averagePrice": 120,
+      "tradeVolume": 3
+    }
+  ]
+}

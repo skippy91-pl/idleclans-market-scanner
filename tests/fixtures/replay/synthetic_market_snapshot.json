@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "name": "synthetic-market-snapshot-smoke-2026-10-25",
+    "source_type": "synthetic",
+    "reference_time_utc": "2026-10-25T00:00:00Z",
+    "description": "Wymyślone dane do sprawdzenia powtarzalności replayu. Nie są zrzutem API ani historią rynku."
+  },
+  "tax_pct": 1,
+  "policy": {
+    "min_profit_margin_pct": 8,
+    "min_buy_price": 50,
+    "min_daily_volume": 10,
+    "anti_pump_multiplier": 1.6,
+    "mega_flip_margin_pct": 20,
+    "top_n": 5
+  },
+  "items": [
+    {
+      "itemId": 101,
+      "name": "Synthetic Oak",
+      "lowestSellPrice": 100,
+      "dailyAveragePrice": 150,
+      "tradeVolume": 200,
+      "averagePrice7d": 120
+    },
+    {
+      "itemId": 102,
+      "name": "Synthetic Iron",
+      "lowestSellPrice": 100,
+      "dailyAveragePrice": 120,
+      "tradeVolume": 55,
+      "averagePrice7d": 110
+    },
+    {
+      "itemId": 103,
+      "name": "Synthetic Spike",
+      "lowestSellPrice": 100,
+      "dailyAveragePrice": 300,
+      "tradeVolume": 80,
+      "averagePrice7d": 100
+    },
+    {
+      "itemId": 104,
+      "name": "Synthetic Illiquid",
+      "lowestSellPrice": 200,
+      "dailyAveragePrice": 250,
+      "tradeVolume": 7,
+      "averagePrice7d": 240
+    },
+    {
+      "itemId": 105,
+      "name": "Synthetic Cheap",
+      "lowestSellPrice": 40,
+      "dailyAveragePrice": 100,
+      "tradeVolume": 100,
+      "averagePrice7d": 90
+    },
+    {
+      "itemId": 106,
+      "name": "Synthetic Thin Margin",
+      "lowestSellPrice": 100,
+      "dailyAveragePrice": 108,
+      "tradeVolume": 30,
+      "averagePrice7d": 110
+    },
+    {
+      "itemId": 107,
+      "name": "Synthetic Missing History",
+      "lowestSellPrice": 100,
+      "dailyAveragePrice": 125,
+      "tradeVolume": 40
+    },
+    {
+      "itemId": 108,
+      "name": "Synthetic Gem",
+      "lowestSellPrice": 150,
+      "dailyAveragePrice": 200,
+      "tradeVolume": 100,
+      "averagePrice7d": 175
+    },
+    {
+      "itemId": 109,
+      "name": "Synthetic Herb",
+      "lowestSellPrice": 150,
+      "dailyAveragePrice": 190,
+      "tradeVolume": 80,
+      "averagePrice7d": 180
+    },
+    {
+      "itemId": 110,
+      "name": "Synthetic Low Entry",
+      "lowestSellPrice": 50,
+      "dailyAveragePrice": 90,
+      "tradeVolume": 20,
+      "averagePrice7d": 80
+    },
+    {
+      "itemId": 111,
+      "name": "Synthetic Moderate",
+      "lowestSellPrice": 60,
+      "dailyAveragePrice": 70,
+      "tradeVolume": 10,
+      "averagePrice7d": 65
+    },
+    {
+      "itemId": 112,
+      "name": "Synthetic Invalid Average",
+      "lowestSellPrice": 100,
+      "dailyAveragePrice": 0,
+      "tradeVolume": 20,
+      "averagePrice7d": 100
+    }
+  ]
+}

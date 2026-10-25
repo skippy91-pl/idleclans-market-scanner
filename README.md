@@ -4,6 +4,7 @@ Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie
 
 **Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). To pierwsze miejsce do sprawdzenia po otwarciu projektu; opisuje stan repozytorium i następny krok, nie bieżący monitoring VPS.
 
+
 **Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
 
 > **Stan produkcji po sprzątaniu (potwierdzenie właściciela, 2026-10-16):** aktywne pozostają `market_trend_analyzer.py` (08:00, 11:00, 14:00, 17:00, 20:00, 23:00) i `market_scanner.py` (09:30, 12:30, 15:30, 18:30, 21:30). Trzy starsze skrypty do monitorowania kamieni milowych/statystyk oraz `/home/ubuntu/market_history.db` zostały usunięte z VPS; wpis crona dla starego analizatora jest zakomentowany. Główna baza projektu przeszła `PRAGMA integrity_check = ok`. Historyczne wyniki audytu sprzed sprzątania są zachowane w `AUDYT_BAZOWY_2026-10-16.md`.
@@ -101,6 +102,9 @@ Konfiguracja skanera:
 
 ## Testy
 
+**Kontrakt danych rynku po stronie klienta:** [dokumentacja](docs/MARKET_API_CONTRACT.md) i [suplement OpenAPI](docs/market-api-client-contract.openapi.json). Fixture'y są syntetyczne i nie stanowią potwierdzenia rzeczywistego payloadu serwera.
+Rzeczywistą próbkę kształtu odpowiedzi API pobierzesz bez modyfikacji danych przez `python tools/probe_market_api_contract.py` (instrukcja w kontrakcie).
+
 Testy jednostkowe uruchamiaj w środowisku deweloperskim; nie uruchamiaj ich na produkcyjnej bazie ani z prawdziwymi webhookami:
 
 ```bash
@@ -128,3 +132,27 @@ Według logu wdrożenia z 2026-10-16 workflow:
 - nie modyfikuje aktywnej bazy SQLite ani `scanner_state.json` i nie zmienia harmonogramu crona.
 
 Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyjna pozostaje na VPS.
+
+
+## Analiza trendów historycznych
+
+- Narzędzie offline: `python tools/analyze_market_history_trends.py`
+- Instrukcja metodologii i wyników: [docs/MARKET_HISTORY_TREND_ANALYSIS.md](docs/MARKET_HISTORY_TREND_ANALYSIS.md)
+- Generuje raport Markdown, podsumowanie JSON oraz CSV z metrykami per przedmiot.
+- Liczy porównania tylko dla dokładnych timestampów krańcowych; nie interpoluje brakujących punktów i pamięta, że API pomija kubełki bez transakcji.
+- To analiza opisowa tygodniowych zagregowanych obserwacji, a nie historyczny backtest ani dowód możliwości realizacji arbitrażu.
+
+## Historyczne raporty z nazwami przedmiotów
+
+- Narzędzie offline: `python tools/enrich_market_history_names.py`
+- Instrukcja, parametry i reguły walidacji: [docs/MARKET_HISTORY_NAME_ENRICHMENT.md](docs/MARKET_HISTORY_NAME_ENRICHMENT.md)
+- Obsługiwane wejścia: CSV oraz CSV.GZ z kolumną `item_id`, plus lokalny zrzut metadanych JSON.
+- Narzędzie nie wywołuje API, nie dotyka SQLite ani produkcyjnego stanu. Do repozytorium nie dodajemy rocznego archiwum ani raportów wygenerowanych z danych zewnętrznych.
+
+## Kontrakt API i replay offline
+
+- Kontrakt konsumenta: [docs/MARKET_API_CONTRACT.md](docs/MARKET_API_CONTRACT.md)
+- Ręczny probe tylko do odczytu: `python tools/probe_market_api_contract.py`
+- Deterministyczny baseline replay na syntetycznym fixture: `python tools/replay_market_ranking.py`
+
+Replay nie pobiera danych, nie otwiera SQLite i nie wysyła webhooków. Fixture jest wyłącznie testem technicznym; nie zastępuje backtestu historycznego ani porównania starego rankingu z kandydatem nowej logiki.

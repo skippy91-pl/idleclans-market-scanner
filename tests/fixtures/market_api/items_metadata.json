@@ -1,0 +1,12 @@
+[
+  {
+    "id": 42,
+    "name": "Synthetic Item",
+    "nameLocKey": null,
+    "baseValue": 100,
+    "tradeable": true,
+    "discontinued": false,
+    "associatedSkill": null,
+    "equipmentSlot": null
+  }
+]
