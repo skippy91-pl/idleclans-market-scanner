@@ -108,3 +108,14 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Testy narzędzia obejmują gzip, zachowanie kolumn i liczby wierszy, brak nazw, duplikaty ID oraz uruchomienie CLI. Testy są izolowane; narzędzie nie ma dostępu sieciowego.
 - Dane historyczne, JSON metadanych i wygenerowane raporty nie są commitowane. To pozostaje lokalny materiał do analizy, nie fixture CI.
 - Zmiany w tej gałęzi są propozycją w PR #23. Nie wykonywano merge, deploy ani operacji na VPS.
+
+## Analiza trendów cenowych na rocznej historii — 2026-10-25
+
+- Dodano `tools/analyze_market_history_trends.py` — deterministyczny analizator offline dla CSV/CSV.GZ. Generuje CSV per przedmiot, podsumowanie JSON i raport Markdown. Instrukcja: [docs/MARKET_HISTORY_TREND_ANALYSIS.md](docs/MARKET_HISTORY_TREND_ANALYSIS.md).
+- Analiza lokalnego zbioru: 31 538 punktów, 639 przedmiotów, 53 timestampy rozdzielone odstępami po 7 dni; zakres 2025-10-23 do 2026-10-22 (364 dni).
+- Porównanie dokładnych punktów krańcowych 13 tygodni jest dostępne dla 583 przedmiotów. Mediana zmiany średniej ceny: **+6,6%**, P25 **-14,7%**, P75 **+39,2%**; 347 wzrostów, 229 spadków, 7 bez zmiany.
+- Porównanie krańców pełnego dostępnego zakresu jest dostępne dla 550 przedmiotów. Mediana zmiany: **-14,2%**, P25 **-49,5%**, P75 **+26,6%**; 228 wzrostów, 321 spadków, 1 bez zmiany.
+- Zmiany liczone są wyłącznie przy dokładnych punktach krańcowych, bez interpolacji. API pomija kubełki bez transakcji, więc brak obserwacji nie jest automatycznie błędem pobrania.
+- Dodano 8 testów syntetycznych analizatora: zakres 13 tygodni, brak interpolacji, CSV.GZ, duplikaty, timestamp bez strefy, wartości niefinitywne, schemat i CLI.
+- Raport rzeczywistej historii i dane per przedmiot pozostają poza repozytorium. Analiza nie zawiera historycznych ofert kupna i nie jest backtestem rentowności.
+- Nie zmieniano rankingu produkcyjnego, progów, bazy, stanu, crona, webhooków ani VPS.
