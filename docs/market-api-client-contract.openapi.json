@@ -3,7 +3,7 @@
   "info": {
     "title": "IdleClans Market Scanner — consumer-side API contract",
     "version": "1.0.0",
-    "description": "This is a consumer-side contract for the response shapes required by this repository's market scanner and trend analyzer. It is not the upstream server specification. The official swagger.json supplied for review omits schemas for several PlayerMarket 200 responses. Shapes derived from current code are explicitly marked as unverified upstream; do not treat synthetic fixtures or this document as evidence that the live service returns them."
+    "description": "Consumer-side contract based on repository code and a live read-only shape probe on 2026-10-25. The probe confirmed the top-level names for latest, summary, history, and comprehensive responses; it did not capture complete payloads or nested offer fields. This remains a consumer supplement, not the upstream server specification."
   },
   "servers": [
     {
@@ -65,7 +65,7 @@
       "get": {
         "operationId": "getLatestPricesForMarketScanner",
         "summary": "Read latest price snapshot for all items",
-        "description": "The scanner requests includeAveragePrice=true and requires itemId, lowestSellPrice and dailyAveragePrice. The supplied upstream Swagger has no 200 response schema, so these property names are consumer assumptions until verified against an actual response.",
+        "description": "Live read-only probe on 2026-10-25 confirmed an array with dailyAveragePrice, itemId, lowestSellPrice, lowestPriceVolume, highestBuyPrice, highestPriceVolume.",
         "parameters": [
           {
             "name": "includeAveragePrice",
@@ -103,7 +103,7 @@
       "get": {
         "operationId": "getMarketPriceSummary",
         "summary": "Read per-item market summary",
-        "description": "Scanner needs tradeVolume. Trend Analyzer additionally reads prices as an oldest-first array of numeric price samples. The upstream summary description discusses parallel price/volume bucket arrays but does not name properties in a response schema. `prices` is therefore an unverified consumer assumption.",
+        "description": "Live read-only probe on 2026-10-25 confirmed object keyed by item ID; each sampled entry includes itemId, tradeVolume, lastTradeTimestamp, maxTradePrice, prices (numeric array), and volumes (numeric array). The order/semantics of buckets remain unverified.",
         "parameters": [
           {
             "name": "period",
@@ -143,7 +143,7 @@
       "get": {
         "operationId": "getBulkMarketPriceHistory",
         "summary": "Read price history grouped by item",
-        "description": "Scanner computes a 7-day volume-weighted average from averagePrice and tradeVolume values. The supplied upstream Swagger says results are grouped by item ID but omits the response schema and exact field names.",
+        "description": "Live read-only probe on 2026-10-25 confirmed object keyed by item ID with arrays of points containing itemId, timestamp, lowesSellPrice (upstream spelling), highestSellPrice, averagePrice, and tradeVolume.",
         "parameters": [
           {
             "name": "period",
@@ -183,7 +183,7 @@
       "get": {
         "operationId": "getComprehensiveMarketDepth",
         "summary": "Read detailed offers for one item",
-        "description": "Trend Analyzer reads lowestPrices and highestPrices arrays with price and amount properties. The supplied upstream Swagger describes lowest/highest offers and rolling averages but omits the response schema and exact property names.",
+        "description": "Live read-only probe on 2026-10-25 confirmed top-level fields itemId, lowestSellPricesWithVolume, highestBuyPricesWithVolume, averagePrice1Day, averagePrice7Days, averagePrice30Days, and tradeVolume1Day. Nested offer fields were not captured by the compact probe; the current analyzer's lowestPrices/highestPrices assumptions are known to be mismatched.",
         "parameters": [
           {
             "name": "itemId",
@@ -272,6 +272,18 @@
             "type": "number",
             "exclusiveMinimum": true,
             "minimum": 0
+          },
+          "lowestPriceVolume": {
+            "type": "number",
+            "minimum": 0
+          },
+          "highestBuyPrice": {
+            "type": "number",
+            "minimum": 0
+          },
+          "highestPriceVolume": {
+            "type": "number",
+            "minimum": 0
           }
         },
         "x-upstream-schema-present": false
@@ -302,6 +314,25 @@
             },
             "minItems": 2,
             "description": "Analyzer expects oldest-first numeric price samples. Exact upstream field name and semantics are unverified."
+          },
+          "itemId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastTradeTimestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "maxTradePrice": {
+            "type": "number",
+            "minimum": 0
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0
+            }
           }
         },
         "x-upstream-schema-present": false
@@ -333,6 +364,23 @@
             "type": "number",
             "exclusiveMinimum": true,
             "minimum": 0
+          },
+          "itemId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lowesSellPrice": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Exact upstream spelling observed in the live sample."
+          },
+          "highestSellPrice": {
+            "type": "number",
+            "minimum": 0
           }
         },
         "x-upstream-schema-present": false
@@ -340,21 +388,48 @@
       "ComprehensiveMarketDepthConsumer": {
         "type": "object",
         "required": [
-          "lowestPrices",
-          "highestPrices"
+          "itemId",
+          "lowestSellPricesWithVolume",
+          "highestBuyPricesWithVolume",
+          "averagePrice1Day",
+          "averagePrice7Days",
+          "averagePrice30Days",
+          "tradeVolume1Day"
         ],
         "properties": {
-          "lowestPrices": {
+          "itemId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lowestSellPricesWithVolume": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/MarketOfferConsumer"
+              "type": "object",
+              "description": "Nested offer fields not captured by the compact live probe."
             }
           },
-          "highestPrices": {
+          "highestBuyPricesWithVolume": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/MarketOfferConsumer"
+              "type": "object",
+              "description": "Nested offer fields not captured by the compact live probe."
             }
+          },
+          "averagePrice1Day": {
+            "type": "number",
+            "minimum": 0
+          },
+          "averagePrice7Days": {
+            "type": "number",
+            "minimum": 0
+          },
+          "averagePrice30Days": {
+            "type": "number",
+            "minimum": 0
+          },
+          "tradeVolume1Day": {
+            "type": "number",
+            "minimum": 0
           }
         },
         "x-upstream-schema-present": false
