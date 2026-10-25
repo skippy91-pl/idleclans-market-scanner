@@ -32,15 +32,20 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 
 ## Krok 2. Uzupełnienie kontraktu API
 
-**Priorytet: P0; przed zmianą algorytmu.**
+**Status: kontrakt konsumenta i testy offline przygotowane w [PR #22](https://github.com/skippy91-pl/idleclans-market-scanner/pull/22); PR otwarty, nie scalony.** CI run [40234306159](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40234306159) zaliczył 67 testów i kompilację składniową. Zmiany w tej fazie nie modyfikują kodu runtime.
 
-1. Udokumentować endpointy używane przez oba moduły, ich metody, query/path parameters, przykładowe odpowiedzi JSON i wymagane pola.
-2. Uzupełnić OpenAPI o `servers`, `operationId`, jednoznaczne schematy odpowiedzi (w szczególności pola cen, historii, wolumenu i głębokości rynku), kody błędów oraz jednoznaczne wymagania uwierzytelnienia.
-3. Uzgodnić semantykę danych: jednostki, kolejność rekordów historycznych, okresy pomiaru, wartości opcjonalne i kryteria świeżości.
-4. Zamrozić poprawne i błędne odpowiedzi API jako fixture oraz dodać testy kontraktowe bez sieci.
-5. Zachować obsługę błędów fail-closed dla krytycznych wejść, np. nieznanej stawki podatku lub nieprawidłowych danych cenowych.
+### Wykonane w PR #22
+- Dodano `docs/MARKET_API_CONTRACT.md` z sześcioma endpointami, polami konsumowanymi przez oba moduły, zasadami walidacji i otwartymi kwestiami.
+- Dodano sześć syntetycznych fixture'ów dla ustawień rynku, metadanych, latest prices, summary 1d, history 7d i comprehensive depth.
+- Dodano `tests/test_market_api_contract.py`, które testuje odpowiedzi na funkcjach parsujących i obliczeniach klienta. Testy nie wysyłają żądań sieciowych ani webhooków.
+- Zachowano jednoznaczną etykietę: fixture'y są syntetyczne, nie przechwycone z API. Zielone testy sprawdzają zgodność klienta z przykładowym kształtem, nie gwarantują formatu odpowiedzi serwera.
 
-**Kryterium zakończenia:** kod, testy i dokumentacja używają tego samego kontraktu; nieznane formaty odpowiedzi nie są po cichu interpretowane jako prawidłowe dane.
+### Nierozstrzygnięte kwestie upstream
+- Dostarczony Swagger ma schematy dla `MarketSettingsInfo` i `ItemMetadata`, ale odpowiedzi `200` dla `latest`, `history`, `summary` i `comprehensive` nie mają szczegółowych schematów.
+- Analyzer odczytuje `summary["prices"]`; opis Swaggera wspomina równoległe tablice średniej ceny i wolumenu, ale nie podaje ich nazw. Rzeczywisty payload nie został potwierdzony w tej pracy, więc to pozostaje ryzykiem zgodności.
+- Schemat `ApiKey` (`X-Api-Key`) jest zdefiniowany, ale nie ma reguł security globalnie ani na operacjach; lista chronionych endpointów oraz limity API nadal wymagają potwierdzenia.
+
+**Kryterium zakończenia etapu dokumentacyjnego:** testy klienta przechodzą offline i nierozstrzygnięte elementy kontraktu serwera są jawnie opisane. Pełne potwierdzenie zgodności upstream nadal wymaga dopuszczonej, rzeczywistej próbki odpowiedzi lub pełniejszej oficjalnej specyfikacji.
 
 ## Krok 3. Deterministyczny replay offline
 
