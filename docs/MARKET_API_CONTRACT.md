@@ -66,9 +66,9 @@ Rzeczywista próbka potwierdziła obiekt indeksowany ID, którego wartością je
 
 ### Comprehensive depth
 
-Próbka rzeczywista potwierdziła nazwy pól najwyższego poziomu: `itemId`, `lowestSellPricesWithVolume`, `highestBuyPricesWithVolume`, `averagePrice1Day`, `averagePrice7Days`, `averagePrice30Days`, `tradeVolume1Day`. Obecny `analyze_market_trends.py` odczytuje natomiast `lowestPrices` i `highestPrices`, więc nie pasuje do odpowiedzi live i w typowym przypadku zwróci zera dla głębokości. Nie poprawiamy jeszcze parsera: skrócony raport nie ujawnił pól wewnątrz ofert. Należy pobrać klucze i typy pierwszego elementu obu tablic, a następnie zaktualizować kod i fixture.
+Próbka rzeczywista z 2026-10-25 potwierdziła pola najwyższego poziomu: `itemId`, `lowestSellPricesWithVolume`, `highestBuyPricesWithVolume`, `averagePrice1Day`, `averagePrice7Days`, `averagePrice30Days`, `tradeVolume1Day`. Dalsza próbka potwierdziła, że każda pozycja w obu tablicach ma postać `{ "key": cena, "value": ilość }`. `key` traktujemy jako cenę, a `value` jako ilość oferty. Poprzednia implementacja odczytywała nieistniejące pola `lowestPrices` i `highestPrices`, przez co głębokość rynku kończyła się zerami. Parser został dostosowany do nazewnictwa i struktury rzeczywistej odpowiedzi.
 
-- Oczekiwana reguła biznesowa pozostaje: pierwsza oferta sprzedaży, pierwsza oferta kupna i koszt/ilość wykupu z maksymalnie pierwszych 5 ofert sprzedaży.
+- Parser bierze pierwszą poprawną ofertę sprzedaży i kupna do wyznaczenia cen Top 1. Szacunek wykupu sumuje maksymalnie pierwszych 5 poprawnych poziomów sprzedaży. Pozycje bez dodatniej, skończonej ceny lub ilości są pomijane.
 - Jeśli żądanie lub parsowanie się nie powiedzie, obecna funkcja zwraca zera dla pól głębokości. To bieżące zachowanie aplikacji, a nie stwierdzenie, że serwer zwrócił cenę 0.
 
 ## Suplement OpenAPI po stronie klienta
@@ -105,8 +105,7 @@ Skrypt nie zapisuje plików, nie otwiera bazy SQLite, nie ładuje stanu projektu
 
 ## Kwestie nierozstrzygnięte
 
-1. Potwierdzić pola wewnątrz `lowestSellPricesWithVolume` i `highestBuyPricesWithVolume`, a następnie naprawić parser comprehensive i testy.
-2. Potwierdzić semantykę oraz jednostki tablic `prices` i `volumes` w odpowiedzi `summary` (wartości kubełków, kolejność, granice okresu).
+1. Zweryfikować semantykę i jednostki tablic `prices` i `volumes` w odpowiedzi `summary` (wartości kubełków, kolejność, granice okresu).
 3. Ustalić, które operacje wymagają `X-Api-Key`, jakie są limity żądań i czy istnieje nagłówek/field informujący o limitach.
 4. Ustalić, czy odpowiedzi mają metadane czasu generowania, aby klient mógł odrzucać dane nieaktualne.
 5. Po potwierdzeniu odpowiedzi upstream rozszerzyć źródłowy OpenAPI lub utrzymywać uzgodnione rozszerzenie kontraktu, z jawnym źródłem i datą weryfikacji.
