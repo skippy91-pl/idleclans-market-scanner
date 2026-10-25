@@ -227,7 +227,14 @@ class MarketOpenApiConsumerContractTests(unittest.TestCase):
         self.assertIn("sellTaxPercentage", settings)
         self.assertTrue(all("id" in item for item in metadata))
         self.assertTrue(all({"itemId", "lowestSellPrice", "dailyAveragePrice"}.issubset(item) for item in latest))
-        self.assertTrue(all({"tradeVolume", "prices"}.issubset(item) for item in summary.values()))
+        self.assertTrue(all(
+            {"itemId", "tradeVolume", "lastTradeTimestamp", "maxTradePrice", "prices", "volumes"}.issubset(item)
+            for item in summary.values()
+        ))
+        self.assertTrue(all(
+            len(item["prices"]) == len(item["volumes"])
+            for item in summary.values()
+        ))
         self.assertTrue(all(
             {"averagePrice", "tradeVolume"}.issubset(point)
             for points in history.values()
