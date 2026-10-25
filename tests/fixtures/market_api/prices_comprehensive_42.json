@@ -1,0 +1,18 @@
+{
+  "lowestPrices": [
+    {
+      "price": 100,
+      "amount": 3
+    },
+    {
+      "price": 101,
+      "amount": 5
+    }
+  ],
+  "highestPrices": [
+    {
+      "price": 95,
+      "amount": 4
+    }
+  ]
+}
