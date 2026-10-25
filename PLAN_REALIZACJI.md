@@ -122,6 +122,7 @@ Na podstawie odpowiedzi właściciela:
 - [ ] Przygotować replay dostępnych danych na zamrożonym zestawie wejściowym, bez API, aktywnej bazy produkcyjnej i webhooków; jako główną miarę porównania zastosować szacowany zysk netto na sztukę, a braki danych i ograniczenia wniosków opisać w raporcie.
 - [ ] Zdefiniować osobną wersję kandydującego rankingu po zatwierdzeniu kryteriów, a następnie uruchomić wersję bazową i kandydata na tych samych rzeczywistych danych. W tej iteracji nie ma jeszcze kandydata, więc porównanie jest zablokowane.
 - [x] Baseline replay raportuje liczbę kwalifikujących się i odrzuconych pozycji, powody odrzucenia, ranking oraz Top 5.
+- [x] Dodać offline narzędzie do wzbogacania historycznych CSV/CSV.GZ o nazwy po `item_id`, z raportem SHA-256 i testami bez sieci. Przetestowano na przekazanym zbiorze: 31 538 punktów, 639 przedmiotów i 0 ID bez nazwy. Narzędzie nie zastępuje backtestu rankingu.
 - [ ] Dodać porównanie rozkładów zysku/marż i zmian rankingu po pozyskaniu rzeczywistych danych oraz implementacji kandydata.
 - [ ] Udokumentować ograniczenia testu: replay cen nie dowodzi, że konkretna oferta została faktycznie kupiona lub sprzedana.
 - [ ] Przygotować kopię zapasową, instrukcję rollbacku i dokładny plan wdrożenia.
