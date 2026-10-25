@@ -76,6 +76,7 @@ Na podstawie odpowiedzi właściciela:
 - [x] Dodać testy krytycznych błędów danych wejściowych i izolacji skutków ubocznych. Pozostałe luki kontraktu API i przypadków odpowiedzi opisuje `STRATEGIA_NAPRAWY_2026-10-25.md`.
 - [x] Testy regresyjne z PR #15 są scalone; CI dla późniejszego commita PR #16 (run #75) zakończyło się sukcesem.
 - [x] Audyt izolacji testów: atrapy usług, tymczasowe bazy/ścieżki i testy odporności na zmianę katalogu roboczego.
+- [x] Dodać kontrakt klienta API i sześć syntetycznych fixture'ów oraz testy offline w [PR #22](https://github.com/skippy91-pl/idleclans-market-scanner/pull/22). Testy nie dowodzą zgodności rzeczywistego API; braki schematów upstream i nierozstrzygnięte pola opisano w `docs/MARKET_API_CONTRACT.md`.
 
 **Kryterium zakończenia:** testy przechodzą bez usług zewnętrznych i bez skutków ubocznych.
 
