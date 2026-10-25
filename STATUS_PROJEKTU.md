@@ -1,6 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
-**Ostatnia weryfikacja GitHuba i VPS:** 2026-10-20  
+**Odczyt repozytorium:** 2026-10-25 (najnowszy commit zastany na `main`: `fb9315a`, z 2026-10-20)  
+**Ostatnia weryfikacja VPS:** 2026-10-20 (nie wykonano nowego audytu produkcji 2026-10-25)  
 **Repozytorium:** https://github.com/skippy91-pl/idleclans-market-scanner  
 **Domyślna gałąź:** `main`  
 **Charakter dokumentu:** bieżąca notatka przekazania pracy między sesjami. Aktualizuj ją po istotnym zakończonym etapie.
@@ -9,14 +10,15 @@
 
 Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji rynkowych i wysyłania alertów oraz Trend Analyzer do analizy historii, wskaźników i wykresów. Handel pozostaje ręczny.
 
-## Stan repozytorium na 2026-10-20
+## Stan repozytorium (odczyt 2026-10-25; ostatnie zmiany na main: 2026-10-20)
 
-- PR #18 został scalony. Bieżący HEAD `main`: `ca310d0` — `feat: alert on ten percent net profit improvement`.
+- Najnowszy odczytany commit `main`: `fb9315a` — `docs: record PR 18 production deployment` (PR #19). Kod ostatnio wdrożony na VPS: `ca310d0` — `feat: alert on ten percent net profit improvement` (PR #18). Nie utożsamiać aktualnego HEAD repozytorium z commitem kodu wdrożonego na produkcji.
 - PR #16 jest scalony; jego commit `c78ec7f` poprawił wykrywanie wpisów cron i porównanie raw SHA-256 w audycie read-only.
 - PR #15 dodał testy regresyjne przepływu skanera, rankingu i obsługi stanu alertów.
 - PR #8 ustawił workflow: testy uruchamiają się dla PR, pushu na `main` i ręcznego dispatchu. Produkcyjny deploy wymaga ręcznego dispatchu na `main` z `confirm_production_deploy=true`; smoke test i audyty mają osobne zgody, domyślnie `false`.
-- Lokalnie uruchomiono 60 testów jednostkowych: wszystkie przeszły po ustawieniu kodowania konsoli UTF-8. CI dla commita PR #18 zawierającego kod i testy (run #86) zakończyło się sukcesem; job testów i składni przeszedł, a deploy, SSH smoke test i audyty VPS zostały pominięte. Późniejsze commity PR #18 zmieniały już tylko dokumentację; w chwili sprawdzenia nie miały osobnego wyniku workflow. Bez UTF-8 część testów kończyła się błędem kodowania emoji do windowsowej strony kodowej, a nie błędem logiki.
-- `py_compile` zakończył się poprawnie dla skryptów Pythona. Przegląd testów potwierdził atrapowanie wywołań HTTP, webhooków i PUSH oraz użycie baz/plików tymczasowych. Dodano testy progu 10% wzrostu zysku, braku alertu poniżej progu i aktualizacji punktu odniesienia dopiero po skutecznej wysyłce. Testy sprawdzają też ścieżki zakotwiczone w katalogu skryptów i działanie z innego katalogu roboczego. Zależności testowe zainstalowano poza repozytorium; nie zmieniono plików runtime projektu.
+- Najnowszy odczytany przebieg CI dla `main` po PR #19: [run 39410653812](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410653812). Testy regresyjne i kompilacja składniowa zakończyły się sukcesem; log potwierdza **60 testów zaliczonych** (`Ran 60 tests ... OK`). Deploy, SSH smoke test, audyt plików stanu i audyt produkcyjny w tym przebiegu były pominięte.
+- Osobny ręczny przebieg [run 39410126841](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410126841) dla kodu `ca310d0` zakończył się sukcesem dla testów, kompilacji i deployu. Nie uruchomiono w nim osobnych jobów SSH smoke testu ani audytu powdrożeniowego w trybie read-only.
+- Wcześniejsza notatka zawierająca liczbę 57 testów jest nieaktualna; używać 60 tylko w odniesieniu do wspomnianego przebiegu CI. Dawna lokalna uwaga o kodowaniu konsoli Windows jest osobnym problemem środowiska i nie zmienia wyniku CI na Pythonie 3.12/Linux.
 - GitHub pozostaje źródłem prawdy dla kodu. Wynik testów lokalnych nie potwierdza działania VPS.
 
 ## Odczytowy audyt VPS — 2026-10-20
@@ -50,13 +52,12 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 
 ## Następne zadania
 
-1. Traktować rozbieżność surowych SHA jako różnicę bajtową; znormalizowany AST skryptów jest zgodny na VPS i w `main`.
-2. Sprawdzenie izolacji testów i niezależności ścieżek od katalogu roboczego: zakończone przeglądem testów oraz 57 lokalnymi testami.
-3. Sprawdzić, czy istnieją dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
-4. Przygotować replay dostępnych danych; jako główną miarę porównania zastosować szacowany zysk netto na sztukę, a ograniczenia danych opisać w raporcie.
-5. Przed kolejnym wdrożeniem zaktualizować `webfactory/ssh-agent` do wydania zgodnego z Node.js 24; uruchomić CI i potwierdzić brak ostrzeżenia deprecacyjnego.
+1. Uzupełnić kontrakt API: dokumentacja obecnie nie opisuje wystarczająco schematów odpowiedzi używanych endpointów rynku; szczegóły i kryteria są w [`STRATEGIA_NAPRAWY_2026-10-25.md`](STRATEGIA_NAPRAWY_2026-10-25.md).
+2. Sprawdzić, czy dostępne są dozwolone dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
+3. Przygotować replay dostępnych danych i porównać starą oraz nową logikę na identycznym zbiorze; główną miarą pozostaje szacowany zysk netto na sztukę.
+4. Po replayu ocenić dynamiczny próg marży, jawne powody odrzucenia oraz semantykę punktów odniesienia alertów.
+5. Przed kolejnym wdrożeniem zaktualizować `webfactory/ssh-agent` do wersji zgodnej z Node.js 24 i potwierdzić brak ostrzeżenia deprecacyjnego w CI.
 6. Każde przyszłe wdrożenie wymaga osobnej, jawnej zgody, kopii zapasowej i planu rollbacku.
-
 ## Uzgodnione parametry i kwestie otwarte
 
 - Główny klucz rankingu: szacowany zysk netto po podatku na sztukę, po przejściu filtrów jakości.
@@ -81,6 +82,7 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 ## Dokumenty referencyjne
 
 - `README.md` — wprowadzenie i wskazówki operacyjne.
+- `STRATEGIA_NAPRAWY_2026-10-25.md` — aktualna kolejność naprawy dokumentacji, kontraktu API, replayu, rankingu i przygotowania wdrożenia.
 - `ZASADY_PROJEKTU.md` — nadrzędne reguły bezpieczeństwa i zaakceptowane parametry.
 - `PLAN_REALIZACJI.md` — roadmapa i kryteria etapów.
 - `AUDYT_BAZOWY_2026-10-16.md`, `AUDYT_UZUPELNIAJACY_2026-10-17.md`, `POSTEP_PRAC_2026-10-17.md` — historyczne raporty.
