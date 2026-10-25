@@ -23,7 +23,7 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 **Stan: zaktualizowano w roboczej gałęzi; czeka na przegląd w PR.**
 
 1. Ustalić hierarchię dokumentów: `ZASADY_PROJEKTU.md` określa zaakceptowane reguły; `STATUS_PROJEKTU.md` opisuje ostatni potwierdzony stan i datę weryfikacji; `PLAN_REALIZACJI.md` zawiera aktualną checklistę; historyczne raporty i plan z 2026-10-17 nie są bieżącym monitoringiem.
-2. Rozdzielić aktualny stan repozytorium (`main` z commitem `fb9315a`) od wersji kodu ostatnio wdrożonej na VPS (`ca310d0`). Nie twierdzić, że VPS został sprawdzony 2026-10-25; ostatnie udokumentowane sprawdzenie produkcji jest z 2026-10-20.
+2. Rozdzielić aktualny stan repozytorium (`main` z commitem `389e254`) od wersji kodu ostatnio wdrożonej na VPS (`ca310d0`). Nie twierdzić, że VPS został sprawdzony 2026-10-25; ostatnie udokumentowane sprawdzenie produkcji jest z 2026-10-20.
 3. Ujednolicić zapis wyniku CI: run [39410653812](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410653812) dla aktualnego wówczas `main` przeszedł testy i kompilację; log potwierdza **60 testów**. W tym przebiegu wdrożenie, SSH smoke test i audyty produkcyjne były pominięte. Osobny ręczny run [39410126841](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410126841) wdrożył kod `ca310d0`.
 4. Oznaczyć nieaktualne checklisty/raporty jako historyczne, poprawić numerację priorytetów oraz zachować otwarte zadania jako otwarte, jeżeli nie ma dowodu ich wykonania.
 5. Zsynchronizować GitHub Issues #1 i #2 z aktualnym stanem, linkiem do tej strategii i zakresem prac pozostających do wykonania.
