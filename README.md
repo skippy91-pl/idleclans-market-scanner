@@ -134,6 +134,13 @@ Według logu wdrożenia z 2026-10-16 workflow:
 Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyjna pozostaje na VPS.
 
 
+## Historyczne raporty z nazwami przedmiotów
+
+- Narzędzie offline: `python tools/enrich_market_history_names.py`
+- Instrukcja, parametry i reguły walidacji: [docs/MARKET_HISTORY_NAME_ENRICHMENT.md](docs/MARKET_HISTORY_NAME_ENRICHMENT.md)
+- Obsługiwane wejścia: CSV oraz CSV.GZ z kolumną `item_id`, plus lokalny zrzut metadanych JSON.
+- Narzędzie nie wywołuje API, nie dotyka SQLite ani produkcyjnego stanu. Do repozytorium nie dodajemy rocznego archiwum ani raportów wygenerowanych z danych zewnętrznych.
+
 ## Kontrakt API i replay offline
 
 - Kontrakt konsumenta: [docs/MARKET_API_CONTRACT.md](docs/MARKET_API_CONTRACT.md)
