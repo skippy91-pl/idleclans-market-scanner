@@ -30,6 +30,13 @@ class MarketApiProbeHelperTests(unittest.TestCase):
         self.assertEqual(first["fields"]["prices"]["count"], 3)
         self.assertEqual(first["fields"]["prices"]["first_values"], [100, 110, 120])
 
+    def test_large_scalar_arrays_are_summarized_without_full_dump(self):
+        summary = probe.summarize_payload(list(range(10_000)))
+
+        self.assertEqual(summary["type"], "array")
+        self.assertEqual(summary["count"], 10_000)
+        self.assertEqual(summary["first_values"], [0, 1, 2, 3, 4])
+
     def test_infer_item_id_from_latest_list(self):
         self.assertEqual(
             probe.infer_item_id([{"itemId": 17}, {"itemId": 29}]),
