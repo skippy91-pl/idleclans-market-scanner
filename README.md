@@ -4,7 +4,6 @@ Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie
 
 **Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). To pierwsze miejsce do sprawdzenia po otwarciu projektu; opisuje stan repozytorium i następny krok, nie bieżący monitoring VPS.
 
-**Kontrakt danych rynku po stronie klienta:** [docs/MARKET_API_CONTRACT.md](docs/MARKET_API_CONTRACT.md). Fixture'y testowe są syntetyczne i nie stanowią potwierdzenia rzeczywistego payloadu serwera.
 
 **Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
 
@@ -102,6 +101,8 @@ Konfiguracja skanera:
 - Proces wdrożenia nie zmienia aktywnej bazy SQLite, pliku stanu ani crona. Starsza baza domowa została usunięta i nie była migrowana; nie odtwarzaj jej ani nie próbuj scalać jej danych bez nowej, jawnej decyzji właściciela.
 
 ## Testy
+
+**Kontrakt danych rynku po stronie klienta:** [docs/MARKET_API_CONTRACT.md](docs/MARKET_API_CONTRACT.md). Fixture'y są syntetyczne i nie stanowią potwierdzenia rzeczywistego payloadu serwera.
 
 Testy jednostkowe uruchamiaj w środowisku deweloperskim; nie uruchamiaj ich na produkcyjnej bazie ani z prawdziwymi webhookami:
 
