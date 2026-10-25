@@ -1,0 +1,90 @@
+# Kontrakt klienta API rynku Idle Clans
+
+**Data:** 2026-10-25  
+**Zakres:** odpowiedzi, które obecny `market_scanner.py` i `analyze_market_trends.py` konsumują.  
+**Status:** kontrakt po stronie klienta; nie jest zastępstwem oficjalnego kontraktu serwera ani dowodem, że każdy opisany kształt jest gwarantowany przez API.
+
+## Źródła i poziomy pewności
+
+1. Kod repozytorium ustala faktyczne ścieżki żądań i pola odczytywane przez aplikację.
+2. Dostarczony plik `swagger.json` opisuje OpenAPI 3.0.1, tytuł `IdleClansLeaderboardsService`, wersję `v1` oraz 43 operacje. Określa schematy dla `MarketSettingsInfo` i `ItemMetadata`, ale wiele operacji PlayerMarket ma odpowiedź `200` bez schematu.
+3. Oficjalny portal API: https://query.idleclans.com/api-docs/index.html. Zautomatyzowany odczyt portalu i bezpośrednich odpowiedzi API nie dostarczył w tej pracy aktualnego payloadu JSON do zamrożenia. Dlatego przykłady w `tests/fixtures/market_api/` są **syntetycznymi fixture'ami regresyjnymi**, a nie przechwyconymi odpowiedziami serwera.
+4. Wnioski o formacie, którego Swagger nie definiuje jednoznacznie, są oznaczone jako wymagające potwierdzenia na rzeczywistej odpowiedzi. Test przechodzący na fixture dowodzi zgodności klienta z fixture'em, nie zgodności serwera z tym fixture'em.
+
+## Wspólne zasady
+
+- Base URL używany przez kod: `https://query.idleclans.com`.
+- Wszystkie odnotowane wywołania aplikacji to `GET`. Moduły mają timeouty, a skaner wywołuje `raise_for_status()` dla krytycznych żądań.
+- Nie ustawiono klucza API w nagłówkach przez kod tych modułów. Swagger definiuje schemat `ApiKey` (`X-Api-Key`), ale nie przypisuje go globalnie ani do konkretnych operacji. Nie zakładamy, że wszystkie endpointy wymagają klucza; zakres ochrony i limity należy potwierdzić u źródła.
+- Liczby muszą być skończone. Składnia JSON i typ pola nie wystarczają do potwierdzenia świeżości danych.
+- Testy kontraktowe nie wykonują żądań sieciowych. Używają tylko plików fixture i atrap odpowiedzi HTTP.
+
+## Endpointy
+
+| Endpoint | Użycie | Oczekiwanie po stronie klienta | Stan źródła |
+|---|---|---|---|
+| `GET /api/Configuration/market-settings` | Scanner i Analyzer pobierają stawkę podatku | Obiekt z numerycznym `sellTaxPercentage` w zakresie 0–100 | Swagger definiuje `MarketSettingsInfo`; pole nie jest oznaczone jako wymagane w schemacie, ale kod wymaga go do dalszej pracy |
+| `GET /api/Items/metadata` | Nazwy i metadane przedmiotów | Niepusta lista obiektów z całkowitoliczbowym `id`; `name` może być null/nieobecne | Swagger definiuje `ItemMetadata` |
+| `GET /api/PlayerMarket/items/prices/latest?includeAveragePrice=true` | Scanner | Lista obiektów; do obliczeń potrzebne są `itemId`, `lowestSellPrice` i `dailyAveragePrice` | Swagger opisuje najniższą/najwyższą cenę i opcjonalną średnią, ale odpowiedź `200` nie ma schematu; dokładne nazwy pól wymagają potwierdzenia |
+| `GET /api/PlayerMarket/items/prices/summary?period=1d` | Scanner: wolumen; Analyzer: przebieg cen w okresie | Scanner akceptuje obiekt indeksowany ID przedmiotu (`tradeVolume`) lub listę (`itemId`, `tradeVolume`). Analyzer wymaga obiektu indeksowanego ID, a wewnątrz `tradeVolume` i listy numerycznej `prices` zawierającej co najmniej 2 wartości | Swagger opisuje wolumen, czas ostatniej transakcji, najwyższą transakcję oraz równoległe tablice cen/volumenów ułożone od najstarszych, ale nie definiuje schematu ani nazw tych pól |
+| `GET /api/PlayerMarket/items/prices/history?period=7d` | Scanner: średnia ważona 7 dni | Preferowany kształt obiektu: klucz ID → lista wpisów `averagePrice` + `tradeVolume`; kod ma też ścieżkę kompatybilności dla listy z `itemId`. Co najmniej 3 poprawne punkty na przedmiot; cena i wolumen muszą być dodatnie | Swagger opisuje wynik pogrupowany po ID przedmiotu, ale odpowiedź `200` nie ma schematu; nazwy pól wynikają z oczekiwań kodu |
+| `GET /api/PlayerMarket/items/prices/latest/comprehensive/{itemId}` | Analyzer: głębokość rynku | Obiekt z tablicami `lowestPrices` i `highestPrices`; każdy wykorzystany wpis zawiera `price` i `amount` | Swagger opisuje do 10 ofert sprzedaży i kupna oraz średnie 1d/7d/30d, ale odpowiedź `200` nie ma schematu; dokładne nazwy pól nie są potwierdzone przez ten plik |
+
+## Używane pola i reguły walidacji
+
+### Market settings
+
+- `sellTaxPercentage`: procent podatku płaconego przez sprzedającego, nie przez kupującego. Kod akceptuje 0–100; brak, wartość niefinitywna lub poza zakresem przerywa skan/analitykę.
+- Pozostałe właściwości opisane przez Swagger to `maxOfferSlotsPremium` i `maxOfferSlotsFree`; bieżący ranking ich nie odczytuje.
+
+### Item metadata
+
+- `id`: identyfikator całkowity. Scanner odrzuca wpisy bez poprawnego całkowitoliczbowego ID.
+- `name`: opcjonalna nazwa prezentacyjna; kod ma nazwę zastępczą, gdy jej nie ma.
+
+### Latest prices
+
+- `itemId`: całkowitoliczbowe ID przedmiotu.
+- `lowestSellPrice`: cena używana jako szacowany koszt zakupu.
+- `dailyAveragePrice`: cena używana jako średnia 24h do szacowania wartości sprzedaży przed podatkiem.
+- Oba pola cenowe muszą być dodatnie i skończone. Przed zmianą nazewnictwa lub mapowania należy potwierdzić nazwy z rzeczywistą odpowiedzią API.
+
+### Market summary: rozbieżność do potwierdzenia
+
+Aktualny Analyzer odczytuje `summary["prices"]`, traktuje pierwszy i ostatni element jako najstarszą i najnowszą próbkę, a średnią liczy arytmetycznie ze wszystkich elementów. Opis Swagger wspomina o dwóch równoległych tablicach średnich cen i wolumenów dla kubełków czasowych, ale nie podaje nazw pól. To **niepotwierdzone dopasowanie implementacji do źródła** i najważniejszy punkt do sprawdzenia na prawdziwej odpowiedzi. Do czasu potwierdzenia nie należy twierdzić, że implementacja poprawnie interpretuje semantykę każdej próbki.
+
+Scanner potrzebuje z tego endpointu tylko `tradeVolume`. Wspólny endpoint nie oznacza, że oba moduły mają identyczne wymagania dotyczące całego payloadu.
+
+### Price history 7d
+
+- Każdy wpis używany do średniej zawiera `averagePrice` i `tradeVolume`.
+- Średnia jest ważona sumą wolumenów: `sum(averagePrice * tradeVolume) / sum(tradeVolume)`.
+- Kod pomija wpisy niepoprawne i przedmiot bez minimum 3 poprawnych punktów. To reguła klienta, a nie limit potwierdzony przez API.
+- Kod nie zapisuje historycznej średniej 7d ani historycznej stawki podatku w `price_history`; istniejąca baza nie wystarcza sama w sobie do wiernego replayu historycznego rankingu.
+
+### Comprehensive depth
+
+- Analyzer odczytuje pierwszą ofertę z `lowestPrices` jako najniższą ofertę sprzedaży i pierwszą z `highestPrices` jako najwyższą ofertę kupna.
+- Koszt wykupu i ilość wyliczane są z maksymalnie pierwszych 5 ofert z `lowestPrices`.
+- Jeśli żądanie lub parsowanie się nie powiedzie, obecna funkcja zwraca zera dla pól głębokości. To bieżące zachowanie aplikacji, a nie stwierdzenie, że serwer zwrócił cenę 0.
+
+## Zamrożone fixture'y
+
+Wszystkie pliki z `tests/fixtures/market_api/` są **syntetycznymi minimalnymi przykładami zgodnymi z oczekiwaniami obecnego klienta**. Nie zawierają sekretów ani danych z produkcyjnej bazy.
+
+- `market_settings.json`
+- `items_metadata.json`
+- `prices_latest.json`
+- `prices_summary_1d.json`
+- `prices_history_7d.json`
+- `prices_comprehensive_42.json`
+
+Testy korzystają z nich bez sieci. Gdy zostanie pozyskana dopuszczona, rzeczywista próbka odpowiedzi serwera, należy dodać osobny fixture z metadanymi źródła, datą pozyskania i usuniętymi ewentualnymi danymi wrażliwymi. Nie wolno po cichu zastępować syntetycznych przykładów odpowiedziami, których pochodzenie nie jest znane.
+
+## Kwestie nierozstrzygnięte
+
+1. Potwierdzić faktyczne nazwy/kształt pól w odpowiedziach `latest`, `summary`, `history` i `comprehensive`.
+2. Potwierdzić semantykę oraz jednostki tablicy `prices` w odpowiedzi `summary` (wartości kubełków, kolejność, granice okresu).
+3. Ustalić, które operacje wymagają `X-Api-Key), jakie są limity żądań i czy istnieje nagłówek/field informujący o limitach.
+4. Ustalić, czy odpowiedzi mają metadane czasu generowania, aby klient mógł odrzucać dane nieaktualne.
+5. Po potwierdzeniu odpowiedzi upstream rozszerzyć źródłowy OpenAPI lub utrzymywać uzgodnione rozszerzenie kontraktu, z jawnym źródłem i datą weryfikacji.
