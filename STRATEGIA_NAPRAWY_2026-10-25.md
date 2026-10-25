@@ -39,7 +39,7 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 - Dodano syntetyczne fixture'y i offline testy kontraktowe, odróżniając je od danych przechwyconych.
 - Wszystkie sześć endpointów odpowiedziało HTTP 200 w probe użytkownika.
 - `prices/latest` zawiera `itemId`, `lowestSellPrice`, `dailyAveragePrice`, `lowestPriceVolume`, `highestBuyPrice`, `highestPriceVolume`.
-- `summary` zawiera `tradeVolume`, `lastTradeTimestamp`, `maxTradePrice`, liczbowe tablice `prices` i `volumes`. Kolejność i semantyka kubełków pozostają do potwierdzenia.
+- `summary` zawiera `tradeVolume`, `lastTradeTimestamp`, `maxTradePrice`, liczbowe tablice `prices` i `volumes`. Dostarczony Swagger potwierdza, że tablice są równoległe, ułożone oldest-first, a kubełki bez transakcji pomijane. Nadal otwarte: długość kubełka oraz dokładna metoda agregacji średniej ceny.
 - `history` zawiera `timestamp`, `averagePrice`, `tradeVolume`, `highestSellPrice` i upstreamową pisownię `lowesSellPrice`.
 - `comprehensive` zawiera `lowestSellPricesWithVolume` i `highestBuyPricesWithVolume`; wpis oferty to `key` (cena) i `value` (ilość). Parser uwzględnia ten format.
 
