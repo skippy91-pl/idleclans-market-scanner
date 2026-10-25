@@ -71,10 +71,10 @@
             "name": "includeAveragePrice",
             "in": "query",
             "required": false,
-            "description": "Request average price from the previous 24 hours. The scanner sets this to true.",
+            "description": "The upstream default is false; the scanner explicitly sends true to request the 24-hour average.",
             "schema": {
               "type": "boolean",
-              "default": true
+              "default": false
             }
           }
         ],
@@ -265,11 +265,13 @@
           },
           "lowestSellPrice": {
             "type": "number",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": true,
+            "minimum": 0
           },
           "dailyAveragePrice": {
             "type": "number",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": true,
+            "minimum": 0
           }
         },
         "x-upstream-schema-present": false
@@ -324,11 +326,13 @@
         "properties": {
           "averagePrice": {
             "type": "number",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": true,
+            "minimum": 0
           },
           "tradeVolume": {
             "type": "number",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": true,
+            "minimum": 0
           }
         },
         "x-upstream-schema-present": false
