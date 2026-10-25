@@ -52,8 +52,8 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 
 ## Następne zadania
 
-1. **Krok #2 — kontrakt klienta API:** przygotowano [PR #22](https://github.com/skippy91-pl/idleclans-market-scanner/pull/22) z `docs/MARKET_API_CONTRACT.md`, sześcioma syntetycznymi fixture'ami i testami offline. CI run [40234306159](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40234306159) potwierdza 67 testów i poprawną kompilację; PR jest otwarty i niescalony.
-2. Potwierdzić rzeczywiste odpowiedzi API, szczególnie pole `summary["prices"]`, format `history` i schematy `latest/comprehensive`. Fixture'y w PR #22 są syntetyczne i nie dowodzą zgodności serwera. Oficjalny Swagger nadal nie określa schematów odpowiedzi `200` dla tych endpointów.
+1. **Krok #2 — kontrakt klienta API:** PR [#22](https://github.com/skippy91-pl/idleclans-market-scanner/pull/22) zawiera `docs/MARKET_API_CONTRACT.md`, suplement OpenAPI `docs/market-api-client-contract.openapi.json`, sześć syntetycznych fixture'ów oraz offline testy. Ostatni zakończony CI run [40234618995](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40234618995) zaliczył 70 testów i kompilację, ale poprzedza najnowsze poprawki składni OpenAPI i dodatkowe asercje; bieżący commit wymaga ponownego CI. PR pozostaje otwarty i niescalony.
+2. Potwierdzić rzeczywiste odpowiedzi upstream, zwłaszcza `summary["prices"]`, format `history` i schematy `latest/comprehensive`. Fixture'y są syntetyczne, więc nie dowodzą formatu odpowiedzi serwera.
 3. Sprawdzić, czy dostępne są dozwolone dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
 4. Przygotować replay dostępnych danych i porównać starą oraz nową logikę na identycznym zbiorze; główną miarą pozostaje szacowany zysk netto na sztukę.
 5. Po replayu ocenić dynamiczny próg marży, jawne powody odrzucenia oraz semantykę punktów odniesienia alertów.
