@@ -85,6 +85,6 @@ Testy korzystają z nich bez sieci. Gdy zostanie pozyskana dopuszczona, rzeczywi
 
 1. Potwierdzić faktyczne nazwy/kształt pól w odpowiedziach `latest`, `summary`, `history` i `comprehensive`.
 2. Potwierdzić semantykę oraz jednostki tablicy `prices` w odpowiedzi `summary` (wartości kubełków, kolejność, granice okresu).
-3. Ustalić, które operacje wymagają `X-Api-Key), jakie są limity żądań i czy istnieje nagłówek/field informujący o limitach.
+3. Ustalić, które operacje wymagają `X-Api-Key`, jakie są limity żądań i czy istnieje nagłówek/field informujący o limitach.
 4. Ustalić, czy odpowiedzi mają metadane czasu generowania, aby klient mógł odrzucać dane nieaktualne.
 5. Po potwierdzeniu odpowiedzi upstream rozszerzyć źródłowy OpenAPI lub utrzymywać uzgodnione rozszerzenie kontraktu, z jawnym źródłem i datą weryfikacji.
