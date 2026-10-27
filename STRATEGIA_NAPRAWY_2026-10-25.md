@@ -27,7 +27,7 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 - Aktywna baza SQLite oraz wszystkie sprawdzone kopie zapasowe mają PRAGMA integrity_check = ok.
 - Harmonogramy crona dla obu modułów są zachowane.
 - Aktywny plik stanu istnieje w katalogu projektu; zewnętrzny /home/ubuntu/scanner_state.json nie istnieje.
-- Bazowy workflow zaliczył 108 testów; uzupełniający workflow [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) zaliczył 112 testów, kompilację i cały job read-only audit. Job deployu został pominięty.
+- Bazowy workflow zaliczył 108 testów; uzupełniający workflow [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) zaliczył 113 testów, kompilację i cały job read-only audit. Job deployu został pominięty.
 
 ### Wyniki uzupełniające i otwarte ryzyka
 - Log skanera ma 39 wierszy sklasyfikowanych jako błędy sieciowe, log analizatora 46. Zredagowane próbki wskazują timeouty do Uptime Kuma PUSH. W badanych wierszach nie znaleziono timestampów, więc wyników nie należy traktować jako liczby unikalnych incydentów. Nie ma podstaw, by uznać te timeouty za dowód niepowodzenia alertów Discord.
