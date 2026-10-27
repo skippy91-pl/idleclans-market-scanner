@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  actions: write
 
 concurrency:
   group: market-depth-pilot-${{ github.ref }}
@@ -38,13 +37,11 @@ jobs:
           end = parse(os.environ["PILOT_END_UTC"])
           # Allow up to 20 minutes of scheduler/runner delay for the final scheduled capture.
           allowed = start <= now <= end + timedelta(minutes=20)
-          stop_after = now >= end
           print(f"Current UTC: {now.isoformat()}")
           print(f"Pilot window: {start.isoformat()} through {end.isoformat()} UTC")
           print(f"Capture allowed: {allowed}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"allowed={'true' if allowed else 'false'}\n")
-              output.write(f"stop_after={'true' if stop_after else 'false'}\n")
           PY
 
       - name: Checkout repository
@@ -83,9 +80,3 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Disable the scheduled workflow after the pilot window
-        if: always() && steps.window.outputs.stop_after == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: gh api --method PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/market-depth-pilot.yml/disable"
