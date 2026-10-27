@@ -1,6 +1,6 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Stan odczytany 2026-10-25:** najnowszy commit zastany na `main` to `389e254` (`docs: align consumer OpenAPI schema syntax`); kod ostatnio wdrożony na VPS to `ca310d0` (PR #18, wdrożenie 2026-10-20). Przebieg CI dla `main` [39410653812](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410653812) zaliczył 60 testów i kompilację; deploy, SSH smoke test i audyty produkcyjne były pominięte. Ostatnia udokumentowana weryfikacja VPS: 2026-10-20, nie jest to monitoring bieżący. Zobacz [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md) oraz [STRATEGIA_NAPRAWY_2026-10-25.md](STRATEGIA_NAPRAWY_2026-10-25.md). Przed kolejnym deployem zaktualizować `webfactory/ssh-agent@v0.9.0` do wydania zgodnego z Node.js 24 i potwierdzić CI.
+> **Stan odczytany 2026-10-27:** najnowszy commit main to 711e364. Bazowy audyt #40555838053 zaliczył 108 testów; uzupełniający audyt #40560022646 zaliczył 113 testów, kompilację i inspekcję read-only. Job deployu został pominięty. Wyniki, logi, archiwum i pilne działanie związane z tokenem Uptime Kuma opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Przed następnym deployem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
 
 ## Cel
 
@@ -28,7 +28,7 @@ Docelowo:
 - ścieżki do bazy, stanu, cache i logów wyznaczane względem katalogu projektu, a nie bieżącego katalogu roboczego crona;
 - moduły początkowo uruchamiane jako oddzielne zadania cron, z zachowaniem dotychczasowych częstotliwości. Wspólne pobieranie danych można rozważyć dopiero po analizie wymagań API i testach.
 
-**Status:** decyzja architektoniczna zatwierdzona. `analyze_market_trends.py` jest w repozytorium i ma testy regresyjne. Audyt produkcji z 2026-10-16 potwierdził, że cron uruchamia `market_trend_analyzer.py`, a ten plik na VPS miał identyczną sumę SHA-256 jak `analyze_market_trends.py`. Po audycie właściciel usunął z VPS starsze skrypty `idleclans_trend_analyzer.py`, `milestone_whale_watcher.py`, `my_character_stats.py` oraz bazę `/home/ubuntu/market_history.db`; wpis crona dla starego analizatora został zakomentowany. Baza domowa nie została scalona z bazą projektu. Skaner i analizator wskazują bazę oraz stan względem katalogu projektu. Nadal wymagają prac: potwierdzenie izolacji testów/replay i testy ścieżek niezależnych od katalogu roboczego. Zewnętrzny `/home/ubuntu/scanner_state.json` został usunięty przez właściciela 2026-10-17 po porównaniu SHA-256; aktywny `/home/ubuntu/my_project/scanner_state.json` pozostawiono bez zmian. Pochodzenie usuniętego pliku pozostało nieustalone. Szczegóły: `AUDYT_BAZOWY_2026-10-16.md`, `AUDYT_UZUPELNIAJACY_2026-10-17.md` i `POSTEP_PRAC_2026-10-17.md`.
+**Status:** decyzja architektoniczna zatwierdzona. `analyze_market_trends.py` jest w repozytorium i ma testy regresyjne. Audyt tylko do odczytu z 2026-10-27 potwierdził, że `market_scanner.py`, `analyze_market_trends.py` i `market_trend_analyzer.py` są bajtowo zgodne z oczekiwanym kodem na `main`, a pliki analizatora mają ten sam SHA-256. Audyt potwierdził też harmonogramy crona i integralność aktywnej bazy. Testy ścieżek niezależnych od katalogu roboczego są pokryte przez CI. Aktywna baza domowa została usunięta bez migracji; nie odtwarzać jej bez nowej decyzji właściciela. Zewnętrzny `/home/ubuntu/scanner_state.json` nie istnieje, a aktywny `/home/ubuntu/my_project/scanner_state.json` pozostaje w katalogu projektu. Szczegóły historycznych decyzji: `AUDYT_BAZOWY_2026-10-16.md`, `AUDYT_UZUPELNIAJACY_2026-10-17.md` i `POSTEP_PRAC_2026-10-17.md`.
 
 ### Blokujące ustalenia przed implementacją
 
@@ -76,7 +76,7 @@ Na podstawie odpowiedzi właściciela:
 - [x] Dodać testy krytycznych błędów danych wejściowych i izolacji skutków ubocznych. Pozostałe luki kontraktu API i przypadków odpowiedzi opisuje `STRATEGIA_NAPRAWY_2026-10-25.md`.
 - [x] Testy regresyjne z PR #15 są scalone; CI dla późniejszego commita PR #16 (run #75) zakończyło się sukcesem.
 - [x] Audyt izolacji testów: atrapy usług, tymczasowe bazy/ścieżki i testy odporności na zmianę katalogu roboczego.
-- [x] Dodać kontrakt klienta API i sześć syntetycznych fixture'ów oraz testy offline w [PR #22](https://github.com/skippy91-pl/idleclans-market-scanner/pull/22). Testy nie dowodzą zgodności rzeczywistego API; braki schematów upstream i nierozstrzygnięte pola opisano w `docs/MARKET_API_CONTRACT.md`.
+- [x] Dodać kontrakt klienta API, sześć syntetycznych fixture'ów i testy offline; zakres został scalony przez [PR #23](https://github.com/skippy91-pl/idleclans-market-scanner/pull/23). PR #22 zamknięto bez scalania. Testy syntetyczne nie dowodzą pełnej zgodności z rzeczywistym API; braki schematów upstream opisano w `docs/MARKET_API_CONTRACT.md`.
 
 **Kryterium zakończenia:** testy przechodzą bez usług zewnętrznych i bez skutków ubocznych.
 
@@ -119,17 +119,18 @@ Na podstawie odpowiedzi właściciela:
 
 ## Etap 5: Test historyczny i decyzja o wdrożeniu
 
-- [ ] Przygotować replay dostępnych danych na zamrożonym zestawie wejściowym, bez API, aktywnej bazy produkcyjnej i webhooków; jako główną miarę porównania zastosować szacowany zysk netto na sztukę, a braki danych i ograniczenia wniosków opisać w raporcie.
-- [ ] Zdefiniować osobną wersję kandydującego rankingu po zatwierdzeniu kryteriów, a następnie uruchomić wersję bazową i kandydata na tych samych rzeczywistych danych. W tej iteracji nie ma jeszcze kandydata, więc porównanie jest zablokowane.
-- [x] Baseline replay raportuje liczbę kwalifikujących się i odrzuconych pozycji, powody odrzucenia, ranking oraz Top 5.
-- [x] Dodać offline narzędzie do wzbogacania historycznych CSV/CSV.GZ o nazwy po `item_id`, z raportem SHA-256 i testami bez sieci. Przetestowano na przekazanym zbiorze: 31 538 punktów, 639 przedmiotów i 0 ID bez nazwy. Narzędzie nie zastępuje backtestu rankingu.
-- [x] Dodać deterministyczny analizator trendów na zagregowanej historii: zmiany 13-tygodniowe i całego dostępnego zakresu, rozkłady, rankingi ruchów oraz raport ograniczeń. Na danych lokalnych policzono 583 porównania 13w (mediana +6,6%) i 550 porównań krańców zakresu (mediana -14,2%). To analiza opisowa, nie backtest rankingu.
-- [ ] Dodać porównanie rozkładów zysku/marż i zmian rankingu po pozyskaniu rzeczywistych danych oraz implementacji kandydata.
-- [ ] Udokumentować ograniczenia testu: replay cen nie dowodzi, że konkretna oferta została faktycznie kupiona lub sprzedana.
-- [ ] Przygotować kopię zapasową, instrukcję rollbacku i dokładny plan wdrożenia.
+- [x] Harness baseline replay działa deterministycznie na syntetycznym fixture; raportuje SHA-256 wejścia, pozycje przyjęte/odrzucone, powody i Top 5. To test techniczny, nie backtest.
+- [x] Narzędzia do analizy trendów oraz wzbogacania nazw zostały przetestowane na przekazanym zbiorze historycznym poza repozytorium. Analiza opisowa nie zawiera wszystkich wejść potrzebnych do odtworzenia historycznego rankingu.
+- [x] Archiwum idleclans-history-export-an34_tmu.zip zostało sprawdzone w trybie read-only. ZIP ma poprawną integralność, 3 członków i SHA-256 e768b7e47384eaaa6878e16ef4eb5366549f411f28bda096cc6190c39911c382. Manifest deklaruje tryb SQLite read-only i integrity_check=ok; to metadane eksportu, nie niezależne potwierdzenie pochodzenia.
+- [x] Potwierdzono strukturę eksportu: price_history.csv ma 33 346 wierszy i 640 ID; market_snapshots.csv ma 30 410 wierszy i 587 ID. Timestampy w price_history.csv mieszają wartości ze strefą i bez niej; format timestamp w market_snapshots.csv nie został rozpoznany przez diagnostykę.
+- [ ] Pełny replay pozostaje zablokowany: eksport nie zawiera historycznej średniej 7d ani podatku, a w price_history.csv część wartości ceny, średniej 24h i wolumenu jest pusta. Nie wypełniać braków przez zgadywanie.
+- [ ] Przygotować dopuszczony, zamrożony dataset poza repozytorium z udokumentowanym źródłem i SHA-256, gdy dostępne będą wszystkie wymagane wejścia.
+- [ ] Zdefiniować osobną wersję kandydującego rankingu i uruchomić logikę bazową oraz kandydata na identycznych wejściach. Porównać zysk netto na sztukę, liczbę okazji, marże, wolumen, przewidywany czas sprzedaży i powody odrzucenia.
+- [ ] Opisać ograniczenia testu: replay cen nie dowodzi, że konkretna oferta była dostępna i możliwa do zrealizowania.
+- [ ] Przygotować kopię zapasową, instrukcję rollbacku i dokładny plan wdrożenia dopiero po akceptacji wyników.
 - [ ] Uzyskać osobną, jawną zgodę właściciela przed jakąkolwiek zmianą na VPS.
 
-**Kryterium zakończenia:** wyniki historyczne są porównywalne i udokumentowane; produkcja pozostaje bez zmian do uzyskania zgody.
+**Kryterium zakończenia:** stary i nowy ranking są porównane na tych samych, dopuszczonych danych; wynik i ograniczenia są udokumentowane. Produkcja pozostaje bez zmian do uzyskania osobnej zgody właściciela.
 
 ## Zasady pracy w GitHubie
 
@@ -150,13 +151,13 @@ Na podstawie odpowiedzi właściciela:
 
 ## Kolejność priorytetów
 
-1. Ujednolicić dokumentację statusu i checklisty oraz zsynchronizować otwarte Issues.
-2. Uzupełnić kontrakt API i dodać testy kontraktowe bez sieci.
-3. Przygotować fixture i deterministyczny replay na identycznych wejściach, z jawnym opisem ograniczeń.
-4. Na podstawie replayu ocenić ranking, filtry ryzyka i zachowanie powtórnych alertów.
-5. Zaplanować wspólną infrastrukturę bez łączenia niezależnych modułów ani niezatwierdzonej migracji danych.
-6. Przygotować backup, rollback i uzyskać osobną zgodę przed ewentualnym wdrożeniem.
-
+1. **Pilne:** zrotować token Uptime Kuma PUSH ujawniony w logu pierwszej diagnostyki [#40559365048](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40559365048) i zaktualizować konfigurację po stronie właściciela. Następnie sprawdzić łączność z usługą. Audyt nie zmieniał produkcyjnej konfiguracji.
+2. Sprawdzić i poprawić logowanie timeoutów PUSH. Uzupełniający audyt [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) znalazł 39 dopasowań sieciowych w logu skanera i 46 w logu analizatora; nie ma timestampów na poziomie wpisów, więc nie są to potwierdzone unikalne incydenty.
+3. Eksport ZIP jest czytelny, ale niekompletny do pełnego replayu. Udokumentować jego schemat i ograniczenia; nie dodawać eksportu ani danych runtime do repozytorium.
+4. Ustalić pochodzenie i semantykę danych przed użyciem. Rozwiązać mieszane timestampy i brak średniej 7d/podatku bez imputacji.
+5. Zdefiniować kandydata rankingu i porównać go z bazą na tych samych, zamrożonych danych.
+6. Przed kolejnym wdrożeniem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
+7. Dopiero po akceptacji właściciela przygotować wdrożenie, kopię zapasową i rollback.
 
 ## Uzupełnienie decyzji o stanie i alertach
 
