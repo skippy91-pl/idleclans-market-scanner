@@ -34,10 +34,19 @@ class OfflineMarketReplayTests(unittest.TestCase):
     def test_captured_api_source_does_not_claim_synthetic_fixture(self):
         payload = json.loads(json.dumps(self.fixture))
         payload["metadata"]["source_type"] = "captured_api"
+        payload["metadata"]["endpoint_response_received_utc"] = {
+            "prices_latest": "2026-10-25T00:00:02Z"
+        }
         payload["items"][0]["market_depth"] = {
             "status": "ok",
             "best_ask_price": 100,
+            "best_ask_quantity": 2,
             "best_bid_price": 95,
+            "best_bid_quantity": 3,
+            "sell_levels": [{"price": 100, "quantity": 2}],
+            "buy_levels": [{"price": 95, "quantity": 3}],
+            "request_started_utc": "2026-10-25T00:00:03Z",
+            "response_received_utc": "2026-10-25T00:00:03.1Z",
         }
         report = replay.replay_snapshot(payload, self.digest)
         limitations = report["limitations"]
@@ -55,6 +64,8 @@ class OfflineMarketReplayTests(unittest.TestCase):
             "best_ask_quantity": 2,
             "best_bid_price": 100,
             "best_bid_quantity": 5,
+            "sell_levels": [{"price": 109.9, "quantity": 2}],
+            "buy_levels": [{"price": 100, "quantity": 5}],
         }
         rows_by_id[108]["market_depth"] = {
             "status": "ok",
@@ -62,6 +73,8 @@ class OfflineMarketReplayTests(unittest.TestCase):
             "best_ask_quantity": 1,
             "best_bid_price": 140,
             "best_bid_quantity": 3,
+            "sell_levels": [{"price": 150, "quantity": 1}],
+            "buy_levels": [{"price": 140, "quantity": 3}],
         }
         report = replay.replay_snapshot(payload, self.digest)
         candidate = report["depth_aware_candidate"]
@@ -95,6 +108,110 @@ class OfflineMarketReplayTests(unittest.TestCase):
             {"invalid_or_incomplete_market_depth": 1},
         )
         self.assertEqual(report["comparison"]["status"], "no_candidate_passed_filters")
+
+    def test_book_fill_sweeps_multiple_levels_and_applies_tax(self):
+        entry = replay.simulate_book_fill(
+            [
+                {"price": 11, "quantity": 4},
+                {"price": 10, "quantity": 2},
+            ],
+            5,
+            side="buy",
+        )
+        exit_ = replay.simulate_book_fill(
+            [
+                {"price": 8, "quantity": 10},
+                {"price": 9, "quantity": 1},
+            ],
+            5,
+            side="sell",
+        )
+        self.assertTrue(entry["fully_filled_in_captured_depth"])
+        self.assertAlmostEqual(entry["gross_value"], 53)
+        self.assertAlmostEqual(entry["average_fill_price"], 10.6)
+        self.assertEqual(entry["levels_used"], 2)
+        self.assertTrue(exit_["fully_filled_in_captured_depth"])
+        self.assertAlmostEqual(exit_["gross_value"], 41)
+        trip = replay.simulate_round_trip(
+            {
+                "sell_levels": [{"price": 10, "quantity": 2}, {"price": 11, "quantity": 3}],
+                "buy_levels": [{"price": 9, "quantity": 2}, {"price": 8, "quantity": 3}],
+            },
+            5,
+            1.0,
+        )
+        self.assertTrue(trip["round_trip_fully_filled_in_captured_depth"])
+        self.assertAlmostEqual(trip["exit_net_after_tax"], 2 * 9 * 0.99 + 3 * 8 * 0.99)
+        self.assertAlmostEqual(trip["profit_after_tax"], (2 * 9 + 3 * 8) * 0.99 - (2 * 10 + 3 * 11))
+
+    def test_insufficient_captured_depth_does_not_fabricate_round_trip_profit(self):
+        trip = replay.simulate_round_trip(
+            {
+                "sell_levels": [{"price": 10, "quantity": 2}],
+                "buy_levels": [{"price": 9, "quantity": 20}],
+            },
+            5,
+            1.0,
+        )
+        self.assertFalse(trip["round_trip_fully_filled_in_captured_depth"])
+        self.assertEqual(trip["entry"]["filled_quantity"], 2)
+        self.assertEqual(trip["entry"]["remaining_quantity"], 3)
+        self.assertIsNone(trip["profit_after_tax"])
+        self.assertIsNone(trip["margin_pct_after_tax"])
+
+    def test_invalid_boolean_or_nonfinite_order_level_is_rejected(self):
+        for level in (
+            {"price": True, "quantity": 2},
+            {"price": 10, "quantity": float("nan")},
+            {"price": 10, "quantity": 0},
+        ):
+            with self.subTest(level=level):
+                with self.assertRaises(ValueError):
+                    replay.simulate_book_fill([level], 1, side="buy")
+
+    def test_captured_api_timestamp_skew_rejects_depth_candidates(self):
+        payload = json.loads(json.dumps(self.fixture))
+        payload["metadata"]["source_type"] = "captured_api"
+        payload["metadata"]["endpoint_response_received_utc"] = {
+            "prices_latest": "2026-10-25T00:00:00Z"
+        }
+        payload["items"][0]["market_depth"] = {
+            "status": "ok",
+            "best_ask_price": 100,
+            "best_ask_quantity": 2,
+            "best_bid_price": 95,
+            "best_bid_quantity": 3,
+            "sell_levels": [{"price": 100, "quantity": 2}],
+            "buy_levels": [{"price": 95, "quantity": 3}],
+            "request_started_utc": "2026-10-25T00:02:00Z",
+            "response_received_utc": "2026-10-25T00:02:01Z",
+        }
+        report = replay.replay_snapshot(payload, self.digest, max_snapshot_skew_seconds=30)
+        self.assertFalse(report["snapshot_timing_validation"]["passed"])
+        self.assertIn("snapshot_temporal_skew_exceeded", report["snapshot_timing_validation"]["errors"])
+        self.assertEqual(report["depth_aware_candidate"]["eligible_count"], 0)
+        self.assertEqual(
+            report["depth_aware_candidate"]["rejection_reason_counts"],
+            {"snapshot_temporal_validation_failed": 1},
+        )
+
+    def test_invalid_timestamp_without_timezone_is_rejected(self):
+        metadata = {
+            "source_type": "captured_api",
+            "endpoint_response_received_utc": {"latest": "2026-10-25T00:00:00"},
+        }
+        rows = [{
+            "itemId": 1,
+            "market_depth": {
+                "status": "ok",
+                "request_started_utc": "2026-10-25T00:00:01",
+                "response_received_utc": "2026-10-25T00:00:02",
+            },
+        }]
+        result = replay.validate_snapshot_timing(metadata, rows)
+        self.assertFalse(result["passed"])
+        self.assertTrue(any("invalid_core_timestamp" in error for error in result["errors"]))
+        self.assertTrue(any("invalid_depth_timestamp" in error for error in result["errors"]))
 
     def test_baseline_replay_is_deterministic_and_hashes_input(self):
         first = replay.replay_snapshot(self.fixture, self.digest)
