@@ -20,20 +20,21 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 
 ## Krok 1. Ujednolicenie dokumentacji i bieżącego statusu
 
-**Status audytu:** wykonany 2026-10-27 w trybie tylko do odczytu. Wyniki są zapisane w [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Aktualizacja tej dokumentacji jest proponowana w osobnym PR; status nie powinien być uznany za zsynchronizowany na `main`, dopóki PR nie zostanie sprawdzony i scalony.
+**Status audytu:** bazowy i uzupełniający audyt wykonano 2026-10-27 w trybie tylko do odczytu. Raport i wyniki uzupełniające znajdują się w [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Aktualizacja dokumentacji jest proponowana w PR #25; status nie powinien być uznany za zsynchronizowany na main, dopóki PR nie zostanie sprawdzony i scalony.
 
 ### Potwierdzone w audycie
-- Kod `market_scanner.py`, `analyze_market_trends.py` oraz `market_trend_analyzer.py` na VPS jest bajtowo zgodny z `main`; wszystkie trzy sprawdzenia składni zakończyły się sukcesem.
-- Aktywna baza SQLite oraz wszystkie sprawdzone kopie zapasowe mają `PRAGMA integrity_check = ok`.
+- Kod trzech skryptów produkcyjnych jest bajtowo zgodny z main; składnia jest poprawna.
+- Aktywna baza SQLite oraz wszystkie sprawdzone kopie zapasowe mają PRAGMA integrity_check = ok.
 - Harmonogramy crona dla obu modułów są zachowane.
-- Aktywny plik stanu istnieje w katalogu projektu; zewnętrzny `/home/ubuntu/scanner_state.json` nie istnieje.
-- W ostatnim workflow CI zaliczono 108 testów i `py_compile`. Job deployu był pominięty, ponieważ wykonywano tylko audyt.
+- Aktywny plik stanu istnieje w katalogu projektu; zewnętrzny /home/ubuntu/scanner_state.json nie istnieje.
+- Bazowy workflow zaliczył 108 testów; uzupełniający workflow [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) zaliczył 112 testów, kompilację i cały job read-only audit. Job deployu został pominięty.
 
-### Do dalszej weryfikacji
-- Filtr logów wykazał 39 pasujących wierszy w logu skanera oraz 46 w logu analizatora, ale parser nie odczytał formatu timestampów i nie wypisał przykładów. Nie klasyfikować tych dopasowań jako potwierdzonych awarii.
-- Inwentarz wykrył archiwum `idleclans-history-export-an34_tmu.zip` (944 602 bajty); jego zawartość i pochodzenie nie zostały sprawdzone.
-- Aktywna tabela `price_history` zawiera 39 630 rekordów, ale nie zachowuje historycznej średniej 7d ani podatku; `market_depth_snapshots` ma 50 rekordów z takimi polami, co nie wystarcza do pełnego replayu rynku.
-- Przed kolejnym wdrożeniem zaktualizować `webfactory/ssh-agent@v0.9.0` do wersji zgodnej z Node.js 24.
+### Wyniki uzupełniające i otwarte ryzyka
+- Log skanera ma 39 wierszy sklasyfikowanych jako błędy sieciowe, log analizatora 46. Zredagowane próbki wskazują timeouty do Uptime Kuma PUSH. W badanych wierszach nie znaleziono timestampów, więc wyników nie należy traktować jako liczby unikalnych incydentów. Nie ma podstaw, by uznać te timeouty za dowód niepowodzenia alertów Discord.
+- Pierwszy przebieg diagnostyczny [#40559365048](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40559365048) ujawnił token PUSH w próbce logu. Poprawiono redakcję, ale token należy traktować jako ujawniony i zrotować. Audyt nie zmieniał produkcyjnej konfiguracji.
+- Archiwum idleclans-history-export-an34_tmu.zip ma poprawną integralność ZIP. Manifest deklaruje eksport SQLite read-only i integrity_check=ok; to metadane archiwum, nie niezależne potwierdzenie pochodzenia.
+- price_history.csv zawiera 33 346 wierszy i 640 różnych ID; market_snapshots.csv 30 410 wierszy i 587 różnych ID. Brakuje historycznej średniej 7d i podatku, niektóre wartości są puste, a formaty timestampów wymagają uzgodnienia.
+- Przed kolejnym wdrożeniem zaktualizować webfactory/ssh-agent@v0.9.0 do wersji zgodnej z Node.js 24.
 
 **Kryterium zakończenia:** aktualny status repozytorium, wynik audytu produkcyjnego i kolejne działania są spójnie opisane; żadne dane runtime ani zmiany produkcyjne nie trafiają do repozytorium.
 
@@ -56,14 +57,14 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 
 **Status:** harness i test smoke są gotowe; rzeczywisty replay oraz porównanie old-vs-new pozostają otwarte.
 
-1. `tools/replay_market_ranking.py` uruchamia obecną logikę kalkulacji okazji i sortuje po zysku netto na sztukę.
+1. tools/replay_market_ranking.py uruchamia obecną logikę kalkulacji okazji i sortuje po zysku netto na sztukę.
 2. Syntetyczny fixture pozwala powtarzalnie sprawdzić liczbę pozycji przyjętych/odrzuconych, powody odrzucenia, ranking i Top 5. Raport zapisuje SHA-256 wejścia.
 3. Harness nie wywołuje API, SQLite, stanu skanera, Discorda ani Uptime Kuma. To smoke test, nie backtest.
-4. Audyt 2026-10-27 znalazł archiwum `idleclans-history-export-an34_tmu.zip` (944 602 bajty), ale jego pochodzenie i zawartość nie były sprawdzane. Najpierw potwierdzić, że dane są dopuszczone i kompletne.
-5. Aktywna baza ma 39 630 wpisów `price_history` z okresu 2026-10-14–2026-10-27. Kolumny nie zawierają historycznej średniej 7d ani podatku. Tabela `market_depth_snapshots` ma 50 zapisanych rekordów z `avg_7d_price` i `tax_pct`; nie reprezentuje pełnego universe rynku.
-6. Brakujących wartości nie wolno uzupełniać przez zgadywanie. Nie commitować bazy produkcyjnej, prywatnego eksportu ani raportów wygenerowanych z tych danych.
-7. Po sprawdzeniu archiwum zdecydować, czy można utworzyć zamrożony dataset do pełnego replayu, czy tylko do ograniczonej analizy snapshotów.
-8. Osobna logika kandydującego rankingu nie została jeszcze zdefiniowana; porównanie starej i nowej logiki jest zablokowane do czasu jej jawnego określenia.
+4. Uzupełniający audyt read-only [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) sprawdził archiwum idleclans-history-export-an34_tmu.zip. ZIP jest strukturalnie poprawny; manifest deklaruje tryb SQLite read-only i integrity_check=ok. SHA-256 archiwum: e768b7e47384eaaa6878e16ef4eb5366549f411f28bda096cc6190c39911c382.
+5. price_history.csv zawiera 33 346 wierszy i 640 ID, z kolumnami timestamp, lowest_sell, avg_24h i volume_24h. Brakuje historycznej średniej 7d i podatku, a część wartości ceny/średniej/wolumenu jest pusta. Timestampy mieszają dane z offsetem i bez niego.
+6. market_snapshots.csv zawiera 30 410 wierszy i 587 ID, z volume, first_price, last_price, avg_24h_price i net_margin_pct. Nie ma osobnej historycznej średniej 7d ani podatku; format timestampu nie został rozpoznany.
+7. Archiwum nadaje się do ograniczonej analizy opisowej, ale nie do wiernego odtworzenia całego rankingu. Nie commitować bazy produkcyjnej ani eksportu, nie zakładać UTC dla timestampów bez offsetu i nie uzupełniać braków przez zgadywanie.
+8. Osobna logika kandydującego rankingu nie została jeszcze zdefiniowana; porównanie starej i nowej logiki pozostaje zablokowane do czasu pozyskania wystarczających danych oraz jawnego określenia kandydata.
 
 **Kryterium zakończenia:** wersja bazowa i kandydat są porównane na identycznych, dopuszczonych wejściach, z raportem ograniczeń oraz główną miarą zysku netto na sztukę.
 
@@ -107,10 +108,10 @@ Wdrożenie można zaplanować dopiero po przejściu testów, replayu i przegląd
 
 ## Kolejność operacyjna
 
-1. Audyt VPS z 2026-10-27 zakończył się sukcesem; szczegóły znajdują się w `AUDYT_ODCZYTOWY_2026-10-27.md`. Synchronizacja dokumentacji jest proponowana w tej gałęzi i wymaga przeglądu/merge.
-2. Poprawić parser logów i sprawdzić zredagowane przykłady pasujących linii; nie traktować liczby dopasowań jako liczby awarii.
-3. Zweryfikować pochodzenie i zawartość archiwum eksportu historii znalezionego w inwentarzu VPS.
-4. Ustalić, czy dane pozwalają na pełny replay; odróżnić `price_history` od ograniczonej próbki `market_depth_snapshots`.
+1. Bazowy i uzupełniający audyt VPS zakończyły się sukcesem; szczegóły znajdują się w AUDYT_ODCZYTOWY_2026-10-27.md. Zmiany dokumentacji są proponowane w PR #25.
+2. **Pilne:** zrotować token Uptime Kuma PUSH ujawniony w pierwszym przebiegu diagnostycznym [#40559365048](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40559365048), zaktualizować wartość konfiguracyjną po stronie właściciela i sprawdzić łączność.
+3. Poprawić logowanie, aby miało rozpoznawalne timestampy, i zbadać timeouty PUSH. Nie klasyfikować 39/46 dopasowań jako odrębnych awarii.
+4. Użyć zweryfikowanego eksportu tylko do ograniczonej analizy opisowej; pełny replay jest zablokowany przez brak średniej 7d/podatku, niepełne pola i niejednoznaczne timestampy.
 5. Zdefiniować kandydujący ranking i porównać go z bazą na tych samych, zamrożonych danych.
-6. Uporządkować wspólną infrastrukturę i zaktualizować akcję SSH do wydania zgodnego z Node.js 24.
+6. Zaktualizować akcję SSH do wydania zgodnego z Node.js 24 przed kolejnym wdrożeniem.
 7. Dopiero po akceptacji właściciela przygotować wdrożenie oraz rollback; nie zmieniać VPS bez osobnej, jawnej zgody.
