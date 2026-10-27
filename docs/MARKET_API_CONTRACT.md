@@ -148,34 +148,56 @@ malejąco. Każdy element `market_depth` ma własne czasy rozpoczęcia i zakońc
 między odczytami. Nie traktuj tych obserwacji jako gwarancji realizacji transakcji.
 
 Narzędzie wykonuje tylko GET i nie otwiera ani nie modyfikuje SQLite, stanu skanera,
-Discorda ani Uptime Kuma; nie składa ofert. Nie commituj wygenerowanego ZIP-a do
-repozytorium. Przekaż archiwum do analizy, aby zaprojektować i porównać nowy ranking
-z obecnym na dokładnie tej samej migawce. Bieżący replay nadal wyznacza baseline;
-samo dołączenie depth nie zmienia algorytmu produkcyjnego.
+Discorda ani Uptime Kuma; nie składa ofert. Dla timeoutów i błędów HTTP 429/500/502/503/504
+wykonuje maksymalnie trzy próby z ograniczonym backoffem; jeżeli serwer podaje numeryczny
+`Retry-After`, skrypt go respektuje z limitem 30 sekund. Manifest zapisuje wszystkie próby.
+Jeśli wymagany endpoint nie odpowie poprawnie albo walidacja payloadu się nie powiedzie,
+narzędzie tworzy częściowe archiwum z manifestem i `capture_errors.json` zamiast zostawić
+użytkownika z samym tracebackiem. Taki ZIP nie jest poprawną migawką do rankingu, ale zachowuje
+dowody diagnostyczne. Nie commituj wygenerowanego ZIP-a do repozytorium.
 
 ## Eksperymentalne porównanie rankingu uwzględniającego księgę ofert
 
 Gdy wejściowy zrzut zawiera pola `market_depth`, `tools/replay_market_ranking.py`
-dodaje do raportu sekcję `depth_aware_candidate` i porównanie pozycji. Nie zmienia to
-rankingu bazowego ani kodu produkcyjnego.
+dodaje sekcję `depth_aware_candidate`, model realizacji ilościowej, ścisły ekran
+natychmiastowej realizacji oraz porównanie ze starym rankingiem. Produkcyjny baseline
+pozostaje niezmieniony.
 
-Wersja `experimental_v1_conservative_average_with_captured_best_ask` jest hipotezą do
-testów, nie zatwierdzoną strategią. Wybiera cenę wejścia z `best_ask_price`, przyjmuje
-konserwatywny punkt odniesienia ceny wyjścia `min(dailyAveragePrice, averagePrice7d)`,
-odejmuje podatek i stosuje bieżące progi wolumenu, minimalnej ceny, anty-pump oraz marży.
-Wymaga poprawnego odczytu obu stron księgi ofert. Kandydatów sortuje według
-konserwatywnej marży malejąco, następnie zysku na sztukę i wolumenu dobowego.
+Wersja `experimental_v2_quantity_aware_book_crossing_plus_conservative_future_reference`
+łączy dwa rozdzielone widoki:
 
-`best_bid_price`, ilości na najlepszych ofertach, spread bid/ask i różnica pomiędzy
-`prices/latest.lowestSellPrice` a ceną ask z odpowiedzi comprehensive są raportowane
-jako diagnostyka. Natychmiastowy wynik sprzedaży do najlepszej oferty kupna nie jest
-warunkiem kwalifikacji, ponieważ taka sprzedaż nie musi odpowiadać planowi kupna i późniejszego
-wystawienia przedmiotu. Ujemny wynik natychmiastowej sprzedaży oznacza jednak, że snapshot
-nie potwierdza bezpośredniego, zyskownego przecięcia spreadu.
+- **Szacunek przyszłego wyjścia:** cena wejścia z najlepszej oferty sprzedaży (ask),
+  a punkt odniesienia wyjścia to `min(dailyAveragePrice, averagePrice7d)` po podatku.
+  To hipoteza ceny w przyszłości, nie potwierdzenie realizowalności.
+- **Natychmiastowa realizacja:** symulator kupuje wskazaną ilość przez poziomy ask od
+  najtańszego i sprzedaje tę samą ilość przez poziomy bid od najwyższego. Wylicza
+  koszt wejścia, przychód wyjścia, podatek, zysk i marżę po podatku tylko wtedy, gdy
+  oba zamówienia można w całości wypełnić z zapisanych poziomów. Domyślne ilości to
+  `1,5,10`; zmienia je opcja `--quantities 1,5,10`. Jeżeli poziomy z migawki nie
+  wystarczają, wynik PnL i marża są `null`, a raport pokazuje ilość wypełnioną i brakującą.
+  Model nie dopisuje brakującej ilości po hipotetycznej cenie. Ekran kwalifikacji
+  natychmiastowej realizacji ocenia pierwszą ilość z parametru `--quantities` (domyślnie 1)
+  względem minimalnej marży 8%.
 
-To porównanie jest ograniczone do przedmiotów, dla których zapisano głębokość rynku.
-Ponieważ endpointy cen i głębokości są pobierane kolejno, nie są atomową migawką rynku.
-Średnie historyczne nie dowodzą, że sprzedaż po cenie docelowej nastąpi w ciągu 12 godzin.
-Przed decyzją o wdrożeniu algorytmu należy porównać go na wielu zamrożonych migawkach i
-zrealizowanych wynikach, a parametry/ranking zatwierdzić osobno.
+Poziomy muszą mieć dodatnie, skończone ceny i ilości. Wartości top-of-book są porównywane
+z najlepszym poziomem w listach; rozbieżność unieważnia wpis. ID przedmiotu w odpowiedzi
+depth, jeśli podano, musi zgadzać się z ID w migawce.
+
+Walidacja czasowa wymaga kompletnego zestawu timestampów pięciu podstawowych endpointów,
+czasów rozpoczęcia i odpowiedzi każdej głębokości oraz stref czasowych UTC. Domyślnie
+całe okno migawki nie może przekraczać 30 sekund; próg zmienia opcja
+`--max-snapshot-skew-seconds 30`. Dla braku timestampu, błędnej kolejności lub przekroczenia
+okna, kandydaci są odrzucani ze względu na niespójność czasową. Nie porównujemy aktualnego
+czasu systemowego do zamrożonej migawki, bo replay archiwalny musi pozostać powtarzalny.
+
+`execution_screen` jest ścisłym testem natychmiastowego przecięcia spreadu. Jeśli bid jest
+niższy od ask, taki handel zwykle kończy się stratą po podatku. Brak pozycji w tym ekranie
+nie oznacza, że nie da się kupić i wystawić przedmiotu później; oznacza jedynie, że aktualna
+księga nie uzasadnia natychmiastowego zyskownego round-trip.
+
+Wszystkie wyniki są ograniczone do przedmiotów, dla których zapisano głębokość rynku.
+Endpointy są pobierane kolejno, nie jako atomowa migawka, a średnie historyczne nie dowodzą,
+że sprzedaż po cenie docelowej nastąpi w ciągu 12 godzin. Przed decyzją o wdrożeniu algorytmu
+należy porównać go na wielu zamrożonych migawkach i zrealizowanych wynikach, a parametry
+zatwierdzić osobno.
 \n
