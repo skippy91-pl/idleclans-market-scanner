@@ -97,9 +97,9 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Rzeczywista struktura comprehensive: `lowestSellPricesWithVolume` i `highestBuyPricesWithVolume`; rekord oferty ma `key` (cena) oraz `value` (ilość). Parser został dostosowany w gałęzi PR #23.
 - Dostarczony Swagger potwierdza, że `summary.prices` i `summary.volumes` to równoległe tablice kubełków ułożone oldest-first, a kubełki bez transakcji są pomijane. Nadal nie podaje długości kubełka ani dokładnej metody agregacji średniej ceny.
 - Dodano testowy harness offline i fixture syntetyczny, który sprawdza deterministyczność obliczeń obecnego rankingu, SHA-256 wejścia, liczbę kwalifikujących się/odrzuconych pozycji oraz powody odrzucenia. To test techniczny, nie backtest historyczny.
-- Nie ma jeszcze zatwierdzonego, rzeczywistego datasetu historycznego w repozytorium. Porównanie starego i nowego rankingu pozostaje zablokowane, bo nie zdefiniowano osobnej implementacji kandydata.
-- CI dla aktualnej gałęzi PR #23: [run 40239830399](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40239830399) zakończył się sukcesem: **89 testów zaliczonych**, `py_compile` zakończony sukcesem. To zawiera 7 nowych testów wzbogacania historii o nazwy. Deploy, SSH smoke test i audyty VPS zostały pominięte.
-- **Produkcja pozostaje nietknięta.** Ostatnia udokumentowana weryfikacja VPS nadal pochodzi z 2026-10-20; zielone CI nie jest audytem VPS ani zgodą na wdrożenie.
+- Nie ma zatwierdzonego datasetu historycznego do pełnego replayu w repozytorium. Audyt VPS z 2026-10-27 wykrył kandydackie archiwum eksportu historii, ale jego zawartości i pochodzenia nie sprawdzono. Porównanie old-vs-new pozostaje zablokowane także dlatego, że nie zdefiniowano osobnej implementacji kandydata rankingu.
+- Historyczny CI dla gałęzi PR #23 przed scaleniem: [run 40239830399](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40239830399) zakończył się sukcesem: **89 testów zaliczonych** i `py_compile` zakończony sukcesem. Ten przebieg obejmował 7 nowych testów wzbogacania historii o nazwy; joby VPS były pominięte.
+- **Stan historyczny na koniec weryfikacji API 2026-10-25:** w tamtym przebiegu nie wykonywano audytu VPS. Późniejszy audyt tylko do odczytu wykonano 2026-10-27; wynik znajduje się w `AUDYT_ODCZYTOWY_2026-10-27.md`. Zielone CI nadal nie zastępuje audytu VPS ani nie stanowi zgody na wdrożenie.
 
 ## Wzbogacanie raportów historii o nazwy — 2026-10-25
 
@@ -107,7 +107,7 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Sprawdzono narzędzie na przekazanym archiwum metadanych z API: 1009 rekordów metadanych z niepustą nazwą, 31 538 wierszy historii, 639 wierszy pokrycia i 583 wiersze porównania cen. Brak ID bez dopasowanej nazwy we wszystkich trzech raportach.
 - Testy narzędzia obejmują gzip, zachowanie kolumn i liczby wierszy, brak nazw, duplikaty ID oraz uruchomienie CLI. Testy są izolowane; narzędzie nie ma dostępu sieciowego.
 - Dane historyczne, JSON metadanych i wygenerowane raporty nie są commitowane. To pozostaje lokalny materiał do analizy, nie fixture CI.
-- Zmiany w tej gałęzi są propozycją w PR #23. Nie wykonywano merge, deploy ani operacji na VPS.
+- **Status historyczny tej sekcji:** zmiany z PR #23 zostały później scalone. Kolejny ręczny workflow wdrożeniowy 2026-10-25 zakończył job deployu sukcesem; następny audyt z 2026-10-27 potwierdził zgodność skryptów z `main`. Nie wykonywano wdrożenia podczas samego audytu z 2026-10-27.
 
 ## Analiza trendów cenowych na rocznej historii — 2026-10-25
 
