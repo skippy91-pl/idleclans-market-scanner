@@ -40,9 +40,10 @@ ERROR_PATTERN = re.compile(
     r"ConnectionError|TimeoutError)"
 )
 WARNING_PATTERN = re.compile(r"(?i)(\bWARN(?:ING)?\b|ostrzeż|⚠)")
-NETWORK_PATTERN = re.compile(r"(?i)(HTTP\s*[45]\d\d|\b429\b|rate.?limit|timed?\s*out|connection.?error)")
+NETWORK_PATTERN = re.compile(r"(?i)(HTTP\s*[45]\d\d|\b429\b|rate.?limit|timed?\s*out|connection.?error|httpconnectionpool|max retries exceeded|newconnectionerror|connectionrefusederror|failed to establish a new connection)")
 WEBHOOK_PATTERN = re.compile(r"(?i)(webhook|discord)")
 SECRET_PATTERNS = (
+    (re.compile(r"(?i)(/api/push/)[A-Za-z0-9_-]{8,}[^\s]*"), r"\1<REDACTED>"),
     (re.compile(r"(?i)(discord(?:app)?\.com/api/webhooks/)[^\s\"'<>]+"), r"\1<REDACTED>"),
     (re.compile(r"(?i)\b(https?://)[^\s\"'<>]+"), r"\1<URL-REDACTED>"),
     (re.compile(r"(?i)\b(authorization|token|secret|password|passwd|api[_ -]?key|webhook[_ -]?url)\b(\s*[:=]\s*)([^\s,;]+)"), r"\1\2<REDACTED>"),
@@ -112,8 +113,6 @@ def classify_line(line: str) -> str | None:
         return "warning"
     if NETWORK_PATTERN.search(line):
         return "network"
-    if WEBHOOK_PATTERN.search(line):
-        return "webhook"
     return None
 
 
@@ -121,7 +120,7 @@ def analyze_log_from_lines(name: str, lines: list[str]) -> dict[str, Any]:
     counts: Counter[str] = Counter()
     timestamp_count = 0
     last_timestamp = None
-    samples = []
+    candidates = []
     for line in lines:
         stamp = find_timestamp(line)
         if stamp:
@@ -131,24 +130,19 @@ def analyze_log_from_lines(name: str, lines: list[str]) -> dict[str, Any]:
         if not category:
             continue
         counts[category] += 1
-        if len(samples) < MAX_LOG_SAMPLES:
-            samples.append({
-                "category": category,
-                "timestamp": stamp or "unparsed",
-                "excerpt": redact_excerpt(line, stamp),
-            })
+        candidates.append({
+            "category": category,
+            "timestamp": stamp or "not-detected-in-line",
+            "excerpt": redact_excerpt(line, stamp),
+        })
+    priority = {"error_network": 0, "error_webhook": 1, "error_other": 2, "network": 3, "warning": 4}
+    candidates.sort(key=lambda item: priority.get(item["category"], 99))
     return {
-        "name": name,
-        "exists": True,
-        "bytes": None,
-        "mtime_epoch": None,
-        "lines_scanned": len(lines),
-        "timestamps_detected": timestamp_count,
-        "last_timestamp": last_timestamp or "not-detected",
-        "categories": dict(sorted(counts.items())),
-        "samples": samples,
+        "name": name, "exists": True, "bytes": None, "mtime_epoch": None,
+        "lines_scanned": len(lines), "timestamps_detected": timestamp_count,
+        "last_timestamp": last_timestamp or "none-found-in-scanned-lines",
+        "categories": dict(sorted(counts.items())), "samples": candidates[:MAX_LOG_SAMPLES],
     }
-
 
 def analyze_log(path: Path, max_lines: int = MAX_LOG_LINES) -> dict[str, Any]:
     if not path.is_file():
@@ -184,7 +178,8 @@ def inspect_csv_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str, 
         raw = zf.open(info, "r")
         stream = gzip.GzipFile(fileobj=raw, mode="rb") if info.filename.lower().endswith(".gz") else raw
         text_stream = io.TextIOWrapper(stream, encoding="utf-8-sig", errors="replace", newline="")
-        reader = csv.DictReader(text_stream)
+        delimiter = "\t" if info.filename.lower().endswith((".tsv", ".tsv.gz")) else ","
+        reader = csv.DictReader(text_stream, delimiter=delimiter)
         headers = list(reader.fieldnames or [])
         present = available_fields(headers)
         row_count = complete_rows = 0
@@ -225,8 +220,7 @@ def inspect_csv_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str, 
             "field_nonempty_counts": {field: field_nonempty.get(field, 0) for field in FIELD_ALIASES},
             "rows_with_all_replay_fields": complete_rows,
             "timestamp_parse_count": len(timestamps),
-            "timestamp_min": min(timestamps).isoformat() if timestamps else None,
-            "timestamp_max": max(timestamps).isoformat() if timestamps else None,
+            **timestamp_range_report(timestamps),
             "full_replay_schema_present": all(present.values()),
         })
     except Exception as exc:
@@ -282,13 +276,30 @@ def inspect_json_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str,
             "distinct_item_ids_seen": len(item_ids),
             "field_keys_present": present,
             "timestamp_parse_count": len(timestamps),
-            "timestamp_min": min(timestamps).isoformat() if timestamps else None,
-            "timestamp_max": max(timestamps).isoformat() if timestamps else None,
+            **timestamp_range_report(timestamps),
             "full_replay_schema_present": all(present.values()),
         })
     except Exception as exc:
         result["status"] = f"read_error:{type(exc).__name__}"
     return result
+
+
+def timestamp_range_report(values: list[datetime]) -> dict[str, Any]:
+    if not values:
+        return {"timestamp_awareness": "none-parsed", "timestamp_min": None, "timestamp_max": None}
+    aware = [value for value in values if value.tzinfo is not None and value.utcoffset() is not None]
+    naive = [value for value in values if value.tzinfo is None or value.utcoffset() is None]
+    if aware and naive:
+        return {
+            "timestamp_awareness": "mixed", "timestamp_min": None, "timestamp_max": None,
+            "timestamp_min_aware": min(aware).isoformat(), "timestamp_max_aware": max(aware).isoformat(),
+            "timestamp_min_naive": min(naive).isoformat(), "timestamp_max_naive": max(naive).isoformat(),
+        }
+    selected = aware or naive
+    return {
+        "timestamp_awareness": "aware" if aware else "naive",
+        "timestamp_min": min(selected).isoformat(), "timestamp_max": max(selected).isoformat(),
+    }
 
 
 def inspect_archive(home_dir: Path = HOME_DIR, project_dir: Path = PROJECT_DIR) -> dict[str, Any]:
@@ -332,6 +343,27 @@ def inspect_archive(home_dir: Path = HOME_DIR, project_dir: Path = PROJECT_DIR) 
                 if low.endswith((".csv", ".csv.gz", ".tsv", ".tsv.gz")):
                     summaries.append(inspect_csv_member(zf, info))
                 elif low.endswith(".json"):
+                    if Path(info.filename).name.lower() == "manifest.json" and info.file_size <= MAX_MEMBER_BYTES:
+                        try:
+                            with zf.open(info, "r") as member:
+                                manifest_data = json.load(io.TextIOWrapper(member, encoding="utf-8-sig", errors="replace"))
+                            safe_manifest = {"root_keys": sorted(normalize_header(k) for k in manifest_data.keys())[:100]} if isinstance(manifest_data, dict) else {"root_type": type(manifest_data).__name__}
+                            if isinstance(manifest_data, dict):
+                                for key in ("access_mode", "integrity_check", "exported_at_utc", "row_count"):
+                                    value = manifest_data.get(key)
+                                    if isinstance(value, (str, int, float, bool)) or value is None:
+                                        safe_manifest[key] = value
+                                source_db = manifest_data.get("source_database")
+                                if isinstance(source_db, str):
+                                    safe_manifest["source_database_basename"] = Path(source_db).name
+                                for table_name in ("price_history", "market_snapshots"):
+                                    table = manifest_data.get(table_name)
+                                    if isinstance(table, dict):
+                                        selected = {k: table.get(k) for k in ("row_count", "min", "max", "bytes", "sha256", "columns") if k in table}
+                                        safe_manifest[table_name] = selected
+                                result["manifest_summary"] = safe_manifest
+                        except Exception as exc:
+                            result["manifest_summary"] = {"status": f"read_error:{type(exc).__name__}"}
                     summaries.append(inspect_json_member(zf, info))
             result["data_members"] = summaries[:100]
             result["possible_provenance_metadata_members"] = [
