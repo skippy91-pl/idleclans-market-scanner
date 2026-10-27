@@ -239,6 +239,28 @@ def normalize_depth_payload(payload: Any) -> dict[str, Any]:
     }
 
 
+def select_depth_item_ids(
+    opportunities: list[dict[str, Any]],
+    *,
+    max_depth_requests: int,
+    include_item_ids: list[int],
+) -> tuple[list[int], dict[int, int]]:
+    """Select top legacy-ranked IDs and append required IDs without duplicates."""
+    if max_depth_requests == 0:
+        selected_opportunities = opportunities
+    else:
+        selected_opportunities = opportunities[:max_depth_requests]
+    selected_ids = [int(item["item_id"]) for item in selected_opportunities]
+    for item_id in include_item_ids:
+        if item_id not in selected_ids:
+            selected_ids.append(item_id)
+    legacy_rank_by_id = {
+        int(item["item_id"]): rank
+        for rank, item in enumerate(opportunities, start=1)
+    }
+    return selected_ids, legacy_rank_by_id
+
+
 def fetch_depth(
     session: requests.Session,
     *,
@@ -432,18 +454,11 @@ def main() -> int:
             ),
             reverse=True,
         )
-        if args.max_depth_requests == 0:
-            selected_opportunities = opportunities
-        else:
-            selected_opportunities = opportunities[:args.max_depth_requests]
-        selected_ids = [int(item["item_id"]) for item in selected_opportunities]
-        for item_id in include_item_ids:
-            if item_id not in selected_ids:
-                selected_ids.append(item_id)
-        legacy_rank_by_id = {
-            int(item["item_id"]): rank
-            for rank, item in enumerate(opportunities, start=1)
-        }
+        selected_ids, legacy_rank_by_id = select_depth_item_ids(
+            opportunities,
+            max_depth_requests=args.max_depth_requests,
+            include_item_ids=include_item_ids,
+        )
         explicitly_included_ids = set(include_item_ids)
 
         depth_by_id: dict[int, dict[str, Any]] = {}
