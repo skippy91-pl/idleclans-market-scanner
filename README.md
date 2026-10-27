@@ -2,12 +2,16 @@
 
 Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
 
-**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). To pierwsze miejsce do sprawdzenia po otwarciu projektu; opisuje stan repozytorium i następny krok, nie bieżący monitoring VPS.
+**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Ostatni audyt VPS tylko do odczytu wykonano 2026-10-27; szczegóły i ograniczenia są w [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Wynik audytu nie zastępuje ciągłego monitoringu VPS.
 
 
 **Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
 
 > **Stan produkcji po sprzątaniu (potwierdzenie właściciela, 2026-10-16):** aktywne pozostają `market_trend_analyzer.py` (08:00, 11:00, 14:00, 17:00, 20:00, 23:00) i `market_scanner.py` (09:30, 12:30, 15:30, 18:30, 21:30). Trzy starsze skrypty do monitorowania kamieni milowych/statystyk oraz `/home/ubuntu/market_history.db` zostały usunięte z VPS; wpis crona dla starego analizatora jest zakomentowany. Główna baza projektu przeszła `PRAGMA integrity_check = ok`. Historyczne wyniki audytu sprzed sprzątania są zachowane w `AUDYT_BAZOWY_2026-10-16.md`.
+
+## Ostatni audyt produkcyjny — 2026-10-27
+
+Workflow [#40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053) potwierdził zgodność plików skryptów z `main`, poprawną integralność aktywnej bazy i sprawdzonych kopii zapasowych oraz zachowanie harmonogramów crona. Testy zaliczyły 108 przypadków; w tym przebiegu nie uruchamiano deployu. Logi wymagają dodatkowej analizy, a możliwe archiwum historii nie zostało jeszcze zweryfikowane. Szczegóły: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
 
 ## Moduły i środowisko produkcyjne
 
