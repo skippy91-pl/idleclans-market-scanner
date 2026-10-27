@@ -1,6 +1,6 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Stan odczytany 2026-10-27:** najnowszy commit main to 711e364. Bazowy audyt #40555838053 zaliczył 108 testów; uzupełniający audyt #40560022646 zaliczył 112 testów, kompilację i inspekcję read-only. Job deployu został pominięty. Wyniki, logi, archiwum i pilne działanie związane z tokenem Uptime Kuma opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Przed następnym deployem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
+> **Stan odczytany 2026-10-27:** najnowszy commit main to 711e364. Bazowy audyt #40555838053 zaliczył 108 testów; uzupełniający audyt #40560022646 zaliczył 113 testów, kompilację i inspekcję read-only. Job deployu został pominięty. Wyniki, logi, archiwum i pilne działanie związane z tokenem Uptime Kuma opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Przed następnym deployem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
 
 ## Cel
 
