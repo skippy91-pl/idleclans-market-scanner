@@ -75,12 +75,11 @@ def load_snapshots(inputs: Iterable[Path]) -> list[tuple[dict[str, Any], str]]:
             raise ValueError(f"input does not exist: {source}")
         if source.is_dir():
             json_files = sorted(source.rglob("market_snapshot.json"))
-            if json_files:
-                for path in json_files:
-                    loaded.append(_read_snapshot_bytes(path.read_bytes(), str(path)))
-            else:
-                for path in sorted(source.rglob("*.zip")):
-                    loaded.extend(_snapshots_from_zip_bytes(path.read_bytes(), str(path)))
+            for path in json_files:
+                loaded.append(_read_snapshot_bytes(path.read_bytes(), str(path)))
+            # Support mixed directories containing both extracted artifacts and still-zipped runs.
+            for path in sorted(source.rglob("*.zip")):
+                loaded.extend(_snapshots_from_zip_bytes(path.read_bytes(), str(path)))
         elif source.suffix.lower() == ".zip":
             loaded.extend(_snapshots_from_zip_bytes(source.read_bytes(), str(source)))
         elif source.suffix.lower() == ".json":
