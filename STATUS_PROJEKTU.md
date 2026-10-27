@@ -1,7 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
-**Odczyt repozytorium:** 2026-10-25 (najnowszy commit `main`: `389e254`, `docs: align consumer OpenAPI schema syntax`)  
-**Ostatnia weryfikacja VPS:** 2026-10-20 (nie wykonano nowego audytu produkcji 2026-10-25)  
+**Odczyt repozytorium:** 2026-10-27 (najnowszy commit `main`: `711e364`, `fix: prevent Discord embed 400 errors`)  
+**Ostatnia weryfikacja VPS:** 2026-10-27 — audyt tylko do odczytu, workflow [#40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053)  
 **Repozytorium:** https://github.com/skippy91-pl/idleclans-market-scanner  
 **Domyślna gałąź:** `main`  
 **Charakter dokumentu:** bieżąca notatka przekazania pracy między sesjami. Aktualizuj ją po istotnym zakończonym etapie.
@@ -10,16 +10,17 @@
 
 Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji rynkowych i wysyłania alertów oraz Trend Analyzer do analizy historii, wskaźników i wykresów. Handel pozostaje ręczny.
 
-## Stan repozytorium (odczyt 2026-10-25)
+## Stan repozytorium (odczyt 2026-10-27)
 
-- Najnowszy odczytany commit `main`: `389e254` — `docs: align consumer OpenAPI schema syntax`. Kod ostatnio wdrożony na VPS: `ca310d0` — `feat: alert on ten percent net profit improvement` (PR #18). Nie utożsamiać aktualnego HEAD repozytorium z commitem kodu wdrożonego na produkcji.
-- PR #16 jest scalony; jego commit `c78ec7f` poprawił wykrywanie wpisów cron i porównanie raw SHA-256 w audycie read-only.
-- PR #15 dodał testy regresyjne przepływu skanera, rankingu i obsługi stanu alertów.
-- PR #8 ustawił workflow: testy uruchamiają się dla PR, pushu na `main` i ręcznego dispatchu. Produkcyjny deploy wymaga ręcznego dispatchu na `main` z `confirm_production_deploy=true`; smoke test i audyty mają osobne zgody, domyślnie `false`.
-- Najnowszy odczytany przebieg CI dla `main` po PR #19: [run 39410653812](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410653812). Testy regresyjne i kompilacja składniowa zakończyły się sukcesem; log potwierdza **60 testów zaliczonych** (`Ran 60 tests ... OK`). Deploy, SSH smoke test, audyt plików stanu i audyt produkcyjny w tym przebiegu były pominięte.
-- Osobny ręczny przebieg [run 39410126841](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410126841) dla kodu `ca310d0` zakończył się sukcesem dla testów, kompilacji i deployu. Nie uruchomiono w nim osobnych jobów SSH smoke testu ani audytu powdrożeniowego w trybie read-only.
-- Wcześniejsza notatka zawierająca liczbę 57 testów jest nieaktualna; używać 60 tylko w odniesieniu do wspomnianego przebiegu CI. Dawna lokalna uwaga o kodowaniu konsoli Windows jest osobnym problemem środowiska i nie zmienia wyniku CI na Pythonie 3.12/Linux.
-- GitHub pozostaje źródłem prawdy dla kodu. Wynik testów lokalnych nie potwierdza działania VPS.
+- Najnowszy commit `main`: `711e364` — poprawka limitów embedów Discorda i bezpieczniejszego logowania błędów.
+- PR #23 (kontrakt API, parser comprehensive i narzędzia offline) oraz PR #24 (limity embedów Discorda) są scalone. PR #20 i #22 zamknięto bez scalania; ich pierwotny zakres został zastąpiony pracami włączonymi do PR #23/#24.
+- Ostatni CI oraz ręczny audyt produkcji: [workflow #40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053), uruchomiony 2026-10-27 dla commita `711e364`. Testy i składnia: **108 testów zaliczonych**, `py_compile` zaliczony. Job audytu tylko do odczytu zakończył się sukcesem.
+- Job deployu, osobny SSH smoke test i osobny job audytu stanu zostały w tym przebiegu pominięte. Nie wykonywano wdrożenia w ramach audytu.
+- Audyt potwierdził zgodność SHA-256 trzech skryptów produkcyjnych z `main`, integralność aktywnej bazy i sprawdzonych kopii zapasowych oraz zachowanie harmonogramów crona. Szczegóły i ograniczenia: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
+- Logi wymagają osobnej analizy: prosty filtr znalazł 39 pasujących wierszy w `market_scanner.log` i 46 w `market_analyzer.log`, ale parser nie rozpoznał timestampów. Nie traktować tych liczb jako potwierdzonej liczby awarii.
+- Stan historycznego replayu: aktywna baza zawiera 39 630 wpisów `price_history` i 50 snapshotów `market_depth_snapshots`. Pierwsza tabela nie zawiera historii średniej 7d ani podatku; druga zawiera takie pola tylko dla ograniczonego zbioru snapshotów. Wykryto też archiwum eksportu historii jako kandydata do sprawdzenia, ale jego zawartość i pochodzenie nie zostały zweryfikowane.
+- Przed kolejnym wdrożeniem zaktualizować `webfactory/ssh-agent@v0.9.0` do wersji zgodnej z Node.js 24; ostatni workflow zgłosił ostrzeżenie deprecacyjne.
+- GitHub jest źródłem prawdy dla kodu. Wynik CI nie zastępuje audytu produkcji; audyt z 2026-10-27 jest jednorazową migawką, nie ciągłym monitoringiem.
 
 ## Odczytowy audyt VPS — 2026-10-20
 
@@ -52,13 +53,12 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 
 ## Następne zadania
 
-1. **Krok #2 — kontrakt klienta API:** PR [#22](https://github.com/skippy91-pl/idleclans-market-scanner/pull/22) zawiera `docs/MARKET_API_CONTRACT.md`, suplement OpenAPI `docs/market-api-client-contract.openapi.json`, sześć syntetycznych fixture'ów oraz offline testy. Ostatni zakończony CI run [40234618995](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40234618995) zaliczył 70 testów i kompilację, ale poprzedza najnowsze poprawki składni OpenAPI i dodatkowe asercje; bieżący commit wymaga ponownego CI. PR pozostaje otwarty i niescalony.
-2. Potwierdzić rzeczywiste odpowiedzi upstream, zwłaszcza `summary["prices"]`, format `history` i schematy `latest/comprehensive`. Fixture'y są syntetyczne, więc nie dowodzą formatu odpowiedzi serwera.
-3. Sprawdzić, czy dostępne są dozwolone dane do zamrożonego, offline fixture replayu. Nie umieszczać danych runtime w repozytorium.
-4. Przygotować replay dostępnych danych i porównać starą oraz nową logikę na identycznym zbiorze; główną miarą pozostaje szacowany zysk netto na sztukę.
-5. Po replayu ocenić dynamiczny próg marży, jawne powody odrzucenia oraz semantykę punktów odniesienia alertów.
-6. Przed kolejnym wdrożeniem zaktualizować `webfactory/ssh-agent` do wersji zgodnej z Node.js 24 i potwierdzić brak ostrzeżenia deprecacyjnego w CI.
-7. Każde przyszłe wdrożenie wymaga osobnej, jawnej zgody, kopii zapasowej i planu rollbacku.
+1. **Przejrzeć logi w trybie tylko do odczytu.** Poprawić rozpoznawanie timestampów i zebrać zredagowane przykłady wierszy, które pasują do filtra błędów. Nie zakładać, że 39/46 dopasowań to potwierdzone awarie.
+2. **Zweryfikować archiwum historii.** Audyt znalazł `idleclans-history-export-an34_tmu.zip` (944 602 bajty), ale nie sprawdzał jego zawartości ani pochodzenia. Zweryfikować źródło, schemat i kompletność; zachować SHA-256; nie commitować archiwum ani raportów zawierających dane runtime.
+3. **Ocenić możliwość replayu.** Obecna `price_history` ma zakres od 2026-10-14 do 2026-10-27, ale brak jej historycznej średniej 7d i podatku. `market_depth_snapshots` zawiera te pola w 50 zapisanych snapshotach, co nie wystarcza do pełnego rankingu całego rynku.
+4. **Dopiero potem zdefiniować kandydata rankingu** i porównać go z logiką bazową na dokładnie tym samym, zamrożonym datasetcie. Główna miara pozostaje szacowany zysk netto na sztukę; ograniczenia danych muszą być jawne.
+5. Przed kolejnym wdrożeniem zaktualizować `webfactory/ssh-agent` do wydania zgodnego z Node.js 24 i potwierdzić CI.
+6. Zachować dwa niezależne moduły, oddzielne harmonogramy cron i zasadę osobnej, jawnej zgody przed jakąkolwiek zmianą produkcyjną.
 
 ## Uzgodnione parametry i kwestie otwarte
 
@@ -119,3 +119,8 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - Dodano 8 testów syntetycznych analizatora: zakres 13 tygodni, brak interpolacji, CSV.GZ, duplikaty, timestamp bez strefy, wartości niefinitywne, schemat i CLI.
 - Raport rzeczywistej historii i dane per przedmiot pozostają poza repozytorium. Analiza nie zawiera historycznych ofert kupna i nie jest backtestem rentowności.
 - Nie zmieniano rankingu produkcyjnego, progów, bazy, stanu, crona, webhooków ani VPS.
+
+
+## Audyt powdrożeniowy tylko do odczytu — 2026-10-27
+
+Pełny raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Workflow [#40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053) zaliczył 108 testów i kompilację, a job audytu produkcji zakończył się sukcesem. Hash plików skryptów na VPS był zgodny z `main`; baza i sprawdzone kopie zapasowe przeszły kontrolę integralności. Nie wykonywano wdrożenia ani modyfikacji VPS. Do dalszej weryfikacji pozostają logi i potencjalny archiwalny dataset.
