@@ -1,6 +1,6 @@
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +56,26 @@ class MarketDepthPilotAnalysisTests(unittest.TestCase):
         self.assertEqual(result["entry_status"], "entry_depth_insufficient")
         self.assertEqual(result["exit_status"], "not_evaluated")
         self.assertIsNone(result["entry_gross_value"])
+
+    def test_short_collection_window_is_censored_not_a_failed_exit(self):
+        future = [
+            (
+                datetime(2026, 10, 27, 11, 0, tzinfo=timezone.utc),
+                {"status": "ok", "buy_levels": [{"price": 90, "quantity": 3}]},
+                1.0,
+            )
+        ]
+        result = evaluate_candidate_trade(
+            367,
+            self.entry_depth,
+            self.entry_time,
+            future,
+            1,
+            analysis_end_time=self.entry_time + timedelta(hours=3),
+        )
+        self.assertFalse(result["observation_window_complete"])
+        self.assertEqual(result["exit_status"], "observation_window_censored")
+        self.assertIsNone(result["profit_after_tax"])
 
     def test_unobserved_future_book_is_unknown_not_a_failed_sale(self):
         result = evaluate_candidate_trade(367, self.entry_depth, self.entry_time, [], 1)
