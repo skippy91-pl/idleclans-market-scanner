@@ -11,7 +11,10 @@ Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie
 
 ## Ostatni audyt produkcyjny — 2026-10-27
 
-Workflow [#40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053) potwierdził zgodność plików skryptów z `main`, poprawną integralność aktywnej bazy i sprawdzonych kopii zapasowych oraz zachowanie harmonogramów crona. Testy zaliczyły 108 przypadków; w tym przebiegu nie uruchamiano deployu. Logi wymagają dodatkowej analizy, a możliwe archiwum historii nie zostało jeszcze zweryfikowane. Szczegóły: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
+Bazowy workflow [#40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053) potwierdził zgodność skryptów z main, integralność aktywnej bazy i sprawdzonych kopii oraz zachowanie crona; 108 testów zakończyło się sukcesem. Uzupełniający audyt read-only [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) zaliczył 112 testów, kompilację i dodatkową inspekcję logów/eksportu; deploy został pominięty.
+
+Logi wskazują na powtarzające się timeouty przy Uptime Kuma PUSH. Pierwszy przebieg diagnostyczny ujawnił token PUSH w logu Actions, dlatego wymagana jest jego rotacja i aktualizacja konfiguracji po stronie właściciela. Zweryfikowany eksport ZIP ma poprawną integralność, ale nie zawiera historycznej średniej 7d ani podatku, a timestampy wymagają uzgodnienia; pełny replay obecnego rankingu nadal nie jest możliwy. Szczegóły: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
+
 
 ## Moduły i środowisko produkcyjne
 
