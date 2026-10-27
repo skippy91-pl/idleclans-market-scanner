@@ -126,8 +126,11 @@ wolumeny 1d i historię cen 7d. Uruchamia na nich obecną funkcję obliczającą
 sortuje kandydatów dokładnie tak jak obecny scanner, a potem wykonuje osobne żądanie
 GET do `prices/latest/comprehensive/{itemId}` dla maksymalnie 20 najwyżej
 sklasyfikowanych kandydatów. Limit można zmienić przez `--max-depth-requests N`;
-wartość `0` oznacza wszystkich kandydatów. Nie zwiększaj limitu bez potrzeby:
-każdy kandydat to osobne żądanie API.
+wartość `0` oznacza wszystkich kandydatów. Domyślnie dodatkowo, niezależnie od świeżego rankingu, pobiera też
+ID `946,367,446,54,226` z poprzedniej top piątki. Pozwala to zachować ich próbki
+nawet wtedy, gdy w nowej migawce wypadną z listy kwalifikujących się okazji.
+Te ID można zmienić opcją `--include-item-ids`; pusty argument wyłącza dodatkowe
+ID. Nie zwiększaj limitu bez potrzeby: każdy kandydat to osobne żądanie API.
 
 Narzędzie tworzy ZIP zawierający:
 
