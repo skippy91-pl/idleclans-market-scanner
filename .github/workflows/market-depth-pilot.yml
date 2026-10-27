@@ -23,9 +23,6 @@ jobs:
     steps:
       - name: Check the scheduled 24-hour pilot window
         id: window
-        env:
-          PILOT_START_UTC: ${{ env.PILOT_START_UTC }}
-          PILOT_END_UTC: ${{ env.PILOT_END_UTC }}
         shell: bash
         run: |
           python - <<'PY'
