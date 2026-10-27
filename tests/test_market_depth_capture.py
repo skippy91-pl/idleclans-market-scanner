@@ -1,6 +1,9 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
+
+import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPTURE_PATH = ROOT / "tools" / "capture_market_depth_snapshot.py"
@@ -10,6 +13,79 @@ _spec.loader.exec_module(capture)
 
 
 class MarketDepthCaptureTests(unittest.TestCase):
+    def test_retry_after_429_then_success_is_recorded(self):
+        session = Mock()
+        first = Mock(status_code=429, headers={"Retry-After": "0.01"})
+        second = Mock(status_code=200, headers={})
+        session.get.side_effect = [first, second]
+        manifest = {}
+        with patch.object(capture.time, "sleep") as sleep:
+            response, started, received = capture.get_with_retry(
+                session,
+                url="https://example.invalid/market",
+                timeout=1,
+                manifest=manifest,
+                request_key="prices_latest",
+            )
+        self.assertIs(response, second)
+        self.assertTrue(started)
+        self.assertTrue(received)
+        self.assertEqual(session.get.call_count, 2)
+        self.assertEqual(
+            [row["http_status"] for row in manifest["request_attempts"]["prices_latest"]],
+            [429, 200],
+        )
+        self.assertEqual(sleep.call_count, 1)
+
+    def test_retry_exhaustion_records_network_failures(self):
+        session = Mock()
+        session.get.side_effect = requests.Timeout("temporary timeout")
+        manifest = {}
+        with patch.object(capture.time, "sleep"):
+            with self.assertRaises(requests.Timeout):
+                capture.get_with_retry(
+                    session,
+                    url="https://example.invalid/market",
+                    timeout=1,
+                    manifest=manifest,
+                    request_key="history",
+                    max_attempts=2,
+                )
+        self.assertEqual(len(manifest["request_attempts"]["history"]), 2)
+        self.assertTrue(
+            all(item["http_status"] is None for item in manifest["request_attempts"]["history"])
+        )
+
+    def test_retry_delay_prefers_bounded_retry_after(self):
+        response = Mock(headers={"Retry-After": "99"})
+        self.assertEqual(capture.retry_delay_seconds(1, response), 30.0)
+        response.headers = {"Retry-After": "0.25"}
+        self.assertEqual(capture.retry_delay_seconds(2, response), 0.25)
+        response.headers = {}
+        self.assertEqual(capture.retry_delay_seconds(3, response), 2.0)
+
+    def test_partial_archive_contains_errors_and_manifest(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as temp:
+            output = Path(temp) / "capture"
+            output.mkdir()
+            (output / "responses").mkdir()
+            (output / "responses" / "earlier.json").write_text('{"ok": true}', encoding="utf-8")
+            archive = capture.write_capture_archive(
+                output,
+                {"capture_started_utc": "2026-10-27T00:00:00+00:00", "files": {}},
+                error="RuntimeError: endpoint unavailable",
+            )
+            self.assertTrue(archive.is_file())
+            with zipfile.ZipFile(archive) as z:
+                self.assertIsNone(z.testzip())
+                names = z.namelist()
+                self.assertTrue(any(name.endswith("manifest.json") for name in names))
+                self.assertTrue(any(name.endswith("capture_errors.json") for name in names))
+                error_name = next(name for name in names if name.endswith("capture_errors.json"))
+                payload = json.loads(z.read(error_name))
+                self.assertEqual(payload["capture_status"], "partial_failure")
+
     def test_depth_parser_sorts_sides_and_keeps_price_and_quantity(self):
         payload = {
             "itemId": 946,
