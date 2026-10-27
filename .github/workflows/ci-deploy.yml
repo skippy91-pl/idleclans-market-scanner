@@ -430,6 +430,9 @@ jobs:
           print(f"ARCHIVE_CANDIDATE_COUNT={len(found)} listed={min(100, len(found))}")
           print("READ_ONLY_AUDIT=YES")
           PY
+      - name: Triage logs and inspect history export (read-only)
+        run: |
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" 'python3 -' < tools/audit_market_runtime_readonly.py
 
   deploy:
     name: Deploy tested main to VPS
