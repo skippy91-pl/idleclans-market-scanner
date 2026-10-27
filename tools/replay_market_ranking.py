@@ -587,7 +587,13 @@ def build_depth_aware_candidate_ranking(
         ],
     }
 
-def replay_snapshot(payload: dict[str, Any], fixture_sha256: str) -> dict[str, Any]:
+def replay_snapshot(
+    payload: dict[str, Any],
+    fixture_sha256: str,
+    *,
+    max_snapshot_skew_seconds: float = DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS,
+    quantity_targets: tuple[int, ...] = DEFAULT_EXECUTION_QUANTITIES,
+) -> dict[str, Any]:
     """Run the current production opportunity calculation on frozen fixture rows."""
     metadata = payload.get("metadata")
     if not isinstance(metadata, dict):
@@ -598,6 +604,16 @@ def replay_snapshot(payload: dict[str, Any], fixture_sha256: str) -> dict[str, A
     observed_at = metadata.get("reference_time_utc")
     if not isinstance(observed_at, str) or not observed_at.strip():
         raise ValueError("Fixture metadata.reference_time_utc is required.")
+
+    if not _finite_positive(max_snapshot_skew_seconds):
+        raise ValueError("max_snapshot_skew_seconds must be a positive finite number.")
+    if not quantity_targets or any(
+        isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1
+        for quantity in quantity_targets
+    ):
+        raise ValueError("quantity_targets must contain positive integers.")
+    if len(set(quantity_targets)) != len(quantity_targets):
+        raise ValueError("quantity_targets must not contain duplicates.")
 
     tax_pct = payload.get("tax_pct")
     if not scanner.is_nonnegative_number(tax_pct) or float(tax_pct) > 100:
@@ -697,8 +713,17 @@ def replay_snapshot(payload: dict[str, Any], fixture_sha256: str) -> dict[str, A
         }
 
     reason_counts = Counter(entry["reason"] for entry in rejected)
+    timing_validation = validate_snapshot_timing(
+        metadata, rows, max_skew_seconds=float(max_snapshot_skew_seconds)
+    )
     depth_aware = build_depth_aware_candidate_ranking(
-        rows, policy, float(tax_pct), ranked
+        rows, policy, float(tax_pct), ranked,
+        quantity_targets=quantity_targets,
+        timing_validation=(
+            timing_validation
+            if source_type in {"captured_api", "api_capture", "live_api"}
+            else None
+        ),
     )
     return {
         "report_type": "offline-market-ranking-replay",
@@ -719,6 +744,7 @@ def replay_snapshot(payload: dict[str, Any], fixture_sha256: str) -> dict[str, A
             "ranked_items": [present(item) for item in ranked],
             "alert_top_n": [present(item) for item in ranked[:policy["top_n"]]],
         },
+        "snapshot_timing_validation": timing_validation,
         "depth_aware_candidate": depth_aware,
         "comparison": {
             "status": depth_aware["status"],
@@ -727,6 +753,9 @@ def replay_snapshot(payload: dict[str, Any], fixture_sha256: str) -> dict[str, A
             "candidate_eligible_count": depth_aware["eligible_count"],
             "captured_items_evaluated": depth_aware["items_evaluated"],
             "candidate_ranked_item_ids": [item["item_id"] for item in depth_aware["ranked_items"]],
+            "immediate_execution_screen_status": depth_aware["execution_screen"]["status"],
+            "immediate_execution_eligible_count": depth_aware["execution_screen"]["eligible_count"],
+            "immediate_execution_ranked_item_ids": [item["item_id"] for item in depth_aware["execution_screen"]["ranked_items"]],
         },
         "limitations": build_limitations(
             source_type,
@@ -743,13 +772,36 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_FIXTURE, help="Frozen JSON fixture")
     parser.add_argument("--output", type=Path, default=None, help="Optional path for the JSON report")
+    parser.add_argument(
+        "--quantities", default="1,5,10",
+        help="Comma-separated positive quantities for book-level execution simulations (default: 1,5,10)",
+    )
+    parser.add_argument(
+        "--max-snapshot-skew-seconds", type=float, default=DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS,
+        help="Reject captured-API depth candidates when the full input timestamp span exceeds this value (default: 30)",
+    )
     args = parser.parse_args()
+    try:
+        quantity_targets = tuple(int(part.strip()) for part in args.quantities.split(",") if part.strip())
+    except ValueError:
+        parser.error("--quantities must be comma-separated positive integers")
+    if not quantity_targets or any(quantity < 1 for quantity in quantity_targets):
+        parser.error("--quantities must contain positive integers")
+    if len(set(quantity_targets)) != len(quantity_targets):
+        parser.error("--quantities must not contain duplicates")
+    if not _finite_positive(args.max_snapshot_skew_seconds):
+        parser.error("--max-snapshot-skew-seconds must be positive")
     try:
         raw = args.input.read_bytes()
         payload = json.loads(raw.decode("utf-8"))
         if not isinstance(payload, dict):
             raise ValueError("Fixture root must be a JSON object.")
-        report = replay_snapshot(payload, hashlib.sha256(raw).hexdigest())
+        report = replay_snapshot(
+            payload,
+            hashlib.sha256(raw).hexdigest(),
+            max_snapshot_skew_seconds=args.max_snapshot_skew_seconds,
+            quantity_targets=quantity_targets,
+        )
         rendered = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
         if args.output is not None:
             args.output.parent.mkdir(parents=True, exist_ok=True)
