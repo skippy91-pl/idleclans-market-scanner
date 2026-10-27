@@ -52,7 +52,7 @@ def build_limitations(source_type: str, has_market_depth: bool) -> list[str]:
             "Market-depth rows are observations captured separately per item; the book can change between requests and does not guarantee execution."
         )
         limitations.append(
-            "The current baseline ranking does not use market_depth fields; they are recorded for subsequent depth-aware analysis."
+            "The current baseline ranking does not use market_depth fields; a separate experimental candidate ranking is reported and does not change the baseline."
         )
     else:
         limitations.append(
@@ -89,6 +89,231 @@ def _rejection_reason(item: dict[str, Any], policy: dict[str, Any], tax_pct: Any
         return "margin_below_minimum"
     return None
 
+
+
+def _finite_positive(value: Any) -> bool:
+    return scanner.is_positive_number(value)
+
+
+def _evaluate_depth_candidate(
+    row: dict[str, Any],
+    policy: dict[str, Any],
+    tax_pct: float,
+    legacy_rank: int | None,
+) -> dict[str, Any]:
+    """Evaluate one captured book with a conservative, explicitly experimental rule.
+
+    Entry uses captured best ask. The exit benchmark is min(avg24, avg7), after tax.
+    Best bid is reported as an immediate-liquidation diagnostic, not assumed to be
+    the planned exit price, because the strategy can hold an item before relisting.
+    """
+    depth = row.get("market_depth")
+    item_id = row["itemId"]
+    name = str(row.get("name") or f"Item #{item_id}")
+    ask = depth.get("best_ask_price") if isinstance(depth, dict) else None
+    ask_qty = depth.get("best_ask_quantity") if isinstance(depth, dict) else None
+    bid = depth.get("best_bid_price") if isinstance(depth, dict) else None
+    bid_qty = depth.get("best_bid_quantity") if isinstance(depth, dict) else None
+    avg_24h = row.get("dailyAveragePrice")
+    avg_7d = row.get("averagePrice7d")
+    volume = row.get("tradeVolume", 0)
+    legacy_ask = row.get("lowestSellPrice")
+
+    result: dict[str, Any] = {
+        "item_id": item_id,
+        "name": name,
+        "legacy_rank": legacy_rank,
+        "best_ask_price": ask,
+        "best_ask_quantity": ask_qty,
+        "best_bid_price": bid,
+        "best_bid_quantity": bid_qty,
+        "avg_24h": avg_24h,
+        "avg_7d": avg_7d,
+        "volume_24h": volume,
+        "book_status": depth.get("status") if isinstance(depth, dict) else "missing",
+        "request_started_utc": depth.get("request_started_utc") if isinstance(depth, dict) else None,
+        "response_received_utc": depth.get("response_received_utc") if isinstance(depth, dict) else None,
+        "legacy_lowest_sell_price": legacy_ask,
+    }
+
+    if result["book_status"] != "ok":
+        result["rejection_reason"] = "invalid_or_incomplete_market_depth"
+        return result
+    if not all(_finite_positive(x) for x in (ask, ask_qty, bid, bid_qty)):
+        result["rejection_reason"] = "invalid_or_incomplete_top_of_book"
+        return result
+    if not all(_finite_positive(x) for x in (avg_24h, avg_7d)):
+        result["rejection_reason"] = "missing_or_invalid_average"
+        return result
+    if not scanner.is_nonnegative_number(volume) or float(volume) < float(policy["min_daily_volume"]):
+        result["rejection_reason"] = "volume_below_minimum"
+        return result
+    if float(ask) < float(policy["min_buy_price"]):
+        result["rejection_reason"] = "buy_price_below_minimum"
+        return result
+    if float(avg_24h) > float(avg_7d) * float(policy["anti_pump_multiplier"]):
+        result["rejection_reason"] = "anti_pump_filter"
+        return result
+
+    exit_reference = min(float(avg_24h), float(avg_7d))
+    net_exit_reference = exit_reference * (1.0 - float(tax_pct) / 100.0)
+    conservative_profit = net_exit_reference - float(ask)
+    conservative_margin = conservative_profit / float(ask) * 100.0
+    immediate_profit = float(bid) * (1.0 - float(tax_pct) / 100.0) - float(ask)
+    immediate_margin = immediate_profit / float(ask) * 100.0
+    spread_pct = (float(ask) - float(bid)) / float(ask) * 100.0
+    ask_mismatch_pct = None
+    if _finite_positive(legacy_ask):
+        ask_mismatch_pct = (float(ask) - float(legacy_ask)) / float(legacy_ask) * 100.0
+
+    result.update({
+        "conservative_exit_reference": exit_reference,
+        "conservative_exit_after_tax": net_exit_reference,
+        "conservative_profit_per_item": conservative_profit,
+        "conservative_margin_pct": conservative_margin,
+        "immediate_exit_profit_per_item": immediate_profit,
+        "immediate_exit_margin_pct": immediate_margin,
+        "best_bid_ask_spread_pct": spread_pct,
+        "book_ask_vs_latest_price_pct": ask_mismatch_pct,
+    })
+    if conservative_margin < float(policy["min_profit_margin_pct"]):
+        result["rejection_reason"] = "conservative_margin_below_minimum"
+    else:
+        result["rejection_reason"] = None
+    return result
+
+
+def build_depth_aware_candidate_ranking(
+    rows: list[dict[str, Any]],
+    policy: dict[str, Any],
+    tax_pct: float,
+    baseline_ranked: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Build an exploratory depth-aware shortlist without changing production logic."""
+    baseline_by_id = {
+        item["item_id"]: {"rank": rank, "item": item}
+        for rank, item in enumerate(baseline_ranked, start=1)
+    }
+    depth_rows = [row for row in rows if isinstance(row.get("market_depth"), dict)]
+    evaluated = [
+        _evaluate_depth_candidate(
+            row,
+            policy,
+            tax_pct,
+            baseline_by_id.get(row["itemId"], {}).get("rank"),
+        )
+        for row in depth_rows
+    ]
+    eligible = [item for item in evaluated if item["rejection_reason"] is None]
+    eligible.sort(
+        key=lambda item: (
+            item["conservative_margin_pct"],
+            item["conservative_profit_per_item"],
+            item["volume_24h"],
+        ),
+        reverse=True,
+    )
+    for rank, item in enumerate(eligible, start=1):
+        item["candidate_rank"] = rank
+
+    rejected = [item for item in evaluated if item["rejection_reason"] is not None]
+    reason_counts = Counter(item["rejection_reason"] for item in rejected)
+    eligible_by_id = {item["item_id"]: item for item in eligible}
+    evaluated_by_id = {item["item_id"]: item for item in evaluated}
+    comparisons = []
+    for item in sorted(
+        evaluated,
+        key=lambda candidate: (
+            candidate["legacy_rank"] is None,
+            candidate["legacy_rank"] if candidate["legacy_rank"] is not None else 10**9,
+            candidate["item_id"],
+        ),
+    ):
+        old_rank = item["legacy_rank"]
+        new_item = eligible_by_id.get(item["item_id"])
+        comparisons.append({
+            "item_id": item["item_id"],
+            "name": item["name"],
+            "legacy_rank": old_rank,
+            "candidate_rank": new_item["candidate_rank"] if new_item else None,
+            "rank_change": (
+                old_rank - new_item["candidate_rank"]
+                if old_rank is not None and new_item is not None
+                else None
+            ),
+            "legacy_profit_per_item": (
+                baseline_by_id[ item["item_id"] ]["item"].get("profit_raw",
+                    baseline_by_id[item["item_id"]]["item"].get("profit"))
+                if item["item_id"] in baseline_by_id else None
+            ),
+            "legacy_margin_pct": (
+                baseline_by_id[item["item_id"]]["item"].get("margin_pct")
+                if item["item_id"] in baseline_by_id else None
+            ),
+            "conservative_profit_per_item": item.get("conservative_profit_per_item"),
+            "conservative_margin_pct": item.get("conservative_margin_pct"),
+            "immediate_exit_profit_per_item": item.get("immediate_exit_profit_per_item"),
+            "immediate_exit_margin_pct": item.get("immediate_exit_margin_pct"),
+            "best_bid_price": item.get("best_bid_price"),
+            "best_bid_quantity": item.get("best_bid_quantity"),
+            "best_ask_price": item.get("best_ask_price"),
+            "best_ask_quantity": item.get("best_ask_quantity"),
+            "best_bid_ask_spread_pct": item.get("best_bid_ask_spread_pct"),
+            "book_ask_vs_latest_price_pct": item.get("book_ask_vs_latest_price_pct"),
+            "decision": "eligible" if new_item else item["rejection_reason"],
+        })
+
+    has_depth = bool(evaluated)
+    if not has_depth:
+        status = "blocked_no_candidate"
+        status_reason = "No captured market-depth rows are available for a fair comparison."
+    elif eligible:
+        status = "exploratory_candidate_available"
+        status_reason = (
+            "Exploratory candidate only. Entry uses captured best ask; the exit benchmark is "
+            "min(avg24, avg7) after tax. Candidates must pass the current volume, buy-price, "
+            "anti-pump and minimum-margin policy. Ranking sorts by conservative margin, then "
+            "conservative profit per item, then daily volume. Best bid is reported as an "
+            "immediate-exit diagnostic, not treated as the planned sale price."
+        )
+    else:
+        status = "no_candidate_passed_filters"
+        status_reason = "Captured order books were evaluated, but no candidate passed the experimental filters."
+
+    return {
+        "algorithm": "experimental_v1_conservative_average_with_captured_best_ask",
+        "status": status,
+        "reason": status_reason,
+        "items_evaluated": len(evaluated),
+        "eligible_count": len(eligible),
+        "rejected_count": len(rejected),
+        "rejection_reason_counts": dict(sorted(reason_counts.items())),
+        "ranked_items": eligible,
+        "rejected_items": rejected,
+        "ranking_comparison": comparisons,
+        "parameters": {
+            "entry_price": "captured market_depth.best_ask_price",
+            "exit_reference_before_tax": "min(dailyAveragePrice, averagePrice7d)",
+            "exit_tax_pct": tax_pct,
+            "minimum_margin_pct": policy["min_profit_margin_pct"],
+            "minimum_buy_price": policy["min_buy_price"],
+            "minimum_daily_volume": policy["min_daily_volume"],
+            "anti_pump_multiplier": policy["anti_pump_multiplier"],
+            "sort": [
+                "conservative_margin_pct DESC",
+                "conservative_profit_per_item DESC",
+                "volume_24h DESC",
+            ],
+            "immediate_exit_profit_is_diagnostic_only": True,
+        },
+        "limitations": [
+            "This is an experimental ranking hypothesis, not production logic or a validated 12-hour backtest.",
+            "Average prices are reference values, not guarantees that an offer can be sold at that price.",
+            "Depth responses are captured sequentially per item, not as one atomic market state.",
+            "The immediate-exit metric assumes a sale to the captured best bid after tax and ignores any other fees.",
+            "Ranking is only comparable for rows with captured market depth; uncaptured items are not scored by this candidate.",
+        ],
+    }
 
 def replay_snapshot(payload: dict[str, Any], fixture_sha256: str) -> dict[str, Any]:
     """Run the current production opportunity calculation on frozen fixture rows."""
@@ -200,6 +425,9 @@ def replay_snapshot(payload: dict[str, Any], fixture_sha256: str) -> dict[str, A
         }
 
     reason_counts = Counter(entry["reason"] for entry in rejected)
+    depth_aware = build_depth_aware_candidate_ranking(
+        rows, policy, float(tax_pct), ranked
+    )
     return {
         "report_type": "offline-market-ranking-replay",
         "fixture": {
@@ -219,12 +447,14 @@ def replay_snapshot(payload: dict[str, Any], fixture_sha256: str) -> dict[str, A
             "ranked_items": [present(item) for item in ranked],
             "alert_top_n": [present(item) for item in ranked[:policy["top_n"]]],
         },
+        "depth_aware_candidate": depth_aware,
         "comparison": {
-            "status": "blocked_no_candidate",
-            "reason": (
-                "No separate candidate ranking algorithm has been defined. This run validates "
-                "deterministic baseline execution only; it is not an old-versus-new comparison."
-            ),
+            "status": depth_aware["status"],
+            "reason": depth_aware["reason"],
+            "baseline_eligible_count": len(ranked),
+            "candidate_eligible_count": depth_aware["eligible_count"],
+            "captured_items_evaluated": depth_aware["items_evaluated"],
+            "candidate_ranked_item_ids": [item["item_id"] for item in depth_aware["ranked_items"]],
         },
         "limitations": build_limitations(
             source_type,
