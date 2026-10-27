@@ -393,6 +393,9 @@ def build_depth_aware_candidate_ranking(
     policy: dict[str, Any],
     tax_pct: float,
     baseline_ranked: list[dict[str, Any]],
+    *,
+    quantity_targets: tuple[int, ...] = DEFAULT_EXECUTION_QUANTITIES,
+    timing_validation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build an exploratory depth-aware shortlist without changing production logic."""
     baseline_by_id = {
@@ -406,6 +409,8 @@ def build_depth_aware_candidate_ranking(
             policy,
             tax_pct,
             baseline_by_id.get(row["itemId"], {}).get("rank"),
+            quantity_targets=quantity_targets,
+            timing_validation=timing_validation,
         )
         for row in depth_rows
     ]
@@ -485,8 +490,58 @@ def build_depth_aware_candidate_ranking(
         status = "no_candidate_passed_filters"
         status_reason = "Captured order books were evaluated, but no candidate passed the experimental filters."
 
+    execution_quantity = quantity_targets[0]
+    execution_rows = []
+    for item in evaluated:
+        simulation = next(
+            (entry for entry in item.get("execution_simulations", [])
+             if entry["requested_quantity"] == execution_quantity),
+            None,
+        )
+        if simulation is None:
+            continue
+        execution_rows.append({
+            "item_id": item["item_id"],
+            "name": item["name"],
+            "legacy_rank": item["legacy_rank"],
+            "quantity": execution_quantity,
+            "fully_filled": simulation["round_trip_fully_filled_in_captured_depth"],
+            "entry_cost": simulation["entry"]["gross_value"],
+            "entry_filled_quantity": simulation["entry"]["filled_quantity"],
+            "entry_remaining_quantity": simulation["entry"]["remaining_quantity"],
+            "exit_filled_quantity": simulation["exit"]["filled_quantity"],
+            "exit_remaining_quantity": simulation["exit"]["remaining_quantity"],
+            "exit_gross_value": simulation["exit"]["gross_value"] if simulation["round_trip_fully_filled_in_captured_depth"] else None,
+            "exit_net_after_tax": simulation["exit_net_after_tax"],
+            "profit_after_tax": simulation["profit_after_tax"],
+            "margin_pct_after_tax": simulation["margin_pct_after_tax"],
+            "passes_minimum_margin": (
+                simulation["margin_pct_after_tax"] is not None
+                and simulation["margin_pct_after_tax"] >= float(policy["min_profit_margin_pct"])
+            ),
+            "book_status": item["book_status"],
+            "rejection_reason": item.get("rejection_reason"),
+        })
+    executable_now = [
+        item for item in execution_rows
+        if item["rejection_reason"] is None
+        and item["fully_filled"]
+        and item["passes_minimum_margin"]
+        and item["profit_after_tax"] is not None
+    ]
+    executable_now.sort(
+        key=lambda item: (
+            item["margin_pct_after_tax"],
+            item["profit_after_tax"],
+            item["item_id"],
+        ),
+        reverse=True,
+    )
+    for rank, item in enumerate(executable_now, start=1):
+        item["execution_rank"] = rank
+
     return {
-        "algorithm": "experimental_v1_conservative_average_with_captured_best_ask",
+        "algorithm": "experimental_v2_quantity_aware_book_crossing_plus_conservative_future_reference",
         "status": status,
         "reason": status_reason,
         "items_evaluated": len(evaluated),
@@ -496,6 +551,15 @@ def build_depth_aware_candidate_ranking(
         "ranked_items": eligible,
         "rejected_items": rejected,
         "ranking_comparison": comparisons,
+        "execution_screen": {
+            "status": "executable_candidates_available" if executable_now else "no_candidate_passed_immediate_execution_margin",
+            "requested_quantity": execution_quantity,
+            "minimum_margin_pct": policy["min_profit_margin_pct"],
+            "eligible_count": len(executable_now),
+            "ranked_items": executable_now,
+            "all_captured_items": execution_rows,
+            "note": "Immediate buy-from-ask and sell-into-bid is a strict present-book execution test, not a proxy for a later sale after holding.",
+        },
         "parameters": {
             "entry_price": "captured market_depth.best_ask_price",
             "exit_reference_before_tax": "min(dailyAveragePrice, averagePrice7d)",
@@ -510,12 +574,15 @@ def build_depth_aware_candidate_ranking(
                 "volume_24h DESC",
             ],
             "immediate_exit_profit_is_diagnostic_only": True,
+            "execution_quantities": list(quantity_targets),
+            "execution_screen_quantity": execution_quantity,
         },
         "limitations": [
             "This is an experimental ranking hypothesis, not production logic or a validated 12-hour backtest.",
             "Average prices are reference values, not guarantees that an offer can be sold at that price.",
             "Depth responses are captured sequentially per item, not as one atomic market state.",
-            "The immediate-exit metric assumes a sale to the captured best bid after tax and ignores any other fees.",
+            "The quantity simulator uses only captured levels; if requested quantity exceeds captured depth, it reports incomplete fill and suppresses round-trip PnL.",
+            "The immediate-execution screen assumes buying from current asks then selling into current bids after tax; it is a strict present-book test, not the planned 12-hour exit.",
             "Ranking is only comparable for rows with captured market depth; uncaptured items are not scored by this candidate.",
         ],
     }
