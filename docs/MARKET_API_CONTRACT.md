@@ -153,3 +153,29 @@ repozytorium. Przekaż archiwum do analizy, aby zaprojektować i porównać nowy
 z obecnym na dokładnie tej samej migawce. Bieżący replay nadal wyznacza baseline;
 samo dołączenie depth nie zmienia algorytmu produkcyjnego.
 
+## Eksperymentalne porównanie rankingu uwzględniającego księgę ofert
+
+Gdy wejściowy zrzut zawiera pola `market_depth`, `tools/replay_market_ranking.py`
+dodaje do raportu sekcję `depth_aware_candidate` i porównanie pozycji. Nie zmienia to
+rankingu bazowego ani kodu produkcyjnego.
+
+Wersja `experimental_v1_conservative_average_with_captured_best_ask` jest hipotezą do
+testów, nie zatwierdzoną strategią. Wybiera cenę wejścia z `best_ask_price`, przyjmuje
+konserwatywny punkt odniesienia ceny wyjścia `min(dailyAveragePrice, averagePrice7d)`,
+odejmuje podatek i stosuje bieżące progi wolumenu, minimalnej ceny, anty-pump oraz marży.
+Wymaga poprawnego odczytu obu stron księgi ofert. Kandydatów sortuje według
+konserwatywnej marży malejąco, następnie zysku na sztukę i wolumenu dobowego.
+
+`best_bid_price`, ilości na najlepszych ofertach, spread bid/ask i różnica pomiędzy
+`prices/latest.lowestSellPrice` a ceną ask z odpowiedzi comprehensive są raportowane
+jako diagnostyka. Natychmiastowy wynik sprzedaży do najlepszej oferty kupna nie jest
+warunkiem kwalifikacji, ponieważ taka sprzedaż nie musi odpowiadać planowi kupna i późniejszego
+wystawienia przedmiotu. Ujemny wynik natychmiastowej sprzedaży oznacza jednak, że snapshot
+nie potwierdza bezpośredniego, zyskownego przecięcia spreadu.
+
+To porównanie jest ograniczone do przedmiotów, dla których zapisano głębokość rynku.
+Ponieważ endpointy cen i głębokości są pobierane kolejno, nie są atomową migawką rynku.
+Średnie historyczne nie dowodzą, że sprzedaż po cenie docelowej nastąpi w ciągu 12 godzin.
+Przed decyzją o wdrożeniu algorytmu należy porównać go na wielu zamrożonych migawkach i
+zrealizowanych wynikach, a parametry/ranking zatwierdzić osobno.
+\n
