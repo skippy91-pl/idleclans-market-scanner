@@ -559,7 +559,7 @@ def main() -> int:
 
     print("\nZakończono migawkę.")
     print(f"Kandydaci według obecnego rankingu: {len(opportunities)}")
-    print(f"Pobrane głębokości: {len(selected)}; poprawne: {snapshot['candidate_selection']['depth_success_count']}")
+    print(f"Pobrane głębokości: {len(selected_ids)}; poprawne: {snapshot['candidate_selection']['depth_success_count']}")
     print(f"Snapshot: {snapshot_path}")
     print(f"Archiwum do udostępnienia: {archive}")
     print(f"Rozmiar ZIP: {archive.stat().st_size:,} bajtów")
