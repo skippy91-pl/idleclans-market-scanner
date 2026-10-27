@@ -61,6 +61,29 @@ class MarketDepthCaptureTests(unittest.TestCase):
             946,
         )
 
+    def test_selection_includes_previous_top_five_even_if_not_currently_ranked(self):
+        opportunities = [
+            {"item_id": 1},
+            {"item_id": 2},
+            {"item_id": 3},
+        ]
+        selected, rank_map = capture.select_depth_item_ids(
+            opportunities,
+            max_depth_requests=2,
+            include_item_ids=[946, 367, 446, 54, 226, 2],
+        )
+        self.assertEqual(selected, [1, 2, 946, 367, 446, 54, 226])
+        self.assertEqual(rank_map, {1: 1, 2: 2, 3: 3})
+
+    def test_zero_limit_selects_all_ranked_and_explicit_ids(self):
+        opportunities = [{"item_id": 1}, {"item_id": 2}, {"item_id": 3}]
+        selected, _ = capture.select_depth_item_ids(
+            opportunities,
+            max_depth_requests=0,
+            include_item_ids=[946],
+        )
+        self.assertEqual(selected, [1, 2, 3, 946])
+
     def test_7d_average_is_volume_weighted_and_requires_three_points(self):
         payload = {
             "946": [
