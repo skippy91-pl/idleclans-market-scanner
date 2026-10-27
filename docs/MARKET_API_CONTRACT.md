@@ -109,3 +109,99 @@ Skrypt nie zapisuje plików, nie otwiera bazy SQLite, nie ładuje stanu projektu
 3. Ustalić, które operacje wymagają `X-Api-Key`, jakie są limity żądań i czy istnieje nagłówek/field informujący o limitach.
 4. Ustalić, czy odpowiedzi mają metadane czasu generowania, aby klient mógł odrzucać dane nieaktualne.
 5. Po potwierdzeniu odpowiedzi upstream rozszerzyć źródłowy OpenAPI lub utrzymywać uzgodnione rozszerzenie kontraktu, z jawnym źródłem i datą weryfikacji.
+
+## Zamrożona migawka z głębokością rynku
+
+Do kolejnego etapu rankingu używaj nowego, tylko do odczytu narzędzia
+[`tools/capture_market_depth_snapshot.py`](../tools/capture_market_depth_snapshot.py).
+Uruchom je z katalogu głównego repozytorium:
+
+```bash
+python -m pip install -r requirements.txt
+python tools/capture_market_depth_snapshot.py
+```
+
+Narzędzie pobiera aktualne ustawienia rynku, katalog przedmiotów, aktualne ceny,
+wolumeny 1d i historię cen 7d. Uruchamia na nich obecną funkcję obliczającą okazje,
+sortuje kandydatów dokładnie tak jak obecny scanner, a potem wykonuje osobne żądanie
+GET do `prices/latest/comprehensive/{itemId}` dla maksymalnie 20 najwyżej
+sklasyfikowanych kandydatów. Limit można zmienić przez `--max-depth-requests N`;
+wartość `0` oznacza wszystkich kandydatów. Domyślnie dodatkowo, niezależnie od świeżego rankingu, pobiera też
+ID `946,367,446,54,226` z poprzedniej top piątki. Pozwala to zachować ich próbki
+nawet wtedy, gdy w nowej migawce wypadną z listy kwalifikujących się okazji.
+Te ID można zmienić opcją `--include-item-ids`; pusty argument wyłącza dodatkowe
+ID. Nie zwiększaj limitu bez potrzeby: każdy kandydat to osobne żądanie API.
+
+Narzędzie tworzy ZIP zawierający:
+
+- `market_snapshot.json` — znormalizowane ceny, średnie 7d, wolumen, podatek,
+  zastosowane progi rankingu oraz pełne poziomy ofert kupna i sprzedaży dla
+  pobranych kandydatów;
+- `manifest.json` — status HTTP, bajty, SHA-256 i czas osobnego żądania dla
+  każdej odpowiedzi;
+- `responses/` — surowe odpowiedzi API, w tym pojedyncze odpowiedzi depth.
+
+Poziomy ofert mają strukturę `{ "key": cena, "value": ilość }`; migawka zapisuje
+je jako listy `price`/`quantity`, sortując oferty sprzedaży rosnąco, a kupna
+malejąco. Każdy element `market_depth` ma własne czasy rozpoczęcia i zakończenia
+żądania, ponieważ głębokość nie jest pobierana atomowo z cenami i może zmienić się
+między odczytami. Nie traktuj tych obserwacji jako gwarancji realizacji transakcji.
+
+Narzędzie wykonuje tylko GET i nie otwiera ani nie modyfikuje SQLite, stanu skanera,
+Discorda ani Uptime Kuma; nie składa ofert. Dla timeoutów i błędów HTTP 429/500/502/503/504
+wykonuje maksymalnie trzy próby z ograniczonym backoffem; jeżeli serwer podaje numeryczny
+`Retry-After`, skrypt go respektuje z limitem 30 sekund. Manifest zapisuje wszystkie próby.
+Jeśli wymagany endpoint nie odpowie poprawnie albo walidacja payloadu się nie powiedzie,
+narzędzie tworzy częściowe archiwum z manifestem i `capture_errors.json` zamiast zostawić
+użytkownika z samym tracebackiem. Taki ZIP nie jest poprawną migawką do rankingu, ale zachowuje
+dowody diagnostyczne. Nie commituj wygenerowanego ZIP-a do repozytorium.
+
+## Eksperymentalne porównanie rankingu uwzględniającego księgę ofert
+
+Gdy wejściowy zrzut zawiera pola `market_depth`, `tools/replay_market_ranking.py`
+dodaje sekcję `depth_aware_candidate`, model realizacji ilościowej, ścisły ekran
+natychmiastowej realizacji oraz porównanie ze starym rankingiem. Produkcyjny baseline
+pozostaje niezmieniony.
+
+Wersja `experimental_v2_quantity_aware_book_crossing_plus_conservative_future_reference`
+łączy dwa rozdzielone widoki:
+
+- **Szacunek przyszłego wyjścia:** cena wejścia z najlepszej oferty sprzedaży (ask),
+  a punkt odniesienia wyjścia to `min(dailyAveragePrice, averagePrice7d)` po podatku.
+  To hipoteza ceny w przyszłości, nie potwierdzenie realizowalności.
+- **Natychmiastowa realizacja:** symulator kupuje wskazaną ilość przez poziomy ask od
+  najtańszego i sprzedaje tę samą ilość przez poziomy bid od najwyższego. Wylicza
+  koszt wejścia, przychód wyjścia, podatek, zysk i marżę po podatku tylko wtedy, gdy
+  oba zamówienia można w całości wypełnić z zapisanych poziomów. Domyślne ilości to
+  `1,5,10`; zmienia je opcja `--quantities 1,5,10`. Jeżeli poziomy z migawki nie
+  wystarczają, wynik PnL i marża są `null`, a raport pokazuje ilość wypełnioną i brakującą.
+  Model nie dopisuje brakującej ilości po hipotetycznej cenie. Ekran kwalifikacji
+  natychmiastowej realizacji ocenia pierwszą ilość z parametru `--quantities` (domyślnie 1)
+  względem minimalnej marży 8%.
+
+Poziomy muszą mieć dodatnie, skończone ceny i ilości. Wartości top-of-book są porównywane
+z najlepszym poziomem w listach; rozbieżność unieważnia wpis. ID przedmiotu w odpowiedzi
+depth, jeśli podano, musi zgadzać się z ID w migawce.
+
+Walidacja czasowa wymaga kompletnego zestawu timestampów pięciu podstawowych endpointów,
+czasu rozpoczęcia i zakończenia każdego odczytu głębokości oraz stref czasowych UTC. Domyślnie
+całe okno migawki nie może przekraczać 30 sekund; próg zmienia opcja
+`--max-snapshot-skew-seconds 30`. Dla braku timestampu, błędnej kolejności lub przekroczenia
+okna kandydaci są odrzucani ze względu na niespójność czasową. Raport podaje też wiek całej
+migawki względem chwili uruchomienia. Dla powtarzalnych replayów archiwalnych bezwzględny limit
+wieku domyślnie jest wyłączony; dla rankingu do użycia „na teraz” można go wymusić przez
+`--max-data-age-seconds 120` (wartość przykładowa, w sekundach). Gdy limit zostanie przekroczony,
+głębokość kandydatów nie przejdzie walidacji. Dzięki temu stary plik może służyć do analizy
+historycznej, ale nie może zostać omyłkowo uznany za świeży sygnał bieżący.
+
+`execution_screen` jest ścisłym testem natychmiastowego przecięcia spreadu. Jeśli bid jest
+niższy od ask, taki handel zwykle kończy się stratą po podatku. Brak pozycji w tym ekranie
+nie oznacza, że nie da się kupić i wystawić przedmiotu później; oznacza jedynie, że aktualna
+księga nie uzasadnia natychmiastowego zyskownego round-trip.
+
+Wszystkie wyniki są ograniczone do przedmiotów, dla których zapisano głębokość rynku.
+Endpointy są pobierane kolejno, nie jako atomowa migawka, a średnie historyczne nie dowodzą,
+że sprzedaż po cenie docelowej nastąpi w ciągu 12 godzin. Przed decyzją o wdrożeniu algorytmu
+należy porównać go na wielu zamrożonych migawkach i zrealizowanych wynikach, a parametry
+zatwierdzić osobno.
+\n
