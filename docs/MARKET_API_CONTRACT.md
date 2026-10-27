@@ -184,11 +184,15 @@ z najlepszym poziomem w listach; rozbieżność unieważnia wpis. ID przedmiotu 
 depth, jeśli podano, musi zgadzać się z ID w migawce.
 
 Walidacja czasowa wymaga kompletnego zestawu timestampów pięciu podstawowych endpointów,
-czasów rozpoczęcia i odpowiedzi każdej głębokości oraz stref czasowych UTC. Domyślnie
+czasu rozpoczęcia i zakończenia każdego odczytu głębokości oraz stref czasowych UTC. Domyślnie
 całe okno migawki nie może przekraczać 30 sekund; próg zmienia opcja
 `--max-snapshot-skew-seconds 30`. Dla braku timestampu, błędnej kolejności lub przekroczenia
-okna, kandydaci są odrzucani ze względu na niespójność czasową. Nie porównujemy aktualnego
-czasu systemowego do zamrożonej migawki, bo replay archiwalny musi pozostać powtarzalny.
+okna kandydaci są odrzucani ze względu na niespójność czasową. Raport podaje też wiek całej
+migawki względem chwili uruchomienia. Dla powtarzalnych replayów archiwalnych bezwzględny limit
+wieku domyślnie jest wyłączony; dla rankingu do użycia „na teraz” można go wymusić przez
+`--max-data-age-seconds 120` (wartość przykładowa, w sekundach). Gdy limit zostanie przekroczony,
+głębokość kandydatów nie przejdzie walidacji. Dzięki temu stary plik może służyć do analizy
+historycznej, ale nie może zostać omyłkowo uznany za świeży sygnał bieżący.
 
 `execution_screen` jest ścisłym testem natychmiastowego przecięcia spreadu. Jeśli bid jest
 niższy od ask, taki handel zwykle kończy się stratą po podatku. Brak pozycji w tym ekranie
