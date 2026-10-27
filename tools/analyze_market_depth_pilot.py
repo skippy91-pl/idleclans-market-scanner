@@ -113,12 +113,18 @@ def evaluate_candidate_trade(
     entry_time: datetime,
     future_observations: Iterable[tuple[datetime, dict[str, Any], float]],
     quantity: int,
+    *,
+    analysis_end_time: datetime | None = None,
 ) -> dict[str, Any]:
     """Find the first later sampled bid book that fully exits the entry quantity profitably."""
+    observation_window_complete = (
+        analysis_end_time is None or analysis_end_time >= entry_time + EXIT_HORIZON
+    )
     result: dict[str, Any] = {
         "item_id": item_id,
         "quantity": quantity,
         "entry_observation_utc": entry_time.isoformat().replace("+00:00", "Z"),
+        "observation_window_complete": observation_window_complete,
         "entry_status": None,
         "entry_fill_quantity": 0.0,
         "entry_remaining_quantity": float(quantity),
@@ -188,7 +194,9 @@ def evaluate_candidate_trade(
             })
             return result
 
-    if result["future_depth_observation_count"] == 0:
+    if not observation_window_complete:
+        status = "observation_window_censored"
+    elif result["future_depth_observation_count"] == 0:
         status = "no_future_depth_observation"
     elif not any_valid_book:
         status = "no_valid_future_exit_book"
@@ -273,6 +281,10 @@ def analyze_snapshots(
                 continue
             future_by_id.setdefault(item_id, []).append((observed_at, depth, snap["tax_pct"]))
 
+    analysis_end_time = max(
+        (observation[0] for observations in future_by_id.values() for observation in observations),
+        default=last_time,
+    )
     trade_rows: list[dict[str, Any]] = []
     for snap in prepared:
         if snap["reference_time"] > entry_cutoff or not snap["timing_ok"]:
@@ -288,7 +300,10 @@ def analyze_snapshots(
             observations = future_by_id.get(item_id, [])
             candidate_rank = snap["ranked_by_id"].get(item_id)
             for quantity in quantities:
-                outcome = evaluate_candidate_trade(item_id, depth, entry_time, observations, quantity)
+                outcome = evaluate_candidate_trade(
+                    item_id, depth, entry_time, observations, quantity,
+                    analysis_end_time=analysis_end_time,
+                )
                 outcome.update({
                     "item_name": str(row.get("name") or f"Item #{item_id}"),
                     "candidate_rank": candidate_rank,
@@ -303,24 +318,27 @@ def analyze_snapshots(
         cohort = [row for row in trade_rows if row["quantity"] == quantity]
         statuses = Counter(row["exit_status"] for row in cohort)
         fully_entered = [row for row in cohort if row["entry_status"] == "fully_filled"]
+        matured_entries = [row for row in fully_entered if row["observation_window_complete"]]
         observed_exit = [
-            row for row in fully_entered
+            row for row in matured_entries
             if row["future_depth_observation_count"] > 0
         ]
         profitable = [
-            row for row in fully_entered
+            row for row in matured_entries
             if row["exit_status"] == "profitable_exit_observed_within_12h"
         ]
         quantities_summary[str(quantity)] = {
             "candidate_entries": len(cohort),
             "fully_filled_entries": len(fully_entered),
+            "matured_fully_filled_entries": len(matured_entries),
+            "observation_window_censored_entries": sum(not row["observation_window_complete"] for row in cohort),
             "entry_depth_insufficient": sum(row["entry_status"] == "entry_depth_insufficient" for row in cohort),
             "profitable_exit_observed_within_12h": len(profitable),
-            "fully_filled_entry_success_rate_pct": round(len(profitable) / len(fully_entered) * 100.0, 4) if fully_entered else None,
+            "fully_filled_entry_success_rate_pct": round(len(profitable) / len(matured_entries) * 100.0, 4) if matured_entries else None,
             "success_rate_among_entries_with_future_book_observation_pct": round(
                 len(profitable) / len(observed_exit) * 100.0, 4
             ) if observed_exit else None,
-            "fully_filled_entries_with_future_book_observation": len(observed_exit),
+            "matured_fully_filled_entries_with_future_book_observation": len(observed_exit),
             "exit_status_counts": dict(sorted(statuses.items())),
         }
 
