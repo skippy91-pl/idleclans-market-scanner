@@ -390,14 +390,14 @@ def write_report(output_dir: Path, summary: dict[str, Any], trade_rows: list[dic
         "",
         "## Outcomes by quantity",
         "",
-        "| Quantity | Candidate entries | Fully filled entries | Profitable exits observed within 12h | Success among fully filled entries |",
-        "|---:|---:|---:|---:|---:|",
+        "| Quantity | Candidate entries | Fully filled entries | Matured entries | Profitable exits observed within 12h | Success among matured entries |",
+        "|---:|---:|---:|---:|---:|---:|",
     ]
     for quantity, values in summary["quantities"].items():
         rate = values["fully_filled_entry_success_rate_pct"]
         lines.append(
             f"| {quantity} | {values['candidate_entries']} | {values['fully_filled_entries']} | "
-            f"{values['profitable_exit_observed_within_12h']} | "
+            f"{values['matured_fully_filled_entries']} | {values['profitable_exit_observed_within_12h']} | "
             f"{f'{rate:.2f}%' if rate is not None else 'n/a'} |"
         )
     lines.extend(["", "## Interpretation limits", ""])
