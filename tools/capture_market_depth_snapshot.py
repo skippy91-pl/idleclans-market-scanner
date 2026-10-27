@@ -33,6 +33,78 @@ import market_scanner as scanner  # noqa: E402
 DEFAULT_BASE_URL = "https://query.idleclans.com"
 DEFAULT_TIMEOUT_SECONDS = 15
 DEPTH_PAUSE_SECONDS = 0.15
+MAX_REQUEST_ATTEMPTS = 3
+RETRYABLE_HTTP_STATUSES = {429, 500, 502, 503, 504}
+MAX_RETRY_AFTER_SECONDS = 30.0
+
+
+def retry_delay_seconds(attempt: int, response: Any | None = None) -> float:
+    """Bounded exponential backoff, preferring a numeric Retry-After header."""
+    if response is not None:
+        raw = getattr(response, "headers", {}).get("Retry-After")
+        try:
+            delay = float(raw)
+            if math.isfinite(delay) and delay >= 0:
+                return min(delay, MAX_RETRY_AFTER_SECONDS)
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return min(0.5 * (2 ** max(0, attempt - 1)), 4.0)
+
+
+def get_with_retry(
+    session: requests.Session,
+    *,
+    url: str,
+    timeout: int,
+    manifest: dict[str, Any],
+    request_key: str,
+    max_attempts: int = MAX_REQUEST_ATTEMPTS,
+) -> tuple[Any, str, str]:
+    """GET with bounded retries for throttling, transient server errors and network faults."""
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be positive")
+    attempt_records = manifest.setdefault("request_attempts", {}).setdefault(request_key, [])
+    last_exception: requests.RequestException | None = None
+    for attempt in range(1, max_attempts + 1):
+        started = now_utc()
+        try:
+            response = session.get(url, timeout=timeout)
+        except requests.RequestException as exc:
+            received = now_utc()
+            attempt_records.append({
+                "attempt": attempt,
+                "request_started_utc": started,
+                "response_received_utc": received,
+                "http_status": None,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+            last_exception = exc
+            if attempt >= max_attempts:
+                raise
+            time.sleep(retry_delay_seconds(attempt))
+            continue
+
+        received = now_utc()
+        retryable = response.status_code in RETRYABLE_HTTP_STATUSES
+        attempt_records.append({
+            "attempt": attempt,
+            "request_started_utc": started,
+            "response_received_utc": received,
+            "http_status": response.status_code,
+            "retry_scheduled": retryable and attempt < max_attempts,
+            "retry_after_seconds": (
+                retry_delay_seconds(attempt, response)
+                if retryable and attempt < max_attempts else None
+            ),
+        })
+        if retryable and attempt < max_attempts:
+            time.sleep(retry_delay_seconds(attempt, response))
+            continue
+        return response, started, received
+
+    if last_exception is not None:
+        raise last_exception
+    raise RuntimeError(f"GET failed without a response: {url}")
 
 
 def now_utc() -> str:
@@ -81,9 +153,13 @@ def fetch_json(
     output_dir: Path,
     manifest: dict[str, Any],
 ) -> Any:
-    started = now_utc()
-    response = session.get(f"{base_url.rstrip('/')}{path}", timeout=timeout)
-    received = now_utc()
+    response, started, received = get_with_retry(
+        session,
+        url=f"{base_url.rstrip('/')}{path}",
+        timeout=timeout,
+        manifest=manifest,
+        request_key=name,
+    )
     raw = response.content
     _record_raw_response(
         output_dir,
@@ -272,9 +348,12 @@ def fetch_depth(
 ) -> dict[str, Any]:
     started = now_utc()
     try:
-        response = session.get(
-            f"{base_url.rstrip('/')}/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+        response, started, received = get_with_retry(
+            session,
+            url=f"{base_url.rstrip('/')}/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
             timeout=timeout,
+            manifest=manifest,
+            request_key=f"depth_item_{item_id}",
         )
     except requests.RequestException as exc:
         return {
@@ -285,7 +364,6 @@ def fetch_depth(
             "error": f"{type(exc).__name__}: {exc}",
         }
 
-    received = now_utc()
     raw = response.content
     relative_name = f"responses/depth_item_{item_id}.json"
     _record_raw_response(
