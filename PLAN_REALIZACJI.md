@@ -1,6 +1,6 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Stan odczytany 2026-10-27:** najnowszy commit `main` to `711e364` (`fix: prevent Discord embed 400 errors`). Workflow [40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053) zaliczył 108 testów i kompilację oraz pomyślny audyt VPS tylko do odczytu; job deployu został pominięty. Aktualne wyniki produkcyjne i ograniczenia replayu opisuje [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md) oraz [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Przed następnym deployem zaktualizować `webfactory/ssh-agent` do wersji zgodnej z Node.js 24.
+> **Stan odczytany 2026-10-27:** najnowszy commit main to 711e364. Bazowy audyt #40555838053 zaliczył 108 testów; uzupełniający audyt #40560022646 zaliczył 112 testów, kompilację i inspekcję read-only. Job deployu został pominięty. Wyniki, logi, archiwum i pilne działanie związane z tokenem Uptime Kuma opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Przed następnym deployem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
 
 ## Cel
 
@@ -121,10 +121,11 @@ Na podstawie odpowiedzi właściciela:
 
 - [x] Harness baseline replay działa deterministycznie na syntetycznym fixture; raportuje SHA-256 wejścia, pozycje przyjęte/odrzucone, powody i Top 5. To test techniczny, nie backtest.
 - [x] Narzędzia do analizy trendów oraz wzbogacania nazw zostały przetestowane na przekazanym zbiorze historycznym poza repozytorium. Analiza opisowa nie zawiera wszystkich wejść potrzebnych do odtworzenia historycznego rankingu.
-- [ ] Sprawdzić archiwum `idleclans-history-export-an34_tmu.zip` znalezione w spisie metadanych VPS (944 602 bajty). Audyt nie otwierał archiwum; najpierw potwierdzić pochodzenie, uprawnienia, strukturę i kompletność.
-- [ ] Ocenić możliwość przygotowania datasetu do replayu. Audyt 2026-10-27 wykazał w aktywnej bazie 39 630 wierszy `price_history` z zakresu 2026-10-14–2026-10-27; brakuje w tej tabeli historycznej średniej 7d i podatku. 50 wierszy `market_depth_snapshots` ma pola średniej 7d i podatku, ale reprezentuje tylko zapisane snapshoty kandydatów.
-- [ ] Nie kopiować aktywnej bazy produkcyjnej do repozytorium i nie uzupełniać brakujących wartości przez zgadywanie. Przygotować dopuszczony, zamrożony fixture poza repozytorium z udokumentowanym źródłem i SHA-256.
-- [ ] Zdefiniować osobną wersję kandydującego rankingu i uruchomić logikę bazową oraz kandydata na identycznych wejściach. Porównać zysk netto na sztukę, liczbę kwalifikujących się okazji, marże, wolumen, czas sprzedaży, odrzucenia i powody odrzucenia.
+- [x] Archiwum idleclans-history-export-an34_tmu.zip zostało sprawdzone w trybie read-only. ZIP ma poprawną integralność, 3 członków i SHA-256 e768b7e47384eaaa6878e16ef4eb5366549f411f28bda096cc6190c39911c382. Manifest deklaruje tryb SQLite read-only i integrity_check=ok; to metadane eksportu, nie niezależne potwierdzenie pochodzenia.
+- [x] Potwierdzono strukturę eksportu: price_history.csv ma 33 346 wierszy i 640 ID; market_snapshots.csv ma 30 410 wierszy i 587 ID. Timestampy w price_history.csv mieszają wartości ze strefą i bez niej; format timestamp w market_snapshots.csv nie został rozpoznany przez diagnostykę.
+- [ ] Pełny replay pozostaje zablokowany: eksport nie zawiera historycznej średniej 7d ani podatku, a w price_history.csv część wartości ceny, średniej 24h i wolumenu jest pusta. Nie wypełniać braków przez zgadywanie.
+- [ ] Przygotować dopuszczony, zamrożony dataset poza repozytorium z udokumentowanym źródłem i SHA-256, gdy dostępne będą wszystkie wymagane wejścia.
+- [ ] Zdefiniować osobną wersję kandydującego rankingu i uruchomić logikę bazową oraz kandydata na identycznych wejściach. Porównać zysk netto na sztukę, liczbę okazji, marże, wolumen, przewidywany czas sprzedaży i powody odrzucenia.
 - [ ] Opisać ograniczenia testu: replay cen nie dowodzi, że konkretna oferta była dostępna i możliwa do zrealizowania.
 - [ ] Przygotować kopię zapasową, instrukcję rollbacku i dokładny plan wdrożenia dopiero po akceptacji wyników.
 - [ ] Uzyskać osobną, jawną zgodę właściciela przed jakąkolwiek zmianą na VPS.
@@ -150,12 +151,12 @@ Na podstawie odpowiedzi właściciela:
 
 ## Kolejność priorytetów
 
-1. Zarejestrować i zreviewować wyniki audytu VPS z 2026-10-27; raport jest w `AUDYT_ODCZYTOWY_2026-10-27.md`, a zmiany statusu i planu przechodzą przez PR.
-2. Poprawić odczytowy parser logów i sklasyfikować zredagowane przykłady wierszy pasujących do wzorca. Wynik 39/46 dopasowań nie jest sam w sobie liczbą awarii.
-3. Sprawdzić pochodzenie i zawartość archiwum eksportu historii znalezionego w inwentarzu VPS, bez przenoszenia prywatnych danych do Git.
-4. Ustalić, czy dostępne dane wystarczają do replayu; jawnie uwzględnić brak podatku i średniej 7d w `price_history` oraz ograniczone pokrycie `market_depth_snapshots`.
+1. **Pilne:** zrotować token Uptime Kuma PUSH ujawniony w logu pierwszej diagnostyki [#40559365048](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40559365048) i zaktualizować konfigurację po stronie właściciela. Następnie sprawdzić łączność z usługą. Audyt nie zmieniał produkcyjnej konfiguracji.
+2. Sprawdzić i poprawić logowanie timeoutów PUSH. Uzupełniający audyt [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) znalazł 39 dopasowań sieciowych w logu skanera i 46 w logu analizatora; nie ma timestampów na poziomie wpisów, więc nie są to potwierdzone unikalne incydenty.
+3. Eksport ZIP jest czytelny, ale niekompletny do pełnego replayu. Udokumentować jego schemat i ograniczenia; nie dodawać eksportu ani danych runtime do repozytorium.
+4. Ustalić pochodzenie i semantykę danych przed użyciem. Rozwiązać mieszane timestampy i brak średniej 7d/podatku bez imputacji.
 5. Zdefiniować kandydata rankingu i porównać go z bazą na tych samych, zamrożonych danych.
-6. Uporządkować wspólną infrastrukturę i zaktualizować `webfactory/ssh-agent` do wersji zgodnej z Node.js 24 przed kolejnym wdrożeniem.
+6. Przed kolejnym wdrożeniem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
 7. Dopiero po akceptacji właściciela przygotować wdrożenie, kopię zapasową i rollback.
 
 ## Uzupełnienie decyzji o stanie i alertach
