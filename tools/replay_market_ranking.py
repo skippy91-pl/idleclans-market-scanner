@@ -531,6 +531,7 @@ def build_depth_aware_candidate_ranking(
                 and simulation["margin_pct_after_tax"] >= float(policy["min_profit_margin_pct"])
             ),
             "book_status": item["book_status"],
+            "execution_data_validated": item.get("execution_data_validated", False),
             "execution_screen_rejection_reason": item.get("execution_screen_rejection_reason"),
             "future_reference_rejection_reason": item.get("rejection_reason"),
         })
