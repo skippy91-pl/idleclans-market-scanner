@@ -250,6 +250,38 @@ class OfflineMarketReplayTests(unittest.TestCase):
             {"snapshot_temporal_validation_failed": 1},
         )
 
+    def test_absolute_data_age_is_optional_for_archival_replay(self):
+        metadata = {
+            "source_type": "captured_api",
+            "reference_time_utc": "2020-01-01T00:00:00Z",
+            "endpoint_response_received_utc": {
+                "responses/market_settings.json": "2020-01-01T00:00:01Z",
+                "responses/items_metadata.json": "2020-01-01T00:00:01Z",
+                "responses/prices_latest.json": "2020-01-01T00:00:02Z",
+                "responses/prices_summary_1d.json": "2020-01-01T00:00:02Z",
+                "responses/prices_history_7d.json": "2020-01-01T00:00:02Z",
+            },
+        }
+        rows = [{
+            "itemId": 1,
+            "market_depth": {
+                "status": "ok",
+                "request_started_utc": "2020-01-01T00:00:03Z",
+                "response_received_utc": "2020-01-01T00:00:04Z",
+            },
+        }]
+        archival = replay.validate_snapshot_timing(metadata, rows, max_skew_seconds=30)
+        self.assertTrue(archival["passed"])
+        self.assertEqual(archival["wall_clock_age_status"], "not_enforced")
+        self.assertGreater(archival["wall_clock_age_seconds"], 1)
+
+        live_only = replay.validate_snapshot_timing(
+            metadata, rows, max_skew_seconds=30, max_data_age_seconds=60
+        )
+        self.assertFalse(live_only["passed"])
+        self.assertEqual(live_only["wall_clock_age_status"], "exceeded")
+        self.assertIn("snapshot_absolute_age_exceeded", live_only["errors"])
+
     def test_invalid_timestamp_without_timezone_is_rejected(self):
         metadata = {
             "source_type": "captured_api",
