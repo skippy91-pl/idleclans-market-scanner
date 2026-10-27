@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, audit/log-export-readonly-2026-10-27]
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm_production_deploy:
@@ -183,7 +183,7 @@ jobs:
 
   production-readonly-audit:
     name: Read-only post-deploy and historical-data audit
-    if: (github.event_name == 'workflow_dispatch' && inputs.allow_production_readonly_audit == true) || (github.event_name == 'push' && github.ref == 'refs/heads/audit/log-export-readonly-2026-10-27')
+    if: github.event_name == 'workflow_dispatch' && inputs.allow_production_readonly_audit == true
     needs: test
     runs-on: ubuntu-latest
     env:
