@@ -35,7 +35,11 @@ class OfflineMarketReplayTests(unittest.TestCase):
         payload = json.loads(json.dumps(self.fixture))
         payload["metadata"]["source_type"] = "captured_api"
         payload["metadata"]["endpoint_response_received_utc"] = {
-            "prices_latest": "2026-10-25T00:00:02Z"
+            "responses/market_settings.json": "2026-10-25T00:00:01Z",
+            "responses/items_metadata.json": "2026-10-25T00:00:01Z",
+            "responses/prices_latest.json": "2026-10-25T00:00:02Z",
+            "responses/prices_summary_1d.json": "2026-10-25T00:00:02Z",
+            "responses/prices_history_7d.json": "2026-10-25T00:00:02Z",
         }
         payload["items"][0]["market_depth"] = {
             "status": "ok",
@@ -173,7 +177,11 @@ class OfflineMarketReplayTests(unittest.TestCase):
         payload = json.loads(json.dumps(self.fixture))
         payload["metadata"]["source_type"] = "captured_api"
         payload["metadata"]["endpoint_response_received_utc"] = {
-            "prices_latest": "2026-10-25T00:00:00Z"
+            "responses/market_settings.json": "2026-10-25T00:00:00Z",
+            "responses/items_metadata.json": "2026-10-25T00:00:00Z",
+            "responses/prices_latest.json": "2026-10-25T00:00:00Z",
+            "responses/prices_summary_1d.json": "2026-10-25T00:00:00Z",
+            "responses/prices_history_7d.json": "2026-10-25T00:00:00Z",
         }
         payload["items"][0]["market_depth"] = {
             "status": "ok",
