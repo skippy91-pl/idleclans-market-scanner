@@ -26,6 +26,26 @@ class OfflineMarketReplayTests(unittest.TestCase):
         self.assertEqual(self.fixture["metadata"]["source_type"], "synthetic")
         self.assertIn("Nie są zrzutem API", self.fixture["metadata"]["description"])
 
+    def test_synthetic_source_has_synthetic_specific_limitation(self):
+        report = replay.replay_snapshot(self.fixture, self.digest)
+        self.assertTrue(any("synthetic" in entry.lower() for entry in report["limitations"]))
+        self.assertTrue(any("no successful market-depth" in entry.lower() for entry in report["limitations"]))
+
+    def test_captured_api_source_does_not_claim_synthetic_fixture(self):
+        payload = json.loads(json.dumps(self.fixture))
+        payload["metadata"]["source_type"] = "captured_api"
+        payload["items"][0]["market_depth"] = {
+            "status": "ok",
+            "best_ask_price": 100,
+            "best_bid_price": 95,
+        }
+        report = replay.replay_snapshot(payload, self.digest)
+        limitations = report["limitations"]
+        self.assertTrue(any("captured API snapshot" in entry for entry in limitations))
+        self.assertFalse(any("synthetic" in entry.lower() for entry in limitations))
+        self.assertTrue(any("Market-depth rows" in entry for entry in limitations))
+        self.assertTrue(any("does not use market_depth" in entry for entry in limitations))
+
     def test_baseline_replay_is_deterministic_and_hashes_input(self):
         first = replay.replay_snapshot(self.fixture, self.digest)
         second = replay.replay_snapshot(self.fixture, self.digest)
