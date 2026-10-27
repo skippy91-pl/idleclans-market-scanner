@@ -217,18 +217,23 @@ def analyze_snapshots(
     for payload, digest in snapshot_pairs:
         ref_time = parse_utc(payload.get("metadata", {}).get("reference_time_utc"))
         try:
+            source_type = payload.get("metadata", {}).get("source_type")
+            if source_type not in {"captured_api", "api_capture", "live_api"}:
+                raise ValueError(f"unsupported source_type for live pilot analysis: {source_type!r}")
             report = replay_snapshot(payload, digest, max_data_age_seconds=None, quantity_targets=quantities)
             timing_ok = bool(report.get("snapshot_timing_validation", {}).get("passed"))
-            ranked_ids = (
-                [item["item_id"] for item in report.get("depth_aware_candidate", {}).get("ranked_items", [])]
-                if timing_ok else []
-            )
+            ranked_items = report.get("depth_aware_candidate", {}).get("ranked_items", [])
+            ranked_by_id = {
+                item["item_id"]: item.get("candidate_rank")
+                for item in ranked_items if isinstance(item.get("item_id"), int)
+            } if timing_ok else {}
             prepared.append({
                 "payload": payload,
                 "digest": digest,
                 "reference_time": ref_time,
                 "timing_ok": timing_ok,
-                "ranked_ids": set(ranked_ids),
+                "ranked_ids": set(ranked_by_id),
+                "ranked_by_id": ranked_by_id,
                 "rows_by_id": _item_rows(payload),
                 "tax_pct": float(payload.get("tax_pct", 0.0)),
             })
@@ -257,7 +262,16 @@ def analyze_snapshots(
             depth = row.get("market_depth")
             if not isinstance(depth, dict):
                 continue
-            observed_at = parse_utc(depth.get("response_received_utc")) or snap["reference_time"]
+            depth_item_id = depth.get("item_id")
+            if depth_item_id is not None and (
+                isinstance(depth_item_id, bool)
+                or not isinstance(depth_item_id, int)
+                or depth_item_id != item_id
+            ):
+                continue
+            observed_at = parse_utc(depth.get("response_received_utc"))
+            if observed_at is None:
+                continue
             future_by_id.setdefault(item_id, []).append((observed_at, depth, snap["tax_pct"]))
 
     trade_rows: list[dict[str, Any]] = []
@@ -273,14 +287,7 @@ def analyze_snapshots(
                 continue
             entry_time = parse_utc(depth.get("response_received_utc")) or snap["reference_time"]
             observations = future_by_id.get(item_id, [])
-            candidate_rank = next((
-                item.get("candidate_rank")
-                for item in (
-                    replay_snapshot(snap["payload"], snap["digest"], max_data_age_seconds=None, quantity_targets=quantities)
-                    .get("depth_aware_candidate", {}).get("ranked_items", [])
-                )
-                if item.get("item_id") == item_id
-            ), None)
+            candidate_rank = snap["ranked_by_id"].get(item_id)
             for quantity in quantities:
                 outcome = evaluate_candidate_trade(item_id, depth, entry_time, observations, quantity)
                 outcome.update({
