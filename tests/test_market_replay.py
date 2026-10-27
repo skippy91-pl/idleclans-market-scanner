@@ -48,14 +48,15 @@ class OfflineMarketReplayTests(unittest.TestCase):
 
     def test_depth_aware_candidate_uses_book_ask_and_conservative_average(self):
         payload = json.loads(json.dumps(self.fixture))
-        payload["items"][0]["market_depth"] = {
+        rows_by_id = {item["itemId"]: item for item in payload["items"]}
+        rows_by_id[101]["market_depth"] = {
             "status": "ok",
             "best_ask_price": 110,
             "best_ask_quantity": 2,
             "best_bid_price": 100,
             "best_bid_quantity": 5,
         }
-        payload["items"][1]["market_depth"] = {
+        rows_by_id[108]["market_depth"] = {
             "status": "ok",
             "best_ask_price": 150,
             "best_ask_quantity": 1,
