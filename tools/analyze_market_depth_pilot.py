@@ -241,6 +241,7 @@ def analyze_snapshots(
                 "timing_ok": timing_ok,
                 "ranked_ids": set(ranked_by_id),
                 "ranked_by_id": ranked_by_id,
+                "ranking_comparison": report.get("depth_aware_candidate", {}).get("ranking_comparison", []) if timing_ok else [],
                 "rows_by_id": _item_rows(payload),
                 "tax_pct": float(payload.get("tax_pct", 0.0)),
             })
@@ -285,6 +286,15 @@ def analyze_snapshots(
         (observation[0] for observations in future_by_id.values() for observation in observations),
         default=last_time,
     )
+    ranking_rows: list[dict[str, Any]] = []
+    for snap in prepared:
+        for comparison in snap["ranking_comparison"]:
+            ranking_rows.append({
+                **comparison,
+                "snapshot_reference_time_utc": snap["reference_time"].isoformat().replace("+00:00", "Z"),
+                "snapshot_sha256": snap["digest"],
+            })
+
     trade_rows: list[dict[str, Any]] = []
     for snap in prepared:
         if snap["reference_time"] > entry_cutoff or not snap["timing_ok"]:
@@ -331,7 +341,10 @@ def analyze_snapshots(
             "candidate_entries": len(cohort),
             "fully_filled_entries": len(fully_entered),
             "matured_fully_filled_entries": len(matured_entries),
-            "observation_window_censored_entries": sum(not row["observation_window_complete"] for row in cohort),
+            "observation_window_censored_entries": sum(
+                row["entry_status"] == "fully_filled" and not row["observation_window_complete"]
+                for row in cohort
+            ),
             "entry_depth_insufficient": sum(row["entry_status"] == "entry_depth_insufficient" for row in cohort),
             "profitable_exit_observed_within_12h": len(profitable),
             "fully_filled_entry_success_rate_pct": round(len(profitable) / len(matured_entries) * 100.0, 4) if matured_entries else None,
@@ -342,6 +355,12 @@ def analyze_snapshots(
             "exit_status_counts": dict(sorted(statuses.items())),
         }
 
+    comparable_ranks = [
+        row for row in ranking_rows
+        if row.get("legacy_rank") is not None
+        and row.get("candidate_rank") is not None
+        and row.get("rank_change") is not None
+    ]
     summary = {
         "report_type": "market-depth-pilot-observed-exit-analysis",
         "snapshot_count": len(snapshot_pairs),
@@ -355,6 +374,26 @@ def analyze_snapshots(
         "exit_horizon_hours": EXIT_HORIZON.total_seconds() / 3600.0,
         "entry_cohort_count": len({row["snapshot_sha256"] for row in trade_rows}),
         "trade_rows": len(trade_rows),
+        "ranking_comparison": {
+            "comparison_rows": len(ranking_rows),
+            "snapshots_compared": len({row["snapshot_sha256"] for row in ranking_rows}),
+            "items_with_both_ranks": len(comparable_ranks),
+            "promoted_in_experimental_rank": sum(row["rank_change"] > 0 for row in comparable_ranks),
+            "demoted_in_experimental_rank": sum(row["rank_change"] < 0 for row in comparable_ranks),
+            "unchanged_rank": sum(row["rank_change"] == 0 for row in comparable_ranks),
+            "excluded_from_experimental_shortlist": sum(
+                row.get("legacy_rank") is not None and row.get("candidate_rank") is None
+                for row in ranking_rows
+            ),
+            "newly_selected_vs_legacy_ranking": sum(
+                row.get("legacy_rank") is None and row.get("candidate_rank") is not None
+                for row in ranking_rows
+            ),
+            "median_absolute_rank_change": (
+                sorted(abs(row["rank_change"]) for row in comparable_ranks)[len(comparable_ranks) // 2]
+                if comparable_ranks else None
+            ),
+        },
         "quantities": quantities_summary,
         "limitations": [
             "Entries are hypothetical fills at captured ask levels; no orders were placed.",
@@ -365,13 +404,21 @@ def analyze_snapshots(
             "The shortlist uses the existing experimental conservative future-reference rule; this is not a validated production strategy.",
         ],
     }
-    return summary, trade_rows
+    return summary, trade_rows, ranking_rows
 
 
-def write_report(output_dir: Path, summary: dict[str, Any], trade_rows: list[dict[str, Any]]) -> None:
+def write_report(
+    output_dir: Path,
+    summary: dict[str, Any],
+    trade_rows: list[dict[str, Any]],
+    ranking_rows: list[dict[str, Any]],
+) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "market_depth_pilot_report.json").write_text(
-        json.dumps({"summary": summary, "trades": trade_rows}, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(
+            {"summary": summary, "trades": trade_rows, "rank_comparisons": ranking_rows},
+            ensure_ascii=False, indent=2, sort_keys=True,
+        ) + "\n",
         encoding="utf-8",
     )
     if trade_rows:
@@ -380,6 +427,12 @@ def write_report(output_dir: Path, summary: dict[str, Any], trade_rows: list[dic
             writer = csv.DictWriter(handle, fieldnames=fieldnames)
             writer.writeheader()
             writer.writerows(trade_rows)
+    if ranking_rows:
+        fieldnames = list(ranking_rows[0].keys())
+        with (output_dir / "market_depth_pilot_rank_comparison.csv").open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(ranking_rows)
     lines = [
         "# Market-depth pilot report",
         "",
@@ -387,6 +440,13 @@ def write_report(output_dir: Path, summary: dict[str, Any], trade_rows: list[dic
         f"- Collection span: {summary['observed_collection_span_hours']} hours",
         f"- Entry cohort cutoff: {summary['entry_cohort_cutoff_utc']}",
         "- Planned entry candidates come only from the first 12 hours; later snapshots form the exit-observation window.",
+        "",
+        "## Ranking comparison",
+        "",
+        f"- Snapshots compared: {summary['ranking_comparison']['snapshots_compared']}",
+        f"- Items promoted in experimental ranking: {summary['ranking_comparison']['promoted_in_experimental_rank']}",
+        f"- Items demoted in experimental ranking: {summary['ranking_comparison']['demoted_in_experimental_rank']}",
+        f"- Items excluded from experimental shortlist: {summary['ranking_comparison']['excluded_from_experimental_shortlist']}",
         "",
         "## Outcomes by quantity",
         "",
@@ -416,8 +476,8 @@ def main() -> int:
         if not quantities or any(quantity < 1 for quantity in quantities) or len(set(quantities)) != len(quantities):
             raise ValueError("quantities must be unique positive integers")
         snapshots = load_snapshots(args.input)
-        summary, trades = analyze_snapshots(snapshots, quantities)
-        write_report(args.output_dir, summary, trades)
+        summary, trades, ranking_rows = analyze_snapshots(snapshots, quantities)
+        write_report(args.output_dir, summary, trades, ranking_rows)
         print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
         print(f"Reports written to: {args.output_dir}")
         return 0
