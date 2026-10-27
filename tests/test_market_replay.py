@@ -46,6 +46,55 @@ class OfflineMarketReplayTests(unittest.TestCase):
         self.assertTrue(any("Market-depth rows" in entry for entry in limitations))
         self.assertTrue(any("does not use market_depth" in entry for entry in limitations))
 
+    def test_depth_aware_candidate_uses_book_ask_and_conservative_average(self):
+        payload = json.loads(json.dumps(self.fixture))
+        payload["items"][0]["market_depth"] = {
+            "status": "ok",
+            "best_ask_price": 110,
+            "best_ask_quantity": 2,
+            "best_bid_price": 100,
+            "best_bid_quantity": 5,
+        }
+        payload["items"][1]["market_depth"] = {
+            "status": "ok",
+            "best_ask_price": 150,
+            "best_ask_quantity": 1,
+            "best_bid_price": 140,
+            "best_bid_quantity": 3,
+        }
+        report = replay.replay_snapshot(payload, self.digest)
+        candidate = report["depth_aware_candidate"]
+        self.assertEqual(candidate["status"], "exploratory_candidate_available")
+        self.assertEqual(
+            [item["item_id"] for item in candidate["ranked_items"]],
+            [108, 101],
+        )
+        by_id = {item["item_id"]: item for item in candidate["ranked_items"]}
+        self.assertAlmostEqual(by_id[101]["conservative_exit_reference"], 120)
+        self.assertAlmostEqual(by_id[101]["conservative_profit_per_item"], 8.8)
+        self.assertAlmostEqual(by_id[101]["conservative_margin_pct"], 8.0)
+        self.assertAlmostEqual(by_id[108]["conservative_exit_reference"], 175)
+        self.assertAlmostEqual(by_id[108]["conservative_profit_per_item"], 23.25)
+        self.assertLess(by_id[108]["immediate_exit_profit_per_item"], 0)
+        self.assertEqual(report["comparison"]["candidate_eligible_count"], 2)
+        self.assertEqual(report["comparison"]["candidate_ranked_item_ids"], [108, 101])
+
+    def test_depth_aware_candidate_rejects_missing_depth_and_keeps_baseline(self):
+        payload = json.loads(json.dumps(self.fixture))
+        payload["items"][0]["market_depth"] = {
+            "status": "request_error",
+            "best_ask_price": None,
+            "best_bid_price": None,
+        }
+        report = replay.replay_snapshot(payload, self.digest)
+        self.assertEqual(report["baseline"]["eligible_count"], 6)
+        self.assertEqual(report["depth_aware_candidate"]["eligible_count"], 0)
+        self.assertEqual(
+            report["depth_aware_candidate"]["rejection_reason_counts"],
+            {"invalid_or_incomplete_market_depth": 1},
+        )
+        self.assertEqual(report["comparison"]["status"], "no_candidate_passed_filters")
+
     def test_baseline_replay_is_deterministic_and_hashes_input(self):
         first = replay.replay_snapshot(self.fixture, self.digest)
         second = replay.replay_snapshot(self.fixture, self.digest)
