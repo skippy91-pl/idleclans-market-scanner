@@ -88,3 +88,52 @@ Spis nazw i metadanych wykazał archiwum `idleclans-history-export-an34_tmu.zip`
 5. Przed kolejnym deployem zaktualizować akcję `webfactory/ssh-agent` do wersji zgodnej z Node.js 24.
 
 Audyt zakończył się bez zmian w produkcji. Wynik potwierdza zgodność aktualnych skryptów i integralność sprawdzonych baz, ale nie stanowi pełnego monitoringu długoterminowej dostępności ani backtestu rentowności.
+
+## Uzupełniająca diagnostyka logów i archiwum — 2026-10-27
+
+**Workflow:** [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646). Testy i kompilacja zakończyły się sukcesem; job audytu read-only także zakończył się sukcesem. Deploy, osobny SSH smoke test i osobny audyt stanu zostały pominięte. Nie wykonano zmian na VPS.
+
+### Logi
+
+| Log | Rozmiar | Wiersze | Dopasowania błędów sieciowych | Ostatni zapis pliku (UTC) |
+|---|---:|---:|---:|---|
+| market_scanner.log | 17 010 B | 302 | 39 | 2026-10-27 17:30:04Z |
+| market_analyzer.log | 36 460 B | 392 | 46 | 2026-10-27 16:00:07Z |
+
+- W żadnym z badanych wierszy nie znaleziono znacznika czasu w obsługiwanych formatach. To oznacza brak rozpoznawalnych timestampów na poziomie wpisów, a nie możliwość przypisania błędu do konkretnego uruchomienia. Czas modyfikacji pliku to tylko przybliżenie ostatniego zapisu logu.
+- Próbki z market_scanner.log pokazują powtarzające się timeouty podczas wysyłania PUSH do Uptime Kuma (URLError: timed out).
+- Próbki z market_analyzer.log pokazują przekroczenie liczby prób połączenia z endpointem PUSH Uptime Kuma, związane z ConnectTimeoutError.
+- Liczby 39 i 46 są liczbami wierszy sklasyfikowanych przez wzorzec błędów sieciowych, nie liczbą potwierdzonych, odrębnych incydentów. Oba moduły wymagają sprawdzenia łączności i konfiguracji integracji Uptime Kuma. Brak dowodu, że te błędy same w sobie oznaczają niepowodzenie wysyłki alertów Discord.
+- Nowa diagnostyka wybiera próbki błędów zamiast zwykłych komunikatów o udanym powiadomieniu i maskuje tokeny PUSH w względnych ścieżkach.
+
+### Archiwum eksportu historii
+
+- Plik: idleclans-history-export-an34_tmu.zip.
+- Rozmiar: 944 602 bajty; liczba członków ZIP: 3; suma rozmiarów po rozpakowaniu: 3 805 771 bajtów.
+- SHA-256 archiwum: e768b7e47384eaaa6878e16ef4eb5366549f411f28bda096cc6190c39911c382.
+- Kontrola CRC ZIP: OK. Manifest wewnątrz eksportu deklaruje źródło o nazwie market_history.db, tryb SQLite tylko do odczytu z PRAGMA query_only=ON, integralność bazy jako OK oraz czas eksportu 2026-10-25T22:41:51.044785+00:00. To potwierdza metadane zapisane w samym eksporcie, ale nie jest niezależnym dowodem jego pochodzenia.
+
+| Członek archiwum | Rekordy / zakres | Pola i braki |
+|---|---|---|
+| price_history.csv | 33 346 wierszy; 640 różnych ID | Kolumny: id, item_id, timestamp, lowest_sell, avg_24h, volume_24h. Kolumny średniej 7d i podatku nie ma. Część wierszy ma puste wartości ceny/średniej/wolumenu. |
+| market_snapshots.csv | 30 410 wierszy; 587 różnych ID | Kolumny: id, timestamp, item_id, volume, first_price, last_price, avg_24h_price, net_margin_pct. Nie ma jawnej historii średniej 7d ani stawki podatku; parser nie rozpoznał formatu wartości timestamp. |
+| manifest.json | 1 212 bajtów | Zawiera deklarowane metadane źródła, trybu dostępu, integralności i eksportu. |
+
+W price_history.csv timestampy mają mieszany zapis: wartości bez strefy czasowej mieszczą się między 2026-10-14T11:37:58.915719 a 2026-10-14T21:54:15.705092; wartości ze strefą UTC mieszczą się między 2026-10-15T18:11:54.297437+00:00 a 2026-10-25T20:30:03.003233+00:00. Nie należy automatycznie przypisywać strefy do wartości bez offsetu ani łączyć obu zakresów bez ustalenia semantyki czasu. W market_snapshots.csv kolumna timestamp istnieje, ale obecna diagnostyka nie rozpoznała jej formatu.
+
+### Ocena przydatności do replayu
+
+Archiwum jest technicznie czytelne i ma poprawną integralność ZIP, jednak nie nadaje się do wiernego odtworzenia całego obecnego rankingu. Brakuje w nim historycznej średniej ceny 7d i podatku, a część pól wymaganych do obliczeń jest pusta. Nie zdefiniowano też osobnego kandydującego rankingu do porównania old-vs-new. Archiwum nadaje się do ograniczonej analizy opisowej lub eksploracji, z jawnym opisem ograniczeń, ale nie jest zatwierdzonym kompletnym fixture do backtestu rentowności.
+
+### Uwaga bezpieczeństwa
+
+W pierwszym przebiegu diagnostycznym redakcja nie zamaskowała jednego tokena z względnej ścieżki PUSH w próbce logu. Kolejny przebieg poprawił redakcję i maskuje tę postać tokena. Wartość nie została dodana do dokumentacji ani kodu źródłowego, ale pojawiła się w logu wcześniejszego runu Actions. Należy potraktować token Uptime Kuma PUSH jako ujawniony i go zrotować; należy również ograniczyć dostęp do logu wcześniejszego runu lub usunąć ten run, jeżeli interfejs repozytorium na to pozwala. Audyt nie zmieniał konfiguracji produkcyjnej ani nie rotował tokena.
+
+### Zalecane następne działania
+
+1. Zrotować token Uptime Kuma PUSH i zaktualizować przechowywany adres po stronie właściciela; potem sprawdzić łączność z usługą.
+2. Dodać timestamp do wpisów logów, aby przyszłe błędy dało się powiązać z konkretnymi uruchomieniami.
+3. Ustalić format timestampów w market_snapshots.csv oraz semantykę wartości bez strefy w price_history.csv.
+4. Nie uzupełniać brakującej średniej 7d ani podatku przez zgadywanie. Pełny replay pozostaje zablokowany do pozyskania wystarczającego zbioru i zdefiniowania kandydata rankingu.
+5. Przed kolejnym wdrożeniem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
+
