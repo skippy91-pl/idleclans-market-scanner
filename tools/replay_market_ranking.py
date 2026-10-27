@@ -123,6 +123,7 @@ def validate_snapshot_timing(
     rows: list[dict[str, Any]],
     *,
     max_skew_seconds: float = DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS,
+    max_data_age_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Check that captured price and order-book observations form one time-coherent snapshot."""
     source_type = metadata.get("source_type")
@@ -131,6 +132,10 @@ def validate_snapshot_timing(
             "status": "not_applicable",
             "passed": True,
             "max_allowed_skew_seconds": max_skew_seconds,
+            "max_data_age_seconds": max_data_age_seconds,
+            "wall_clock_age_seconds": None,
+            "absolute_age_check_enabled": max_data_age_seconds is not None,
+            "wall_clock_age_status": "not_applicable",
             "observed_span_seconds": None,
             "timestamp_count": 0,
             "errors": [],
@@ -187,10 +192,33 @@ def validate_snapshot_timing(
     span = (max(timestamps) - min(timestamps)).total_seconds() if timestamps else None
     if span is not None and span > max_skew_seconds:
         errors.append("snapshot_temporal_skew_exceeded")
+
+    from datetime import datetime, timezone
+    wall_clock_age = (
+        (datetime.now(timezone.utc) - max(timestamps)).total_seconds()
+        if timestamps else None
+    )
+    if wall_clock_age is not None and wall_clock_age < 0:
+        errors.append("snapshot_timestamp_in_future")
+    age_status = "not_enforced"
+    if max_data_age_seconds is not None:
+        if wall_clock_age is None:
+            age_status = "invalid"
+            errors.append("snapshot_absolute_age_unavailable")
+        elif wall_clock_age > max_data_age_seconds:
+            age_status = "exceeded"
+            errors.append("snapshot_absolute_age_exceeded")
+        elif wall_clock_age >= 0:
+            age_status = "within_limit"
+
     return {
         "status": "valid" if not errors else "invalid",
         "passed": not errors,
         "max_allowed_skew_seconds": max_skew_seconds,
+        "max_data_age_seconds": max_data_age_seconds,
+        "wall_clock_age_seconds": round(wall_clock_age, 6) if wall_clock_age is not None else None,
+        "absolute_age_check_enabled": max_data_age_seconds is not None,
+        "wall_clock_age_status": age_status,
         "observed_span_seconds": round(span, 6) if span is not None else None,
         "timestamp_count": len(timestamps),
         "depth_observation_count": depth_count,
@@ -638,6 +666,7 @@ def replay_snapshot(
     fixture_sha256: str,
     *,
     max_snapshot_skew_seconds: float = DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS,
+    max_data_age_seconds: float | None = None,
     quantity_targets: tuple[int, ...] = DEFAULT_EXECUTION_QUANTITIES,
 ) -> dict[str, Any]:
     """Run the current production opportunity calculation on frozen fixture rows."""
@@ -653,6 +682,8 @@ def replay_snapshot(
 
     if not _finite_positive(max_snapshot_skew_seconds):
         raise ValueError("max_snapshot_skew_seconds must be a positive finite number.")
+    if max_data_age_seconds is not None and not _finite_positive(max_data_age_seconds):
+        raise ValueError("max_data_age_seconds must be None or a positive finite number.")
     if not quantity_targets or any(
         isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1
         for quantity in quantity_targets
@@ -760,7 +791,10 @@ def replay_snapshot(
 
     reason_counts = Counter(entry["reason"] for entry in rejected)
     timing_validation = validate_snapshot_timing(
-        metadata, rows, max_skew_seconds=float(max_snapshot_skew_seconds)
+        metadata,
+        rows,
+        max_skew_seconds=float(max_snapshot_skew_seconds),
+        max_data_age_seconds=max_data_age_seconds,
     )
     depth_aware = build_depth_aware_candidate_ranking(
         rows, policy, float(tax_pct), ranked,
@@ -826,6 +860,10 @@ def main() -> int:
         "--max-snapshot-skew-seconds", type=float, default=DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS,
         help="Reject captured-API depth candidates when the full input timestamp span exceeds this value (default: 30)",
     )
+    parser.add_argument(
+        "--max-data-age-seconds", type=float, default=None,
+        help="Optional wall-clock age limit for captured-API snapshots; omitted for historical offline replay",
+    )
     args = parser.parse_args()
     try:
         quantity_targets = tuple(int(part.strip()) for part in args.quantities.split(",") if part.strip())
@@ -837,6 +875,8 @@ def main() -> int:
         parser.error("--quantities must not contain duplicates")
     if not _finite_positive(args.max_snapshot_skew_seconds):
         parser.error("--max-snapshot-skew-seconds must be positive")
+    if args.max_data_age_seconds is not None and not _finite_positive(args.max_data_age_seconds):
+        parser.error("--max-data-age-seconds must be positive")
     try:
         raw = args.input.read_bytes()
         payload = json.loads(raw.decode("utf-8"))
@@ -846,6 +886,7 @@ def main() -> int:
             payload,
             hashlib.sha256(raw).hexdigest(),
             max_snapshot_skew_seconds=args.max_snapshot_skew_seconds,
+            max_data_age_seconds=args.max_data_age_seconds,
             quantity_targets=quantity_targets,
         )
         rendered = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
