@@ -15,6 +15,7 @@ import zipfile
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from statistics import median
 from typing import Any, Iterable
 
 from replay_market_ranking import replay_snapshot, simulate_book_fill
@@ -390,7 +391,7 @@ def analyze_snapshots(
                 for row in ranking_rows
             ),
             "median_absolute_rank_change": (
-                sorted(abs(row["rank_change"]) for row in comparable_ranks)[len(comparable_ranks) // 2]
+                median(abs(row["rank_change"]) for row in comparable_ranks)
                 if comparable_ranks else None
             ),
         },
