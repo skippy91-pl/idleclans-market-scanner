@@ -92,18 +92,24 @@ Na podstawie odpowiedzi właściciela:
 
 **Kryterium zakończenia:** oba moduły używają jednoznacznej konfiguracji i przewidywalnego schematu; ewentualne przyszłe migracje schematu są testowane na kopiach i mają plan wycofania.
 
-## Etap 3: Ocena jakości i ranking okazji
+## Etap 3: Ocena jakości, ekonomiki i rankingu okazji
 
-- [ ] Zdefiniować jawny wynik jakości sygnału, ale zachować zysk netto na sztuce jako główny klucz rankingu.
-- [ ] Wprowadzić dynamiczny próg marży na podstawie stabilności ceny, jakości historii i ryzyka skoku. Konkretne wagi i progi ustalić dopiero po analizie danych.
-- [ ] Zachować minimum 10 sztuk wolumenu dziennie jako filtr początkowy; sprawdzić, czy API mierzy wolumen w sposób porównywalny dla wszystkich przedmiotów.
-- [ ] Wykorzystać historię 7d do wykrywania anomalii; nie uznawać samej średniej 7d za dowód stabilności.
-- [ ] Odrzucać sygnały z brakującymi, nieaktualnymi lub niespójnymi danymi.
-- [ ] Logować powód odrzucenia i składowe wyniku, by można było audytować ranking.
-- [ ] Porównać stary i nowy ranking na tym samym zbiorze danych historycznych.
-- [ ] Ocenić nie tylko teoretyczny zysk, ale także liczbę sygnałów, częstotliwość fałszywych okazji i dostępność historii.
+- [ ] Zdefiniować jawny wynik jakości sygnału, ale zachować zysk netto na sztuce jako punkt odniesienia bazowego rankingu.
+- [ ] Zachować istniejący próg marży 8% jako baseline; nie wprowadzać dynamicznego progu do produkcji przed walidacją.
+- [ ] Zakończyć 24-godzinny pilot głębokości rynku i sprawdzić kompletność przebiegów, manifesty, SHA-256, statusy HTTP/payload, spójność timestampów oraz pokrycie ksiąg.
+- [ ] Utworzyć osobny raport porównawczy offline z metrykami Capital Velocity: zysk po podatku, wymagany kapitał, czas do zaobserwowanego wyjścia i efektywność kapitału w czasie. Nie traktować osiągnięcia ceny jako dowodu realizacji.
+- [ ] Rozszerzyć analizę o market impact dla ilości 1, 5, 10 i 50 wyłącznie przy wystarczającej głębokości; dla niepełnego book fill raportować brak danych/niekompletną symulację, bez ekstrapolowania.
+- [ ] Dodać scenariusze wyjścia przy spadku ceny oraz undercuttingu; jednostkę ticka stosować dopiero po potwierdzeniu jej semantyki w API.
+- [ ] Policzyć zmienność, maksymalne obsunięcie ceny, zmienność spreadu/głębokości i ryzyko braku wyjścia w 12h, o ile jakość i gęstość timestampów na to pozwalają.
+- [ ] Rozważyć metryki mediany, percentyli/IQR, rozbieżności średnich i relacji ceny do wolumenu tylko w zakresie, jaki rzeczywiście pozwalają wyliczyć dane API. Nie deklarować detekcji wash tradingu/spoofingu na podstawie samych zagregowanych średnich.
+- [ ] Rozdzielić obserwowane osiągnięcie poziomu cenowego, pełne wyjście widoczne w późniejszej migawce i rzeczywistą realizację zlecenia. Model kolejki/maker fill wymaga danych walidacyjnych, których same godzinne migawki nie zapewniają.
+- [ ] Porównać na identycznych snapshotach: ranking bazowy, ranking według Capital Velocity i wariant z premią za zmienność/płynność. Uwzględnić braki danych, cenzurowane okna i zależne kohorty tych samych przedmiotów.
+- [ ] Oddzielić okres kalibracji od walidacji poza próbą; raportować liczby obserwacji, ograniczenia pokrycia i wyniki negatywne.
+- [ ] Nie zmieniać rankingu produkcyjnego, progu 8%, alertów ani VPS w ramach raportu eksperymentalnego.
 
-**Kryterium zakończenia:** ranking deterministyczny, wyjaśnialny i porównany ze starą wersją na tych samych danych.
+Szczegółowe metryki, założenia, etapy i kryteria dojrzałości są opisane w [`docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md`](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
+
+**Kryterium zakończenia:** nowy model jest porównany z baseline na identycznych danych, przetestowany na odrębnym okresie walidacyjnym i wyraźnie odróżnia potencjalny zysk od obserwowanych warunków wyjścia oraz rzeczywistej realizacji. Każda zmiana produkcyjna wymaga osobnej jawnej zgody właściciela.
 
 ## Etap 4: Alerty Discord i duplikaty
 
@@ -155,9 +161,11 @@ Na podstawie odpowiedzi właściciela:
 2. Sprawdzić i poprawić logowanie timeoutów PUSH. Uzupełniający audyt [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) znalazł 39 dopasowań sieciowych w logu skanera i 46 w logu analizatora; nie ma timestampów na poziomie wpisów, więc nie są to potwierdzone unikalne incydenty.
 3. Eksport ZIP jest czytelny, ale niekompletny do pełnego replayu. Udokumentować jego schemat i ograniczenia; nie dodawać eksportu ani danych runtime do repozytorium.
 4. Ustalić pochodzenie i semantykę danych przed użyciem. Rozwiązać mieszane timestampy i brak średniej 7d/podatku bez imputacji.
-5. Zdefiniować kandydata rankingu i porównać go z bazą na tych samych, zamrożonych danych.
-6. Przed kolejnym wdrożeniem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
-7. Dopiero po akceptacji właściciela przygotować wdrożenie, kopię zapasową i rollback.
+5. Zakończyć 24-godzinny pilot głębokości rynku i ocenić kompletność danych oraz obserwacje wyjść; procedura: [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
+6. Przygotować raport ekonomiczny offline z Capital Velocity, wpływem wielkości pozycji, zmiennością, ryzykiem zapasu i ograniczeniami ceny referencyjnej; plan: [`docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md`](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
+7. Porównać ranking bazowy z wariantami eksperymentalnymi na identycznych danych, a następnie na odrębnym okresie walidacyjnym. Nie zmieniać produkcyjnego progu 8% ani rankingu na podstawie jednej próbki.
+8. Przed kolejnym wdrożeniem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
+9. Dopiero po akceptacji właściciela przygotować wdrożenie, kopię zapasową i rollback.
 
 ## Uzupełnienie decyzji o stanie i alertach
 
