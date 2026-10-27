@@ -143,6 +143,32 @@ def _record_raw_response(
     }
 
 
+def write_capture_archive(
+    output_dir: Path,
+    manifest: dict[str, Any],
+    *,
+    error: str | None = None,
+) -> Path:
+    """Persist a manifest and ZIP even when only a partial capture was possible."""
+    manifest.setdefault("capture_finished_utc", now_utc())
+    if error:
+        error_path = output_dir / "capture_errors.json"
+        error_path.write_text(
+            json.dumps({"capture_status": "partial_failure", "error": error}, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    (output_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    archive = output_dir.with_suffix(".zip")
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(output_dir.rglob("*")):
+            if path.is_file():
+                zf.write(path, arcname=f"{output_dir.name}/{path.relative_to(output_dir)}")
+    return archive
+
+
 def fetch_json(
     session: requests.Session,
     *,
@@ -448,205 +474,215 @@ def main() -> int:
         "prices_history_7d": "/api/PlayerMarket/items/prices/history?period=7d",
     }
 
-    with requests.Session() as session:
-        session.headers.update({
-            "Accept": "application/json",
-            "User-Agent": "IdleClans-Market-Depth-Capture/1.0",
-        })
-        payloads = {}
-        for name, path in paths.items():
-            print(f"Pobieranie: {name}")
-            payloads[name] = fetch_json(
-                session,
-                base_url=args.base_url,
-                path=path,
-                name=name,
-                timeout=args.timeout,
-                output_dir=output_dir,
-                manifest=manifest,
-            )
-
-        settings = payloads["market_settings"]
-        if not isinstance(settings, dict) or not scanner.is_nonnegative_number(settings.get("sellTaxPercentage")):
-            raise RuntimeError("Market settings has no valid sellTaxPercentage.")
-        tax_pct = float(settings["sellTaxPercentage"])
-        if tax_pct > 100:
-            raise RuntimeError("sellTaxPercentage must be between 0 and 100.")
-
-        metadata_rows = payloads["items_metadata"]
-        if not isinstance(metadata_rows, list) or not metadata_rows:
-            raise RuntimeError("Items metadata endpoint returned an empty or invalid list.")
-        catalog: dict[int, dict[str, Any]] = {}
-        for item in metadata_rows:
-            if isinstance(item, dict):
-                item_id = _valid_id(item.get("id"))
-                if item_id is not None:
-                    catalog[item_id] = item
-        if not catalog:
-            raise RuntimeError("Items metadata has no valid integer IDs.")
-
-        latest_rows = parse_latest(payloads["prices_latest"])
-        volumes = parse_volumes(payloads["prices_summary_1d"])
-        averages_7d = parse_7d_averages(payloads["prices_history_7d"])
-
-        policy = {
-            "min_profit_margin_pct": float(scanner.MIN_PROFIT_MARGIN_PCT),
-            "min_buy_price": int(scanner.MIN_BUY_PRICE),
-            "min_daily_volume": int(scanner.MIN_DAILY_VOLUME),
-            "anti_pump_multiplier": float(scanner.ANTI_PUMP_MULTIPLIER),
-            "mega_flip_margin_pct": float(scanner.MEGA_FLIP_MARGIN_PCT),
-            "top_n": args.top_n,
-        }
-
-        rows_by_id: dict[int, dict[str, Any]] = {}
-        opportunities: list[dict[str, Any]] = []
-        for row in latest_rows:
-            item_id = row["itemId"]
-            item_info = catalog.get(item_id, {})
-            average_7d = averages_7d.get(item_id)
-            normalized_row = {
-                "itemId": item_id,
-                "name": str(item_info.get("name") or f"Item #{item_id}"),
-                "lowestSellPrice": row.get("lowestSellPrice"),
-                "dailyAveragePrice": row.get("dailyAveragePrice"),
-                "tradeVolume": volumes.get(item_id, 0.0),
+    try:
+        with requests.Session() as session:
+            session.headers.update({
+                "Accept": "application/json",
+                "User-Agent": "IdleClans-Market-Depth-Capture/1.0",
+            })
+            payloads = {}
+            endpoint_errors = {}
+            for name, path in paths.items():
+                print(f"Pobieranie: {name}")
+                try:
+                    payloads[name] = fetch_json(
+                        session,
+                        base_url=args.base_url,
+                        path=path,
+                        name=name,
+                        timeout=args.timeout,
+                        output_dir=output_dir,
+                        manifest=manifest,
+                    )
+                except (requests.RequestException, RuntimeError, OSError, ValueError) as exc:
+                    endpoint_errors[name] = f"{type(exc).__name__}: {exc}"
+            if endpoint_errors:
+                manifest["endpoint_errors"] = endpoint_errors
+                raise RuntimeError(
+                    "Required API endpoints failed after retries: "
+                    + ", ".join(sorted(endpoint_errors))
+                )
+    
+            settings = payloads["market_settings"]
+            if not isinstance(settings, dict) or not scanner.is_nonnegative_number(settings.get("sellTaxPercentage")):
+                raise RuntimeError("Market settings has no valid sellTaxPercentage.")
+            tax_pct = float(settings["sellTaxPercentage"])
+            if tax_pct > 100:
+                raise RuntimeError("sellTaxPercentage must be between 0 and 100.")
+    
+            metadata_rows = payloads["items_metadata"]
+            if not isinstance(metadata_rows, list) or not metadata_rows:
+                raise RuntimeError("Items metadata endpoint returned an empty or invalid list.")
+            catalog: dict[int, dict[str, Any]] = {}
+            for item in metadata_rows:
+                if isinstance(item, dict):
+                    item_id = _valid_id(item.get("id"))
+                    if item_id is not None:
+                        catalog[item_id] = item
+            if not catalog:
+                raise RuntimeError("Items metadata has no valid integer IDs.")
+    
+            latest_rows = parse_latest(payloads["prices_latest"])
+            volumes = parse_volumes(payloads["prices_summary_1d"])
+            averages_7d = parse_7d_averages(payloads["prices_history_7d"])
+    
+            policy = {
+                "min_profit_margin_pct": float(scanner.MIN_PROFIT_MARGIN_PCT),
+                "min_buy_price": int(scanner.MIN_BUY_PRICE),
+                "min_daily_volume": int(scanner.MIN_DAILY_VOLUME),
+                "anti_pump_multiplier": float(scanner.ANTI_PUMP_MULTIPLIER),
+                "mega_flip_margin_pct": float(scanner.MEGA_FLIP_MARGIN_PCT),
+                "top_n": args.top_n,
             }
-            if average_7d is not None:
-                normalized_row["averagePrice7d"] = average_7d
-            rows_by_id[item_id] = normalized_row
-            opportunity = scanner.calculate_opportunity(
-                row,
-                item_id=item_id,
-                catalog=catalog,
-                volumes=volumes,
-                averages_7d=averages_7d,
-                tax_pct=tax_pct,
-            )
-            if opportunity is not None:
-                opportunities.append(opportunity)
-
-        opportunities.sort(
-            key=lambda item: (
-                item.get("profit_raw", item["profit"]),
-                item["volume_24h"],
-            ),
-            reverse=True,
-        )
-        selected_ids, legacy_rank_by_id = select_depth_item_ids(
-            opportunities,
-            max_depth_requests=args.max_depth_requests,
-            include_item_ids=include_item_ids,
-        )
-        explicitly_included_ids = set(include_item_ids)
-
-        depth_by_id: dict[int, dict[str, Any]] = {}
-        for index, item_id in enumerate(selected_ids):
-            if item_id not in rows_by_id:
+    
+            rows_by_id: dict[int, dict[str, Any]] = {}
+            opportunities: list[dict[str, Any]] = []
+            for row in latest_rows:
+                item_id = row["itemId"]
                 item_info = catalog.get(item_id, {})
-                rows_by_id[item_id] = {
+                average_7d = averages_7d.get(item_id)
+                normalized_row = {
                     "itemId": item_id,
                     "name": str(item_info.get("name") or f"Item #{item_id}"),
-                    "lowestSellPrice": None,
-                    "dailyAveragePrice": None,
-                    "tradeVolume": 0.0,
+                    "lowestSellPrice": row.get("lowestSellPrice"),
+                    "dailyAveragePrice": row.get("dailyAveragePrice"),
+                    "tradeVolume": volumes.get(item_id, 0.0),
                 }
-            if index:
-                time.sleep(DEPTH_PAUSE_SECONDS)
-            print(f"Głębia rynku: {item_id} ({index + 1}/{len(selected_ids)})")
-            depth = fetch_depth(
-                session,
-                base_url=args.base_url,
-                item_id=item_id,
-                timeout=args.timeout,
-                output_dir=output_dir,
-                manifest=manifest,
-            )
-            depth_by_id[item_id] = depth
-            manifest["depth_results"][str(item_id)] = {
-                "status": depth["status"],
-                "legacy_rank": legacy_rank_by_id.get(item_id),
-                "selection_reason": (
-                    "legacy_ranked_candidate" if item_id in legacy_rank_by_id
-                    else "explicitly_included_item"
+                if average_7d is not None:
+                    normalized_row["averagePrice7d"] = average_7d
+                rows_by_id[item_id] = normalized_row
+                opportunity = scanner.calculate_opportunity(
+                    row,
+                    item_id=item_id,
+                    catalog=catalog,
+                    volumes=volumes,
+                    averages_7d=averages_7d,
+                    tax_pct=tax_pct,
+                )
+                if opportunity is not None:
+                    opportunities.append(opportunity)
+    
+            opportunities.sort(
+                key=lambda item: (
+                    item.get("profit_raw", item["profit"]),
+                    item["volume_24h"],
                 ),
-                "request_started_utc": depth.get("request_started_utc"),
-                "response_received_utc": depth.get("response_received_utc"),
-                "http_status": depth.get("http_status"),
-                "error": depth.get("error"),
-            }
-
-    for item_id, depth in depth_by_id.items():
-        rows_by_id[item_id]["market_depth"] = depth
-
-    snapshot = {
-        "schema_version": 2,
-        "metadata": {
-            "name": output_dir.name,
-            "source_type": "captured_api",
-            "reference_time_utc": manifest["capture_started_utc"],
-            "description": (
-                "Fresh read-only API snapshot. Market-depth observations are captured sequentially "
-                "after the price endpoints; each depth row retains its own observation timestamps."
-            ),
-            "endpoint_response_received_utc": {
-                key: value["response_received_utc"]
-                for key, value in manifest["files"].items()
-                if key.startswith("responses/") and "/depth_item_" not in key
+                reverse=True,
+            )
+            selected_ids, legacy_rank_by_id = select_depth_item_ids(
+                opportunities,
+                max_depth_requests=args.max_depth_requests,
+                include_item_ids=include_item_ids,
+            )
+            explicitly_included_ids = set(include_item_ids)
+    
+            depth_by_id: dict[int, dict[str, Any]] = {}
+            for index, item_id in enumerate(selected_ids):
+                if item_id not in rows_by_id:
+                    item_info = catalog.get(item_id, {})
+                    rows_by_id[item_id] = {
+                        "itemId": item_id,
+                        "name": str(item_info.get("name") or f"Item #{item_id}"),
+                        "lowestSellPrice": None,
+                        "dailyAveragePrice": None,
+                        "tradeVolume": 0.0,
+                    }
+                if index:
+                    time.sleep(DEPTH_PAUSE_SECONDS)
+                print(f"Głębia rynku: {item_id} ({index + 1}/{len(selected_ids)})")
+                depth = fetch_depth(
+                    session,
+                    base_url=args.base_url,
+                    item_id=item_id,
+                    timeout=args.timeout,
+                    output_dir=output_dir,
+                    manifest=manifest,
+                )
+                depth_by_id[item_id] = depth
+                manifest["depth_results"][str(item_id)] = {
+                    "status": depth["status"],
+                    "legacy_rank": legacy_rank_by_id.get(item_id),
+                    "selection_reason": (
+                        "legacy_ranked_candidate" if item_id in legacy_rank_by_id
+                        else "explicitly_included_item"
+                    ),
+                    "request_started_utc": depth.get("request_started_utc"),
+                    "response_received_utc": depth.get("response_received_utc"),
+                    "http_status": depth.get("http_status"),
+                    "error": depth.get("error"),
+                }
+    
+        for item_id, depth in depth_by_id.items():
+            rows_by_id[item_id]["market_depth"] = depth
+    
+        snapshot = {
+            "schema_version": 2,
+            "metadata": {
+                "name": output_dir.name,
+                "source_type": "captured_api",
+                "reference_time_utc": manifest["capture_started_utc"],
+                "description": (
+                    "Fresh read-only API snapshot. Market-depth observations are captured sequentially "
+                    "after the price endpoints; each depth row retains its own observation timestamps."
+                ),
+                "endpoint_response_received_utc": {
+                    key: value["response_received_utc"]
+                    for key, value in manifest["files"].items()
+                    if key.startswith("responses/") and "/depth_item_" not in key
+                },
+                "policy_source": "market_scanner.py constants/environment at capture time",
             },
-            "policy_source": "market_scanner.py constants/environment at capture time",
-        },
-        "tax_pct": tax_pct,
-        "policy": policy,
-        "items": list(rows_by_id.values()),
-        "candidate_selection": {
-            "algorithm": "market_scanner.calculate_opportunity; sort by profit_raw DESC, volume_24h DESC",
-            "eligible_count": len(opportunities),
-            "depth_requested_count": len(selected_ids),
-            "depth_success_count": sum(1 for row in depth_by_id.values() if row.get("status") == "ok"),
-            "max_depth_requests": args.max_depth_requests,
-            "explicitly_included_item_ids": include_item_ids,
-            "omitted_candidates": [
-                {"item_id": item["item_id"], "name": item["name"], "legacy_rank": rank}
-                for rank, item in enumerate(opportunities, start=1)
-                if int(item["item_id"]) not in set(selected_ids)
-            ],
-        },
-    }
-
-    snapshot_path = output_dir / "market_snapshot.json"
-    snapshot_path.write_text(
-        json.dumps(snapshot, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    manifest["capture_finished_utc"] = now_utc()
-    manifest["snapshot_file"] = {
-        "path": snapshot_path.name,
-        "sha256": hashlib.sha256(snapshot_path.read_bytes()).hexdigest(),
-        "bytes": snapshot_path.stat().st_size,
-    }
-    (output_dir / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-
-    archive = output_dir.with_suffix(".zip")
-    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for path in sorted(output_dir.rglob("*")):
-            if path.is_file():
-                zf.write(path, arcname=f"{output_dir.name}/{path.relative_to(output_dir)}")
-
-    print("\nZakończono migawkę.")
-    print(f"Kandydaci według obecnego rankingu: {len(opportunities)}")
-    print(f"Pobrane głębokości: {len(selected_ids)}; poprawne: {snapshot['candidate_selection']['depth_success_count']}")
-    print(f"Snapshot: {snapshot_path}")
-    print(f"Archiwum do udostępnienia: {archive}")
-    print(f"Rozmiar ZIP: {archive.stat().st_size:,} bajtów")
-    return 0
+            "tax_pct": tax_pct,
+            "policy": policy,
+            "items": list(rows_by_id.values()),
+            "candidate_selection": {
+                "algorithm": "market_scanner.calculate_opportunity; sort by profit_raw DESC, volume_24h DESC",
+                "eligible_count": len(opportunities),
+                "depth_requested_count": len(selected_ids),
+                "depth_success_count": sum(1 for row in depth_by_id.values() if row.get("status") == "ok"),
+                "max_depth_requests": args.max_depth_requests,
+                "explicitly_included_item_ids": include_item_ids,
+                "omitted_candidates": [
+                    {"item_id": item["item_id"], "name": item["name"], "legacy_rank": rank}
+                    for rank, item in enumerate(opportunities, start=1)
+                    if int(item["item_id"]) not in set(selected_ids)
+                ],
+            },
+        }
+    
+        snapshot_path = output_dir / "market_snapshot.json"
+        snapshot_path.write_text(
+            json.dumps(snapshot, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        manifest["capture_finished_utc"] = now_utc()
+        manifest["snapshot_file"] = {
+            "path": snapshot_path.name,
+            "sha256": hashlib.sha256(snapshot_path.read_bytes()).hexdigest(),
+            "bytes": snapshot_path.stat().st_size,
+        }
+        archive = write_capture_archive(output_dir, manifest)
+    
+        print("\\nZakończono migawkę.")
+        print(f"Kandydaci według obecnego rankingu: {len(opportunities)}")
+        print(f"Pobrane głębokości: {len(selected_ids)}; poprawne: {snapshot['candidate_selection']['depth_success_count']}")
+        print(f"Snapshot: {snapshot_path}")
+        print(f"Archiwum do udostępnienia: {archive}")
+        print(f"Rozmiar ZIP: {archive.stat().st_size:,} bajtów")
+        return 0
+    except (requests.RequestException, RuntimeError, OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        manifest["fatal_error"] = error
+        manifest["capture_finished_utc"] = now_utc()
+        try:
+            archive = write_capture_archive(output_dir, manifest, error=error)
+            print(f"Capture failed: {error}", file=sys.stderr)
+            print(f"Partial archive saved: {archive}")
+        except (OSError, zipfile.BadZipFile) as archive_exc:
+            print(f"Capture failed: {error}", file=sys.stderr)
+            print(f"Could not write partial archive: {type(archive_exc).__name__}: {archive_exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except (requests.RequestException, RuntimeError, OSError, ValueError) as exc:
-        print(f"Capture error: {type(exc).__name__}: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+    raise SystemExit(main())
