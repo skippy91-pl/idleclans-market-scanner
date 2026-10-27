@@ -137,3 +137,11 @@ Nie wykonywano deployu ani modyfikacji bazy, stanu, crona lub konfiguracji VPS. 
 - Bezpośredni status checks dla `989ce5e` był pusty, ale późniejszy pełny CI [#40580299284](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40580299284) na potomnym snapshotcie kodu pilotażu zakończył się sukcesem; deploy, SSH i audyty produkcyjne pominięto.
 - Plan działań, kryteria zakończenia i ograniczenia analizy opisuje [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
 - Brak zmian w VPS, SQLite produkcyjnej, stanie skanera, cronie, Discordzie, Uptime Kuma i wdrożeniu. Wyniki pilotażu nie mogą same w sobie zatwierdzić zmiany rankingu produkcyjnego.
+
+
+## Kierunek rozwoju ekonomicznego i mikrostrukturalnego — 2026-10-27
+
+- Audyt PR #28 wykazał, że obecna funkcjonalność poprawia kontrolę świeżości danych i symulację fillu z widocznej głębokości, ale nie modeluje jeszcze Capital Velocity, wpływu naszej wielkości zlecenia na przyszły rynek, prawdopodobieństwa realizacji maker ani bezpośrednio nie wykrywa wash tradingu/spoofingu.
+- Zapisano plan kolejnego etapu: [`docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md`](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
+- `PLAN_REALIZACJI.md`, Etap 3, oraz kolejność priorytetów zostały zaktualizowane: najpierw zakończenie i kontrola danych pilotażu, następnie raport ekonomiczny offline i porównanie rankingów na identycznych snapshotach, potem walidacja poza próbą.
+- Próg produkcyjny 8%, ranking i zachowanie skanera pozostają bez zmian do czasu przeprowadzenia walidacji i uzyskania oddzielnej decyzji. Z samych godzinnych migawek nie wyciągamy wniosków o faktycznej kolejce ani fillu.
