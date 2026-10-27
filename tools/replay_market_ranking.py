@@ -544,11 +544,16 @@ def build_depth_aware_candidate_ranking(
             "legacy_rank": item["legacy_rank"],
             "quantity": execution_quantity,
             "fully_filled": simulation["round_trip_fully_filled_in_captured_depth"],
-            "entry_cost": simulation["entry"]["gross_value"],
+            "entry_cost_for_requested_quantity": (
+                simulation["entry"]["gross_value"]
+                if simulation["entry"]["fully_filled_in_captured_depth"] else None
+            ),
+            "entry_captured_gross_cost": simulation["entry"]["gross_value"],
             "entry_filled_quantity": simulation["entry"]["filled_quantity"],
             "entry_remaining_quantity": simulation["entry"]["remaining_quantity"],
             "exit_filled_quantity": simulation["exit"]["filled_quantity"],
             "exit_remaining_quantity": simulation["exit"]["remaining_quantity"],
+            "exit_captured_gross_proceeds": simulation["exit"]["gross_value"],
             "exit_gross_value": simulation["exit"]["gross_value"] if simulation["round_trip_fully_filled_in_captured_depth"] else None,
             "exit_net_after_tax": simulation["exit_net_after_tax"],
             "profit_after_tax": simulation["profit_after_tax"],
