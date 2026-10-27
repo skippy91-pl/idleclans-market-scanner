@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -281,6 +282,37 @@ class OfflineMarketReplayTests(unittest.TestCase):
         self.assertFalse(live_only["passed"])
         self.assertEqual(live_only["wall_clock_age_status"], "exceeded")
         self.assertIn("snapshot_absolute_age_exceeded", live_only["errors"])
+
+    def test_fresh_depth_cannot_mask_stale_core_price_observations(self):
+        now = datetime.now(timezone.utc)
+        oldest = (now - timedelta(seconds=120)).isoformat()
+        core = {
+            "responses/market_settings.json": (now - timedelta(seconds=115)).isoformat(),
+            "responses/items_metadata.json": (now - timedelta(seconds=114)).isoformat(),
+            "responses/prices_latest.json": (now - timedelta(seconds=113)).isoformat(),
+            "responses/prices_summary_1d.json": (now - timedelta(seconds=112)).isoformat(),
+            "responses/prices_history_7d.json": (now - timedelta(seconds=111)).isoformat(),
+        }
+        metadata = {
+            "source_type": "captured_api",
+            "reference_time_utc": oldest,
+            "endpoint_response_received_utc": core,
+        }
+        rows = [{
+            "itemId": 1,
+            "market_depth": {
+                "status": "ok",
+                "request_started_utc": (now - timedelta(seconds=2)).isoformat(),
+                "response_received_utc": (now - timedelta(seconds=1)).isoformat(),
+            },
+        }]
+        result = replay.validate_snapshot_timing(
+            metadata, rows, max_skew_seconds=180, max_data_age_seconds=60
+        )
+        self.assertFalse(result["passed"])
+        self.assertGreaterEqual(result["wall_clock_age_seconds"], 119)
+        self.assertEqual(result["wall_clock_age_status"], "exceeded")
+        self.assertIn("snapshot_absolute_age_exceeded", result["errors"])
 
     def test_invalid_timestamp_without_timezone_is_rejected(self):
         metadata = {
