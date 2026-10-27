@@ -304,6 +304,11 @@ def main() -> int:
         help="Maximum number of legacy-ranked candidates to capture depth for; 0 means all eligible candidates.",
     )
     parser.add_argument("--top-n", type=int, default=5, help="Top-N value recorded in the snapshot policy.")
+    parser.add_argument(
+        "--include-item-ids",
+        default="946,367,446,54,226",
+        help="Comma-separated item IDs that must get a depth request even if no longer ranked; empty string disables these extra IDs.",
+    )
     parser.add_argument("--output-dir", type=Path, default=None, help="Optional output folder.")
     args = parser.parse_args()
     if args.timeout < 1:
@@ -312,6 +317,14 @@ def main() -> int:
         parser.error("--max-depth-requests must be zero or a positive integer")
     if args.top_n < 1:
         parser.error("--top-n must be a positive integer")
+    include_item_ids = []
+    if args.include_item_ids.strip():
+        for raw_id in args.include_item_ids.split(","):
+            item_id = _valid_id(raw_id.strip())
+            if item_id is None:
+                parser.error(f"invalid item ID in --include-item-ids: {raw_id!r}")
+            if item_id not in include_item_ids:
+                include_item_ids.append(item_id)
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output_dir = args.output_dir or Path(f"market-depth-capture-{stamp}")
@@ -420,16 +433,33 @@ def main() -> int:
             reverse=True,
         )
         if args.max_depth_requests == 0:
-            selected = opportunities
+            selected_opportunities = opportunities
         else:
-            selected = opportunities[:args.max_depth_requests]
+            selected_opportunities = opportunities[:args.max_depth_requests]
+        selected_ids = [int(item["item_id"]) for item in selected_opportunities]
+        for item_id in include_item_ids:
+            if item_id not in selected_ids:
+                selected_ids.append(item_id)
+        legacy_rank_by_id = {
+            int(item["item_id"]): rank
+            for rank, item in enumerate(opportunities, start=1)
+        }
+        explicitly_included_ids = set(include_item_ids)
 
         depth_by_id: dict[int, dict[str, Any]] = {}
-        for index, item in enumerate(selected):
-            item_id = int(item["item_id"])
+        for index, item_id in enumerate(selected_ids):
+            if item_id not in rows_by_id:
+                item_info = catalog.get(item_id, {})
+                rows_by_id[item_id] = {
+                    "itemId": item_id,
+                    "name": str(item_info.get("name") or f"Item #{item_id}"),
+                    "lowestSellPrice": None,
+                    "dailyAveragePrice": None,
+                    "tradeVolume": 0.0,
+                }
             if index:
                 time.sleep(DEPTH_PAUSE_SECONDS)
-            print(f"Głębia rynku: {item_id} ({index + 1}/{len(selected)})")
+            print(f"Głębia rynku: {item_id} ({index + 1}/{len(selected_ids)})")
             depth = fetch_depth(
                 session,
                 base_url=args.base_url,
@@ -441,6 +471,11 @@ def main() -> int:
             depth_by_id[item_id] = depth
             manifest["depth_results"][str(item_id)] = {
                 "status": depth["status"],
+                "legacy_rank": legacy_rank_by_id.get(item_id),
+                "selection_reason": (
+                    "legacy_ranked_candidate" if item_id in legacy_rank_by_id
+                    else "explicitly_included_item"
+                ),
                 "request_started_utc": depth.get("request_started_utc"),
                 "response_received_utc": depth.get("response_received_utc"),
                 "http_status": depth.get("http_status"),
@@ -473,12 +508,14 @@ def main() -> int:
         "candidate_selection": {
             "algorithm": "market_scanner.calculate_opportunity; sort by profit_raw DESC, volume_24h DESC",
             "eligible_count": len(opportunities),
-            "depth_requested_count": len(selected),
+            "depth_requested_count": len(selected_ids),
             "depth_success_count": sum(1 for row in depth_by_id.values() if row.get("status") == "ok"),
             "max_depth_requests": args.max_depth_requests,
+            "explicitly_included_item_ids": include_item_ids,
             "omitted_candidates": [
                 {"item_id": item["item_id"], "name": item["name"], "legacy_rank": rank}
-                for rank, item in enumerate(opportunities[len(selected):], start=len(selected) + 1)
+                for rank, item in enumerate(opportunities, start=1)
+                if int(item["item_id"]) not in set(selected_ids)
             ],
         },
     }
