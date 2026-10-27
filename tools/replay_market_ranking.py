@@ -310,6 +310,8 @@ def _evaluate_depth_candidate(
         "response_received_utc": depth.get("response_received_utc") if isinstance(depth, dict) else None,
         "legacy_lowest_sell_price": legacy_ask,
         "execution_simulations": [],
+        "execution_data_validated": False,
+        "execution_screen_rejection_reason": "invalid_or_incomplete_market_depth",
         "timing_validation_passed": timing_validation.get("passed", True) if timing_validation else True,
     }
 
@@ -343,6 +345,13 @@ def _evaluate_depth_candidate(
         ):
             raise ValueError("top_of_book_mismatch")
         result["execution_simulations"] = simulations
+        result["execution_data_validated"] = True
+        if not scanner.is_nonnegative_number(volume) or float(volume) < float(policy["min_daily_volume"]):
+            result["execution_screen_rejection_reason"] = "volume_below_minimum"
+        elif float(ask) < float(policy["min_buy_price"]):
+            result["execution_screen_rejection_reason"] = "buy_price_below_minimum"
+        else:
+            result["execution_screen_rejection_reason"] = None
     except (TypeError, ValueError, KeyError, AttributeError, OverflowError) as exc:
         result["rejection_reason"] = "invalid_order_book_levels"
         result["data_validation_error"] = str(exc)
@@ -470,6 +479,8 @@ def build_depth_aware_candidate_ranking(
             "best_ask_quantity": item.get("best_ask_quantity"),
             "best_bid_ask_spread_pct": item.get("best_bid_ask_spread_pct"),
             "book_ask_vs_latest_price_pct": item.get("book_ask_vs_latest_price_pct"),
+            "execution_simulations": item.get("execution_simulations", []),
+            "execution_screen_rejection_reason": item.get("execution_screen_rejection_reason"),
             "decision": "eligible" if new_item else item["rejection_reason"],
         })
 
@@ -520,11 +531,13 @@ def build_depth_aware_candidate_ranking(
                 and simulation["margin_pct_after_tax"] >= float(policy["min_profit_margin_pct"])
             ),
             "book_status": item["book_status"],
-            "rejection_reason": item.get("rejection_reason"),
+            "execution_screen_rejection_reason": item.get("execution_screen_rejection_reason"),
+            "future_reference_rejection_reason": item.get("rejection_reason"),
         })
     executable_now = [
         item for item in execution_rows
-        if item["rejection_reason"] is None
+        if item["execution_data_validated"]
+        and item["execution_screen_rejection_reason"] is None
         and item["fully_filled"]
         and item["passes_minimum_margin"]
         and item["profit_after_tax"] is not None
