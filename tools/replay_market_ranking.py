@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 from collections import Counter
 from pathlib import Path
@@ -91,8 +92,179 @@ def _rejection_reason(item: dict[str, Any], policy: dict[str, Any], tax_pct: Any
 
 
 
+DEFAULT_EXECUTION_QUANTITIES = (1, 5, 10)
+DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS = 30.0
+
+
 def _finite_positive(value: Any) -> bool:
-    return scanner.is_positive_number(value)
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(float(value))
+        and float(value) > 0
+    )
+
+
+def _parse_utc(value: Any):
+    from datetime import datetime, timezone
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def validate_snapshot_timing(
+    metadata: dict[str, Any],
+    rows: list[dict[str, Any]],
+    *,
+    max_skew_seconds: float = DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS,
+) -> dict[str, Any]:
+    """Check that captured price and order-book observations form one time-coherent snapshot."""
+    source_type = metadata.get("source_type")
+    if source_type not in {"captured_api", "api_capture", "live_api"}:
+        return {
+            "status": "not_applicable",
+            "passed": True,
+            "max_allowed_skew_seconds": max_skew_seconds,
+            "observed_span_seconds": None,
+            "timestamp_count": 0,
+            "errors": [],
+        }
+
+    errors: list[str] = []
+    timestamps = []
+    core = metadata.get("endpoint_response_received_utc")
+    if not isinstance(core, dict) or not core:
+        errors.append("missing_core_endpoint_timestamps")
+    else:
+        for name, value in core.items():
+            parsed = _parse_utc(value)
+            if parsed is None:
+                errors.append(f"invalid_core_timestamp:{name}")
+            else:
+                timestamps.append(parsed)
+
+    depth_count = 0
+    for row in rows:
+        depth = row.get("market_depth")
+        if not isinstance(depth, dict):
+            continue
+        depth_count += 1
+        for field in ("request_started_utc", "response_received_utc"):
+            parsed = _parse_utc(depth.get(field))
+            if parsed is None:
+                errors.append(f"invalid_depth_timestamp:{row.get('itemId')}:{field}")
+            else:
+                timestamps.append(parsed)
+        started = _parse_utc(depth.get("request_started_utc"))
+        received = _parse_utc(depth.get("response_received_utc"))
+        if started is not None and received is not None and received < started:
+            errors.append(f"depth_timestamp_order_invalid:{row.get('itemId')}")
+    if depth_count == 0:
+        errors.append("no_depth_observations")
+
+    span = (max(timestamps) - min(timestamps)).total_seconds() if timestamps else None
+    if span is not None and span > max_skew_seconds:
+        errors.append("snapshot_temporal_skew_exceeded")
+    return {
+        "status": "valid" if not errors else "invalid",
+        "passed": not errors,
+        "max_allowed_skew_seconds": max_skew_seconds,
+        "observed_span_seconds": round(span, 6) if span is not None else None,
+        "timestamp_count": len(timestamps),
+        "depth_observation_count": depth_count,
+        "errors": errors,
+    }
+
+
+def simulate_book_fill(
+    levels: Any,
+    requested_quantity: int,
+    *,
+    side: str,
+) -> dict[str, Any]:
+    """Simulate a buy against asks or a sell into bids using captured levels only."""
+    if side not in {"buy", "sell"}:
+        raise ValueError("side must be 'buy' or 'sell'")
+    if isinstance(requested_quantity, bool) or not isinstance(requested_quantity, int) or requested_quantity < 1:
+        raise ValueError("requested_quantity must be a positive integer")
+    if not isinstance(levels, list):
+        raise ValueError("order-book levels must be a list")
+
+    parsed_levels = []
+    for index, level in enumerate(levels):
+        if not isinstance(level, dict):
+            raise ValueError(f"invalid_level:{index}:not_object")
+        price, quantity = level.get("price"), level.get("quantity")
+        if not _finite_positive(price) or not _finite_positive(quantity):
+            raise ValueError(f"invalid_level:{index}:price_or_quantity")
+        parsed_levels.append({"price": float(price), "quantity": float(quantity)})
+    parsed_levels.sort(key=lambda level: level["price"], reverse=(side == "sell"))
+
+    remaining = float(requested_quantity)
+    filled = 0.0
+    gross_value = 0.0
+    fills = []
+    for level in parsed_levels:
+        take = min(remaining, level["quantity"])
+        if take <= 0:
+            continue
+        gross_value += take * level["price"]
+        filled += take
+        remaining -= take
+        fills.append({
+            "price": level["price"],
+            "quantity": take,
+            "gross_value": take * level["price"],
+        })
+        if remaining <= 1e-9:
+            remaining = 0.0
+            break
+
+    return {
+        "side": side,
+        "requested_quantity": requested_quantity,
+        "filled_quantity": filled,
+        "remaining_quantity": max(0.0, remaining),
+        "fully_filled_in_captured_depth": remaining <= 1e-9,
+        "gross_value": gross_value,
+        "average_fill_price": gross_value / filled if filled > 0 else None,
+        "levels_used": len(fills),
+        "fills": fills,
+        "captured_level_count": len(parsed_levels),
+    }
+
+
+def simulate_round_trip(
+    depth: dict[str, Any],
+    quantity: int,
+    tax_pct: float,
+) -> dict[str, Any]:
+    """Buy from ask levels and immediately sell the same amount into bid levels."""
+    entry = simulate_book_fill(depth.get("sell_levels"), quantity, side="buy")
+    exit_ = simulate_book_fill(depth.get("buy_levels"), quantity, side="sell")
+    complete = (
+        entry["fully_filled_in_captured_depth"]
+        and exit_["fully_filled_in_captured_depth"]
+    )
+    net_exit = exit_["gross_value"] * (1.0 - tax_pct / 100.0)
+    profit = net_exit - entry["gross_value"] if complete else None
+    margin = profit / entry["gross_value"] * 100.0 if complete and entry["gross_value"] > 0 else None
+    return {
+        "requested_quantity": quantity,
+        "entry": entry,
+        "exit": exit_,
+        "round_trip_fully_filled_in_captured_depth": complete,
+        "exit_gross_value": exit_["gross_value"] if complete else None,
+        "exit_net_after_tax": net_exit if complete else None,
+        "profit_after_tax": profit,
+        "margin_pct_after_tax": margin,
+    }
 
 
 def _evaluate_depth_candidate(
@@ -100,6 +272,9 @@ def _evaluate_depth_candidate(
     policy: dict[str, Any],
     tax_pct: float,
     legacy_rank: int | None,
+    *,
+    quantity_targets: tuple[int, ...] = DEFAULT_EXECUTION_QUANTITIES,
+    timing_validation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Evaluate one captured book with a conservative, explicitly experimental rule.
 
