@@ -91,7 +91,7 @@ Audyt zakończył się bez zmian w produkcji. Wynik potwierdza zgodność aktual
 
 ## Uzupełniająca diagnostyka logów i archiwum — 2026-10-27
 
-**Workflow:** [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646). Testy i kompilacja zakończyły się sukcesem; job audytu read-only także zakończył się sukcesem. Deploy, osobny SSH smoke test i osobny audyt stanu zostały pominięte. Nie wykonano zmian na VPS.
+**Workflow:** [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646). Zaliczył 113 testów i kompilację; job audytu read-only także zakończył się sukcesem. Deploy, osobny SSH smoke test i osobny audyt stanu zostały pominięte. Nie wykonano zmian na VPS.
 
 ### Logi
 
