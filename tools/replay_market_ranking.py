@@ -194,11 +194,15 @@ def validate_snapshot_timing(
         errors.append("snapshot_temporal_skew_exceeded")
 
     from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    # Fresh depth must not hide old core price inputs. A live-use age gate is
+    # based on the oldest required observation in the capture, not the newest.
+    oldest_observation = min(timestamps) if timestamps else None
     wall_clock_age = (
-        (datetime.now(timezone.utc) - max(timestamps)).total_seconds()
-        if timestamps else None
+        (now - oldest_observation).total_seconds()
+        if oldest_observation is not None else None
     )
-    if wall_clock_age is not None and wall_clock_age < 0:
+    if any(observed > now for observed in timestamps):
         errors.append("snapshot_timestamp_in_future")
     age_status = "not_enforced"
     if max_data_age_seconds is not None:
