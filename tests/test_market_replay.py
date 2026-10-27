@@ -96,6 +96,19 @@ class OfflineMarketReplayTests(unittest.TestCase):
         self.assertLess(by_id[108]["immediate_exit_profit_per_item"], 0)
         self.assertEqual(report["comparison"]["candidate_eligible_count"], 2)
         self.assertEqual(report["comparison"]["candidate_ranked_item_ids"], [108, 101])
+        self.assertEqual(
+            [entry["requested_quantity"] for entry in by_id[101]["execution_simulations"]],
+            [1, 5, 10],
+        )
+        q5 = by_id[101]["execution_simulations"][1]
+        self.assertFalse(q5["round_trip_fully_filled_in_captured_depth"])
+        self.assertIsNone(q5["profit_after_tax"])
+        self.assertEqual(q5["entry"]["remaining_quantity"], 3)
+        self.assertEqual(candidate["execution_screen"]["eligible_count"], 0)
+        self.assertEqual(
+            candidate["execution_screen"]["status"],
+            "no_candidate_passed_immediate_execution_margin",
+        )
 
     def test_depth_aware_candidate_rejects_missing_depth_and_keeps_baseline(self):
         payload = json.loads(json.dumps(self.fixture))
@@ -147,6 +160,40 @@ class OfflineMarketReplayTests(unittest.TestCase):
         self.assertTrue(trip["round_trip_fully_filled_in_captured_depth"])
         self.assertAlmostEqual(trip["exit_net_after_tax"], 2 * 9 * 0.99 + 3 * 8 * 0.99)
         self.assertAlmostEqual(trip["profit_after_tax"], (2 * 9 + 3 * 8) * 0.99 - (2 * 10 + 3 * 11))
+
+    def test_mismatch_between_top_of_book_and_levels_rejects_item(self):
+        payload = json.loads(json.dumps(self.fixture))
+        payload["items"][0]["market_depth"] = {
+            "status": "ok",
+            "item_id": 101,
+            "best_ask_price": 100,
+            "best_ask_quantity": 2,
+            "best_bid_price": 95,
+            "best_bid_quantity": 3,
+            "sell_levels": [{"price": 101, "quantity": 2}],
+            "buy_levels": [{"price": 95, "quantity": 3}],
+        }
+        report = replay.replay_snapshot(payload, self.digest)
+        item = report["depth_aware_candidate"]["rejected_items"][0]
+        self.assertEqual(item["item_id"], 101)
+        self.assertEqual(item["rejection_reason"], "invalid_order_book_levels")
+        self.assertEqual(item["data_validation_error"], "top_of_book_mismatch")
+
+    def test_mismatched_item_id_in_depth_is_rejected(self):
+        payload = json.loads(json.dumps(self.fixture))
+        payload["items"][0]["market_depth"] = {
+            "status": "ok",
+            "item_id": 999,
+            "best_ask_price": 100,
+            "best_ask_quantity": 2,
+            "best_bid_price": 95,
+            "best_bid_quantity": 3,
+            "sell_levels": [{"price": 100, "quantity": 2}],
+            "buy_levels": [{"price": 95, "quantity": 3}],
+        }
+        report = replay.replay_snapshot(payload, self.digest)
+        item = report["depth_aware_candidate"]["rejected_items"][0]
+        self.assertEqual(item["rejection_reason"], "market_depth_item_id_mismatch")
 
     def test_insufficient_captured_depth_does_not_fabricate_round_trip_profit(self):
         trip = replay.simulate_round_trip(
