@@ -1,8 +1,8 @@
 # Strategia naprawy i dalszego rozwoju — IdleClans Market Suite
 
-**Data przeglądu:** 2026-10-25  
-**Stan repozytorium ustalony na podstawie GitHuba:** najnowszy odczytany commit `main` to `389e254` z 2026-10-25.  
-**Stan produkcji:** ostatnia udokumentowana weryfikacja VPS i wdrożenia pochodzi z 2026-10-20; ten dokument nie stanowi nowego audytu VPS.  
+**Data przeglądu:** 2026-10-27
+**Stan repozytorium ustalony na podstawie GitHuba:** najnowszy odczytany commit `main` to `711e364` z 2026-10-25.  
+**Stan produkcji:** audyt tylko do odczytu wykonano 2026-10-27, raport [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Ten wynik jest migawką stanu, nie monitoringiem ciągłym.  
 **Status dokumentu:** plan działań; zmiany dokumentacji z kroku 1 wymagają przeglądu i merge przez właściciela.
 
 ## Cel
@@ -20,47 +20,52 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 
 ## Krok 1. Ujednolicenie dokumentacji i bieżącego statusu
 
-**Stan: zaktualizowano w roboczej gałęzi; czeka na przegląd w PR.**
+**Status audytu:** wykonany 2026-10-27 w trybie tylko do odczytu. Wyniki są zapisane w [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Aktualizacja tej dokumentacji jest proponowana w osobnym PR; status nie powinien być uznany za zsynchronizowany na `main`, dopóki PR nie zostanie sprawdzony i scalony.
 
-1. Ustalić hierarchię dokumentów: `ZASADY_PROJEKTU.md` określa zaakceptowane reguły; `STATUS_PROJEKTU.md` opisuje ostatni potwierdzony stan i datę weryfikacji; `PLAN_REALIZACJI.md` zawiera aktualną checklistę; historyczne raporty i plan z 2026-10-17 nie są bieżącym monitoringiem.
-2. Rozdzielić aktualny stan repozytorium (`main` z commitem `389e254`) od wersji kodu ostatnio wdrożonej na VPS (`ca310d0`). Nie twierdzić, że VPS został sprawdzony 2026-10-25; ostatnie udokumentowane sprawdzenie produkcji jest z 2026-10-20.
-3. Ujednolicić zapis wyniku CI: run [39410653812](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410653812) dla aktualnego wówczas `main` przeszedł testy i kompilację; log potwierdza **60 testów**. W tym przebiegu wdrożenie, SSH smoke test i audyty produkcyjne były pominięte. Osobny ręczny run [39410126841](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39410126841) wdrożył kod `ca310d0`.
-4. Oznaczyć nieaktualne checklisty/raporty jako historyczne, poprawić numerację priorytetów oraz zachować otwarte zadania jako otwarte, jeżeli nie ma dowodu ich wykonania.
-5. Zsynchronizować GitHub Issues #1 i #2 z aktualnym stanem, linkiem do tej strategii i zakresem prac pozostających do wykonania.
+### Potwierdzone w audycie
+- Kod `market_scanner.py`, `analyze_market_trends.py` oraz `market_trend_analyzer.py` na VPS jest bajtowo zgodny z `main`; wszystkie trzy sprawdzenia składni zakończyły się sukcesem.
+- Aktywna baza SQLite oraz wszystkie sprawdzone kopie zapasowe mają `PRAGMA integrity_check = ok`.
+- Harmonogramy crona dla obu modułów są zachowane.
+- Aktywny plik stanu istnieje w katalogu projektu; zewnętrzny `/home/ubuntu/scanner_state.json` nie istnieje.
+- W ostatnim workflow CI zaliczono 108 testów i `py_compile`. Job deployu był pominięty, ponieważ wykonywano tylko audyt.
 
-**Kryterium zakończenia:** status jasno podaje datę i źródło każdej weryfikacji; nie ma konfliktu między bieżącym HEAD, wdrożonym commitem i liczbą testów; historyczne ustalenia nie są przedstawiane jako bieżący stan.
+### Do dalszej weryfikacji
+- Filtr logów wykazał 39 pasujących wierszy w logu skanera oraz 46 w logu analizatora, ale parser nie odczytał formatu timestampów i nie wypisał przykładów. Nie klasyfikować tych dopasowań jako potwierdzonych awarii.
+- Inwentarz wykrył archiwum `idleclans-history-export-an34_tmu.zip` (944 602 bajty); jego zawartość i pochodzenie nie zostały sprawdzone.
+- Aktywna tabela `price_history` zawiera 39 630 rekordów, ale nie zachowuje historycznej średniej 7d ani podatku; `market_depth_snapshots` ma 50 rekordów z takimi polami, co nie wystarcza do pełnego replayu rynku.
+- Przed kolejnym wdrożeniem zaktualizować `webfactory/ssh-agent@v0.9.0` do wersji zgodnej z Node.js 24.
+
+**Kryterium zakończenia:** aktualny status repozytorium, wynik audytu produkcyjnego i kolejne działania są spójnie opisane; żadne dane runtime ani zmiany produkcyjne nie trafiają do repozytorium.
 
 ## Krok 2. Uzupełnienie kontraktu API
 
-**Status:** rzeczywiste kształty sześciu endpointów sprawdzono przez read-only probe wykonany przez użytkownika na Androidzie/Google Colab 2026-10-25. Parser comprehensive dopasowano do odpowiedzi live. CI w PR #23 przechodzi: [run 40237148738](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40237148738), **82 testy** i `py_compile` zaliczone. Deploy, SSH smoke test i audyty VPS zostały pominięte; produkcja nie była modyfikowana.
+**Status:** podstawowe prace nad kontraktem zostały scalone przez PR #23. Parser comprehensive jest dostosowany do rzeczywistej struktury ofert; testy offline są zielone. Audyt 2026-10-27 potwierdził zgodność wdrożonych plików z bieżącym `main`.
 
 ### Wykonane
-- Dodano `docs/MARKET_API_CONTRACT.md` oraz suplement konsumenta OpenAPI 3.0.3.
-- Dodano syntetyczne fixture'y i offline testy kontraktowe, odróżniając je od danych przechwyconych.
-- Wszystkie sześć endpointów odpowiedziało HTTP 200 w probe użytkownika.
-- `prices/latest` zawiera `itemId`, `lowestSellPrice`, `dailyAveragePrice`, `lowestPriceVolume`, `highestBuyPrice`, `highestPriceVolume`.
-- `summary` zawiera `tradeVolume`, `lastTradeTimestamp`, `maxTradePrice`, liczbowe tablice `prices` i `volumes`. Dostarczony Swagger potwierdza, że tablice są równoległe, ułożone oldest-first, a kubełki bez transakcji pomijane. Nadal otwarte: długość kubełka oraz dokładna metoda agregacji średniej ceny.
-- `history` zawiera `timestamp`, `averagePrice`, `tradeVolume`, `highestSellPrice` i upstreamową pisownię `lowesSellPrice`.
-- `comprehensive` zawiera `lowestSellPricesWithVolume` i `highestBuyPricesWithVolume`; wpis oferty to `key` (cena) i `value` (ilość). Parser uwzględnia ten format.
+- Dodano `docs/MARKET_API_CONTRACT.md` i suplement konsumenta OpenAPI.
+- Dodano syntetyczne fixture'y i testy kontraktowe offline, odróżniając je od rzeczywistych odpowiedzi serwera.
+- Z próbki użytkownika potwierdzono kształty sześciu endpointów, w tym `summary.prices`/`summary.volumes` i wpisy ofert comprehensive jako `key` (cena) oraz `value` (ilość).
+- Parser uwzględnia pola `lowestSellPricesWithVolume` i `highestBuyPricesWithVolume`.
 
 ### Nadal otwarte
-- Swagger nie definiuje szczegółowych schematów `200` dla czterech odpowiedzi PlayerMarket.
-- Zakres użycia `X-Api-Key`, limity API i świeżość odpowiedzi wymagają potwierdzenia.
-- Probe shape nie przechwycił pełnych payloadów, więc nie zastępuje testów kontraktowych na rzeczywistych zrzutach, jeśli zostaną dopuszczone.
+- Źródłowy Swagger nie określa szczegółowych schematów odpowiedzi 200 dla części endpointów PlayerMarket.
+- Zakres wymogu `X-Api-Key`, limity API oraz gwarancje świeżości odpowiedzi wymagają potwierdzenia.
+- Próbka shape nie była pełnym zrzutem payloadów, więc nie zastępuje testów kontraktowych na dopuszczonych rzeczywistych fixture'ach, jeśli zostaną udostępnione.
 
 ## Krok 3. Deterministyczny replay offline
 
-**Status: harness i test smoke przygotowane; rzeczywisty backtest pozostaje zablokowany do czasu pozyskania danych.**
+**Status:** harness i test smoke są gotowe; rzeczywisty replay oraz porównanie old-vs-new pozostają otwarte.
 
-1. Dodano `tools/replay_market_ranking.py`, który używa obecnej czystej funkcji kalkulacji okazji skanera i sortuje po `profit_raw` malejąco, a następnie `volume_24h`.
-2. Dodano mały syntetyczny fixture z czasem odniesienia, ID, ceną zakupu, średnią 24h, średnią 7d, wolumenem i podatkiem. Pochodzenie jest jawnie oznaczone jako syntetyczne; SHA-256 dokładnych bajtów wejściowych trafia do raportu.
-3. Harness zwraca liczbę kwalifikujących się i odrzuconych pozycji, powody odrzucenia, ranking, Top 5 oraz jawne ograniczenia. Nie wywołuje API, SQLite, stanu skanera, Discorda ani Uptime Kuma.
-4. **To nie jest backtest historyczny i nie stanowi dowodu rentowności.** Repozytorium nie zawiera dozwolonego, zamrożonego szeregu historycznego z kompletem wymaganych pól. Nie kopiować aktywnej bazy produkcyjnej ani plików runtime.
-5. Osobna logika kandydującego rankingu nie została zdefiniowana. Raport oznacza porównanie old-vs-new jako zablokowane; nie udajemy porównania identycznych algorytmów.
-6. Rzeczywisty replay wymaga timestampowanych obserwacji z `lowestSellPrice`, `dailyAveragePrice`, średnią 7d, wolumenem i właściwą stawką podatku dla danego punktu, o ile te pola są dostępne. Braków nie uzupełniać przez zgadywanie.
-7. Aktualny skaner nie egzekwuje osobno docelowego horyzontu wyjścia 12 h. Trzeba to uwzględnić przy planowaniu kandydującej logiki, zamiast udawać, że filtr już istnieje.
+1. `tools/replay_market_ranking.py` uruchamia obecną logikę kalkulacji okazji i sortuje po zysku netto na sztukę.
+2. Syntetyczny fixture pozwala powtarzalnie sprawdzić liczbę pozycji przyjętych/odrzuconych, powody odrzucenia, ranking i Top 5. Raport zapisuje SHA-256 wejścia.
+3. Harness nie wywołuje API, SQLite, stanu skanera, Discorda ani Uptime Kuma. To smoke test, nie backtest.
+4. Audyt 2026-10-27 znalazł archiwum `idleclans-history-export-an34_tmu.zip` (944 602 bajty), ale jego pochodzenie i zawartość nie były sprawdzane. Najpierw potwierdzić, że dane są dopuszczone i kompletne.
+5. Aktywna baza ma 39 630 wpisów `price_history` z okresu 2026-10-14–2026-10-27. Kolumny nie zawierają historycznej średniej 7d ani podatku. Tabela `market_depth_snapshots` ma 50 zapisanych rekordów z `avg_7d_price` i `tax_pct`; nie reprezentuje pełnego universe rynku.
+6. Brakujących wartości nie wolno uzupełniać przez zgadywanie. Nie commitować bazy produkcyjnej, prywatnego eksportu ani raportów wygenerowanych z tych danych.
+7. Po sprawdzeniu archiwum zdecydować, czy można utworzyć zamrożony dataset do pełnego replayu, czy tylko do ograniczonej analizy snapshotów.
+8. Osobna logika kandydującego rankingu nie została jeszcze zdefiniowana; porównanie starej i nowej logiki jest zablokowane do czasu jej jawnego określenia.
 
-**Kryterium zakończenia:** infrastruktura jest gotowa do powtarzalnego smoke testu. Pełny etap pozostaje otwarty do pozyskania prawdziwego datasetu i zdefiniowania odrębnej wersji kandydującej. Raport porównawczy musi zawierać wersję kodu, SHA-256 fixture, wyniki i ograniczenia; replay cen nie dowodzi, że oferta była możliwa do realizacji.
+**Kryterium zakończenia:** wersja bazowa i kandydat są porównane na identycznych, dopuszczonych wejściach, z raportem ograniczeń oraz główną miarą zysku netto na sztukę.
 
 ## Krok 4. Ranking jakości i semantyka alertów
 
@@ -102,9 +107,10 @@ Wdrożenie można zaplanować dopiero po przejściu testów, replayu i przegląd
 
 ## Kolejność operacyjna
 
-1. Dokumentacja/status zaktualizowane w gałęzi roboczej; sprawdzić Issues #1/#2 przed uznaniem kroku za zamknięty.
-2. Kształty API potwierdzone próbkami; parser comprehensive i kontrakt konsumenta przygotowane do review.
-3. Harness działa jako smoke na danych syntetycznych; właściwy replay blokuje brak dopuszczonego szeregu historycznego i niezdefiniowany kandydat rankingu.
-4. Po zebraniu danych ocenić ranking i doprecyzować stan alertów.
-5. Uporządkować wspólną infrastrukturę i przygotować aktualizację workflow.
-6. Dopiero po akceptacji właściciela przygotować wdrożenie i rollback.
+1. Audyt VPS z 2026-10-27 zakończył się sukcesem; szczegóły znajdują się w `AUDYT_ODCZYTOWY_2026-10-27.md`. Synchronizacja dokumentacji jest proponowana w tej gałęzi i wymaga przeglądu/merge.
+2. Poprawić parser logów i sprawdzić zredagowane przykłady pasujących linii; nie traktować liczby dopasowań jako liczby awarii.
+3. Zweryfikować pochodzenie i zawartość archiwum eksportu historii znalezionego w inwentarzu VPS.
+4. Ustalić, czy dane pozwalają na pełny replay; odróżnić `price_history` od ograniczonej próbki `market_depth_snapshots`.
+5. Zdefiniować kandydujący ranking i porównać go z bazą na tych samych, zamrożonych danych.
+6. Uporządkować wspólną infrastrukturę i zaktualizować akcję SSH do wydania zgodnego z Node.js 24.
+7. Dopiero po akceptacji właściciela przygotować wdrożenie oraz rollback; nie zmieniać VPS bez osobnej, jawnej zgody.
