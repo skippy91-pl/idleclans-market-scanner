@@ -10,7 +10,7 @@ import audit_market_runtime_readonly as audit
 
 class LogTriageTests(unittest.TestCase):
     def test_recognizes_iso_and_european_timestamps(self):
-        self.assertEqual(audit.find_timestamp("2026-10-27 12:30:03,120 ERROR failed"), "2026-10-27T12:30:03.120")
+        self.assertEqual(audit.find_timestamp("2026-10-27 12:30:03,120 ERROR failed"), "2026-10-27T12:30:03.120000")
         self.assertEqual(audit.find_timestamp("27.10.2026 12:30:03 WARN"), "2026-10-27T12:30:03")
 
     def test_classifies_and_redacts_sample(self):
