@@ -109,3 +109,44 @@ Skrypt nie zapisuje plików, nie otwiera bazy SQLite, nie ładuje stanu projektu
 3. Ustalić, które operacje wymagają `X-Api-Key`, jakie są limity żądań i czy istnieje nagłówek/field informujący o limitach.
 4. Ustalić, czy odpowiedzi mają metadane czasu generowania, aby klient mógł odrzucać dane nieaktualne.
 5. Po potwierdzeniu odpowiedzi upstream rozszerzyć źródłowy OpenAPI lub utrzymywać uzgodnione rozszerzenie kontraktu, z jawnym źródłem i datą weryfikacji.
+
+## Zamrożona migawka z głębokością rynku
+
+Do kolejnego etapu rankingu używaj nowego, tylko do odczytu narzędzia
+[`tools/capture_market_depth_snapshot.py`](../tools/capture_market_depth_snapshot.py).
+Uruchom je z katalogu głównego repozytorium:
+
+```bash
+python -m pip install -r requirements.txt
+python tools/capture_market_depth_snapshot.py
+```
+
+Narzędzie pobiera aktualne ustawienia rynku, katalog przedmiotów, aktualne ceny,
+wolumeny 1d i historię cen 7d. Uruchamia na nich obecną funkcję obliczającą okazje,
+sortuje kandydatów dokładnie tak jak obecny scanner, a potem wykonuje osobne żądanie
+GET do `prices/latest/comprehensive/{itemId}` dla maksymalnie 20 najwyżej
+sklasyfikowanych kandydatów. Limit można zmienić przez `--max-depth-requests N`;
+wartość `0` oznacza wszystkich kandydatów. Nie zwiększaj limitu bez potrzeby:
+każdy kandydat to osobne żądanie API.
+
+Narzędzie tworzy ZIP zawierający:
+
+- `market_snapshot.json` — znormalizowane ceny, średnie 7d, wolumen, podatek,
+  zastosowane progi rankingu oraz pełne poziomy ofert kupna i sprzedaży dla
+  pobranych kandydatów;
+- `manifest.json` — status HTTP, bajty, SHA-256 i czas osobnego żądania dla
+  każdej odpowiedzi;
+- `responses/` — surowe odpowiedzi API, w tym pojedyncze odpowiedzi depth.
+
+Poziomy ofert mają strukturę `{ "key": cena, "value": ilość }`; migawka zapisuje
+je jako listy `price`/`quantity`, sortując oferty sprzedaży rosnąco, a kupna
+malejąco. Każdy element `market_depth` ma własne czasy rozpoczęcia i zakończenia
+żądania, ponieważ głębokość nie jest pobierana atomowo z cenami i może zmienić się
+między odczytami. Nie traktuj tych obserwacji jako gwarancji realizacji transakcji.
+
+Narzędzie wykonuje tylko GET i nie otwiera ani nie modyfikuje SQLite, stanu skanera,
+Discorda ani Uptime Kuma; nie składa ofert. Nie commituj wygenerowanego ZIP-a do
+repozytorium. Przekaż archiwum do analizy, aby zaprojektować i porównać nowy ranking
+z obecnym na dokładnie tej samej migawce. Bieżący replay nadal wyznacza baseline;
+samo dołączenie depth nie zmienia algorytmu produkcyjnego.
+
