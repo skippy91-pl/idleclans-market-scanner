@@ -348,8 +348,8 @@ def analyze_snapshots(
             ),
             "entry_depth_insufficient": sum(row["entry_status"] == "entry_depth_insufficient" for row in cohort),
             "profitable_exit_observed_within_12h": len(profitable),
-            "fully_filled_entry_success_rate_pct": round(len(profitable) / len(matured_entries) * 100.0, 4) if matured_entries else None,
-            "success_rate_among_entries_with_future_book_observation_pct": round(
+            "observed_profitable_exit_rate_among_matured_entries_pct": round(len(profitable) / len(matured_entries) * 100.0, 4) if matured_entries else None,
+            "profitable_exit_rate_among_matured_entries_with_future_book_observation_pct": round(
                 len(profitable) / len(observed_exit) * 100.0, 4
             ) if observed_exit else None,
             "matured_fully_filled_entries_with_future_book_observation": len(observed_exit),
@@ -451,14 +451,16 @@ def write_report(
         "",
         "## Outcomes by quantity",
         "",
-        "| Quantity | Candidate entries | Fully filled entries | Matured entries | Profitable exits observed within 12h | Success among matured entries |",
-        "|---:|---:|---:|---:|---:|---:|",
+        "| Quantity | Candidate entries | Fully filled entries | Matured entries | Matured with future book | Profitable exits observed within 12h | Exit hit rate when observed |",
+        "|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for quantity, values in summary["quantities"].items():
-        rate = values["fully_filled_entry_success_rate_pct"]
+        rate = values["profitable_exit_rate_among_matured_entries_with_future_book_observation_pct"]
         lines.append(
             f"| {quantity} | {values['candidate_entries']} | {values['fully_filled_entries']} | "
-            f"{values['matured_fully_filled_entries']} | {values['profitable_exit_observed_within_12h']} | "
+            f"{values['matured_fully_filled_entries']} | "
+            f"{values['matured_fully_filled_entries_with_future_book_observation']} | "
+            f"{values['profitable_exit_observed_within_12h']} | "
             f"{f'{rate:.2f}%' if rate is not None else 'n/a'} |"
         )
     lines.extend(["", "## Interpretation limits", ""])
