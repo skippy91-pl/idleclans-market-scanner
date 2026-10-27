@@ -13,7 +13,7 @@ Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji r
 ## Stan repozytorium (odczyt 2026-10-27)
 
 - Najnowszy commit `main`: `711e364` — poprawka limitów embedów Discorda i bezpieczniejszego logowania błędów.
-- PR #23 (kontrakt API, parser comprehensive i narzędzia offline) oraz PR #24 (limity embedów Discorda) są scalone. PR #20 i #22 zamknięto bez scalania; ich pierwotny zakres został zastąpiony pracami włączonymi do PR #23/#24.
+- PR #23 (kontrakt API, parser comprehensive i narzędzia offline) oraz PR #24 (limity embedów Discorda) są scalone. PR #20 i #22 zamknięto bez scalania. Zakres kontraktu API z PR #22 przejęto w PR #23; synchronizacja dokumentacji/statusu z PR #20 jest teraz proponowana w PR #25.
 - Ostatni CI oraz ręczny audyt produkcji: [workflow #40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053), uruchomiony 2026-10-27 dla commita `711e364`. Testy i składnia: **108 testów zaliczonych**, `py_compile` zaliczony. Job audytu tylko do odczytu zakończył się sukcesem.
 - Job deployu, osobny SSH smoke test i osobny job audytu stanu zostały w tym przebiegu pominięte. Nie wykonywano wdrożenia w ramach audytu.
 - Audyt potwierdził zgodność SHA-256 trzech skryptów produkcyjnych z `main`, integralność aktywnej bazy i sprawdzonych kopii zapasowych oraz zachowanie harmonogramów crona. Szczegóły i ograniczenia: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
