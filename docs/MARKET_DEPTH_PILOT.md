@@ -38,7 +38,7 @@ Do not add downloaded artifacts, raw market data, reports, or runtime files to G
 
 ## Cohort and execution semantics
 
-The analyzer forms hypothetical entry cohorts only from candidate snapshots in the first 12 hours after the first snapshot. It uses the remaining snapshots as the 12-hour exit observation window. It ranks each entry snapshot using the existing experimental conservative future-reference shortlist, then simulates a complete purchase through ask levels. For later observations of the same item within 12 hours, it simulates a complete sale into bid levels and applies the tax from that exit snapshot.
+The analyzer forms hypothetical entry cohorts only from candidate snapshots in the first 12 hours after the first snapshot. It uses later snapshots as the 12-hour exit observation window. Any cohort whose full 12-hour window is not covered by the last usable timestamp is marked censored and excluded from the mature-cohort success-rate denominator. It ranks each entry snapshot using the existing experimental conservative future-reference shortlist, then simulates a complete purchase through ask levels. For later observations of the same item within 12 hours, it simulates a complete sale into bid levels and applies the tax from that exit snapshot.
 
 A row is profitable_exit_observed_within_12h only when a later sampled bid book fully fills the quantity and net proceeds exceed the simulated entry cost. Missing future books are marked unknown, not as failed sales. Incomplete entry or exit depth never produces a fabricated full-fill PnL.
 
@@ -48,10 +48,10 @@ The measurements are sampled observations, not actual execution results. A candi
 
 Review all of the following before extending the data collection to 7–14 days:
 
-1. How many of the 25 planned hourly runs produced complete snapshots, and how many had timestamp/HTTP/payload errors?
+1. How many of the up-to-25 planned hourly captures produced complete snapshots, and how many had timestamp/HTTP/payload errors?
 2. Are timestamp spans within 30 seconds, and are successful depth captures reasonably stable across runs?
 3. By quantity, what fraction of candidates had enough captured ask depth for a complete entry?
-4. Among fully-filled entry cohorts with later depth observations, how often was a full, positive after-tax exit observed within 12 hours?
+4. Among fully-filled entry cohorts with a complete 12-hour observation window, how often was a full, positive after-tax exit observed within 12 hours?
 5. How many entries had no future book observation or insufficient exit depth? Treat these as coverage limitations, not as losses.
 6. Compare the experimental shortlist with the unchanged baseline ranking on identical snapshots. Do not change production ranking from a single 24-hour pilot.
 
