@@ -6,7 +6,7 @@
 - Aktualny commit zawierający konfigurację pilotażu: `989ce5e7db223cde4d051f8bc715ded11ee3948d` — `Add bounded hourly market-depth pilot and exit analyzer`.
 - PR #28 i #29 mają stan `closed`. Sprawdzenie plików na `main` potwierdza obecność zmian dotyczących kontroli wieku danych, capture i pilotażu. Stan PR nie jest sam w sobie potwierdzeniem wykonania pomiaru.
 - Ostatni potwierdzony wcześniej CI dla PR #28: [run #40575480506](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40575480506), 137 testów zaliczonych i kompilacja Pythona zaliczona.
-- Dla commita pilotażu `989ce5e` odczyt status checks zwrócił pustą listę. Nie ma więc w tym checkpointcie potwierdzenia zielonego CI dla dokładnie tego commita. Sprawdzić przebieg `IdleClans CI and VPS deploy` wyzwolony pushem na `main`; nie zakładać wyniku na podstawie CI PR #28.
+- Bezpośredni odczyt status checks dla commita `989ce5e` zwrócił pustą listę. Późniejszy [GitHub Actions run #40580299284](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40580299284) dla potomnego commita `0d528dcd941a7f87781539ff8e45b55462d3b2a6` na PR #30, zawierającego kod pilotażu oraz wyłącznie późniejsze zmiany dokumentacji, zakończył się sukcesem: testy regresyjne i kompilacja przeszły. Deploy, SSH i audyty produkcyjne zostały pominięte. Zatem kod funkcjonalny pilotażu jest objęty zielonym pełnym CI, choć bezpośredni status dla `989ce5e` nie jest przypięty do tego commita.
 - Zbieranie nie było jeszcze należne w chwili kontroli: pilot jest ustawiony na start `2026-10-27T21:17:00Z`, czyli 40 minut po czasie kontroli. Nie znaleziono artefaktu potwierdzającego pierwszą próbkę. To na tym etapie oczekiwane, a nie dowód awarii.
 
 ## Konfiguracja potwierdzona w repozytorium

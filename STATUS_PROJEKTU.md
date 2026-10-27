@@ -1,6 +1,6 @@
 # Status projektu — IdleClans Market Suite
 
-**Odczyt repozytorium:** 2026-10-27 (najnowszy commit `main`: `989ce5e`, `Add bounded hourly market-depth pilot and exit analyzer`)  
+**Checkpoint funkcjonalny:** 2026-10-27 — `989ce5e`, `Add bounded hourly market-depth pilot and exit analyzer` (zmiany funkcjonalne pilotażu na `main`)  
 **Ostatnia weryfikacja VPS:** 2026-10-27 — audyt tylko do odczytu, [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
 **Repozytorium:** https://github.com/skippy91-pl/idleclans-market-scanner  
 **Domyślna gałąź:** `main`  
@@ -12,7 +12,7 @@ Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji r
 
 ## Stan repozytorium (odczyt 2026-10-27)
 
-- Najnowszy odczytany commit `main`: `989ce5e` — dodano ograniczony godzinny pilotaż głębokości rynku i analizator wyjść. Szczegóły checkpointu: [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
+- Commit funkcjonalny pilotażu na `main`: `989ce5e` — dodano ograniczony godzinny pilotaż głębokości rynku i analizator wyjść. Nowsze commity mogą zawierać wyłącznie dokumentację. Szczegóły checkpointu: [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
 - PR #23 (kontrakt API, parser comprehensive i narzędzia offline) oraz PR #24 (limity embedów Discorda) są scalone. PR #20 i #22 zamknięto bez scalania. Zakres kontraktu API z PR #22 przejęto w PR #23; synchronizacja dokumentacji/statusu z PR #20 jest teraz proponowana w PR #25.
 - Bazowy audyt VPS [#40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053) zaliczył 108 testów i kompilację. Uzupełniający audyt [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) zaliczył 113 testów i kompilację oraz zakończył się sukcesem w trybie tylko do odczytu. Job deployu został pominięty.
 - Job deployu, osobny SSH smoke test i osobny job audytu stanu zostały w tym przebiegu pominięte. Nie wykonywano wdrożenia w ramach audytu.
@@ -134,6 +134,6 @@ Nie wykonywano deployu ani modyfikacji bazy, stanu, crona lub konfiguracji VPS. 
 - PR #28 i PR #29 są zamknięte, a ich odpowiedni kod jest obecny na `main`. PR #28 miał potwierdzony CI dla poprzedzającej go wersji: 137 testów i kompilacja Pythona przeszły.
 - W repozytorium istnieje `.github/workflows/market-depth-pilot.yml`: GET-only, harmonogram co godzinę o :17 UTC, okno od 2026-10-27 21:17 UTC do 2026-10-28 21:17 UTC, artefakty z retencją 14 dni.
 - W czasie kontroli 2026-10-27 20:37 UTC pierwsza próbka nie była jeszcze należna. Wyniki pilotażu nie są dostępne; nie należy interpretować braku artefaktu przed rozpoczęciem jako awarii.
-- Dla commita pilotażu `989ce5e` odczyt status checks był pusty. CI dokładnie dla tego commita trzeba potwierdzić w GitHub Actions; nie przenosić wyniku CI PR #28 na późniejszy commit.
+- Bezpośredni status checks dla `989ce5e` był pusty, ale późniejszy pełny CI [#40580299284](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40580299284) na potomnym snapshotcie kodu pilotażu zakończył się sukcesem; deploy, SSH i audyty produkcyjne pominięto.
 - Plan działań, kryteria zakończenia i ograniczenia analizy opisuje [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
 - Brak zmian w VPS, SQLite produkcyjnej, stanie skanera, cronie, Discordzie, Uptime Kuma i wdrożeniu. Wyniki pilotażu nie mogą same w sobie zatwierdzić zmiany rankingu produkcyjnego.
