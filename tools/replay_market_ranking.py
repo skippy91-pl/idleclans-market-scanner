@@ -138,10 +138,26 @@ def validate_snapshot_timing(
 
     errors: list[str] = []
     timestamps = []
+    reference_time = _parse_utc(metadata.get("reference_time_utc"))
+    if reference_time is None:
+        errors.append("invalid_reference_time_utc")
+    else:
+        timestamps.append(reference_time)
+
     core = metadata.get("endpoint_response_received_utc")
+    required_core = {
+        "responses/market_settings.json",
+        "responses/items_metadata.json",
+        "responses/prices_latest.json",
+        "responses/prices_summary_1d.json",
+        "responses/prices_history_7d.json",
+    }
     if not isinstance(core, dict) or not core:
         errors.append("missing_core_endpoint_timestamps")
     else:
+        missing_core = required_core - set(core)
+        if missing_core:
+            errors.append("missing_core_endpoint_timestamp:" + ",".join(sorted(missing_core)))
         for name, value in core.items():
             parsed = _parse_utc(value)
             if parsed is None:
@@ -320,6 +336,17 @@ def _evaluate_depth_candidate(
         return result
     if result["book_status"] != "ok":
         result["rejection_reason"] = "invalid_or_incomplete_market_depth"
+        return result
+    depth_item_id = depth.get("item_id")
+    if (
+        depth_item_id is not None
+        and (
+            isinstance(depth_item_id, bool)
+            or not isinstance(depth_item_id, int)
+            or depth_item_id != item_id
+        )
+    ):
+        result["rejection_reason"] = "market_depth_item_id_mismatch"
         return result
     if not all(_finite_positive(x) for x in (ask, ask_qty, bid, bid_qty)):
         result["rejection_reason"] = "invalid_or_incomplete_top_of_book"
