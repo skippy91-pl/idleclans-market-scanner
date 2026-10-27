@@ -309,13 +309,43 @@ def _evaluate_depth_candidate(
         "request_started_utc": depth.get("request_started_utc") if isinstance(depth, dict) else None,
         "response_received_utc": depth.get("response_received_utc") if isinstance(depth, dict) else None,
         "legacy_lowest_sell_price": legacy_ask,
+        "execution_simulations": [],
+        "timing_validation_passed": timing_validation.get("passed", True) if timing_validation else True,
     }
 
+    if timing_validation and not timing_validation.get("passed", False):
+        result["rejection_reason"] = "snapshot_temporal_validation_failed"
+        return result
     if result["book_status"] != "ok":
         result["rejection_reason"] = "invalid_or_incomplete_market_depth"
         return result
     if not all(_finite_positive(x) for x in (ask, ask_qty, bid, bid_qty)):
         result["rejection_reason"] = "invalid_or_incomplete_top_of_book"
+        return result
+    try:
+        sell_levels = depth.get("sell_levels")
+        buy_levels = depth.get("buy_levels")
+        if not isinstance(sell_levels, list) or not sell_levels:
+            raise ValueError("missing_sell_levels")
+        if not isinstance(buy_levels, list) or not buy_levels:
+            raise ValueError("missing_buy_levels")
+        simulations = [
+            simulate_round_trip(depth, quantity, tax_pct)
+            for quantity in quantity_targets
+        ]
+        first_ask = min(sell_levels, key=lambda level: float(level["price"]))
+        first_bid = max(buy_levels, key=lambda level: float(level["price"]))
+        if not (
+            math.isclose(float(ask), float(first_ask["price"]), rel_tol=1e-9, abs_tol=1e-9)
+            and math.isclose(float(ask_qty), float(first_ask["quantity"]), rel_tol=1e-9, abs_tol=1e-9)
+            and math.isclose(float(bid), float(first_bid["price"]), rel_tol=1e-9, abs_tol=1e-9)
+            and math.isclose(float(bid_qty), float(first_bid["quantity"]), rel_tol=1e-9, abs_tol=1e-9)
+        ):
+            raise ValueError("top_of_book_mismatch")
+        result["execution_simulations"] = simulations
+    except (TypeError, ValueError, KeyError, AttributeError, OverflowError) as exc:
+        result["rejection_reason"] = "invalid_order_book_levels"
+        result["data_validation_error"] = str(exc)
         return result
     if not all(_finite_positive(x) for x in (avg_24h, avg_7d)):
         result["rejection_reason"] = "missing_or_invalid_average"
