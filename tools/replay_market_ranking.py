@@ -23,6 +23,43 @@ import market_scanner as scanner  # noqa: E402
 
 DEFAULT_FIXTURE = PROJECT_DIR / "tests" / "fixtures" / "replay" / "synthetic_market_snapshot.json"
 
+def build_limitations(source_type: str, has_market_depth: bool) -> list[str]:
+    """Describe the actual fixture provenance and available order-book evidence."""
+    if source_type == "synthetic":
+        provenance = (
+            "The input data is synthetic and is only a deterministic technical fixture; "
+            "it is not a captured API market snapshot."
+        )
+    elif source_type in {"captured_api", "api_capture", "live_api"}:
+        provenance = (
+            "The input is a captured API snapshot at one reference time, not a historical "
+            "sequence of market states."
+        )
+    else:
+        provenance = (
+            f"The input declares source_type={source_type!r}; its provenance has not been "
+            "classified by this tool and should be verified before interpreting results."
+        )
+
+    limitations = [
+        provenance,
+        "A price replay cannot prove an offer was fillable or that the assumed resale price was executable.",
+        "The current scanner calculation does not enforce the strategy's 12-hour exit-time target; this is not an implemented filter.",
+        "The replay itself does not call API, SQLite, Discord, or Uptime Kuma.",
+    ]
+    if has_market_depth:
+        limitations.append(
+            "Market-depth rows are observations captured separately per item; the book can change between requests and does not guarantee execution."
+        )
+        limitations.append(
+            "The current baseline ranking does not use market_depth fields; they are recorded for subsequent depth-aware analysis."
+        )
+    else:
+        limitations.append(
+            "This snapshot contains no successful market-depth observations, so executable bid prices and available order quantities cannot be evaluated."
+        )
+    return limitations
+
 
 def _rejection_reason(item: dict[str, Any], policy: dict[str, Any], tax_pct: Any) -> str | None:
     """Explain which current calculate_opportunity filter rejected a row."""
@@ -189,12 +226,14 @@ def replay_snapshot(payload: dict[str, Any], fixture_sha256: str) -> dict[str, A
                 "deterministic baseline execution only; it is not an old-versus-new comparison."
             ),
         },
-        "limitations": [
-            "The committed fixture is synthetic, not a captured market history.",
-            "A price replay cannot prove an offer was fillable or could be resold at the assumed price.",
-            "The current scanner calculation does not enforce the strategy's 12-hour exit-time target; this is not an implemented filter.",
-            "The script does not call API, SQLite, Discord, or Uptime Kuma.",
-        ],
+        "limitations": build_limitations(
+            source_type,
+            any(
+                isinstance(row.get("market_depth"), dict)
+                and row["market_depth"].get("status") == "ok"
+                for row in rows
+            ),
+        ),
     }
 
 
