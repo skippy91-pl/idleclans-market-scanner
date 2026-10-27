@@ -33,6 +33,7 @@ The analyzer reads extracted artifact directories, snapshot JSON files, and capt
 - market_depth_pilot_report.md: concise summary by quantity and limitations.
 - market_depth_pilot_report.json: machine-readable summary and per-entry outcomes.
 - market_depth_pilot_trades.csv: row-level candidate/quantity outcomes.
+- market_depth_pilot_rank_comparison.csv: per-snapshot legacy versus experimental rank comparison.
 
 Do not add downloaded artifacts, raw market data, reports, or runtime files to Git.
 
