@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from analyze_market_depth_pilot import evaluate_candidate_trade, load_snapshots
+from analyze_market_depth_pilot import analyze_snapshots, evaluate_candidate_trade, load_snapshots
 
 
 class MarketDepthPilotAnalysisTests(unittest.TestCase):
@@ -16,6 +16,60 @@ class MarketDepthPilotAnalysisTests(unittest.TestCase):
             "status": "ok",
             "sell_levels": [{"price": 100, "quantity": 1}, {"price": 105, "quantity": 2}],
         }
+
+    def test_analyzer_compares_ranks_and_censors_unmatured_entries(self):
+        timestamp = "2026-10-27T10:00:00Z"
+        payload = {
+            "schema_version": 2,
+            "metadata": {
+                "name": "captured-test",
+                "source_type": "captured_api",
+                "reference_time_utc": timestamp,
+                "endpoint_response_received_utc": {
+                    "responses/market_settings.json": "2026-10-27T10:00:01Z",
+                    "responses/items_metadata.json": "2026-10-27T10:00:01Z",
+                    "responses/prices_latest.json": "2026-10-27T10:00:02Z",
+                    "responses/prices_summary_1d.json": "2026-10-27T10:00:02Z",
+                    "responses/prices_history_7d.json": "2026-10-27T10:00:02Z",
+                },
+            },
+            "tax_pct": 1.0,
+            "policy": {
+                "min_profit_margin_pct": 8.0,
+                "min_buy_price": 50,
+                "min_daily_volume": 10,
+                "anti_pump_multiplier": 1.6,
+                "mega_flip_margin_pct": 20.0,
+                "top_n": 5,
+            },
+            "items": [{
+                "itemId": 1,
+                "name": "Test item",
+                "lowestSellPrice": 100,
+                "dailyAveragePrice": 200,
+                "averagePrice7d": 180,
+                "tradeVolume": 100,
+                "market_depth": {
+                    "status": "ok",
+                    "item_id": 1,
+                    "best_ask_price": 100,
+                    "best_ask_quantity": 10,
+                    "best_bid_price": 95,
+                    "best_bid_quantity": 10,
+                    "sell_levels": [{"price": 100, "quantity": 10}],
+                    "buy_levels": [{"price": 95, "quantity": 10}],
+                    "request_started_utc": "2026-10-27T10:00:03Z",
+                    "response_received_utc": "2026-10-27T10:00:04Z",
+                },
+            }],
+        }
+        summary, trades, rank_rows = analyze_snapshots([(payload, "a" * 64)])
+        self.assertEqual(summary["ranking_comparison"]["snapshots_compared"], 1)
+        self.assertEqual(summary["ranking_comparison"]["unchanged_rank"], 1)
+        self.assertEqual(len(rank_rows), 1)
+        self.assertEqual(len(trades), 3)
+        self.assertTrue(all(row["exit_status"] == "observation_window_censored" for row in trades))
+        self.assertEqual(summary["quantities"]["1"]["matured_fully_filled_entries"], 0)
 
     def test_finds_first_profitable_observed_exit_after_tax(self):
         future = [
