@@ -49,8 +49,154 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
-      - name: Compile production modules
-        run: python -m py_compile market_scanner.py analyze_market_trends.py
+      - name: Compile production and offline analysis modules
+        run: >-
+          python -m py_compile market_scanner.py analyze_market_trends.py
+          tools/analyze_market_depth_pilot.py tools/replay_market_ranking.py
+          tools/economic_market_metrics.py tools/analyze_economic_market_depth.py
+
+  offline-economic-pilot-replay:
+    name: Offline economic replay of archived pilot (read-only)
+    if: github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'feat/offline-economic-report-')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_API_URL: ${{ github.api_url }}
+      GH_REPOSITORY: ${{ github.repository }}
+      PILOT_START_UTC: "2026-10-27T21:17:00Z"
+      PILOT_END_UTC: "2026-10-28T21:37:00Z"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install read-only artifact downloader dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Download available pilot artifacts (metadata/read only)
+        id: download
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/pilot-artifacts"
+          python - <<'PY'
+          import io
+          import os
+          from datetime import datetime
+          from pathlib import Path
+          import requests
+          import zipfile
+
+          api = os.environ["GH_API_URL"].rstrip("/") + "/repos/" + os.environ["GH_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+          start = datetime.fromisoformat(os.environ["PILOT_START_UTC"].replace("Z", "+00:00"))
+          end = datetime.fromisoformat(os.environ["PILOT_END_UTC"].replace("Z", "+00:00"))
+          destination = Path(os.environ["RUNNER_TEMP"]) / "pilot-artifacts"
+
+          def get_json(url):
+              response = requests.get(url, headers=headers, timeout=30)
+              response.raise_for_status()
+              return response.json()
+
+          workflow_runs = get_json(
+              f"{api}/actions/workflows/market-depth-pilot.yml/runs?per_page=100"
+          ).get("workflow_runs", [])
+          selected = []
+          for run in workflow_runs:
+              if run.get("event") != "schedule" or not run.get("created_at"):
+                  continue
+              created = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+              if start <= created <= end:
+                  selected.append(run)
+          selected.sort(key=lambda run: run["created_at"])
+          downloaded = []
+          for run in selected:
+              artifacts = get_json(
+                  f"{api}/actions/runs/{run['id']}/artifacts?per_page=100"
+              ).get("artifacts", [])
+              artifact = next(
+                  (
+                      item for item in artifacts
+                      if item.get("name", "").startswith("market-depth-pilot-")
+                      and not item.get("expired", False)
+                  ),
+                  None,
+              )
+              if artifact is None:
+                  print(f"NO_ARTIFACT run={run['run_number']} id={run['id']} conclusion={run.get('conclusion')}")
+                  continue
+              response = requests.get(artifact["archive_download_url"], headers=headers, timeout=(20, 120))
+              response.raise_for_status()
+              raw = response.content
+              with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                  bad_member = archive.testzip()
+                  if bad_member:
+                      raise RuntimeError(f"corrupt artifact ZIP member: {bad_member}")
+                  if not any(Path(name).name == "market_snapshot.json" for name in archive.namelist()):
+                      raise RuntimeError(f"artifact does not contain market_snapshot.json: run {run['id']}")
+              filename = destination / f"pilot-run-{run['run_number']}-{run['id']}.zip"
+              filename.write_bytes(raw)
+              downloaded.append((run["run_number"], run["id"], artifact["name"], len(raw)))
+              print(f"DOWNLOADED run={run['run_number']} id={run['id']} name={artifact['name']} bytes={len(raw)}")
+          print(f"SUMMARY scheduled_runs_in_window={len(selected)} artifacts_downloaded={len(downloaded)}")
+          if len(downloaded) < 20:
+              raise SystemExit(f"Too few pilot artifacts for analysis: {len(downloaded)}")
+          PY
+      - name: Run the existing official pilot analyzer
+        shell: bash
+        run: |
+          python tools/analyze_market_depth_pilot.py \
+            --input "${{ runner.temp }}/pilot-artifacts" \
+            --output-dir "${{ runner.temp }}/economic-pilot-output/official-pilot" \
+            --quantities 1,5,10
+      - name: Run extended offline economic report and compare baseline aggregates
+        shell: bash
+        run: |
+          python tools/analyze_economic_market_depth.py \
+            --input "${{ runner.temp }}/pilot-artifacts" \
+            --output-dir "${{ runner.temp }}/economic-pilot-output" \
+            --expected-reproduction docs/ECONOMIC_PILOT_REPRODUCTION_REFERENCE_2026-10-28.json \
+            --quantities 1,5,10,50 \
+            --horizons 1,6,12 \
+            --exit-shocks 1,3,5
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "economic-pilot-output/economic/economic_market_depth_report.json"
+          report = json.loads(path.read_text(encoding="utf-8"))
+          comparison = report.get("previous_reproduction_comparison", {})
+          summary = {
+              "official_analyzer_baseline": report.get("official_analyzer_baseline"),
+              "observed_collection_span_hours": report.get("observed_collection_span_hours"),
+              "twelve_hour_outcomes": {
+                  key: value for key, value in report["outcomes_by_quantity_and_horizon"].items()
+                  if key.endswith("_h12")
+              },
+              "market_impact_by_quantity": report.get("market_impact_by_quantity"),
+              "validation": report.get("validation"),
+              "previous_reproduction_comparison": comparison,
+          }
+          print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
+          if not comparison.get("passed", False):
+              raise SystemExit("Official replay aggregate check against the recorded reproduction did not pass.")
+          PY
+      - name: Upload reports only (never raw pilot snapshots)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-economic-pilot-report-${{ github.run_id }}
+          path: ${{ runner.temp }}/economic-pilot-output/
+          if-no-files-found: warn
+          retention-days: 14
 
   ssh-smoke-test:
     name: Safe SSH connectivity test
