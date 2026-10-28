@@ -176,7 +176,7 @@ def main() -> int:
             report["previous_reproduction_comparison"] = {
                 "reference_file": args.expected_reproduction.name,
                 "checks": checks,
-                "passed": all(value for value in checks.values() if value is not None),
+                "passed": all(value is True for value in checks.values()),
                 "note": "Aggregates are compared only; detailed calculations may differ because the prior report was a local source-aligned reproduction.",
             }
             if not report["previous_reproduction_comparison"]["passed"]:
