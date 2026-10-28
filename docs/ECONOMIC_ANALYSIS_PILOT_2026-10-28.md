@@ -63,23 +63,47 @@ Na gałęzi `feat/offline-economic-report-2026-10-28` CI pobiera archiwa zakońc
 - **Premia za ryzyko:** eksperymentalna heurystyka `mediana najlepszego zaobserwowanego marginesu netto − maksymalne zaobserwowane obsunięcie`, w punktach procentowych. Nie jest kalibrowana ani zwalidowana.
 - **Undercutting o jeden tick:** celowo nieobliczany. Zebrane `market_settings.json` nie potwierdza minimalnego kroku ceny; nie zgadujemy tick size.
 
-## Wyniki dotychczasowej reprodukcji źródłowej
+## Wynik oficjalnego replay i metryk ekonomicznych — CI #212
 
-Poniższe liczby to **poprzednia lokalna reprodukcja source-aligned**, a nie wynik samego oficjalnego skryptu. Job CI ponownie uruchamia oficjalny analizator i sprawdza te agregaty; w razie różnic trzeba je wyjaśnić, a nie nadpisywać referencję automatycznie.
+Oficjalny replay i rozszerzony raport zakończyły się sukcesem w [runie GitHub Actions #212](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40780191166). Job pobrał i zweryfikował 24 archiwa pilotażu, uruchomił istniejący `tools/analyze_market_depth_pilot.py`, a potem narzędzie ekonomiczne. **Wszystkie 8 kontroli zgodności agregatów z wcześniejszą reprodukcją przeszło**: liczba snapshotów, wiersze symulacji, wiersze porównania i pięć kluczowych statystyk porównania rankingu.
 
-| Wskaźnik | Reprodukcja lokalna |
+| Wskaźnik oficjalnego replay | Wynik |
 |---|---:|
-| Snapshoty porównane | 24 |
-| Wiersze symulacji wejścia dla ilości 1/5/10 | 210 (70 na ilość) |
+| Migawki wykorzystane | 24 z 24 pobranych |
+| Rozpiętość czasu | 23,1417 h |
+| Wiersze symulacji wejścia (q=1/5/10) | 210 (70 na ilość) |
 | Wiersze porównania rankingu | 402 |
-| Przedmiot-snapshot z oboma rankingami | 149 |
+| Para przedmiot-snapshot z oboma rankingami | 149 |
 | Promocje / degradacje / bez zmiany | 102 / 28 / 19 |
 | Wykluczone z listy eksperymentalnej | 139 |
-| Zaobserwowane zyskowne pełne wyjścia w 12 h (q=1/5/10) | 0 z 47 dojrzałych wejść z późniejszą księgą; na każdą ilość |
-| Dojrzałe wejścia bez późniejszej księgi (q=1/5/10) | 20 na ilość; wynik `unknown`, nie strata |
-| Cenzurowane okna 12 h (q=1/5/10) | 3 na ilość |
+| Nowo wybrane względem rankingu bazowego | 0 |
+| Mediana bezwzględnej zmiany pozycji | 3 |
 
-Brak zaobserwowanych zyskownych pełnych wyjść jest negatywnym sygnałem dla badanej hipotezy na tej próbce, ale nie dowodzi braku każdej możliwej transakcji: próbkowanie było godzinowe, występowały luki, a migawki nie odtwarzają kolejki ani handlu pomiędzy capture.
+### Horyzont 12 godzin
+
+Kandydaci są tą samą eksperymentalną shortlistą oficjalnego analizatora; dla 1/5/10/50 zmieniana jest tylko ilość. Kwoty kapitału i PnL są w jednostkach waluty gry, po podatku tam, gdzie wskazano.
+
+| Ilość | Wiersze wejściowe | Pełne wejścia | Dojrzałe pełne wejścia | Cenzurowane | Dojrzałe wejścia z obserwowanym pełnym wyjściem | Zyskowne pełne wyjścia | Mediana kapitału wejścia | Mediana najlepszego zaobserwowanego PnL netto | Mediana najlepszego marginesu netto |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 70 | 70 | 67 | 3 | 47 | 0 | 10 000 | −1 942,39 | −14,45% |
+| 5 | 70 | 70 | 67 | 3 | 47 | 0 | 50 000 | −17 524,00 | −26,15% |
+| 10 | 70 | 70 | 67 | 3 | 47 | 0 | 100 000 | −48 024,00 | −28,43% |
+| 50 | 70 | 50 | 48 | 2 | 35 | 0 | 24 475* | −68 069,50 | −14,45% |
+
+`* `Mediana kapitału dla q=50 pochodzi wyłącznie z 50 pełnych wejść; pozostałych 20 z 70 nie dało się wypełnić na dostępnych poziomach ask. Nie imputowano im hipotetycznego kapitału ani wykonania.
+
+W horyzoncie 12 h nie zaobserwowano zyskownego pełnego wyjścia dla żadnej z czterech ilości. W q=1/5/10 było 47 dojrzałych wejść z późniejszą księgą, ale 20 innych dojrzałych wejść nie miało późniejszej obserwacji księgi. Te 20 przypadków pozostaje `unknown`, nie jest stratą. Dla q=50 istniało 35 dojrzałych wejść z późniejszym pełnym wyjściem; 2 z 50 pełnych wejść było cenzurowanych z powodu końca okna.
+
+Mediana najlepszego zaobserwowanego PnL netto była ujemna w każdej ilości. Nie jest to backtest wykonania w kolejce: wynik opiera się na godzinowych migawkach, może pomijać ruchy pomiędzy nimi i zakłada możliwość wypełnienia całej ilości na zaobserwowanej księdze.
+
+### Głębokość, impact i rankingi eksperymentalne
+
+- Dla q=1/5/10 pełne wejście było dostępne we wszystkich 70 wierszach; dla q=50 w 50 z 70. Nie symulujemy filli poza zarejestrowanymi poziomami.
+- Mediana wejściowego impactu względem najlepszego ask wyniosła 0% dla każdej z ilości, ale maksymalny obserwowany impact osiągnął 285,52% dla q=5, 692,81% dla q=10 i 510,86% dla q=50. Sama mediana ukrywa skrajne księgi; szczegóły są w raporcie CSV.
+- Artefakt raportu zawiera 77 wierszy z metrykami ryzyka cenowego i porównaniem rankingów bazowego, Capital Velocity oraz heurystyki premii za ryzyko. Rankingi te są **retrospektywnymi porządkami tej samej próbki**, a nie dowodem przewagi predykcyjnej. Mediana Capital Velocity w 12 h była ujemna dla q=1/5/10/50 (odpowiednio około −0,1348; −0,1882; −0,1882; −0,1247 zgodnie z definicją raportu).
+- Jednotickowe undercutting celowo nie jest liczone, ponieważ snapshot ustawień nie potwierdza minimalnego kroku ceny.
+
+Raporty tekstowe, JSON i CSV z uruchomienia CI są dostępne jako artefakt [`offline-economic-pilot-report-40780191166`](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40780191166/artifacts/12857640184), z retencją 14 dni. Do repozytorium trafia jedynie dokumentacja i referencja agregatów; surowe snapshoty pozostają poza Git.
 
 ## Co blokuje dalszą walidację
 
