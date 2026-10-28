@@ -79,7 +79,7 @@ def _build_economic_trade_rows(
     # The original pilot's entry cohort is the first 12 hours of the sorted sample.
     from analyze_market_depth_pilot import parse_utc, _item_rows
     ordered = sorted(
-        ((parse_utc(ref), digest, payload) for payload, digest in snapshot_pairs),
+        ((parse_utc(payload.get("metadata", {}).get("reference_time_utc")), digest, payload) for payload, digest in snapshot_pairs),
         key=lambda item: item[0] or parse_utc("1970-01-01T00:00:00Z"),
     )
     valid_refs = [item[0] for item in ordered if item[0] is not None]
