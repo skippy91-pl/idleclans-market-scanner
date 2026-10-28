@@ -78,8 +78,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install read-only artifact downloader dependency
-        run: python -m pip install --disable-pip-version-check requests
+      - name: Install project and read-only artifact dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Download available pilot artifacts (metadata/read only)
         id: download
         shell: bash
