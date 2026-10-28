@@ -1,0 +1,16 @@
+{
+  "collection": {
+    "unique_snapshot_count": 24
+  },
+  "replay": {
+    "snapshots_compared": 24,
+    "trade_rows": 210,
+    "ranking_comparison_rows": 402,
+    "item_snapshot_pairs_with_both_ranks": 149,
+    "promoted_in_experimental_ranking": 102,
+    "demoted_in_experimental_ranking": 28,
+    "unchanged_rank": 19,
+    "excluded_from_experimental_shortlist": 139
+  },
+  "provenance": "Aggregate reference from the 2026-10-28 source-aligned local reproduction. It contains no raw market data and is used to sanity-check the official analyzer output in CI; it is not itself an official analyzer report."
+}
