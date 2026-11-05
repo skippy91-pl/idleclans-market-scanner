@@ -2,7 +2,7 @@
 
 Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
 
-**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Ostatni audyt VPS tylko do odczytu wykonano 2026-10-27; szczegóły i ograniczenia są w [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Wynik audytu nie zastępuje ciągłego monitoringu VPS.
+**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Audyt i walidacja 7-dniowego pilotażu z 2026-11-05: [raport wyników](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), [metodologia](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md). Ostatni audyt VPS tylko do odczytu wykonano 2026-10-27; szczegóły i ograniczenia są w [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Wynik audytu nie zastępuje ciągłego monitoringu VPS.
 
 
 **Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
