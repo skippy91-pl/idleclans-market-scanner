@@ -1,16 +1,29 @@
 # Status projektu — IdleClans Market Suite
 
-**Checkpoint funkcjonalny:** 2026-10-27 — `989ce5e`, `Add bounded hourly market-depth pilot and exit analyzer` (zmiany funkcjonalne pilotażu na `main`)  
+**Ostatni checkpoint analityczny:** 2026-11-05 — zakończono audyt 7-dniowego pilotażu, zamrożenie kalibracji/holdoutu i offline replay. **Główny commit pilotażu na `main`:** `f6ad913a89a02fb4ad386e6b3441dd1292a48d5a`  
 **Ostatnia weryfikacja VPS:** 2026-10-27 — audyt tylko do odczytu, [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
 **Repozytorium:** https://github.com/skippy91-pl/idleclans-market-scanner  
 **Domyślna gałąź:** `main`  
 **Charakter dokumentu:** bieżąca notatka przekazania pracy między sesjami. Aktualizuj ją po istotnym zakończonym etapie.
 
+## Najnowszy checkpoint — audyt i walidacja pilotażu 7 dni (2026-11-05)
+
+- **Wynik zbioru:** 161/161 pobranych artefaktów zweryfikowano pod względem SHA-256, rozmiaru, CRC ZIP i manifestów; 3 555 wpisów plików, zero rozbieżności. Jeden z 162 uruchomień nie miał artefaktu, ponieważ wystartował po grace period.
+- **Pokrycie:** 161 migawek w 167,19 h; 161/168 godzinowych koszyków, 7 pustych; mediana odstępu 59,4 min, maksimum 109,3 min.
+- **API i księgi:** 805/805 odpowiedzi pięciu wspólnych endpointów HTTP 200; 2 715 ksiąg ok, 35 partial.
+- **Walidacja czasowa:** zachowano prerejestrowany podział kalibracja / obserwacja / embargo / holdout. Holdout obejmuje 54 migawki wejściowe, wszystkie z pełnym 12-godzinnym oknem obserwacji.
+- **Wynik ekonomiczny:** wariant depth-aware miał 3 zyskowne wejścia q=1 na 190 wejść z późniejszą księgą wobec 1/224 dla bazowego top 5. Mediana najlepszego PnL pozostaje ujemna dla wszystkich czterech strategii.
+- **Decyzja:** NO-GO dla zmian rankingu produkcyjnego i progu 8%. Capital Velocity i premia za ryzyko pozostają niezatwierdzonymi eksperymentami offline; depth-aware również nie jest zatwierdzony do produkcji.
+- **Dokumentacja:** [raport wyników](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), [metodologia i pochodzenie](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md), [prerejestracja i wynik pilotażu](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md).
+- **Zakres bezpieczeństwa:** replay wykonano lokalnie na przekazanym eksporcie. Nie łączono się z VPS ani produkcyjną SQLite; nie zmieniano crona, stanu, alertów, sekretów, rankingu ani progu.
+
+PR #33 pozostaje eksperymentalnym draftem i nie został scalony. PR #27 również pozostaje poza zakresem tej aktualizacji. Ten checkpoint nie stanowi zgody na merge ani wdrożenie.
+
 ## Cel projektu
 
 Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji rynkowych i wysyłania alertów oraz Trend Analyzer do analizy historii, wskaźników i wykresów. Handel pozostaje ręczny.
 
-## Stan repozytorium (odczyt 2026-10-27)
+## Stan repozytorium — punkt odniesienia z 2026-10-27 (sekcja historyczna)
 
 - Commit funkcjonalny pilotażu na `main`: `989ce5e` — dodano ograniczony godzinny pilotaż głębokości rynku i analizator wyjść. Nowsze commity mogą zawierać wyłącznie dokumentację. Szczegóły checkpointu: [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
 - PR #23 (kontrakt API, parser comprehensive i narzędzia offline) oraz PR #24 (limity embedów Discorda) są scalone. PR #20 i #22 zamknięto bez scalania. Zakres kontraktu API z PR #22 przejęto w PR #23; synchronizacja dokumentacji/statusu z PR #20 jest teraz proponowana w PR #25.
