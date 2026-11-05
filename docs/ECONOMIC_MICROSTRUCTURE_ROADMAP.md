@@ -4,6 +4,23 @@
 **Zakres:** wyłącznie raporty i eksperymenty offline do czasu przejścia kryteriów walidacji.  
 **Powiązane elementy:** `market_scanner.py`, `tools/replay_market_ranking.py`, `tools/capture_market_depth_snapshot.py`, `tools/analyze_market_depth_pilot.py`, [checkpoint pilotażu](MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
 
+## Aktualizacja po pilotażu 7-dniowym — 2026-11-05
+
+Etapy A–C zostały wykonane w ograniczonym, prerejestrowanym zakresie. Wyniki szczegółowe: [raport pilotażu](MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), [metodologia](MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md) i [dokument pilotażu](MARKET_DEPTH_PILOT_7D_2026-10-28.md).
+
+- **Etap A — zbiór i jakość:** zakończony. 161/161 artefaktów zweryfikowano; 161 migawek pokryło 167,19 h. Pozostało 7 pustych godzinowych koszyków i maksymalna luka 109,3 min.
+- **Etap B — raport offline:** zakończony dla tego zbioru. Odtworzono ranking bazowy i depth-aware, wykonano metryki ekonomiczne dla ilości 1/5/10/50, analizę ryzyka i szoki cen wyjścia 1/3/5%. Kontrola zgodności z wcześniejszym 24-godzinnym replayem przeszła dla wszystkich ośmiu agregatów.
+- **Etap C — kalibracja/holdout:** zakończony dla jednego okresu. Zastosowano niezmienne granice T0, 12-godzinne embargo i 54 migawki wejściowe holdoutu z kompletnym horyzontem obserwacji.
+- **Etap D — produkcja:** niezatwierdzony. Wyniki holdoutu nie uzasadniają zmiany rankingu ani progu 8%. Capital Velocity i premia za ryzyko miały zero zyskownych pełnych wyjść w holdoucie. Depth-aware miał 3 dodatnie wejścia q=1 wobec 1 w bazowym top 5, ale mediana najlepszego wyniku netto była ujemna.
+
+### Bieżąca decyzja
+
+**NO-GO dla zmian produkcyjnych.** Zachować ranking i próg 8%. Depth-aware może być kontynuowany wyłącznie offline. Capital Velocity i premia za ryzyko nie powinny być wdrażane na podstawie obecnych wyników.
+
+### Następny krok badawczy
+
+Zebrać nowy, niezależny okres 7–14 dni z lepszą ciągłością harmonogramu, zachować podział czasowy i co najmniej 12 godzin embargo, a następnie powtórzyć ocenę zamrożonych wariantów. Nie stroić score’ów na holdoucie i nie traktować godzinnych snapshotów jako dowodu realizacji zlecenia w kolejce.
+
 ## Główny wniosek
 
 Obecny skaner ocenia okazje na podstawie ceny, zysku nominalnego po podatku, marży, wolumenu i filtrów jakości. Replay wzbogaca analizę o widoczną głębokość arkusza, symulację wypełnienia i walidację czasową. To jeszcze nie jest model oczekiwanej wartości ekonomicznej: nie zna rzeczywistego czasu realizacji oferty, nie mierzy pozycji w kolejce, nie modeluje w sposób empiryczny wpływu naszej oferty na zachowanie innych graczy i nie może identyfikować wash tradingu wyłącznie z zagregowanych średnich.
