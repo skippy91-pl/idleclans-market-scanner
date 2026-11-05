@@ -1,6 +1,6 @@
 # Siedmiodniowy pilot głębokości rynku
 
-**Status:** przygotowany do uruchomienia po włączeniu workflow na `main`. Ten dokument opisuje z góry ustalone okno i metodę oceny; nie jest wynikiem pilota.
+**Status:** zakończony; audyt zbioru i prerejestrowana walidacja czasowa wykonane 2026-11-05. Wyniki: [raport końcowy](MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), metodologia: [pochodzenie i metodologia](MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
 
 ## Harmonogram
 
@@ -56,3 +56,16 @@ Jeśli dostępne timestampy nie pozwolą zachować powyższego rozdziału albo d
 Limit joba ustawiono na 10 minut. Przy maksymalnie 169 slotach teoretyczna górna granica dla samego pilota wynosi 1690 minut. Rzeczywiste zużycie powinno być niższe, ale wykorzystanie jest współdzielone z innymi workflowami repozytorium, więc po pierwszej dobie trzeba sprawdzić rzeczywisty czas pracy. Dokumentacja GitHub: [rozliczanie GitHub Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
 **Ważne:** publikacja artefaktu nie oznacza automatycznie, że próbka jest kompletna ani że analiza jest gotowa. Najpierw walidacja i replay offline, dopiero potem wnioski.
+
+
+## Wynik pilotażu — 2026-11-05
+
+- W eksporcie znaleziono 162 uruchomienia harmonogramu; 161 miało artefakt, jeden run (#188) wystartował po 20-minutowym grace period i prawidłowo pominął capture.
+- 161/161 artefaktów przeszło kontrolę SHA-256, rozmiaru, CRC ZIP oraz manifestów. Sprawdzono 3 555 wpisów plików.
+- Zarejestrowano 161 migawek w 167,19 h; 161/168 godzinowych koszyków pokrytych, 7 pustych. Mediana odstępu 59,4 min, maksimum 109,3 min.
+- Pięć wspólnych endpointów: 805/805 HTTP 200. Księgi: 2 715 ok, 35 partial.
+- Prerejestrowany podział zachowano: 72 migawki wejść kalibracyjnych, 12 migawek ogona kalibracji, 12 embargo, 54 migawki wejść holdoutu i 11 migawek końcowego ogona obserwacji.
+- Wszystkie 54 wejścia holdoutu miały pełne 12-godzinne okno obserwacji.
+- Wyniki nie uzasadniają zmiany rankingu produkcyjnego ani progu 8%. Capital Velocity i premia za ryzyko nie wykazały zyskownych pełnych wyjść w holdoucie. Depth-aware pozostaje hipotezą offline, nie zatwierdzoną strategią.
+
+Surowe artefakty i dane per ID pozostają poza repozytorium.
