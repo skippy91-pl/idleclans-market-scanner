@@ -1,6 +1,21 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Stan odczytany 2026-10-27:** commit funkcjonalny pilotażu na `main` to `989ce5e` (pilotaż głębokości rynku i analizator wyjść). PR #28/#29 są zamknięte, a ich kod jest obecny na `main`. CI PR #28: 137 testów i kompilacja zaliczone. Bezpośredni status checks `989ce5e` był pusty, ale pełny CI [#40580299284](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40580299284) na potomnym snapshotcie kodu z PR #30 zakończył się sukcesem; deploy i testy produkcyjne pominięto. Godzinny pilot GET-only jest ustawiony na 2026-10-27 21:17 UTC do 2026-10-28 21:17 UTC; w czasie checkpointu 20:37 UTC pierwsza próbka nie była jeszcze należna. Checklistę wykonania, weryfikacji artefaktów i analizy zapisano w [docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md). Bazowy audyt #40555838053 zaliczył 108 testów; uzupełniający audyt #40560022646 zaliczył 113 testów, kompilację i inspekcję read-only. Job deployu został pominięty. Wyniki, logi, archiwum i pilne działanie związane z tokenem Uptime Kuma opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Przed następnym deployem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
+> **Stan planu zaktualizowany 2026-11-05:** commit funkcjonalny pilotażu na `main` to `989ce5e` (pilotaż głębokości rynku i analizator wyjść). PR #28/#29 są zamknięte, a ich kod jest obecny na `main`. CI PR #28: 137 testów i kompilacja zaliczone. Bezpośredni status checks `989ce5e` był pusty, ale pełny CI [#40580299284](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40580299284) na potomnym snapshotcie kodu z PR #30 zakończył się sukcesem; deploy i testy produkcyjne pominięto. Godzinny pilot GET-only jest ustawiony na 2026-10-27 21:17 UTC do 2026-10-28 21:17 UTC; w czasie checkpointu 20:37 UTC pierwsza próbka nie była jeszcze należna. Checklistę wykonania, weryfikacji artefaktów i analizy zapisano w [docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md). Bazowy audyt #40555838053 zaliczył 108 testów; uzupełniający audyt #40560022646 zaliczył 113 testów, kompilację i inspekcję read-only. Job deployu został pominięty. Wyniki, logi, archiwum i pilne działanie związane z tokenem Uptime Kuma opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Przed następnym deployem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
+
+## Aktualizacja realizacji — 2026-11-05
+
+Pilotaż 7-dniowy i jego prerejestrowana walidacja czasowa zostały wykonane. Szczegółowe wyniki: [raport](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) i [metodologia](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
+
+- [x] Audyt 161 pobranych artefaktów: SHA-256, rozmiary, CRC ZIP i manifesty; 3 555 wpisów bez rozbieżności.
+- [x] Kontrola pokrycia harmonogramu i jakości API/ksiąg: 161 migawek, 7 pustych koszyków, 2 715 pełnych i 35 częściowych ksiąg.
+- [x] Zachowanie prerejestrowanego podziału kalibracja/embargo/holdout; 54 wejścia holdout miały kompletne 12-godzinne okna.
+- [x] Offline replay rankingów i porównanie wariantów, z kontrolą zgodności rekonstrukcji na wcześniejszym 24-godzinnym zbiorze.
+- [x] Raport metryk ekonomicznych, pełnych/niepełnych wejść i wyjść, szoków cen bid 1/3/5% oraz agregacji per unikalne ID.
+- [ ] Niezależna replikacja na kolejnym okresie 7–14 dni.
+- [ ] Poprawa niezawodności zbierania: ograniczyć puste koszyki i luki dłuższe niż 90 minut.
+- [ ] Ewentualna zmiana produkcyjnego rankingu, progu marży lub alertów — zablokowana do nowej walidacji i osobnej zgody właściciela.
+
+**Wynik etapu:** NO-GO dla zmian produkcyjnych. Próg 8% i ranking produkcyjny pozostają bez zmian. Capital Velocity i premia za ryzyko nie uzyskały wsparcia w holdoucie; depth-aware pozostaje hipotezą do dalszych testów offline.
 
 ## Cel
 
