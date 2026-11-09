@@ -438,11 +438,11 @@ Zmiana produkcyjnego rankingu wymaga dodatkowo porównania na tych samych danych
 
 ## Opcjonalne raportowanie Discord
 
-Prototyp udostępnia jednorazowe, jawnie wywoływane powiadomienie webhookiem. Nie jest to integracja z kanałem alertów produkcyjnego skanera.
+Prototyp udostępnia jednorazowe, jawnie wywoływane powiadomienie webhookiem. Korzysta z istniejącej konfiguracji `DISCORD_WEBHOOK_URL`, więc po dodaniu `--discord` raport trafia do tego samego kanału co alerty dotychczasowych skryptów.
 
-- Zmienna: `MARKET_FLIPPER_DISCORD_WEBHOOK_URL`.
+- Zmienna: `DISCORD_WEBHOOK_URL` z repozytoryjnego pliku `.env` lub środowiska procesu.
 - Wysyłka następuje tylko po dodaniu flagi CLI `--discord`.
-- Używany jest osobny webhook; `DISCORD_WEBHOOK_URL` produkcyjnego skanera nie jest odczytywany.
+- Używany jest istniejący webhook skanera; konfiguracja webhooka ani sekret nie są modyfikowane przez prototyp.
 - Treść obejmuje maksymalnie 10 dodatnich kandydatów po podatku; `--discord-max-items` pozwala zmniejszyć tę liczbę.
 - Wzmianki Discord są wyłączone.
 - Raport JSON jest zapisywany lokalnie przed próbą wysyłki.
