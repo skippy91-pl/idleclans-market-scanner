@@ -1,8 +1,10 @@
 import argparse
 import importlib.util
+import os
 import subprocess
 import sys
 import unittest
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +34,40 @@ class MarketFlipperCliTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("GET-only scanner", result.stdout)
+
+    def test_discord_is_explicitly_opt_in(self):
+        parser = cli.build_parser()
+        default_args = parser.parse_args(["scan"])
+        enabled_args = parser.parse_args(["scan", "--discord", "--discord-max-items", "5"])
+        self.assertFalse(default_args.discord)
+        self.assertEqual(default_args.discord_max_items, 10)
+        self.assertTrue(enabled_args.discord)
+        self.assertEqual(enabled_args.discord_max_items, 5)
+
+    def test_missing_dedicated_webhook_stops_before_market_api_calls(self):
+        webhook_env = "MARKET_FLIPPER_DISCORD_WEBHOOK_URL"
+        with patch.dict(os.environ, {webhook_env: ""}):
+            with patch.object(cli, "capture_market_flipper_snapshot") as scan:
+                result = cli.main(["scan", "--discord"])
+        self.assertEqual(result, 2)
+        scan.assert_not_called()
+
+    def test_cli_sends_discord_only_when_flag_is_present(self):
+        webhook_env = "MARKET_FLIPPER_DISCORD_WEBHOOK_URL"
+        report = {"candidates": [], "settings": {}}
+        fake_session = MagicMock()
+        with patch.dict(os.environ, {webhook_env: "https://discord.com/api/webhooks/123456/token"}):
+            with patch.object(cli.requests, "Session") as session_factory:
+                session_factory.return_value.__enter__.return_value = fake_session
+                with patch.object(cli, "capture_market_flipper_snapshot", return_value=report):
+                    with patch.object(cli, "write_json"):
+                        with patch.object(cli, "send_discord_report", return_value={
+                            "positive_candidate_count": 0, "included_candidate_count": 0, "status": "sent"
+                        }) as send:
+                            result = cli.main(["scan", "--discord"])
+        self.assertEqual(result, 0)
+        send.assert_called_once()
+        self.assertEqual(send.call_args.kwargs["webhook_url"], os.environ[webhook_env])
 
     def test_parser_exposes_only_scan_and_manual_journal_commands(self):
         parser = cli.build_parser()
