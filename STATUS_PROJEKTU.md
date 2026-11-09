@@ -1,7 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
 **Najnowszy checkpoint funkcjonalny:** 2026-11-09 — Market Flipper PR #37, commit `5282d95d73b2b94e9fcc7d87a8beb4b8f5074574`; uproszczone rekomendacje Discord dla 1 000 sztuk.  
-**Najnowszy merge:** PR #39 został scalony do `main` 2026-11-09 metodą squash; commit `8fea9b1a16e4e70ae76dc365f5ad49f779c3944c`. Deduplikacja powiadomień Discord Market Flipper oczekuje na produkcyjne wdrożenie.  
+**Najnowszy merge:** PR #39 został scalony do `main` 2026-11-09 metodą squash; commit `8fea9b1a16e4e70ae76dc365f5ad49f779c3944c`. Deduplikacja powiadomień Discord Market Flipper została wdrożona na VPS przez workflow #268 (2026-11-09, deploy success).  
 **CI PR #39:** [workflow #42702783175](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/42702783175) zakończony sukcesem: 190 testów i kompilacja modułów. Joby SSH, audytu VPS i deployu pominięte.  
 **Potwierdzenie działania VPS:** 2026-11-09 — właściciel potwierdził poprawne działanie po wdrożeniu Market Flipper. Jest to potwierdzenie użytkownika, nie niezależny audyt całego VPS.  
 **Ostatni niezależny audyt read-only VPS:** 2026-10-27 — [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
@@ -25,17 +25,20 @@ Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji r
 - Moduł korzysta z własnego pakietu `idleclans_market_flipper` oraz oddzielnej lokalnej bazy dziennika `~/.idleclans-market-flipper/market_flipper.db`. Nie używa produkcyjnej SQLite, `scanner_state.json` ani crona Market Scanner/Trend Analyzer.
 - Instrukcja operacyjna: [`docs/MARKET_FLIPPER_QUICKSTART.md`](docs/MARKET_FLIPPER_QUICKSTART.md). Założenia i ograniczenia: [`docs/MARKET_FLIPPER_DESIGN.md`](docs/MARKET_FLIPPER_DESIGN.md).
 
-## Merge #39 — deduplikacja alertów Discord Market Flipper
+## Merge i deploy #39 — deduplikacja alertów Discord Market Flipper
 
-- PR #39 został scalony do main 2026-11-09 metodą squash. Commit: `8fea9b1a16e4e70ae76dc365f5ad49f779c3944c`.
-- Kod znajduje się na main, ale produkcyjne wdrożenie na VPS pozostaje do wykonania.
+- PR #39 został scalony do main 2026-11-09 metodą squash. Commit funkcjonalny: `8fea9b1a16e4e70ae76dc365f5ad49f779c3944c`.
+- Produkcyjny deploy wykonany 2026-11-09 przez [workflow #42710684711 / run #268](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/42710684711), na main SHA `6eed4e7c35b0d4d536662636bc9a462a1baf1a16`. Job „Deploy tested main to VPS” zakończył się sukcesem.
+- CI deployu: 190 testów zaliczonych, kompilacja modułów poprawna. Read-only state audit i post-deploy audit zakończone sukcesem.
+- Deployment log potwierdza kopię zapasową kodu i bazy, `PRAGMA integrity_check = ok`, instalację pakietu/skryptu Market Flipper oraz brak zmian w aktywnej bazie, scanner_state.json, cronie, .env i webhooku Discord.
+- Pierwszy przebieg crona po wdrożeniu oraz utworzenie `~/.idleclans-market-flipper/notifications.db` wymagają jeszcze potwierdzenia operacyjnego. Sama instalacja i test `--help` nie tworzą bazy stanu; utworzy ją pierwszy skan z flagą `--discord`.
 - Do Discorda trafiają wyłącznie nowe pozycje bieżącego Top 5, powroty po wypadnięciu z Top 5 oraz istotne zmiany zysku netto.
 - Zmiana jest istotna od progu 5% względem ostatniego skutecznie wysłanego alertu. Dla każdego item_id obowiązuje cooldown 120 minut.
 - Nowe/powracające zdarzenie zablokowane cooldownem pozostaje oczekujące, o ile przedmiot nadal znajduje się w Top 5. Zniknięcie pozycji samo w sobie nie generuje wiadomości.
 - Brak zdarzeń oznacza brak requestu POST do Discorda. Stan skutecznego alertu jest przesuwany dopiero po udanej odpowiedzi webhooka.
 - Trwały stan deduplikacji: `~/.idleclans-market-flipper/notifications.db`. Jest to baza oddzielna od `market_flipper.db`, produkcyjnej `market_history.db` i `scanner_state.json`.
 - Parametry CLI: `--discord-change-threshold-pct` (domyślnie 5), `--discord-cooldown-minutes` (domyślnie 120), `--discord-state-db`.
-- PR nie zmienia crona, webhooka, sekretów ani żadnych plików na VPS. Po merge wymagane jest osobne zatwierdzenie wdrożenia oraz zachowanie/utworzenie katalogu stanu użytkownika, aby historia deduplikacji przetrwała kolejne uruchomienia.
+- PR nie zmieniał crona, webhooka ani sekretów. Kod został wdrożony przez workflow #268; katalog i baza stanu powiadomień zostaną utworzone przez pierwszy przebieg Market Flipper z flagą --discord.
 
 ## Historyczny stan repozytorium (odczyt 2026-10-27)
 
