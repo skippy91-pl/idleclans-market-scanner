@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,11 @@ sys.path.insert(0, str(ROOT))
 
 import requests
 from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, capture_market_flipper_snapshot
+from idleclans_market_flipper.discord import (
+    DISCORD_WEBHOOK_ENV,
+    DiscordDeliveryError,
+    send_discord_report,
+)
 from idleclans_market_flipper.journal import DEFAULT_DB_PATH, append_event, build_journal_report, create_offer, init_journal
 
 
@@ -49,6 +55,17 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--timeout", type=int, default=15)
     scan.add_argument("--quantities", type=parse_quantities, default=(1, 5, 10))
     scan.add_argument("--output", help="Optional JSON report path")
+    scan.add_argument(
+        "--discord",
+        action="store_true",
+        help=f"Send a compact summary to Discord using {DISCORD_WEBHOOK_ENV} (off by default)",
+    )
+    scan.add_argument(
+        "--discord-max-items",
+        type=int,
+        default=10,
+        help="Maximum positive candidates included in Discord (1..10)",
+    )
 
     journal = commands.add_parser("journal", help="Manage the local manual offer journal")
     journal.add_argument("--db", default=str(DEFAULT_DB_PATH), help="Independent local SQLite path")
@@ -85,6 +102,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "scan":
             if args.timeout <= 0:
                 parser.error("--timeout must be positive")
+            if not 1 <= args.discord_max_items <= 10:
+                parser.error("--discord-max-items must be between 1 and 10")
+            webhook_url = None
+            if args.discord:
+                webhook_url = os.environ.get(DISCORD_WEBHOOK_ENV)
+                if not webhook_url:
+                    raise DiscordDeliveryError(
+                        f"{DISCORD_WEBHOOK_ENV} is required when --discord is used."
+                    )
             with requests.Session() as session:
                 session.headers.update({
                     "Accept": "application/json",
@@ -98,6 +124,19 @@ def main(argv: list[str] | None = None) -> int:
                     timeout=args.timeout,
                 )
             write_json(report, args.output)
+            if args.discord:
+                with requests.Session() as discord_session:
+                    delivery = send_discord_report(
+                        discord_session,
+                        webhook_url=webhook_url,
+                        report=report,
+                        max_items=args.discord_max_items,
+                    )
+                print(
+                    "Discord: wysłano podsumowanie; "
+                    f"dodatnie okazje: {delivery['positive_candidate_count']}, "
+                    f"pokazane: {delivery['included_candidate_count']}."
+                )
             return 0
 
         if args.journal_command == "init":
