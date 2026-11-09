@@ -107,6 +107,35 @@ class MarketFlipperCliTests(unittest.TestCase):
         self.assertEqual(result, 0)
         send.assert_not_called()
 
+
+    def test_cli_does_not_mark_alert_sent_when_webhook_fails(self):
+        webhook_url = "https://discord.com/api/webhooks/123456/token"
+        report = {"candidates": [], "settings": {}}
+        eligible = [{
+            "item_id": 42,
+            "name": "Synthetic Item",
+            "opportunity_status": "positive_after_tax",
+            "best_bid_price": 95,
+            "best_bid_quantity": 3000,
+            "best_ask_price": 110,
+            "best_ask_quantity": 3000,
+            "net_profit_per_unit": 6.75,
+            "notification_reason": "new",
+        }]
+        with patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}):
+            with patch.object(cli.requests, "Session"):
+                with patch.object(cli, "capture_market_flipper_snapshot", return_value=report):
+                    with patch.object(cli, "write_json"):
+                        with patch.object(cli, "prepare_notification_candidates", return_value=eligible):
+                            with patch.object(
+                                cli, "send_discord_report",
+                                side_effect=cli.DiscordDeliveryError("webhook failed"),
+                            ):
+                                with patch.object(cli, "mark_notifications_sent") as mark_sent:
+                                    result = cli.main(["scan", "--discord"])
+        self.assertEqual(result, 2)
+        mark_sent.assert_not_called()
+
     def test_parser_exposes_only_scan_and_manual_journal_commands(self):
         parser = cli.build_parser()
         args = parser.parse_args(["scan", "--limit", "5", "--quantities", "1,3"])
