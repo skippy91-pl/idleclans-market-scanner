@@ -16,9 +16,6 @@ sys.path.insert(0, str(ROOT))
 
 import requests
 from dotenv import load_dotenv
-
-load_dotenv(ROOT / ".env")
-
 from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, capture_market_flipper_snapshot
 from idleclans_market_flipper.discord import (
     DISCORD_WEBHOOK_ENV,
@@ -26,6 +23,8 @@ from idleclans_market_flipper.discord import (
     send_discord_report,
 )
 from idleclans_market_flipper.journal import DEFAULT_DB_PATH, append_event, build_journal_report, create_offer, init_journal
+
+load_dotenv(ROOT / ".env")
 
 
 def parse_quantities(value: str) -> tuple[int, ...]:
