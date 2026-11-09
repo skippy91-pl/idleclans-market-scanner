@@ -1,6 +1,6 @@
 # Idle Clans Market Flipper — propozycja projektu
 
-**Status:** specyfikacja i opis eksperymentalnego prototypu v0.1; nie jest to moduł produkcyjny  
+**Status:** specyfikacja modułu eksperymentalnego v0.1; moduł wdrożony na VPS 2026-11-09, działanie potwierdzone przez właściciela. Nie jest częścią krytycznej ścieżki Market Scanner i nie wykonuje transakcji.  
 **Wersja dokumentu:** 0.1  
 **Data:** 2026-11-09  
 **Zakres:** nowy, niezależny moduł analityczny; handel pozostaje ręczny
@@ -438,26 +438,26 @@ Zmiana produkcyjnego rankingu wymaga dodatkowo porównania na tych samych danych
 
 ## Opcjonalne raportowanie Discord
 
-Prototyp udostępnia jednorazowe, jawnie wywoływane powiadomienie webhookiem. Korzysta z istniejącej konfiguracji `DISCORD_WEBHOOK_URL`, więc po dodaniu `--discord` raport trafia do tego samego kanału co alerty dotychczasowych skryptów.
+Moduł udostępnia jednorazowe, jawnie wywoływane powiadomienie webhookiem. Korzysta z istniejącej konfiguracji `DISCORD_WEBHOOK_URL`, więc po dodaniu `--discord` raport trafia do tego samego kanału co alerty dotychczasowych skryptów.
 
-- Zmienna: `DISCORD_WEBHOOK_URL` z repozytoryjnego pliku `.env` lub środowiska procesu.
-- Wysyłka następuje tylko po dodaniu flagi CLI `--discord`.
-- Używany jest istniejący webhook skanera; konfiguracja webhooka ani sekret nie są modyfikowane przez prototyp.
-- Treść obejmuje maksymalnie 10 dodatnich kandydatów po podatku; `--discord-max-items` pozwala zmniejszyć tę liczbę.
+- Używany jest istniejący webhook skanera; konfiguracja webhooka ani sekret nie są modyfikowane przez moduł.
+- Wysyłka wymaga jawnej flagi CLI `--discord`; bez niej nie jest wykonywany request do Discorda.
+- Treść obejmuje maksymalnie 5 rekomendacji dla ilości 1 000 sztuk; `--discord-max-items` pozwala ustawić limit od 1 do 10.
+- Kandydat musi mieć dodatni potencjał po podatku i widoczną ilość co najmniej 1 000 sztuk na najlepszym poziomie BUY oraz SELL. Pozycje są sortowane według potencjalnego zysku netto na sztukę.
+- Każda pozycja pokazuje nazwę/ID, ilość i cenę BUY, wymagany kapitał, cenę SELL oraz szacowany zysk netto dla 1 000 sztuk. Spread, sweep, marża i szczegóły kolejki nie są wysyłane.
 - Wzmianki Discord są wyłączone.
 - Raport JSON jest zapisywany lokalnie przed próbą wysyłki.
 - Błąd dostarczenia nie usuwa raportu i nie uruchamia automatycznego retry POST.
-- Testy wysyłki korzystają z mocków, nigdy z rzeczywistego webhooka.
+- Testy wysyłki korzystają z mocków; prawidłowe działanie z istniejącą konfiguracją Discord zostało potwierdzone przez właściciela po wdrożeniu 2026-11-09.
 
-Powiadomienie jest prezentacją potencjału Top 1, a nie sygnałem do wykonania transakcji. Prototyp nie wykonuje transakcji w grze.
-
+Powiadomienie jest prezentacją potencjału pasywnej strategii Top 1, a nie sygnałem do wykonania transakcji. Moduł nie składa, nie edytuje, nie anuluje ani nie odbiera ofert w grze.
 ## 14. Kolejność realizacji
 
-| Priorytet | Zadanie | Stan prototypu v0.1 |
+| Priorytet | Zadanie | Stan realizacji v0.1 |
 |---|---|---|
 | 1 | Zweryfikować jednostkę tradeVolume i ograniczenia API | Otwarte; raw tradeVolume jest używane wyłącznie do sortowania kandydatów |
 | 2 | Zdefiniować model migawki i testy obliczeń | Zrobione dla syntetycznych danych i odczytu API |
-| 3 | Zbudować skaner spreadu i głębokości offline | Zaimplementowane: GET-only, Top 1 i sweep do 10 zwróconych poziomów |
+| 3 | Zbudować skaner spreadu i głębokości offline | Zaimplementowane i wdrożone: GET-only, Top 1 i sweep do 10 zwróconych poziomów |
 | 4 | Dodać Queue Pressure jako wskaźnik opisowy | Zaimplementowane dla widocznych ilości na najlepszej cenie; bez FIFO i ETA |
 | 5 | Zbudować lokalny dziennik ofert | Zaimplementowany: ręczne zdarzenia i częściowe fille |
 | 6 | Przeprowadzić ręczny pilot 3–7 dni | Oczekuje na obserwacje i ręczne wpisy właściciela |
@@ -471,7 +471,7 @@ Powiadomienie jest prezentacją potencjału Top 1, a nie sygnałem do wykonania 
 - docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md pozostaje wcześniejszym planem badań mikrostruktury. Ten dokument proponuje prostszą, odrębną ścieżkę eksperymentalnego Market Flipper i nie kasuje wcześniejszych wyników ani ograniczeń.
 - Wyniki wcześniejszego pilotażu depth-aware nie stanowią dowodu, że pasywne oferty zostaną zrealizowane. Nowa hipoteza wymaga własnego dziennika i osobnej walidacji.
 - Dotychczasowy Market Scanner i Trend Analyzer pozostają bez zmian.
-- Nowy moduł, jeżeli zostanie zatwierdzony, powinien mieć izolowane dane i testy oraz być początkowo narzędziem offline/read-only.
+- Wdrożony moduł ma izolowane dane i testy oraz pozostaje narzędziem GET-only/read-only poza krytyczną ścieżką istniejącego Market Scanner.
 
 ## 16. Źródła
 
