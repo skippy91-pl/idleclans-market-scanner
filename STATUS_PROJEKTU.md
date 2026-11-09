@@ -1,7 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
 **Najnowszy checkpoint funkcjonalny:** 2026-11-09 — Market Flipper PR #37, commit `5282d95d73b2b94e9fcc7d87a8beb4b8f5074574`; uproszczone rekomendacje Discord dla 1 000 sztuk.  
-**Bieżąca zmiana:** PR #39 — deduplikacja powiadomień Discord Market Flipper; gałąź `feature/market-flipper-discord-change-detection`, HEAD `56da68c34cdedcf6f0b87f6cf2b5070ce1d45026`. PR otwarty, nie scalony ani niewdrożony.  
+**Najnowszy merge:** PR #39 został scalony do `main` 2026-11-09 metodą squash; commit `8fea9b1a16e4e70ae76dc365f5ad49f779c3944c`. Deduplikacja powiadomień Discord Market Flipper oczekuje na produkcyjne wdrożenie.  
 **CI PR #39:** [workflow #42702783175](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/42702783175) zakończony sukcesem: 190 testów i kompilacja modułów. Joby SSH, audytu VPS i deployu pominięte.  
 **Potwierdzenie działania VPS:** 2026-11-09 — właściciel potwierdził poprawne działanie po wdrożeniu Market Flipper. Jest to potwierdzenie użytkownika, nie niezależny audyt całego VPS.  
 **Ostatni niezależny audyt read-only VPS:** 2026-10-27 — [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
@@ -25,9 +25,10 @@ Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji r
 - Moduł korzysta z własnego pakietu `idleclans_market_flipper` oraz oddzielnej lokalnej bazy dziennika `~/.idleclans-market-flipper/market_flipper.db`. Nie używa produkcyjnej SQLite, `scanner_state.json` ani crona Market Scanner/Trend Analyzer.
 - Instrukcja operacyjna: [`docs/MARKET_FLIPPER_QUICKSTART.md`](docs/MARKET_FLIPPER_QUICKSTART.md). Założenia i ograniczenia: [`docs/MARKET_FLIPPER_DESIGN.md`](docs/MARKET_FLIPPER_DESIGN.md).
 
-## PR #39 — deduplikacja alertów Discord Market Flipper
+## Merge #39 — deduplikacja alertów Discord Market Flipper
 
-- Implementacja oczekuje na review i merge; nie została jeszcze wdrożona na VPS.
+- PR #39 został scalony do main 2026-11-09 metodą squash. Commit: `8fea9b1a16e4e70ae76dc365f5ad49f779c3944c`.
+- Kod znajduje się na main, ale produkcyjne wdrożenie na VPS pozostaje do wykonania.
 - Do Discorda trafiają wyłącznie nowe pozycje bieżącego Top 5, powroty po wypadnięciu z Top 5 oraz istotne zmiany zysku netto.
 - Zmiana jest istotna od progu 5% względem ostatniego skutecznie wysłanego alertu. Dla każdego item_id obowiązuje cooldown 120 minut.
 - Nowe/powracające zdarzenie zablokowane cooldownem pozostaje oczekujące, o ile przedmiot nadal znajduje się w Top 5. Zniknięcie pozycji samo w sobie nie generuje wiadomości.
