@@ -1,0 +1,39 @@
+{
+  "settings": {
+    "sellTaxPercentage": 10.0,
+    "maxOfferSlotsFree": 3,
+    "maxOfferSlotsPremium": 6
+  },
+  "metadata": [
+    {"id": 42, "name": "Synthetic Profitable Item", "tradeable": true, "discontinued": false},
+    {"id": 43, "name": "Synthetic Loss Item", "tradeable": true, "discontinued": false},
+    {"id": 44, "name": "Not Tradeable", "tradeable": false, "discontinued": false},
+    {"id": 45, "name": "Discontinued", "tradeable": true, "discontinued": true}
+  ],
+  "summary": {
+    "42": {"itemId": 42, "tradeVolume": 24, "lastTradeTimestamp": "2026-11-09T10:00:00Z", "maxTradePrice": 150},
+    "43": {"itemId": 43, "tradeVolume": 12, "lastTradeTimestamp": "2026-11-09T09:00:00Z", "maxTradePrice": 120},
+    "44": {"itemId": 44, "tradeVolume": 100},
+    "45": {"itemId": 45, "tradeVolume": 80}
+  },
+  "depth": {
+    "42": {
+      "itemId": 42,
+      "lowestSellPricesWithVolume": [{"key": 120, "value": 3}, {"key": 125, "value": 5}],
+      "highestBuyPricesWithVolume": [{"key": 100, "value": 2}, {"key": 99, "value": 7}],
+      "averagePrice1Day": 110,
+      "averagePrice7Days": 105,
+      "averagePrice30Days": 102,
+      "tradeVolume1Day": 24
+    },
+    "43": {
+      "itemId": 43,
+      "lowestSellPricesWithVolume": [{"key": 105, "value": 10}],
+      "highestBuyPricesWithVolume": [{"key": 100, "value": 15}],
+      "averagePrice1Day": 103,
+      "averagePrice7Days": 101,
+      "averagePrice30Days": 98,
+      "tradeVolume1Day": 12
+    }
+  }
+}
