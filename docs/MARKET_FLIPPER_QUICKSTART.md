@@ -70,6 +70,8 @@ Integracja wysyła jeden prosty embed z maksymalnie 5 rekomendacjami dla **1 000
 
 Do rekomendacji trafiają wyłącznie przedmioty z dodatnim wynikiem po podatku, dla których widoczna ilość na obu najlepszych poziomach cenowych wynosi co najmniej 1 000 sztuk. Pozycje są sortowane malejąco według zysku netto na sztukę. Nie są pokazywane spread, sweep, marża ani szczegóły kolejki. Jeżeli żaden przedmiot nie spełnia warunków, embed wyjaśnia brak rekomendacji dla tej ilości.
 
+Zysk netto dla 1 000 sztuk jest liczony jako `(cena SELL × (1 − podatek sprzedawcy / 100) − cena BUY) × 1 000`. Wartość jest potencjalna i zakłada realizację obu pasywnych zleceń po pokazanych cenach. Parametr `--quantities` dotyczy scenariuszy w lokalnym raporcie JSON; nie zmienia stałej ilości 1 000 sztuk używanej w powiadomieniu Discord.
+
 To nadal scenariusz pasywny: zakłada kupno po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Widoczna ilość nie gwarantuje realizacji ani nie określa pozycji FIFO lub czasu oczekiwania. Embed nie wysyła negatywnych kandydatów, nie pinguję ról/użytkowników i wyłącza dozwolone wzmianki Discord.
 
 Market Flipper korzysta z tej samej zmiennej `DISCORD_WEBHOOK_URL`, którą odczytują `market_scanner.py` i `analyze_market_trends.py`. CLI ładuje `.env` z katalogu repozytorium przez `python-dotenv`, tak jak dotychczasowe skrypty. Nie trzeba tworzyć nowej zmiennej ani kopiować sekretu.
