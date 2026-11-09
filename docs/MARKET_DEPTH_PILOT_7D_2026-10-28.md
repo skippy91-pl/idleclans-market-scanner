@@ -1,6 +1,14 @@
 # Siedmiodniowy pilot głębokości rynku
 
-**Status:** przygotowany do uruchomienia po włączeniu workflow na `main`. Ten dokument opisuje z góry ustalone okno i metodę oceny; nie jest wynikiem pilota.
+**Status:** zakończony; wynik negatywny względem przyjętego celu kwalifikacji okazji. Analiza właściciela wykazała, że żaden przedmiot nie przeszedł przyjętego progu rentowności/kwalifikacji. Pilot nie dostarczył kandydata uzasadniającego rozwój osobnego rankingu Market Scannera.
+
+## Wynik końcowy — 2026-11-09
+
+- Właściciel przeanalizował wyniki siedmiodniowego pilotażu i potwierdził, że **żaden przedmiot nie przeszedł przyjętego progu**.
+- Wniosek dotyczy tego konkretnego okna, zbioru obserwacji i zastosowanych kryteriów. Nie dowodzi, że każda strategia handlu na rynku Idle Clans jest z definicji nieopłacalna; oznacza, że pilot nie wykazał wystarczająco dobrych kandydatów według przyjętej metody.
+- Nie przedłużać pilotażu ani nie rozpoczynać kolejnego analogicznego zbierania danych automatycznie. Nie obniżać progu tylko po to, by wymusić pojawienie się rekomendacji.
+- Dalsze prace nad głębokością/ekonomiką rynku są wstrzymane jako osobny kierunek. Można do nich wrócić wyłącznie po sformułowaniu nowej, testowalnej hipotezy, która bezpośrednio poprawi Market Flippera.
+- Wynik nie zmienia produkcyjnego rankingu, progu 8%, alertów, crona ani konfiguracji VPS. Surowe artefakty i raporty pozostają poza repozytorium.
 
 ## Harmonogram
 
@@ -55,4 +63,4 @@ Jeśli dostępne timestampy nie pozwolą zachować powyższego rozdziału albo d
 
 Limit joba ustawiono na 10 minut. Przy maksymalnie 169 slotach teoretyczna górna granica dla samego pilota wynosi 1690 minut. Rzeczywiste zużycie powinno być niższe, ale wykorzystanie jest współdzielone z innymi workflowami repozytorium, więc po pierwszej dobie trzeba sprawdzić rzeczywisty czas pracy. Dokumentacja GitHub: [rozliczanie GitHub Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
-**Ważne:** publikacja artefaktu nie oznacza automatycznie, że próbka jest kompletna ani że analiza jest gotowa. Najpierw walidacja i replay offline, dopiero potem wnioski.
+**Uwaga metodologiczna:** historyczne sekcje tego dokumentu opisują wcześniej ustaloną metodę zbierania i walidacji. Nie są już aktywną checklistą do ponownego uruchomienia pilotażu. Końcowy wniosek z 2026-11-09 znajduje się w sekcji „Wynik końcowy” powyżej.

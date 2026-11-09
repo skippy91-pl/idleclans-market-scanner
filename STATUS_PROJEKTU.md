@@ -11,7 +11,16 @@
 
 ## Cel projektu
 
-Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji rynkowych i wysyłania alertów oraz Trend Analyzer do analizy historii, wskaźników i wykresów. Handel pozostaje ręczny.
+Projekt zawiera trzy niezależne narzędzia: Market Scanner, Trend Analyzer i Market Flipper. Handel pozostaje ręczny. Od 2026-11-09 głównym kierunkiem aktywnego rozwoju jest Market Flipper; dwa pozostałe narzędzia utrzymujemy bez rozbudowy funkcjonalnej, z wyjątkiem koniecznych poprawek jakości, bezpieczeństwa, niezawodności i zgodności.
+
+## Decyzja strategiczna i wynik pilotażu — 2026-11-09
+
+- **Market Flipper jest jedynym głównym obszarem nowych funkcji.** Prace mają poprawiać jakość i wiarygodność kandydatów, ocenę płynności oraz ryzyka zamrożenia kapitału, użyteczność alertów i możliwość weryfikowania wyników na podstawie ręcznie rejestrowanych realizacji.
+- **Market Scanner i Trend Analyzer przechodzą w tryb utrzymaniowy.** Zachowujemy działanie, istniejące harmonogramy i dotychczasowe funkcje. Dopuszczalne są poprawki błędów, bezpieczeństwa, niezawodności i kompatybilności. Nowe funkcje wymagają wykazania bezpośredniej korzyści dla Market Flippera albo osobnej decyzji właściciela.
+- **Wynik siedmiodniowego pilotażu głębokości rynku jest negatywny dla jego celu:** według analizy właściciela żaden przedmiot nie przeszedł przyjętego progu rentowności/kwalifikacji. Pilot nie dostarczył kandydatów uzasadniających dalszy rozwój osobnego rankingu skanera.
+- Nie przedłużać automatycznie pilotażu, nie uruchamiać kolejnego analogicznego zbierania danych i nie obniżać progów wyłącznie po to, aby uzyskać rekomendacje. Do tematu można wrócić po sformułowaniu nowej, sprawdzalnej hipotezy, która bezpośrednio wspiera Market Flipper.
+- Nie zmieniać z tego powodu produkcyjnego progu 8%, rankingu, cronów, baz, webhooków ani konfiguracji VPS. Tryb utrzymaniowy nie oznacza wyłączenia istniejących usług.
+- Szczegóły wyniku: [docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md). Wcześniejsza propozycja analiz mikrostrukturalnych pozostaje materiałem referencyjnym, a nie aktywnym backlogiem: [docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
 
 ## Aktualny checkpoint: Market Flipper — 2026-11-09
 
@@ -83,14 +92,14 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - PR #16 poprawił detekcję wpisów cron i porównanie raw SHA-256.
 - PR #17 dodał bieżącą notatkę przekazania; ta aktualizacja uzupełnia ją o wyniki lokalnych testów i odczytowego audytu VPS.
 
-## Następne zadania
+## Aktualne priorytety
 
-1. **Pilne: zrotować token Uptime Kuma PUSH.** Podczas pierwszego uruchomienia diagnostyki [#40559365048](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40559365048) filtr nie zamaskował tokena w względnej ścieżce PUSH w próbce logu. Poprawiona wersja już maskuje ten format; token z pierwszego logu należy traktować jako ujawniony. Zrotować go po stronie Uptime Kuma i zaktualizować konfigurację przechowywaną na VPS. Nie odnotowano wartości tokena w repozytorium. Nie zmieniałem konfiguracji ani VPS.
-2. **Sprawdzić łączność z Uptime Kuma.** Oba logi zawierają powtarzające się timeouty przy PUSH. Sprawdzić host/port, trasę sieciową i nowy adres PUSH po rotacji. Nie uruchamiać ręcznie skanerów ani analizatora tylko w celu testu.
-3. **Dodać timestampy do logów** i ustalić format timestampów w market_snapshots.csv; wartości w price_history.csv mieszają timestampy z offsetem i bez niego.
-4. **Pełny replay nadal zablokowany.** Zweryfikowany eksport nie ma historycznej średniej 7d ani podatku, a część ceny/wolumenu jest pusta. Nie uzupełniać braków przez zgadywanie; najpierw znaleźć dopuszczony dataset z odpowiednimi polami i zdefiniować kandydujący ranking.
-5. Przed kolejnym wdrożeniem zaktualizować webfactory/ssh-agent@v0.9.0 do wersji zgodnej z Node.js 24.
-6. Zachować niezależne moduły, oddzielne harmonogramy cron i zasadę osobnej, jawnej zgody przed zmianami produkcyjnymi.
+1. **Potwierdzić pierwszy przebieg Market Flipper po wdrożeniu PR #39.** Sprawdzić log, utworzenie `~/.idleclans-market-flipper/notifications.db` i zachowanie deduplikacji po kolejnych cyklach. Nie usuwać ani nie resetować tej bazy, bo zawiera trwały stan powiadomień.
+2. **Ocenić jakość sygnałów Flippera, a nie samą liczbę alertów.** Sprawdzać, czy kandydaci utrzymują się w kolejnych skanach, czy widoczna ilość i ceny pozostają wiarygodne oraz czy ręcznie rejestrowane wyniki potwierdzają założenia.
+3. **Rozwijać tylko elementy bezpośrednio poprawiające decyzje Flippera:** jakość i świeżość danych, płynność/głębokość, konkurencję ofert, kapitał wymagany do wejścia, czas zajęcia slotu na podstawie rzeczywistych zdarzeń oraz czytelność powodów kwalifikacji/odrzucenia. Nie przedstawiać symulacji jako gwarantowanego fillu.
+4. **Market Scanner i Trend Analyzer: utrzymanie.** Najpierw naprawiać błędy i problemy bezpieczeństwa/niezawodności, w tym timeouty Uptime Kuma. Token PUSH ujawniony w logu należy uznać za wymagający rotacji, o ile właściciel nie potwierdził już jej wykonania. Nie modyfikować konfiguracji VPS samodzielnie.
+5. **Nie wznawiać projektu mikrostrukturalnego skanera jako osobnego strumienia prac.** Ewentualne analizy mają mieć nową hipotezę, mierzalne kryterium sukcesu i uzasadnienie dla Market Flippera.
+6. Każdą zmianę produkcyjną nadal poprzedzać osobną, jawną zgodą właściciela, kopią zapasową, planem rollbacku i weryfikacją zakresu.
 
 ## Uzgodnione parametry i kwestie otwarte
 
@@ -116,9 +125,9 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 ## Dokumenty referencyjne
 
 - `README.md` — wprowadzenie i wskazówki operacyjne.
-- `STRATEGIA_NAPRAWY_2026-10-25.md` — aktualna kolejność naprawy dokumentacji, kontraktu API, replayu, rankingu i przygotowania wdrożenia.
+- `STRATEGIA_NAPRAWY_2026-10-25.md` — historyczna strategia naprawy; nie jest bieżącym backlogiem.
 - `ZASADY_PROJEKTU.md` — nadrzędne reguły bezpieczeństwa i zaakceptowane parametry.
-- `PLAN_REALIZACJI.md` — roadmapa i kryteria etapów.
+- `PLAN_REALIZACJI.md` — historyczny plan dla Market Scannera i Trend Analyzera; aktywny kierunek projektu określa sekcja „Decyzja strategiczna” powyżej.
 - `AUDYT_BAZOWY_2026-10-16.md`, `AUDYT_UZUPELNIAJACY_2026-10-17.md`, `POSTEP_PRAC_2026-10-17.md` — historyczne raporty.
 - `sources/` — referencje projektu ChatGPT, tylko do odczytu, poza dokumentacją śledzoną w repozytorium.
 

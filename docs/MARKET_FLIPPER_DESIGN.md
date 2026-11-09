@@ -16,7 +16,16 @@ Najważniejsza zmiana względem podejścia predykcyjnego:
 - czas realizacji pochodzi z własnego dziennika ofert, a nie z arbitralnej prognozy;
 - ranking oparty na zysku na slot na godzinę może być używany dopiero po zgromadzeniu wystarczających danych o rzeczywistych realizacjach.
 
-Dokument opisuje projekt eksperymentalny. Nie zatwierdza zmiany rankingu produkcyjnego i nie zastępuje dotychczasowych reguł z ZASADY_PROJEKTU.md.
+Dokument opisuje moduł eksperymentalny. Od 2026-11-09 Market Flipper jest głównym kierunkiem aktywnego rozwoju całego projektu; Market Scanner i Trend Analyzer pozostają w trybie utrzymaniowym. Ta decyzja nie zatwierdza zmiany ich rankingu produkcyjnego ani reguł z ZASADY_PROJEKTU.md.
+
+### Aktualny priorytet rozwoju
+
+1. **Wiarygodność rekomendacji:** walidacja świeżości i spójności bieżących danych, jawne ilości na poziomach BUY/SELL oraz czytelne powody kwalifikacji i odrzucenia.
+2. **Płynność i ryzyko kapitału:** rozróżnienie potencjalnego spreadu od ilości realnie widocznej, monitorowanie trwałości warunków w kolejnych skanach oraz mierzenie kapitału i czasu zajęcia slotu na podstawie rzeczywiście zarejestrowanych zdarzeń.
+3. **Weryfikacja wyników:** wykorzystywanie lokalnego dziennika do ręcznego rejestrowania ofert i realizacji; nie wyprowadzać prawdopodobieństwa fillu ani ETA z samej pojedynczej migawki.
+4. **Jakość alertów:** utrzymać deduplikację i oceniać użyteczność sygnałów, nie maksymalizować liczby wiadomości.
+
+Nie obniżać filtrów tylko po to, aby generować więcej rekomendacji. Negatywny wynik pilotażu głębokości rynku nie jest powodem do zmiany progu 8% Market Scannera ani do automatycznego wznawiania osobnego programu mikrostrukturalnego.
 
 ## 2. Cel i mierzalny rezultat
 

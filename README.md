@@ -2,7 +2,7 @@
 
 Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera trzy niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord), **Trend Analyzer** (analiza historii, wskaźniki i wykresy) oraz **Market Flipper** (odczyt księgi ofert, pasywne kalkulacje BUY/SELL i ręczny dziennik ofert). Handel pozostaje ręczny.
 
-**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Market Flipper v0.1 został wdrożony na VPS; właściciel potwierdził poprawne działanie 2026-11-09. Ostatni niezależny audyt read-only pozostałych elementów VPS wykonano 2026-10-27; jego zakres i ograniczenia opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Audyt nie zastępuje ciągłego monitoringu.
+**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Market Flipper v0.1 został wdrożony na VPS; właściciel potwierdził poprawne działanie 2026-11-09. **Od 2026-11-09 jest jedynym głównym kierunkiem aktywnego rozwoju.** Market Scanner i Trend Analyzer pozostają w trybie utrzymaniowym: zachowujemy istniejące funkcje i harmonogramy, dopuszczając poprawki błędów, bezpieczeństwa i niezawodności. Siedmiodniowy pilot głębokości rynku nie wykazał żadnego przedmiotu przekraczającego przyjęty próg; nie planujemy jego automatycznego przedłużenia ani obniżania progu. Wynik: [dokument pilotażu](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md). Ostatni niezależny audyt read-only pozostałych elementów VPS wykonano 2026-10-27; jego zakres i ograniczenia opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Audyt nie zastępuje ciągłego monitoringu.
 
 
 **Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
@@ -157,9 +157,9 @@ Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyj
 - Narzędzie nie wywołuje API, nie dotyka SQLite ani produkcyjnego stanu. Do repozytorium nie dodajemy rocznego archiwum ani raportów wygenerowanych z danych zewnętrznych.
 
 
-## Market Flipper — wdrożony moduł eksperymentalny
+## Market Flipper — wdrożony moduł i główny kierunek rozwoju
 
-Niezależny, wdrożony moduł do analizy pasywnego spreadu i ręcznego rejestrowania ofert:
+Niezależny, wdrożony moduł eksperymentalny do analizy pasywnego spreadu i ręcznego rejestrowania ofert. Jest obecnie głównym obszarem nowych funkcji; zmiany powinny poprawiać wiarygodność rekomendacji i ocenę ekonomiki okazji, a nie tylko zwiększać zakres kodu:
 
 - Instrukcja uruchomienia i interpretacji: [docs/MARKET_FLIPPER_QUICKSTART.md](docs/MARKET_FLIPPER_QUICKSTART.md).
 - Założenia i ograniczenia: [docs/MARKET_FLIPPER_DESIGN.md](docs/MARKET_FLIPPER_DESIGN.md).
