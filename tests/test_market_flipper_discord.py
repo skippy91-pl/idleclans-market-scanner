@@ -22,13 +22,13 @@ def sample_report():
                 "name": "Synthetic Item",
                 "opportunity_status": "positive_after_tax",
                 "best_bid_price": 95,
-                "best_bid_quantity": 4,
+                "best_bid_quantity": 4000,
                 "best_ask_price": 110,
-                "best_ask_quantity": 3,
+                "best_ask_quantity": 3000,
                 "spread_pct": 15.789,
                 "net_profit_per_unit": 6.75,
                 "net_margin_pct": 7.105,
-                "top_level_visible_quantity_both_sides": 3,
+                "top_level_visible_quantity_both_sides": 3000,
                 "quantity_scenarios": {
                     "1": {
                         "immediate_book_sweep": {
@@ -53,10 +53,34 @@ class DiscordPayloadTests(unittest.TestCase):
         embed = payload["embeds"][0]
         self.assertEqual(len(embed["fields"]), 1)
         self.assertIn("Synthetic Item", embed["fields"][0]["name"])
+        self.assertIn("KUP: 1 000 szt. po **95**", embed["fields"][0]["value"])
+        self.assertIn("Kapitał: **95 000**", embed["fields"][0]["value"])
+        self.assertIn("SPRZEDAJ: 1 000 szt. po **110**", embed["fields"][0]["value"])
+        self.assertIn("SZACOWANY ZYSK NETTO: **+6 750**", embed["fields"][0]["value"])
+        self.assertNotIn("Spread", str(payload))
+        self.assertNotIn("Sweep", str(payload))
+        self.assertNotIn("Net/szt.", str(payload))
         self.assertNotIn("Loss Item", str(payload))
         self.assertEqual(payload["allowed_mentions"], {"parse": []})
         self.assertIn("nie gwarancja fillu", embed["footer"]["text"])
         self.assertEqual(embed["timestamp"], "2026-11-09T18:00:00+00:00")
+
+    def test_payload_excludes_positive_candidates_without_1000_units_at_both_top_prices(self):
+        report = sample_report()
+        report["candidates"].append({
+            "item_id": 44,
+            "name": "Too Thin",
+            "opportunity_status": "positive_after_tax",
+            "best_bid_price": 100,
+            "best_bid_quantity": 5000,
+            "best_ask_price": 150,
+            "best_ask_quantity": 999,
+            "net_profit_per_unit": 30,
+        })
+        payload = build_discord_payload(report)
+        rendered = str(payload)
+        self.assertIn("Synthetic Item", rendered)
+        self.assertNotIn("Too Thin", rendered)
 
     def test_payload_handles_no_positive_candidates(self):
         report = sample_report()
@@ -90,7 +114,7 @@ class DiscordPayloadTests(unittest.TestCase):
             timeout=7,
         )
         self.assertEqual(result["status"], "sent")
-        self.assertEqual(result["positive_candidate_count"], 1)
+        self.assertEqual(result["eligible_candidate_count"], 1)
         session.post.assert_called_once()
         args, kwargs = session.post.call_args
         self.assertTrue(args[0].startswith("https://discord.com/api/webhooks/"))
