@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import math
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
 SCHEMA_VERSION = 1
@@ -53,9 +54,23 @@ def _connect(db_path: str | Path) -> sqlite3.Connection:
     return connection
 
 
+@contextmanager
+def _connection(db_path: str | Path) -> Iterator[sqlite3.Connection]:
+    """Commit/rollback and always close a SQLite connection."""
+    conn = _connect(db_path)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def init_journal(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
     path = Path(db_path).expanduser()
-    with _connect(path) as conn:
+    with _connection(path) as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
             raise RuntimeError(f"Journal schema version {version} is newer than this application supports.")
@@ -117,7 +132,7 @@ def create_offer(
     price = _decimal(limit_price, field="limit_price", positive=True)
     qty = _decimal(quantity, field="quantity", positive=True)
     timestamp = utc_timestamp(listed_at)
-    with _connect(db_path) as conn:
+    with _connection(db_path) as conn:
         conn.execute(
             """INSERT INTO offers
                (offer_id, cycle_id, item_id, side, listed_at, limit_price, quantity, status, note)
@@ -156,7 +171,7 @@ def append_event(
     if event_type == "PARTIAL_FILL" and fill_delta <= 0:
         raise ValueError("PARTIAL_FILL requires a positive fill_quantity_delta.")
 
-    with _connect(db_path) as conn:
+    with _connection(db_path) as conn:
         offer = conn.execute("SELECT * FROM offers WHERE offer_id = ?", (offer_id,)).fetchone()
         if offer is None:
             raise ValueError(f"Unknown offer_id: {offer_id}.")
@@ -208,7 +223,7 @@ def append_event(
 
 def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any]:
     init_journal(db_path)
-    with _connect(db_path) as conn:
+    with _connection(db_path) as conn:
         offers = [dict(row) for row in conn.execute("SELECT * FROM offers ORDER BY listed_at, offer_id")]
         events = [dict(row) for row in conn.execute("SELECT * FROM offer_events ORDER BY event_at, event_id")]
 
