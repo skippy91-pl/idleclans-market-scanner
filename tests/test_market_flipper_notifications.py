@@ -54,8 +54,9 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
         first = self.prepare(report(candidate(net_profit=10)), now=1000)
         self.mark(first, now=1000)
 
-        self.assertEqual(self.prepare(report(candidate(net_profit=10.49)), now=1001), [])
-        changed = self.prepare(report(candidate(net_profit=10.5)), now=1002)
+        cooldown_end = 1000 + DEFAULT_COOLDOWN_SECONDS
+        self.assertEqual(self.prepare(report(candidate(net_profit=10.49)), now=cooldown_end), [])
+        changed = self.prepare(report(candidate(net_profit=10.5)), now=cooldown_end + 1)
         self.assertEqual(len(changed), 1)
         self.assertEqual(changed[0]["notification_reason"], "changed")
 
@@ -65,7 +66,10 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
 
         self.assertEqual(self.prepare(report(candidate(net_profit=10.4)), now=1100), [])
         self.assertEqual(self.prepare(report(candidate(net_profit=10.4)), now=1200), [])
-        self.assertEqual(self.prepare(report(candidate(net_profit=10.4)), now=1300), [])
+        self.assertEqual(
+            self.prepare(report(candidate(net_profit=10.4)), now=1000 + DEFAULT_COOLDOWN_SECONDS),
+            [],
+        )
 
     def test_changed_alert_waits_for_per_item_two_hour_cooldown(self):
         first = self.prepare(report(candidate(net_profit=10)), now=1000)
@@ -104,8 +108,9 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
         self.mark(first, now=1000)
         # A fresh call opens the same SQLite file and sees the previous state.
         self.assertEqual(self.prepare(report(candidate(net_profit=10.4)), now=1001), [])
-        changed = self.prepare(report(candidate(net_profit=10.5)), now=1002)
-        self.mark(changed, now=1002)
+        cooldown_end = 1000 + DEFAULT_COOLDOWN_SECONDS
+        changed = self.prepare(report(candidate(net_profit=10.5)), now=cooldown_end)
+        self.mark(changed, now=cooldown_end)
         self.assertEqual(self.prepare(report(candidate(net_profit=10.5)), now=9000), [])
 
     def test_only_five_best_eligible_candidates_are_considered(self):
