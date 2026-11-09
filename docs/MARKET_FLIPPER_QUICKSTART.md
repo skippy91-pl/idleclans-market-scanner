@@ -1,0 +1,114 @@
+# Market Flipper — quick start prototypu
+
+**Wersja:** 0.1.0  
+**Status:** lokalny prototyp analityczny; nie jest wdrożeniem produkcyjnym
+
+## Co robi prototyp
+
+- wykonuje wyłącznie żądania HTTP GET do publicznego API Idle Clans;
+- pobiera ustawienia rynku, katalog przedmiotów i podsumowanie aktywności 1d;
+- wybiera ograniczoną liczbę przedmiotów do pobrania szczegółowej księgi ofert;
+- oblicza spread Top 1 i potencjalny zysk pasywnego BUY po najlepszym bid oraz SELL po najlepszym ask, po podatku sprzedawcy;
+- pokazuje ilości na najlepszych poziomach i widoczną konkurencję na tej samej cenie;
+- zapisuje raport JSON, bez zapisywania surowych odpowiedzi API;
+- udostępnia osobny lokalny dziennik ręcznie obserwowanych ofert i zdarzeń.
+
+Prototyp nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db, nie czyta scanner_state.json i nie wysyła webhooków.
+
+## Wymagania
+
+- Python 3.10 lub nowszy;
+- zależność requests z głównego requirements.txt;
+- dostęp HTTPS do query.idleclans.com.
+
+Instalacja zależności z katalogu repozytorium:
+
+    python -m pip install -r requirements.txt
+
+## Skan rynku
+
+Domyślnie skrypt analizuje maksymalnie 20 przedmiotów wybranych po surowej wartości tradeVolume z summary 1d:
+
+    python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --output market_flipper_scan.json
+
+Przykład mniejszego odczytu:
+
+    python tools/market_flipper.py scan --limit 5 --quantities 1,3
+
+Parametr --limit ma zakres 1–100. Skan wykonuje trzy żądania bazowe i do limit dodatkowych żądań comprehensive. Między pobraniami ksiąg stosowana jest krótka przerwa. Błędy pojedynczego przedmiotu są raportowane, pozostałe poprawne pozycje mogą zostać zwrócone.
+
+Raport zawiera między innymi:
+
+- best_bid_price i best_ask_price wraz z widocznymi ilościami;
+- spread_pct — szerokość spreadu przed podatkiem;
+- net_profit_per_unit i net_margin_pct — potencjalny wynik pasywnego BUY/SELL przy cenach Top 1;
+- quantity_scenarios — potencjalny wynik dla zadanych ilości i informację, czy ilość mieści się w widocznym Top 1 po obu stronach;
+- queue_pressure — ilości widoczne na najlepszej cenie, bez twierdzenia o FIFO lub pozycji w kolejce;
+- surowe trade_volume_1d_raw.
+
+### Interpretacja i ograniczenia
+
+1. Zysk jest potencjalny: zakłada realizację obu ofert po zaobserwowanych cenach Top 1. Nie jest symulatorem prawdopodobieństwa fillu.
+2. top_level_covers_quantity oznacza jedynie, że widoczna ilość na obu najlepszych poziomach nie jest mniejsza od testowanej ilości. Nie gwarantuje realizacji i nie uwzględnia zmian rynku.
+3. Ilość na tej samej cenie jest widoczną konkurencją. Reguła pierwszeństwa ofert o tej samej cenie nie jest potwierdzona, więc aplikacja nie podaje pozycji FIFO ani ETA.
+4. tradeVolume jest sortowane wyłącznie jako surowa wartość selekcji kandydatów. Jednostka i agregacja nie są potwierdzone; aplikacja nie przelicza go na sztuki/godzinę ani czas realizacji.
+5. API zwraca maksymalnie 10 poziomów na stronę. To nie musi być pełna księga.
+6. Odczyty są wykonywane sekwencyjnie, a nie jako atomowa migawka.
+
+## Dziennik ręcznych ofert
+
+Baza domyślnie znajduje się poza repozytorium w katalogu domowym użytkownika: .idleclans-market-flipper/market_flipper.db. Można podać inną ścieżkę przez --db.
+
+Inicjalizacja:
+
+    python tools/market_flipper.py journal init
+
+Rejestracja oferty BUY:
+
+    python tools/market_flipper.py journal add-offer --offer-id buy-001 --cycle-id cycle-001 --item-id 42 --side BUY --price 100 --quantity 2
+
+Rejestracja częściowej realizacji:
+
+    python tools/market_flipper.py journal event --offer-id buy-001 --type PARTIAL_FILL --fill-quantity 1 --actual-gold-delta -100 --note "Jedna sztuka zrealizowana"
+
+Zakończenie pełnego wypełnienia pozostałej ilości:
+
+    python tools/market_flipper.py journal event --offer-id buy-001 --type COMPLETED --fill-quantity 1 --actual-gold-delta -100
+
+Anulowanie oferty z częściową realizacją:
+
+    python tools/market_flipper.py journal event --offer-id buy-001 --type CANCELLED
+
+Po wykonaniu analogicznego SELL z tym samym cycle-id raport cykli można wyświetlić tak:
+
+    python tools/market_flipper.py journal report
+
+Zdarzenia można oznaczyć czasem --event-at / --listed-at jako ISO-8601 z offsetem, np. 2026-11-09T18:30:00+01:00. Bez argumentu używany jest bieżący czas UTC.
+
+### Rozliczenia i Profit per Slot per Hour
+
+W actual_gold_delta wpisuj faktyczną zmianę salda złota:
+
+- BUY: ujemny koszt złota;
+- SELL: dodatni wpływ złota już po podatku.
+
+Kwotę tej samej zmiany wpisuj tylko raz. Można ją dodać do zdarzenia fill albo do COLLECTED, kiedy znana jest ostateczna kwota odebrana z rynku. Zdarzenia COLLECTED mogą być rejestrowane również po zamknięciu oferty.
+
+profit_per_slot_hour jest wyliczany wyłącznie wtedy, gdy:
+
+- wszystkie oferty w cyklu są zamknięte;
+- łączna ilość BUY jest równa ilości SELL i jest większa od zera;
+- każda oferta z realizacją ma wpisaną przynajmniej jedną rzeczywistą zmianę złota;
+- czas zajęcia slotów jest dodatni.
+
+Pozostałe cykle są oznaczone np. open_offers, not_round_tripped albo settlement_missing. Wartości nie są imputowane.
+
+## Testy
+
+Testy są całkowicie syntetyczne i nie wykonują żądań sieciowych:
+
+    python -m unittest tests.test_market_flipper -v
+    python -m unittest discover -s tests -v
+    python -m py_compile market_flipper/*.py tools/market_flipper.py
+
+Nie dodawaj lokalnej bazy dziennika, raportów rynkowych ani eksportów konta do Git.
