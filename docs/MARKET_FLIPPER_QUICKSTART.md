@@ -11,7 +11,7 @@
 - oblicza spread Top 1 i potencjalny zysk pasywnego BUY po najlepszym bid oraz SELL po najlepszym ask, po podatku sprzedawcy;
 - pokazuje ilości na najlepszych poziomach i widoczną konkurencję na tej samej cenie;
 - zapisuje raport JSON, bez zapisywania surowych odpowiedzi API;
-- opcjonalnie wysyła krótkie podsumowanie dodatnich okazji do Discorda po jawnej fladze `--discord`, używając istniejącego webhooka skonfigurowanego dla skanera;
+- opcjonalnie wysyła do Discorda maksymalnie 5 prostych rekomendacji zakupu dla 1 000 sztuk po jawnej fladze `--discord`, używając istniejącego webhooka skonfigurowanego dla skanera;
 - udostępnia osobny lokalny dziennik ręcznie obserwowanych ofert i zdarzeń.
 
 Prototyp nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db i nie czyta scanner_state.json. Powiadomienia Discord są domyślnie wyłączone; po jawnym dodaniu `--discord` trafiają na ten sam webhook i do tego samego kanału co alerty dotychczasowych skryptów.
@@ -61,7 +61,16 @@ Raport zawiera między innymi:
 
 ## Opcjonalna integracja z Discordem
 
-Integracja wysyła jeden embed z maksymalnie 10 dodatnimi kandydatami po podatku. Embed zawiera bid/ask, widoczne ilości, spread, potencjalny zysk jednostkowy i informację o sweep. Nie wysyła negatywnych kandydatów, nie pinguję ról/użytkowników i wyłącza dozwolone wzmianki Discord.
+Integracja wysyła jeden prosty embed z maksymalnie 5 rekomendacjami dla **1 000 sztuk**. Każda pozycja pokazuje wyłącznie:
+- nazwę przedmiotu;
+- ile kupić i po jakiej cenie (najlepszy BUY bid);
+- wymagany kapitał;
+- po ile wystawić sprzedaż (najlepszy SELL ask);
+- szacowany zysk netto dla 1 000 sztuk po podatku sprzedawcy.
+
+Do rekomendacji trafiają wyłącznie przedmioty z dodatnim wynikiem po podatku, dla których widoczna ilość na obu najlepszych poziomach cenowych wynosi co najmniej 1 000 sztuk. Pozycje są sortowane malejąco według zysku netto na sztukę. Nie są pokazywane spread, sweep, marża ani szczegóły kolejki. Jeżeli żaden przedmiot nie spełnia warunków, embed wyjaśnia brak rekomendacji dla tej ilości.
+
+To nadal scenariusz pasywny: zakłada kupno po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Widoczna ilość nie gwarantuje realizacji ani nie określa pozycji FIFO lub czasu oczekiwania. Embed nie wysyła negatywnych kandydatów, nie pinguję ról/użytkowników i wyłącza dozwolone wzmianki Discord.
 
 Market Flipper korzysta z tej samej zmiennej `DISCORD_WEBHOOK_URL`, którą odczytują `market_scanner.py` i `analyze_market_trends.py`. CLI ładuje `.env` z katalogu repozytorium przez `python-dotenv`, tak jak dotychczasowe skrypty. Nie trzeba tworzyć nowej zmiennej ani kopiować sekretu.
 

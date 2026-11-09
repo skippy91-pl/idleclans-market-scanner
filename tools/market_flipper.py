@@ -66,8 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--discord-max-items",
         type=int,
-        default=10,
-        help="Maximum positive candidates included in Discord (1..10)",
+        default=5,
+        help="Maximum eligible recommendations included in Discord (1..10; default 5)",
     )
 
     journal = commands.add_parser("journal", help="Manage the local manual offer journal")
@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 print(
                     "Discord: wysłano podsumowanie; "
-                    f"dodatnie okazje: {delivery['positive_candidate_count']}, "
+                    f"rekomendacje dostępne dla 1 000 szt.: {delivery['eligible_candidate_count']}, "
                     f"pokazane: {delivery['included_candidate_count']}."
                 )
             return 0
