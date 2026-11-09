@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 print(
                     "Discord: wysłano podsumowanie; "
-                    f"dodatnie okazje: {delivery['positive_candidate_count']}, "
+                    f"rekomendacje dostępne dla 1 000 szt.: {delivery['eligible_candidate_count']}, "
                     f"pokazane: {delivery['included_candidate_count']}."
                 )
             return 0
