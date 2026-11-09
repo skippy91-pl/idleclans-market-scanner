@@ -2,7 +2,15 @@
 
 > **Stan odczytany 2026-10-27:** commit funkcjonalny pilotażu na `main` to `989ce5e` (pilotaż głębokości rynku i analizator wyjść). PR #28/#29 są zamknięte, a ich kod jest obecny na `main`. CI PR #28: 137 testów i kompilacja zaliczone. Bezpośredni status checks `989ce5e` był pusty, ale pełny CI [#40580299284](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40580299284) na potomnym snapshotcie kodu z PR #30 zakończył się sukcesem; deploy i testy produkcyjne pominięto. Godzinny pilot GET-only jest ustawiony na 2026-10-27 21:17 UTC do 2026-10-28 21:17 UTC; w czasie checkpointu 20:37 UTC pierwsza próbka nie była jeszcze należna. Checklistę wykonania, weryfikacji artefaktów i analizy zapisano w [docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md). Bazowy audyt #40555838053 zaliczył 108 testów; uzupełniający audyt #40560022646 zaliczył 113 testów, kompilację i inspekcję read-only. Job deployu został pominięty. Wyniki, logi, archiwum i pilne działanie związane z tokenem Uptime Kuma opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Przed następnym deployem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.
 
-## Cel
+## Aktualny kierunek projektu — 2026-11-09
+
+**Market Flipper jest jedynym głównym kierunkiem aktywnego rozwoju.** Market Scanner i Trend Analyzer pozostają w trybie utrzymaniowym: zachowujemy działające funkcje i harmonogramy, dopuszczając poprawki błędów, bezpieczeństwa, niezawodności i kompatybilności. Nowe funkcje w tych modułach wymagają bezpośredniego uzasadnienia korzyścią dla Flippera albo osobnej decyzji właściciela.
+
+Siedmiodniowy pilot głębokości rynku zakończył się wynikiem negatywnym dla przyjętego celu: żaden przedmiot nie przeszedł przyjętego progu rentowności/kwalifikacji. Nie przedłużamy go automatycznie, nie uruchamiamy kolejnego podobnego zbierania danych i nie obniżamy kryteriów tylko po to, by otrzymać kandydatów. Szczegóły: [docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md).
+
+Poniższe etapy i checklisty zachowują historyczny plan prac nad Market Scannerem i Trend Analyzerem. Nie są aktywnym backlogiem do realizacji, dopóki właściciel nie zatwierdzi nowej hipotezy, która bezpośrednio wspiera Market Flippera. Produkcyjny próg 8%, istniejące rankingi, cron, bazy, webhooki i konfiguracja VPS pozostają bez zmian.
+
+## Historyczny cel planu
 
 Rozwijać narzędzia rynku Idle Clans w jednym projekcie, tak aby skaner identyfikował opłacalne i wiarygodne okazje, a analizator trendów dostarczał kontekstu historycznego, wskaźników i wykresów. Alerty mają być krótkie i użyteczne. Handel pozostaje ręczny.
 
@@ -155,7 +163,7 @@ Szczegółowe metryki, założenia, etapy i kryteria dojrzałości są opisane w
 - Zmiany w innych projektach lub usługach poza uzgodnioną integracją skanera i analizatora trendów.
 - Zmiany w działającej produkcji bez osobnego zatwierdzenia.
 
-## Kolejność priorytetów
+## Historyczna kolejność priorytetów (stan na 2026-10-27; nie jest aktywnym backlogiem)
 
 1. **Pilne:** zrotować token Uptime Kuma PUSH ujawniony w logu pierwszej diagnostyki [#40559365048](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40559365048) i zaktualizować konfigurację po stronie właściciela. Następnie sprawdzić łączność z usługą. Audyt nie zmieniał produkcyjnej konfiguracji.
 2. Sprawdzić i poprawić logowanie timeoutów PUSH. Uzupełniający audyt [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) znalazł 39 dopasowań sieciowych w logu skanera i 46 w logu analizatora; nie ma timestampów na poziomie wpisów, więc nie są to potwierdzone unikalne incydenty.
