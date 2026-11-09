@@ -1,6 +1,6 @@
 # Idle Clans Market Flipper — propozycja projektu
 
-**Status:** propozycja architektury do przeglądu, bez implementacji  
+**Status:** specyfikacja i opis eksperymentalnego prototypu v0.1; nie jest to moduł produkcyjny  
 **Wersja dokumentu:** 0.1  
 **Data:** 2026-11-09  
 **Zakres:** nowy, niezależny moduł analityczny; handel pozostaje ręczny
@@ -128,16 +128,14 @@ Obliczenie zakłada, że obie strony naszej strategii zostaną zrealizowane po z
 
 ### 5.3 Potencjalny zysk dla ilości
 
-Dla ilości q należy policzyć koszt wejścia i przychód wyjścia z uwzględnieniem ilości na kolejnych poziomach księgi. Nie wolno zakładać, że całe q wykona się po cenie Top 1.
+Dla ilości q należy rozdzielić dwie kalkulacje:
 
-Jeżeli widoczna głębokość nie pokrywa pełnej ilości po jednej ze stron, raport powinien pokazać:
+1. **Pasywny potencjał Top 1:** hipotetyczny BUY po najlepszym bid i SELL po najlepszym ask. Potencjalny wynik netto jest liniowo przemnożony przez q, ale ilość na najlepszych poziomach jest pokazywana osobno. To nie jest symulacja fillu.
+2. **Natychmiastowy sweep widocznej księgi:** symulacja zakupu q przez kolejne poziomy ask i sprzedaży q przez kolejne poziomy bid. Dla każdej strony raport pokazuje ilość możliwą do obsłużenia i średnią cenę widocznego fillu. PnL po podatku jest wyliczany tylko wtedy, gdy obie strony pokrywają całe q.
 
-- ilość możliwą do obsłużenia;
-- ilość brakującą;
-- potencjalny wynik tylko dla obsłużonej ilości;
-- status niewystarczającej głębokości.
+Jeżeli widoczna głębokość nie pokrywa pełnej ilości po jednej ze stron, raport pokazuje ilość możliwą do obsłużenia i brakującą, a wynik pełnej transakcji pozostawia jako NULL. Nie wolno imputować brakującej ilości po hipotetycznej cenie.
 
-Nie wolno imputować brakującej ilości po hipotetycznej cenie.
+Sweep jest symulacją opartą na pojedynczej sekwencyjnej migawce, a nie dowodem, że transakcja zostałaby wykonana po tych cenach. Pasywny potencjał Top 1 i natychmiastowy sweep są odrębnymi wskaźnikami.
 
 ## 6. Analiza kolejki i głębokości
 
@@ -440,16 +438,16 @@ Zmiana produkcyjnego rankingu wymaga dodatkowo porównania na tych samych danych
 
 ## 14. Kolejność realizacji
 
-| Priorytet | Zadanie | Wynik |
+| Priorytet | Zadanie | Stan prototypu v0.1 |
 |---|---|---|
-| 1 | Zweryfikować jednostkę tradeVolume i ograniczenia API | Notatka kontraktowa |
-| 2 | Zdefiniować model migawki i testy obliczeń | Specyfikacja danych |
-| 3 | Zbudować skaner spreadu i głębokości offline | Lista kandydatów |
-| 4 | Dodać Queue Pressure jako wskaźnik opisowy | Presja konkurencji, bez ETA |
-| 5 | Zbudować lokalny dziennik ofert | Historia własnych filli |
-| 6 | Przeprowadzić ręczny pilot 3–7 dni | Zbiór obserwacji |
-| 7 | Obliczyć profit per slot per hour | Ranking zrealizowanych wyników |
-| 8 | Przedstawić wyniki właścicielowi | Decyzja o dalszej implementacji |
+| 1 | Zweryfikować jednostkę tradeVolume i ograniczenia API | Otwarte; raw tradeVolume jest używane wyłącznie do sortowania kandydatów |
+| 2 | Zdefiniować model migawki i testy obliczeń | Zrobione dla syntetycznych danych i odczytu API |
+| 3 | Zbudować skaner spreadu i głębokości offline | Zaimplementowane: GET-only, Top 1 i sweep do 10 zwróconych poziomów |
+| 4 | Dodać Queue Pressure jako wskaźnik opisowy | Zaimplementowane dla widocznych ilości na najlepszej cenie; bez FIFO i ETA |
+| 5 | Zbudować lokalny dziennik ofert | Zaimplementowany: ręczne zdarzenia i częściowe fille |
+| 6 | Przeprowadzić ręczny pilot 3–7 dni | Oczekuje na obserwacje i ręczne wpisy właściciela |
+| 7 | Obliczyć profit per slot per hour | Wzór i walidacja księgowa zaimplementowane; wymaga rzeczywistych, kompletnych cykli |
+| 8 | Przedstawić wyniki właścicielowi | Po pilotażu |
 
 ## 15. Zależności i zgodność z istniejącym projektem
 
