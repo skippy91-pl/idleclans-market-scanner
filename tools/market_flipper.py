@@ -66,8 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--discord-max-items",
         type=int,
-        default=10,
-        help="Maximum positive candidates included in Discord (1..10)",
+        default=5,
+        help="Maximum eligible recommendations included in Discord (1..10; default 5)",
     )
 
     journal = commands.add_parser("journal", help="Manage the local manual offer journal")
