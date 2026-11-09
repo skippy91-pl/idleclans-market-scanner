@@ -43,6 +43,8 @@ Raport zawiera między innymi:
 - spread_pct — szerokość spreadu przed podatkiem;
 - net_profit_per_unit i net_margin_pct — potencjalny wynik pasywnego BUY/SELL przy cenach Top 1;
 - quantity_scenarios — potencjalny wynik dla zadanych ilości i informację, czy ilość mieści się w widocznym Top 1 po obu stronach;
+- visible_ask_levels i visible_bid_levels — wszystkie zwrócone poziomy księgi (do 10 na stronę) oraz ich widoczne sumy ilości;
+- immediate_book_sweep w każdym scenariuszu ilości — symulacja przejścia po poziomach ask przy zakupie i bid przy sprzedaży. PnL po podatku jest podawany tylko wtedy, gdy obie strony widocznej księgi pokrywają całą ilość;
 - queue_pressure — ilości widoczne na najlepszej cenie, bez twierdzenia o FIFO lub pozycji w kolejce;
 - surowe trade_volume_1d_raw.
 
@@ -51,6 +53,7 @@ Raport zawiera między innymi:
 1. Zysk jest potencjalny: zakłada realizację obu ofert po zaobserwowanych cenach Top 1. Nie jest symulatorem prawdopodobieństwa fillu.
 2. top_level_covers_quantity oznacza jedynie, że widoczna ilość na obu najlepszych poziomach nie jest mniejsza od testowanej ilości. Nie gwarantuje realizacji i nie uwzględnia zmian rynku.
 3. Ilość na tej samej cenie jest widoczną konkurencją. Reguła pierwszeństwa ofert o tej samej cenie nie jest potwierdzona, więc aplikacja nie podaje pozycji FIFO ani ETA.
+3a. immediate_book_sweep to symulacja przecięcia księgi z jednej sekwencyjnej migawki, a nie wynik zrealizowanej transakcji. Gdy nie ma pełnej ilości po obu stronach w zwróconych poziomach, PnL pozostaje null; brakująca głębokość nie jest dopowiadana.
 4. tradeVolume jest sortowane wyłącznie jako surowa wartość selekcji kandydatów. Jednostka i agregacja nie są potwierdzone; aplikacja nie przelicza go na sztuki/godzinę ani czas realizacji.
 5. API zwraca maksymalnie 10 poziomów na stronę. To nie musi być pełna księga.
 6. Odczyty są wykonywane sekwencyjnie, a nie jako atomowa migawka.
