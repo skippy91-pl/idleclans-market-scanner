@@ -436,6 +436,21 @@ Moduł może przejść z etapu dokumentacji do implementacji po spełnieniu nast
 
 Zmiana produkcyjnego rankingu wymaga dodatkowo porównania na tych samych danych, niezależnej oceny wyników oraz osobnej, jawnej decyzji właściciela. Samo ukończenie pilotażu Market Flipper nie jest zgodą na zmianę rankingu.
 
+## Opcjonalne raportowanie Discord
+
+Prototyp udostępnia jednorazowe, jawnie wywoływane powiadomienie webhookiem. Nie jest to integracja z kanałem alertów produkcyjnego skanera.
+
+- Zmienna: `MARKET_FLIPPER_DISCORD_WEBHOOK_URL`.
+- Wysyłka następuje tylko po dodaniu flagi CLI `--discord`.
+- Używany jest osobny webhook; `DISCORD_WEBHOOK_URL` produkcyjnego skanera nie jest odczytywany.
+- Treść obejmuje maksymalnie 10 dodatnich kandydatów po podatku; `--discord-max-items` pozwala zmniejszyć tę liczbę.
+- Wzmianki Discord są wyłączone.
+- Raport JSON jest zapisywany lokalnie przed próbą wysyłki.
+- Błąd dostarczenia nie usuwa raportu i nie uruchamia automatycznego retry POST.
+- Testy wysyłki korzystają z mocków, nigdy z rzeczywistego webhooka.
+
+Powiadomienie jest prezentacją potencjału Top 1, a nie sygnałem do wykonania transakcji. Prototyp nie wykonuje transakcji w grze.
+
 ## 14. Kolejność realizacji
 
 | Priorytet | Zadanie | Stan prototypu v0.1 |
