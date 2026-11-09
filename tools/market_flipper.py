@@ -10,11 +10,13 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env")
 if str(ROOT) in sys.path:
     sys.path.remove(str(ROOT))
 sys.path.insert(0, str(ROOT))
 
 import requests
+from dotenv import load_dotenv
 from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, capture_market_flipper_snapshot
 from idleclans_market_flipper.discord import (
     DISCORD_WEBHOOK_ENV,
