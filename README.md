@@ -1,8 +1,8 @@
 # IdleClans Market Suite
 
-Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
+Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera trzy niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord), **Trend Analyzer** (analiza historii, wskaźniki i wykresy) oraz **Market Flipper** (odczyt księgi ofert, pasywne kalkulacje BUY/SELL i ręczny dziennik ofert). Handel pozostaje ręczny.
 
-**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Ostatni audyt VPS tylko do odczytu wykonano 2026-10-27; szczegóły i ograniczenia są w [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Wynik audytu nie zastępuje ciągłego monitoringu VPS.
+**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Market Flipper v0.1 został wdrożony na VPS; właściciel potwierdził poprawne działanie 2026-11-09. Ostatni niezależny audyt read-only pozostałych elementów VPS wykonano 2026-10-27; jego zakres i ograniczenia opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Audyt nie zastępuje ciągłego monitoringu.
 
 
 **Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
@@ -157,18 +157,19 @@ Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyj
 - Narzędzie nie wywołuje API, nie dotyka SQLite ani produkcyjnego stanu. Do repozytorium nie dodajemy rocznego archiwum ani raportów wygenerowanych z danych zewnętrznych.
 
 
-## Eksperymentalny Market Flipper
+## Market Flipper — wdrożony moduł eksperymentalny
 
-Niezależny prototyp do analizy pasywnego spreadu i ręcznego rejestrowania ofert:
+Niezależny, wdrożony moduł do analizy pasywnego spreadu i ręcznego rejestrowania ofert:
 
-- Instrukcja: [docs/MARKET_FLIPPER_QUICKSTART.md](docs/MARKET_FLIPPER_QUICKSTART.md).
-- Projekt i ograniczenia: [docs/MARKET_FLIPPER_DESIGN.md](docs/MARKET_FLIPPER_DESIGN.md).
+- Instrukcja uruchomienia i interpretacji: [docs/MARKET_FLIPPER_QUICKSTART.md](docs/MARKET_FLIPPER_QUICKSTART.md).
+- Założenia i ograniczenia: [docs/MARKET_FLIPPER_DESIGN.md](docs/MARKET_FLIPPER_DESIGN.md).
 - Skan tylko do odczytu: `python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --output market_flipper_scan.json`.
-- Opcjonalny raport Discord: używa istniejącego `DISCORD_WEBHOOK_URL` z `.env`; wysyłka wymaga jawnej flagi `--discord`.
+- Rekomendacje Discord dla 1 000 sztuk: `python tools/market_flipper.py scan --limit 20 --output market_flipper_scan.json --discord`.
 - Dziennik ręcznych ofert: `python tools/market_flipper.py journal init`, `add-offer`, `event`, `report`.
 
-Prototyp używa własnego pakietu `idleclans_market_flipper` i lokalnej bazy `~/.idleclans-market-flipper/market_flipper.db`. Nie importuje skanera produkcyjnego, nie otwiera jego SQLite ani stanu, nie wysyła webhooków domyślnie (Discord używa wspólnego `DISCORD_WEBHOOK_URL` wyłącznie z flagą `--discord`) i nie składa ofert. `tradeVolume` pozostaje surową metryką o niezweryfikowanej jednostce; wskaźnik nie wyznacza ETA ani pozycji FIFO. Wynik skanu jest potencjalną ekonomią Top 1, a nie gwarancją realizacji.
+Powiadomienie Discord pokazuje maksymalnie 5 najlepszych kwalifikujących się pozycji: nazwę przedmiotu, ilość i cenę BUY, wymagany kapitał, cenę SELL oraz szacowany zysk netto dla 1 000 sztuk po podatku. Kandydat musi mieć dodatni potencjał po podatku i widoczną ilość co najmniej 1 000 sztuk na obu najlepszych poziomach. Wysyłka pozostaje opt-in przez `--discord` i korzysta z istniejącego `DISCORD_WEBHOOK_URL`; nie wymaga nowego sekretu.
 
+Moduł używa własnego pakietu `idleclans_market_flipper` i lokalnej bazy `~/.idleclans-market-flipper/market_flipper.db`. Nie importuje skanera produkcyjnego, nie otwiera jego SQLite ani stanu i nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. `tradeVolume` pozostaje surową metryką o niezweryfikowanej jednostce; moduł nie wyznacza ETA ani pozycji FIFO. Zysk z Discorda jest potencjałem pasywnej strategii Top 1, a nie gwarancją realizacji.
 ## Kontrakt API i replay offline
 
 - Kontrakt konsumenta: [docs/MARKET_API_CONTRACT.md](docs/MARKET_API_CONTRACT.md)

@@ -1,9 +1,9 @@
-# Market Flipper — quick start prototypu
+# Market Flipper — instrukcja obsługi
 
 **Wersja:** 0.1.0  
-**Status:** lokalny prototyp analityczny; nie jest wdrożeniem produkcyjnym
+**Status:** wdrożony na VPS; poprawne działanie potwierdzone przez właściciela 2026-11-09
 
-## Co robi prototyp
+## Co robi moduł
 
 - wykonuje wyłącznie żądania HTTP GET do publicznego API Idle Clans;
 - pobiera ustawienia rynku, katalog przedmiotów i podsumowanie aktywności 1d;
@@ -14,7 +14,7 @@
 - opcjonalnie wysyła do Discorda maksymalnie 5 prostych rekomendacji zakupu dla 1 000 sztuk po jawnej fladze `--discord`, używając istniejącego webhooka skonfigurowanego dla skanera;
 - udostępnia osobny lokalny dziennik ręcznie obserwowanych ofert i zdarzeń.
 
-Prototyp nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db i nie czyta scanner_state.json. Powiadomienia Discord są domyślnie wyłączone; po jawnym dodaniu `--discord` trafiają na ten sam webhook i do tego samego kanału co alerty dotychczasowych skryptów.
+Moduł nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db i nie czyta scanner_state.json. Powiadomienia Discord są domyślnie wyłączone; po jawnym dodaniu `--discord` trafiają na ten sam webhook i do tego samego kanału co alerty dotychczasowych skryptów.
 
 ## Wymagania
 
@@ -69,6 +69,8 @@ Integracja wysyła jeden prosty embed z maksymalnie 5 rekomendacjami dla **1 000
 - szacowany zysk netto dla 1 000 sztuk po podatku sprzedawcy.
 
 Do rekomendacji trafiają wyłącznie przedmioty z dodatnim wynikiem po podatku, dla których widoczna ilość na obu najlepszych poziomach cenowych wynosi co najmniej 1 000 sztuk. Pozycje są sortowane malejąco według zysku netto na sztukę. Nie są pokazywane spread, sweep, marża ani szczegóły kolejki. Jeżeli żaden przedmiot nie spełnia warunków, embed wyjaśnia brak rekomendacji dla tej ilości.
+
+Zysk netto dla 1 000 sztuk jest liczony jako `(cena SELL × (1 − podatek sprzedawcy / 100) − cena BUY) × 1 000`. Wartość jest potencjalna i zakłada realizację obu pasywnych zleceń po pokazanych cenach. Parametr `--quantities` dotyczy scenariuszy w lokalnym raporcie JSON; nie zmienia stałej ilości 1 000 sztuk używanej w powiadomieniu Discord.
 
 To nadal scenariusz pasywny: zakłada kupno po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Widoczna ilość nie gwarantuje realizacji ani nie określa pozycji FIFO lub czasu oczekiwania. Embed nie wysyła negatywnych kandydatów, nie pinguję ról/użytkowników i wyłącza dozwolone wzmianki Discord.
 
