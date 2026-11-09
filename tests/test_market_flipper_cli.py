@@ -56,19 +56,56 @@ class MarketFlipperCliTests(unittest.TestCase):
         webhook_env = "DISCORD_WEBHOOK_URL"
         webhook_url = "https://discord.com/api/webhooks/123456/token"
         report = {"candidates": [], "settings": {}}
+        eligible = [{
+            "item_id": 42,
+            "name": "Synthetic Item",
+            "opportunity_status": "positive_after_tax",
+            "best_bid_price": 95,
+            "best_bid_quantity": 3000,
+            "best_ask_price": 110,
+            "best_ask_quantity": 3000,
+            "net_profit_per_unit": 6.75,
+            "notification_reason": "new",
+        }]
         fake_session = MagicMock()
         with patch.dict(os.environ, {webhook_env: webhook_url}):
             with patch.object(cli.requests, "Session") as session_factory:
                 session_factory.return_value.__enter__.return_value = fake_session
                 with patch.object(cli, "capture_market_flipper_snapshot", return_value=report):
                     with patch.object(cli, "write_json"):
-                        with patch.object(cli, "send_discord_report", return_value={
-                            "eligible_candidate_count": 0, "included_candidate_count": 0, "status": "sent"
-                        }) as send:
-                            result = cli.main(["scan", "--discord"])
+                        with patch.object(cli, "prepare_notification_candidates", return_value=eligible):
+                            with patch.object(cli, "mark_notifications_sent") as mark_sent:
+                                with patch.object(cli, "send_discord_report", return_value={
+                                    "eligible_candidate_count": 1, "included_candidate_count": 1, "status": "sent"
+                                }) as send:
+                                    result = cli.main(["scan", "--discord"])
         self.assertEqual(result, 0)
         send.assert_called_once()
         self.assertEqual(send.call_args.kwargs["webhook_url"], webhook_url)
+        self.assertEqual(send.call_args.kwargs["report"]["candidates"], eligible)
+        mark_sent.assert_called_once()
+
+
+    def test_discord_change_detection_defaults_are_two_hours_and_five_percent(self):
+        args = cli.build_parser().parse_args(["scan", "--discord"])
+        self.assertEqual(args.discord_change_threshold_pct, 5.0)
+        self.assertEqual(args.discord_cooldown_minutes, 120)
+        self.assertTrue(args.discord_state_db.endswith("notifications.db"))
+
+    def test_cli_skips_discord_post_when_there_are_no_changes(self):
+        webhook_url = "https://discord.com/api/webhooks/123456/token"
+        report = {"candidates": [], "settings": {}}
+        fake_session = MagicMock()
+        with patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}):
+            with patch.object(cli.requests, "Session") as session_factory:
+                session_factory.return_value.__enter__.return_value = fake_session
+                with patch.object(cli, "capture_market_flipper_snapshot", return_value=report):
+                    with patch.object(cli, "write_json"):
+                        with patch.object(cli, "prepare_notification_candidates", return_value=[]):
+                            with patch.object(cli, "send_discord_report") as send:
+                                result = cli.main(["scan", "--discord"])
+        self.assertEqual(result, 0)
+        send.assert_not_called()
 
     def test_parser_exposes_only_scan_and_manual_journal_commands(self):
         parser = cli.build_parser()
