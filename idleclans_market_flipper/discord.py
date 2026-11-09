@@ -20,7 +20,7 @@ class DiscordDeliveryError(RuntimeError):
 
 
 def _number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         return None
     number = float(value)
     return number if math.isfinite(number) else None
