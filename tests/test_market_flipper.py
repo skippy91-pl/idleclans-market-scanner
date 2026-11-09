@@ -120,7 +120,7 @@ class MarketFlipperApiTests(unittest.TestCase):
         payloads = [sample["settings"], sample["metadata"], sample["summary"], sample["depth"]["42"], sample["depth"]["43"]]
         session = Mock()
         session.get.side_effect = [response(payload) for payload in payloads]
-        with patch("market_flipper.api.time.sleep"):
+        with patch("idleclans_market_flipper.api.time.sleep"):
             report = capture_market_flipper_snapshot(session, limit=2, quantities=(1, 5), request_pause_seconds=0)
         self.assertEqual(session.get.call_count, 5)
         self.assertEqual(report["candidate_selection"]["selected_count"], 2)
@@ -139,7 +139,7 @@ class MarketFlipperApiTests(unittest.TestCase):
             response(sample["depth"]["42"]),
             response(sample["depth"]["43"]),
         ]
-        with patch("market_flipper.api.time.sleep"):
+        with patch("idleclans_market_flipper.api.time.sleep"):
             result = capture_market_flipper_snapshot(session, limit=10, quantities=(1,), request_pause_seconds=0)
         requested = [call.args[0].rsplit("/", 1)[-1] for call in session.get.call_args_list[3:]]
         self.assertEqual(requested, ["42", "43"])
@@ -152,7 +152,7 @@ class MarketFlipperApiTests(unittest.TestCase):
         second = response({"ok": True})
         session = Mock()
         session.get.side_effect = [first, second]
-        with patch("market_flipper.api.time.sleep") as sleep:
+        with patch("idleclans_market_flipper.api.time.sleep") as sleep:
             result = get_json(session, base_url="https://example.invalid", path="/probe")
         self.assertEqual(result, {"ok": True})
         self.assertEqual(session.get.call_count, 2)
