@@ -1,8 +1,14 @@
 # Kierunek rozwoju ekonomicznego i mikrostrukturalnego skanera rynku
 
-**Status:** propozycja kierunku rozwoju po audycie ekonomicznym PR #28, nie specyfikacja zatwierdzona do produkcji.  
-**Zakres:** wyłącznie raporty i eksperymenty offline do czasu przejścia kryteriów walidacji.  
+**Status:** wstrzymana jako aktywny plan rozwoju od 2026-11-09. Siedmiodniowy pilot nie wykazał żadnego przedmiotu przekraczającego przyjęty próg rentowności/kwalifikacji.  
+**Zakres:** dokument referencyjny dla ewentualnych przyszłych analiz offline; poniższe etapy nie stanowią bieżącego backlogu ani zgody na dalsze eksperymenty.  
 **Powiązane elementy:** `market_scanner.py`, `tools/replay_market_ranking.py`, `tools/capture_market_depth_snapshot.py`, `tools/analyze_market_depth_pilot.py`, [checkpoint pilotażu](MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
+
+## Aktualna decyzja — 2026-11-09
+
+Market Flipper jest jedynym głównym kierunkiem aktywnego rozwoju. Market Scanner i Trend Analyzer pozostają w trybie utrzymaniowym. Nie kontynuujemy osobnego programu rozwoju rankingu skanera opartego na mikrostrukturze rynku po negatywnym wyniku siedmiodniowego pilotażu: żaden przedmiot nie przekroczył przyjętego progu.
+
+Metryki i pomysły opisane dalej można wykorzystać wyłącznie wtedy, gdy odpowiadają na konkretną, testowalną potrzebę Market Flippera. Nie uruchamiać ponownie pilotażu, nie przedłużać zbierania danych i nie obniżać kryteriów bez nowej hipotezy oraz odrębnej decyzji. Nie zmieniać produkcyjnego rankingu ani progu 8% na podstawie tego pilotażu.
 
 ## Główny wniosek
 
