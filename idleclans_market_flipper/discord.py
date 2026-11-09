@@ -61,7 +61,7 @@ def validate_webhook_url(webhook_url: str) -> str:
     return url
 
 
-def _eligible_candidates(
+def eligible_candidates(
     report: dict[str, Any],
     *,
     quantity: int,
@@ -106,7 +106,7 @@ def build_discord_payload(
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
         raise ValueError("quantity must be a positive integer.")
 
-    eligible = _eligible_candidates(report, quantity=quantity)
+    eligible = eligible_candidates(report, quantity=quantity)
     selected = eligible[:max_items]
     captured_at = report.get("captured_at_utc")
 
@@ -138,8 +138,13 @@ def build_discord_payload(
             f"🔵 **SPRZEDAJ:** {quantity:,} szt. po **{_fmt_gold(ask)}**\n"
             f"💰 **SZACOWANY ZYSK NETTO:** **+{_fmt_gold(expected_profit)}**"
         ).replace(",", " ")
+        reason_prefix = {
+            "new": "🆕 ",
+            "return": "↩️ ",
+            "changed": "📈 ",
+        }.get(row.get("notification_reason"), "")
         embed["fields"].append({
-            "name": f"{name[:180]} (#{item_id})",
+            "name": f"{reason_prefix}{name[:175]} (#{item_id})",
             "value": value,
             "inline": False,
         })
@@ -197,7 +202,7 @@ def send_discord_report(
         ) from exc
     return {
         "status": "sent",
-        "eligible_candidate_count": len(_eligible_candidates(report, quantity=quantity)),
+        "eligible_candidate_count": len(eligible_candidates(report, quantity=quantity)),
         "included_candidate_count": len(payload["embeds"][0]["fields"])
         if payload["embeds"][0]["fields"][0]["name"] != "Brak rekomendacji dla tej ilości"
         else 0,
