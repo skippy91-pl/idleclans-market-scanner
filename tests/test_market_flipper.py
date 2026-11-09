@@ -93,6 +93,24 @@ class MarketFlipperCoreTests(unittest.TestCase):
         self.assertFalse(row["quantity_scenarios"]["5"]["top_level_covers_quantity"])
         self.assertFalse(row["quantity_scenarios"]["5"]["is_fill_probability"])
 
+    def test_depth_report_preserves_levels_and_immediate_sweep_uses_multiple_levels(self):
+        depth = parse_depth_payload(self.sample["depth"]["42"], expected_item_id=42)
+        row = analyze_order_book(
+            item_id=42, name="Synthetic Profitable Item", depth=depth,
+            sell_tax_percentage=10, quantities=(5, 10),
+        )
+        self.assertEqual(row["visible_ask_depth_quantity_returned"], 8.0)
+        self.assertEqual(row["visible_bid_depth_quantity_returned"], 9.0)
+        self.assertEqual(len(row["visible_ask_levels"]), 2)
+        sweep_5 = row["quantity_scenarios"]["5"]["immediate_book_sweep"]
+        self.assertTrue(sweep_5["complete_for_requested_quantity"])
+        self.assertAlmostEqual(sweep_5["buy_through_asks"]["gross_value_for_visible_fill"], 610.0)
+        self.assertAlmostEqual(sweep_5["sell_through_bids"]["gross_value_for_visible_fill"], 497.0)
+        self.assertAlmostEqual(sweep_5["potential_net_pnl_after_tax"], -162.7)
+        sweep_10 = row["quantity_scenarios"]["10"]["immediate_book_sweep"]
+        self.assertFalse(sweep_10["complete_for_requested_quantity"])
+        self.assertIsNone(sweep_10["potential_net_pnl_after_tax"])
+
     def test_same_price_competition_does_not_claim_fifo_or_eta(self):
         depth = parse_depth_payload(self.sample["depth"]["42"], expected_item_id=42)
         row = analyze_order_book(
