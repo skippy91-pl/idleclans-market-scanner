@@ -224,6 +224,44 @@ class MarketFlipperJournalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             append_event(db_path=self.db, offer_id="buy", event_type="CANCELLED", event_at="2026-11-09T10:10:00")
 
+    def test_slot_metric_requires_settlement_for_every_filled_unit(self):
+        create_offer(db_path=self.db, offer_id="buy", cycle_id="partial-settlement", item_id=42,
+                     side="BUY", limit_price=100, quantity=2, listed_at="2026-11-09T10:00:00Z")
+        append_event(db_path=self.db, offer_id="buy", event_type="PARTIAL_FILL",
+                     event_at="2026-11-09T10:05:00Z", fill_quantity_delta=1, actual_gold_delta=-100)
+        append_event(db_path=self.db, offer_id="buy", event_type="COMPLETED",
+                     event_at="2026-11-09T10:10:00Z", fill_quantity_delta=1)
+        create_offer(db_path=self.db, offer_id="sell", cycle_id="partial-settlement", item_id=42,
+                     side="SELL", limit_price=120, quantity=2, listed_at="2026-11-09T10:10:00Z")
+        append_event(db_path=self.db, offer_id="sell", event_type="COMPLETED",
+                     event_at="2026-11-09T10:30:00Z", fill_quantity_delta=2, actual_gold_delta=240)
+        cycle = build_journal_report(self.db)["cycles"][0]
+        self.assertEqual(cycle["status"], "settlement_missing")
+        self.assertIsNone(cycle["realized_net_gold_delta"])
+        self.assertIsNone(cycle["profit_per_slot_hour"])
+
+    def test_collection_total_settlement_cannot_be_double_counted(self):
+        create_offer(db_path=self.db, offer_id="buy", cycle_id="collect-double", item_id=42,
+                     side="BUY", limit_price=100, quantity=1, listed_at="2026-11-09T10:00:00Z")
+        append_event(db_path=self.db, offer_id="buy", event_type="COMPLETED",
+                     event_at="2026-11-09T10:10:00Z", fill_quantity_delta=1, actual_gold_delta=-100)
+        with self.assertRaisesRegex(ValueError, "COLLECTED settlement cannot be combined"):
+            append_event(db_path=self.db, offer_id="buy", event_type="COLLECTED",
+                         event_at="2026-11-09T10:15:00Z", actual_gold_delta=-100)
+
+    def test_cycle_with_multiple_item_ids_is_not_reported_as_complete(self):
+        create_offer(db_path=self.db, offer_id="buy", cycle_id="mixed", item_id=42,
+                     side="BUY", limit_price=100, quantity=1, listed_at="2026-11-09T10:00:00Z")
+        append_event(db_path=self.db, offer_id="buy", event_type="COMPLETED",
+                     event_at="2026-11-09T10:10:00Z", fill_quantity_delta=1, actual_gold_delta=-100)
+        create_offer(db_path=self.db, offer_id="sell", cycle_id="mixed", item_id=43,
+                     side="SELL", limit_price=120, quantity=1, listed_at="2026-11-09T10:10:00Z")
+        append_event(db_path=self.db, offer_id="sell", event_type="COMPLETED",
+                     event_at="2026-11-09T10:20:00Z", fill_quantity_delta=1, actual_gold_delta=120)
+        cycle = build_journal_report(self.db)["cycles"][0]
+        self.assertEqual(cycle["status"], "mixed_items")
+        self.assertIsNone(cycle["profit_per_slot_hour"])
+
     def test_collect_event_can_record_actual_settlement_delta_after_close(self):
         create_offer(db_path=self.db, offer_id="buy", cycle_id="collected", item_id=1,
                      side="BUY", limit_price=10, quantity=1, listed_at="2026-11-09T10:00:00Z")
