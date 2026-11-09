@@ -1,0 +1,246 @@
+"""Pure parsing and analysis functions for the Market Flipper prototype."""
+from __future__ import annotations
+
+import math
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+
+def is_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float, Decimal))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
+def positive_number(value: Any) -> bool:
+    return is_number(value) and float(value) > 0
+
+
+def nonnegative_number(value: Any) -> bool:
+    return is_number(value) and float(value) >= 0
+
+
+def valid_item_id(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        item_id = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if str(item_id) != str(value).strip() and not isinstance(value, int):
+        return None
+    return item_id if item_id > 0 else None
+
+
+def as_decimal(value: Any, *, field: str) -> Decimal:
+    if not is_number(value):
+        raise ValueError(f"{field} must be a finite number.")
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"{field} is not a valid decimal number.") from exc
+    if not result.is_finite():
+        raise ValueError(f"{field} must be finite.")
+    return result
+
+
+def parse_market_settings(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ValueError("Market settings response must be a JSON object.")
+    tax = payload.get("sellTaxPercentage")
+    if not nonnegative_number(tax) or float(tax) > 100:
+        raise ValueError("Market settings must contain sellTaxPercentage in range 0..100.")
+
+    result: dict[str, Any] = {"sell_tax_percentage": float(tax)}
+    for source, target in (
+        ("maxOfferSlotsFree", "max_offer_slots_free"),
+        ("maxOfferSlotsPremium", "max_offer_slots_premium"),
+    ):
+        value = payload.get(source)
+        if value is not None:
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{source} must be a non-negative integer when present.")
+            result[target] = value
+    return result
+
+
+def parse_catalog(payload: Any) -> dict[int, dict[str, Any]]:
+    if not isinstance(payload, list) or not payload:
+        raise ValueError("Items metadata response must be a non-empty JSON array.")
+    catalog: dict[int, dict[str, Any]] = {}
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        item_id = valid_item_id(row.get("id"))
+        if item_id is None:
+            continue
+        catalog[item_id] = {
+            "item_id": item_id,
+            "name": str(row.get("name") or f"Item #{item_id}"),
+            "tradeable": row.get("tradeable"),
+            "discontinued": row.get("discontinued"),
+        }
+    if not catalog:
+        raise ValueError("Items metadata response contains no valid item IDs.")
+    return catalog
+
+
+def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
+    """Parse raw 24h activity without assuming the unit of tradeVolume."""
+    if isinstance(payload, dict):
+        rows = [(key, value) for key, value in payload.items()]
+    elif isinstance(payload, list):
+        rows = [(None, value) for value in payload]
+    else:
+        raise ValueError("Market summary must be an object keyed by item ID or an array.")
+
+    activity: dict[int, dict[str, Any]] = {}
+    for key, row in rows:
+        if not isinstance(row, dict):
+            continue
+        item_id = valid_item_id(row.get("itemId", key))
+        volume = row.get("tradeVolume")
+        if item_id is None or not nonnegative_number(volume):
+            continue
+        activity[item_id] = {
+            "trade_volume_1d_raw": float(volume),
+            "last_trade_timestamp": row.get("lastTradeTimestamp"),
+            "max_trade_price": row.get("maxTradePrice") if positive_number(row.get("maxTradePrice")) else None,
+            "trade_volume_unit": "unverified",
+        }
+    if not activity:
+        raise ValueError("Market summary contains no valid item tradeVolume values.")
+    return activity
+
+
+def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
+    if not isinstance(raw, list):
+        raise ValueError(f"{side} offer levels must be a JSON array.")
+    levels: list[dict[str, float]] = []
+    for row in raw:
+        if not isinstance(row, dict):
+            continue
+        price = row.get("key")
+        quantity = row.get("value")
+        if not positive_number(price) or not positive_number(quantity):
+            continue
+        levels.append({"price": float(price), "quantity": float(quantity)})
+    levels.sort(key=lambda item: item["price"], reverse=(side == "buy"))
+    if raw and not levels:
+        raise ValueError(f"{side} offer levels are non-empty but contain no valid price/quantity pairs.")
+    return levels
+
+
+def parse_depth_payload(payload: Any, *, expected_item_id: int) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ValueError("Comprehensive-depth response must be a JSON object.")
+    if "lowestSellPricesWithVolume" not in payload or "highestBuyPricesWithVolume" not in payload:
+        raise ValueError("Comprehensive-depth response is missing offer-level arrays.")
+    response_item_id = valid_item_id(payload.get("itemId"))
+    if response_item_id is not None and response_item_id != expected_item_id:
+        raise ValueError(
+            f"Comprehensive-depth response itemId {response_item_id} does not match requested {expected_item_id}."
+        )
+    sells = normalize_offer_levels(payload["lowestSellPricesWithVolume"], side="sell")
+    buys = normalize_offer_levels(payload["highestBuyPricesWithVolume"], side="buy")
+    return {
+        "item_id": expected_item_id,
+        "depth_status": "ok" if sells and buys else "partial" if sells or buys else "empty",
+        "sell_levels": sells,
+        "buy_levels": buys,
+        "average_price_1d": payload.get("averagePrice1Day") if positive_number(payload.get("averagePrice1Day")) else None,
+        "average_price_7d": payload.get("averagePrice7Days") if positive_number(payload.get("averagePrice7Days")) else None,
+        "average_price_30d": payload.get("averagePrice30Days") if positive_number(payload.get("averagePrice30Days")) else None,
+        "trade_volume_1d_comprehensive_raw": (
+            float(payload["tradeVolume1Day"]) if nonnegative_number(payload.get("tradeVolume1Day")) else None
+        ),
+    }
+
+
+def _quantity_at_price(levels: list[dict[str, float]], price: float | None) -> float:
+    if price is None:
+        return 0.0
+    return sum(level["quantity"] for level in levels if level["price"] == price)
+
+
+def analyze_order_book(
+    *,
+    item_id: int,
+    name: str,
+    depth: dict[str, Any],
+    sell_tax_percentage: float,
+    activity: dict[str, Any] | None = None,
+    quantities: tuple[int, ...] = (1, 5, 10),
+) -> dict[str, Any]:
+    """Compute passive top-of-book spread economics; this is not a fill simulation."""
+    if not nonnegative_number(sell_tax_percentage) or float(sell_tax_percentage) > 100:
+        raise ValueError("sell_tax_percentage must be in range 0..100.")
+    if not quantities or any(isinstance(q, bool) or not isinstance(q, int) or q <= 0 for q in quantities):
+        raise ValueError("quantities must contain positive integers.")
+
+    sells = depth["sell_levels"]
+    buys = depth["buy_levels"]
+    best_ask = sells[0] if sells else None
+    best_bid = buys[0] if buys else None
+
+    result: dict[str, Any] = {
+        "item_id": item_id,
+        "name": name,
+        "depth_status": depth["depth_status"],
+        "best_ask_price": best_ask["price"] if best_ask else None,
+        "best_ask_quantity": best_ask["quantity"] if best_ask else None,
+        "best_bid_price": best_bid["price"] if best_bid else None,
+        "best_bid_quantity": best_bid["quantity"] if best_bid else None,
+        "sell_tax_percentage": float(sell_tax_percentage),
+        "trade_volume_1d_raw": (activity or {}).get("trade_volume_1d_raw"),
+        "trade_volume_unit": "unverified",
+        "last_trade_timestamp": (activity or {}).get("last_trade_timestamp"),
+        "queue_pressure": {
+            "buy_same_price_visible_quantity": _quantity_at_price(buys, best_bid["price"] if best_bid else None),
+            "sell_same_price_visible_quantity": _quantity_at_price(sells, best_ask["price"] if best_ask else None),
+            "buy_better_price_quantity_at_best_bid": 0.0 if best_bid else None,
+            "sell_better_price_quantity_at_best_ask": 0.0 if best_ask else None,
+            "same_price_priority": "unknown",
+            "eta_estimate": None,
+        },
+        "quantity_scenarios": {},
+    }
+
+    if not best_ask or not best_bid:
+        result.update({
+            "opportunity_status": "incomplete_book",
+            "spread_pct": None,
+            "net_profit_per_unit": None,
+            "net_margin_pct": None,
+        })
+        return result
+
+    ask_price = Decimal(str(best_ask["price"]))
+    bid_price = Decimal(str(best_bid["price"]))
+    tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
+    net_per_unit = ask_price * (Decimal("1") - tax_fraction) - bid_price
+    spread_pct = (ask_price - bid_price) / bid_price * Decimal("100")
+    margin_pct = net_per_unit / bid_price * Decimal("100")
+    top_level_visible_quantity = min(best_ask["quantity"], best_bid["quantity"])
+
+    result.update({
+        "opportunity_status": "positive_after_tax" if net_per_unit > 0 else "non_positive_after_tax",
+        "spread_pct": float(spread_pct),
+        "net_profit_per_unit": float(net_per_unit),
+        "net_margin_pct": float(margin_pct),
+        "top_level_visible_quantity_both_sides": top_level_visible_quantity,
+    })
+
+    for quantity in quantities:
+        q = Decimal(quantity)
+        result["quantity_scenarios"][str(quantity)] = {
+            "quantity": quantity,
+            "potential_net_profit": float(net_per_unit * q),
+            "top_level_visible_quantity_both_sides": top_level_visible_quantity,
+            "top_level_covers_quantity": top_level_visible_quantity >= quantity,
+            "top_level_coverage_ratio": min(1.0, top_level_visible_quantity / quantity),
+            "is_fill_probability": False,
+        }
+    return result
