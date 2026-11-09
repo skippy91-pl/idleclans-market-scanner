@@ -6,15 +6,15 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from market_flipper.api import MarketApiError, capture_market_flipper_snapshot, get_json
-from market_flipper.core import (
+from idleclans_market_flipper.api import MarketApiError, capture_market_flipper_snapshot, get_json
+from idleclans_market_flipper.core import (
     analyze_order_book,
     parse_activity_summary,
     parse_catalog,
     parse_depth_payload,
     parse_market_settings,
 )
-from market_flipper.journal import (
+from idleclans_market_flipper.journal import (
     append_event,
     build_journal_report,
     create_offer,
