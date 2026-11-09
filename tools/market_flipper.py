@@ -14,8 +14,8 @@ if str(ROOT) in sys.path:
 sys.path.insert(0, str(ROOT))
 
 import requests
-from market_flipper.api import DEFAULT_BASE_URL, MarketApiError, capture_market_flipper_snapshot
-from market_flipper.journal import DEFAULT_DB_PATH, append_event, build_journal_report, create_offer, init_journal
+from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, capture_market_flipper_snapshot
+from idleclans_market_flipper.journal import DEFAULT_DB_PATH, append_event, build_journal_report, create_offer, init_journal
 
 
 def parse_quantities(value: str) -> tuple[int, ...]:
