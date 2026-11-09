@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,13 @@ from idleclans_market_flipper.discord import (
     send_discord_report,
 )
 from idleclans_market_flipper.journal import DEFAULT_DB_PATH, append_event, build_journal_report, create_offer, init_journal
+from idleclans_market_flipper.notification_state import (
+    DEFAULT_CHANGE_THRESHOLD_PCT,
+    DEFAULT_COOLDOWN_SECONDS,
+    DEFAULT_NOTIFICATION_DB_PATH,
+    mark_notifications_sent,
+    prepare_notification_candidates,
+)
 
 load_dotenv(ROOT / ".env")
 
@@ -69,6 +78,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=5,
         help="Maximum eligible recommendations included in Discord (1..10; default 5)",
     )
+    scan.add_argument(
+        "--discord-state-db",
+        default=str(DEFAULT_NOTIFICATION_DB_PATH),
+        help="Independent SQLite state used to suppress duplicate Discord recommendations",
+    )
+    scan.add_argument(
+        "--discord-change-threshold-pct",
+        type=float,
+        default=DEFAULT_CHANGE_THRESHOLD_PCT,
+        help="Minimum net-profit change versus the last delivered alert (default: 5%%)",
+    )
+    scan.add_argument(
+        "--discord-cooldown-minutes",
+        type=float,
+        default=DEFAULT_COOLDOWN_SECONDS / 60,
+        help="Minimum time between alerts for the same item (default: 120 minutes)",
+    )
 
     journal = commands.add_parser("journal", help="Manage the local manual offer journal")
     journal.add_argument("--db", default=str(DEFAULT_DB_PATH), help="Independent local SQLite path")
@@ -107,6 +133,16 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("--timeout must be positive")
             if not 1 <= args.discord_max_items <= 10:
                 parser.error("--discord-max-items must be between 1 and 10")
+            if (
+                not math.isfinite(args.discord_change_threshold_pct)
+                or args.discord_change_threshold_pct <= 0
+            ):
+                parser.error("--discord-change-threshold-pct must be a finite positive number")
+            if (
+                not math.isfinite(args.discord_cooldown_minutes)
+                or args.discord_cooldown_minutes < 0
+            ):
+                parser.error("--discord-cooldown-minutes must be a finite non-negative number")
             webhook_url = None
             if args.discord:
                 webhook_url = os.environ.get(DISCORD_WEBHOOK_ENV)
@@ -128,18 +164,37 @@ def main(argv: list[str] | None = None) -> int:
                 )
             write_json(report, args.output)
             if args.discord:
-                with requests.Session() as discord_session:
-                    delivery = send_discord_report(
-                        discord_session,
-                        webhook_url=webhook_url,
-                        report=report,
-                        max_items=args.discord_max_items,
-                    )
-                print(
-                    "Discord: wysłano podsumowanie; "
-                    f"rekomendacje dostępne dla 1 000 szt.: {delivery['eligible_candidate_count']}, "
-                    f"pokazane: {delivery['included_candidate_count']}."
+                notification_candidates = prepare_notification_candidates(
+                    args.discord_state_db,
+                    report,
+                    max_items=args.discord_max_items,
+                    change_threshold_pct=args.discord_change_threshold_pct,
+                    cooldown_seconds=args.discord_cooldown_minutes * 60,
                 )
+                if not notification_candidates:
+                    print(
+                        "Discord: bez wysyłki; brak nowych, powracających "
+                        "lub istotnie zmienionych rekomendacji."
+                    )
+                else:
+                    discord_report = dict(report)
+                    discord_report["candidates"] = notification_candidates
+                    with requests.Session() as discord_session:
+                        delivery = send_discord_report(
+                            discord_session,
+                            webhook_url=webhook_url,
+                            report=discord_report,
+                            max_items=args.discord_max_items,
+                        )
+                    mark_notifications_sent(
+                        args.discord_state_db,
+                        notification_candidates,
+                    )
+                    print(
+                        "Discord: wysłano zmiany; "
+                        f"rekomendacje dostępne dla 1 000 szt.: {delivery['eligible_candidate_count']}, "
+                        f"pokazane: {delivery['included_candidate_count']}."
+                    )
             return 0
 
         if args.journal_command == "init":
@@ -173,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.journal_command == "report":
             write_json(build_journal_report(args.db), None)
         return 0
-    except (MarketApiError, ValueError, OSError, RuntimeError) as exc:
+    except (MarketApiError, ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
         print(f"Błąd: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 
