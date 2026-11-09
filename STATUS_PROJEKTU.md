@@ -1,6 +1,8 @@
 # Status projektu — IdleClans Market Suite
 
 **Najnowszy checkpoint funkcjonalny:** 2026-11-09 — Market Flipper PR #37, commit `5282d95d73b2b94e9fcc7d87a8beb4b8f5074574`; uproszczone rekomendacje Discord dla 1 000 sztuk.  
+**Bieżąca zmiana:** PR #39 — deduplikacja powiadomień Discord Market Flipper; gałąź `feature/market-flipper-discord-change-detection`, HEAD `56da68c34cdedcf6f0b87f6cf2b5070ce1d45026`. PR otwarty, nie scalony ani niewdrożony.  
+**CI PR #39:** [workflow #42702783175](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/42702783175) zakończony sukcesem: 190 testów i kompilacja modułów. Joby SSH, audytu VPS i deployu pominięte.  
 **Potwierdzenie działania VPS:** 2026-11-09 — właściciel potwierdził poprawne działanie po wdrożeniu Market Flipper. Jest to potwierdzenie użytkownika, nie niezależny audyt całego VPS.  
 **Ostatni niezależny audyt read-only VPS:** 2026-10-27 — [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
 **Repozytorium:** https://github.com/skippy91-pl/idleclans-market-scanner  
@@ -22,6 +24,17 @@ Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji r
 - Wskazany zysk zakłada pasywny zakup po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Widoczna ilość nie gwarantuje fillu, kolejka FIFO ani ETA nie są estymowane. Moduł nie wykonuje transakcji w grze.
 - Moduł korzysta z własnego pakietu `idleclans_market_flipper` oraz oddzielnej lokalnej bazy dziennika `~/.idleclans-market-flipper/market_flipper.db`. Nie używa produkcyjnej SQLite, `scanner_state.json` ani crona Market Scanner/Trend Analyzer.
 - Instrukcja operacyjna: [`docs/MARKET_FLIPPER_QUICKSTART.md`](docs/MARKET_FLIPPER_QUICKSTART.md). Założenia i ograniczenia: [`docs/MARKET_FLIPPER_DESIGN.md`](docs/MARKET_FLIPPER_DESIGN.md).
+
+## PR #39 — deduplikacja alertów Discord Market Flipper
+
+- Implementacja oczekuje na review i merge; nie została jeszcze wdrożona na VPS.
+- Do Discorda trafiają wyłącznie nowe pozycje bieżącego Top 5, powroty po wypadnięciu z Top 5 oraz istotne zmiany zysku netto.
+- Zmiana jest istotna od progu 5% względem ostatniego skutecznie wysłanego alertu. Dla każdego item_id obowiązuje cooldown 120 minut.
+- Nowe/powracające zdarzenie zablokowane cooldownem pozostaje oczekujące, o ile przedmiot nadal znajduje się w Top 5. Zniknięcie pozycji samo w sobie nie generuje wiadomości.
+- Brak zdarzeń oznacza brak requestu POST do Discorda. Stan skutecznego alertu jest przesuwany dopiero po udanej odpowiedzi webhooka.
+- Trwały stan deduplikacji: `~/.idleclans-market-flipper/notifications.db`. Jest to baza oddzielna od `market_flipper.db`, produkcyjnej `market_history.db` i `scanner_state.json`.
+- Parametry CLI: `--discord-change-threshold-pct` (domyślnie 5), `--discord-cooldown-minutes` (domyślnie 120), `--discord-state-db`.
+- PR nie zmienia crona, webhooka, sekretów ani żadnych plików na VPS. Po merge wymagane jest osobne zatwierdzenie wdrożenia oraz zachowanie/utworzenie katalogu stanu użytkownika, aby historia deduplikacji przetrwała kolejne uruchomienia.
 
 ## Historyczny stan repozytorium (odczyt 2026-10-27)
 
