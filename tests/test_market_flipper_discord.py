@@ -53,9 +53,9 @@ class DiscordPayloadTests(unittest.TestCase):
         embed = payload["embeds"][0]
         self.assertEqual(len(embed["fields"]), 1)
         self.assertIn("Synthetic Item", embed["fields"][0]["name"])
-        self.assertIn("KUP: 1 000 szt. po **95**", embed["fields"][0]["value"])
+        self.assertIn("**KUP:** 1 000 szt. po **95**", embed["fields"][0]["value"])
         self.assertIn("Kapitał: **95 000**", embed["fields"][0]["value"])
-        self.assertIn("SPRZEDAJ: 1 000 szt. po **110**", embed["fields"][0]["value"])
+        self.assertIn("**SPRZEDAJ:** 1 000 szt. po **110**", embed["fields"][0]["value"])
         self.assertIn("SZACOWANY ZYSK NETTO: **+6 750**", embed["fields"][0]["value"])
         self.assertNotIn("Spread", str(payload))
         self.assertNotIn("Sweep", str(payload))
