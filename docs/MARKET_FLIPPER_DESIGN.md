@@ -46,7 +46,7 @@ Docelowy rezultat to nie prognoza ceny. To ranking jakości okazji oraz raport r
 - automatyczne składanie, zmienianie, anulowanie lub odbieranie ofert w grze;
 - automatyczne zakupy i sprzedaż;
 - zmiana obecnego rankingu Market Scanner;
-- zmiana progu produkcyjnego 8%, limitu alertów lub reguł powiadomień;
+- zmiana progu produkcyjnego 8% ani limitów alertów Market Scannera;
 - modyfikacja VPS, crona, produkcyjnej bazy SQLite, plików stanu, webhooków albo sekretów;
 - przewidywanie przyszłej ceny, ML, wykrywanie spoofingu lub modelowanie nieudokumentowanej kolejności FIFO;
 - uznawanie symulowanego fillu za rzeczywistą transakcję.
@@ -438,17 +438,18 @@ Zmiana produkcyjnego rankingu wymaga dodatkowo porównania na tych samych danych
 
 ## Opcjonalne raportowanie Discord
 
-Moduł udostępnia jednorazowe, jawnie wywoływane powiadomienie webhookiem. Korzysta z istniejącej konfiguracji `DISCORD_WEBHOOK_URL`, więc po dodaniu `--discord` raport trafia do tego samego kanału co alerty dotychczasowych skryptów.
+Moduł udostępnia jawnie wywoływane powiadomienia webhookiem i korzysta z istniejącej konfiguracji `DISCORD_WEBHOOK_URL`. Wysyłka nadal wymaga flagi CLI `--discord`; bez niej nie jest wykonywany request do Discorda.
 
-- Używany jest istniejący webhook skanera; konfiguracja webhooka ani sekret nie są modyfikowane przez moduł.
-- Wysyłka wymaga jawnej flagi CLI `--discord`; bez niej nie jest wykonywany request do Discorda.
-- Treść obejmuje maksymalnie 5 rekomendacji dla ilości 1 000 sztuk; `--discord-max-items` pozwala ustawić limit od 1 do 10.
-- Kandydat musi mieć dodatni potencjał po podatku i widoczną ilość co najmniej 1 000 sztuk na najlepszym poziomie BUY oraz SELL. Pozycje są sortowane według potencjalnego zysku netto na sztukę.
-- Każda pozycja pokazuje nazwę/ID, ilość i cenę BUY, wymagany kapitał, cenę SELL oraz szacowany zysk netto dla 1 000 sztuk. Spread, sweep, marża i szczegóły kolejki nie są wysyłane.
-- Wzmianki Discord są wyłączone.
-- Raport JSON jest zapisywany lokalnie przed próbą wysyłki.
-- Błąd dostarczenia nie usuwa raportu i nie uruchamia automatycznego retry POST.
-- Testy wysyłki korzystają z mocków; prawidłowe działanie z istniejącą konfiguracją Discord zostało potwierdzone przez właściciela po wdrożeniu 2026-11-09.
+- Treść obejmuje maksymalnie 5 rekomendacji dla 1 000 sztuk; `--discord-max-items` pozwala ustawić limit od 1 do 10.
+- Kandydat musi mieć dodatni potencjał po podatku oraz co najmniej 1 000 sztuk na obu najlepszych poziomach BUY i SELL.
+- Każda pozycja pokazuje nazwę/ID, ilość i cenę BUY, wymagany kapitał, cenę SELL oraz potencjalny zysk netto dla 1 000 sztuk.
+- Deduplikacja wysyła wyłącznie nowe pozycje bieżącego Top 5, powroty po wypadnięciu z Top 5 oraz istotne zmiany zysku netto.
+- Próg istotnej zmiany wynosi domyślnie 5% względem ostatniego skutecznie wysłanego alertu; zmiana cen BUY/SELL jest zgłaszana, jeżeli powoduje zmianę potencjalnego zysku netto o co najmniej ten próg.
+- Cooldown wynosi domyślnie 120 minut dla każdego przedmiotu. Nowe/powracające zdarzenie pozostaje oczekujące podczas cooldownu, jeśli pozycja nie wypadnie ponownie z Top 5.
+- Brak zdarzeń oznacza brak POST i brak pustej wiadomości. Zniknięcie rekomendacji nie generuje alertu.
+- Trwały stan znajduje się w osobnej bazie `~/.idleclans-market-flipper/notifications.db`, niezależnej od dziennika ofert i produkcyjnej bazy Market Scannera.
+- Cooldown oraz punkt odniesienia zysku są aktualizowane dopiero po skutecznej odpowiedzi webhooka. Parametry można zmienić przez `--discord-change-threshold-pct`, `--discord-cooldown-minutes` i `--discord-state-db`.
+- Wzmianki Discord są wyłączone. Raport JSON jest zapisywany przed próbą wysyłki; testy używają mocków i nie wykonują prawdziwych POST.
 
 Powiadomienie jest prezentacją potencjału pasywnej strategii Top 1, a nie sygnałem do wykonania transakcji. Moduł nie składa, nie edytuje, nie anuluje ani nie odbiera ofert w grze.
 ## 14. Kolejność realizacji
