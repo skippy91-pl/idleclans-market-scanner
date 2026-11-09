@@ -1,9 +1,9 @@
-# Market Flipper — quick start prototypu
+# Market Flipper — instrukcja obsługi
 
 **Wersja:** 0.1.0  
-**Status:** lokalny prototyp analityczny; nie jest wdrożeniem produkcyjnym
+**Status:** wdrożony na VPS; poprawne działanie potwierdzone przez właściciela 2026-11-09
 
-## Co robi prototyp
+## Co robi moduł
 
 - wykonuje wyłącznie żądania HTTP GET do publicznego API Idle Clans;
 - pobiera ustawienia rynku, katalog przedmiotów i podsumowanie aktywności 1d;
@@ -14,7 +14,7 @@
 - opcjonalnie wysyła do Discorda maksymalnie 5 prostych rekomendacji zakupu dla 1 000 sztuk po jawnej fladze `--discord`, używając istniejącego webhooka skonfigurowanego dla skanera;
 - udostępnia osobny lokalny dziennik ręcznie obserwowanych ofert i zdarzeń.
 
-Prototyp nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db i nie czyta scanner_state.json. Powiadomienia Discord są domyślnie wyłączone; po jawnym dodaniu `--discord` trafiają na ten sam webhook i do tego samego kanału co alerty dotychczasowych skryptów.
+Moduł nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db i nie czyta scanner_state.json. Powiadomienia Discord są domyślnie wyłączone; po jawnym dodaniu `--discord` trafiają na ten sam webhook i do tego samego kanału co alerty dotychczasowych skryptów.
 
 ## Wymagania
 
