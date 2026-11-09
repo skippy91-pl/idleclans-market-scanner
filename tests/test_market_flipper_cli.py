@@ -40,7 +40,7 @@ class MarketFlipperCliTests(unittest.TestCase):
         default_args = parser.parse_args(["scan"])
         enabled_args = parser.parse_args(["scan", "--discord", "--discord-max-items", "5"])
         self.assertFalse(default_args.discord)
-        self.assertEqual(default_args.discord_max_items, 10)
+        self.assertEqual(default_args.discord_max_items, 5)
         self.assertTrue(enabled_args.discord)
         self.assertEqual(enabled_args.discord_max_items, 5)
 
@@ -63,7 +63,7 @@ class MarketFlipperCliTests(unittest.TestCase):
                 with patch.object(cli, "capture_market_flipper_snapshot", return_value=report):
                     with patch.object(cli, "write_json"):
                         with patch.object(cli, "send_discord_report", return_value={
-                            "positive_candidate_count": 0, "included_candidate_count": 0, "status": "sent"
+                            "eligible_candidate_count": 0, "included_candidate_count": 0, "status": "sent"
                         }) as send:
                             result = cli.main(["scan", "--discord"])
         self.assertEqual(result, 0)
