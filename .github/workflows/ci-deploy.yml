@@ -50,7 +50,7 @@ jobs:
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
       - name: Compile production modules
-        run: python -m py_compile market_scanner.py analyze_market_trends.py
+        run: python -m py_compile market_scanner.py analyze_market_trends.py idleclans_market_flipper/*.py tools/market_flipper.py
 
   ssh-smoke-test:
     name: Safe SSH connectivity test
