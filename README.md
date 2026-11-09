@@ -169,6 +169,8 @@ Niezależny, wdrożony moduł do analizy pasywnego spreadu i ręcznego rejestrow
 
 Powiadomienie Discord pokazuje maksymalnie 5 najlepszych kwalifikujących się pozycji: nazwę przedmiotu, ilość i cenę BUY, wymagany kapitał, cenę SELL oraz szacowany zysk netto dla 1 000 sztuk po podatku. Kandydat musi mieć dodatni potencjał po podatku i widoczną ilość co najmniej 1 000 sztuk na obu najlepszych poziomach. Wysyłka pozostaje opt-in przez `--discord` i korzysta z istniejącego `DISCORD_WEBHOOK_URL`; nie wymaga nowego sekretu.
 
+Powiadomienia są deduplikowane przez osobną bazę `~/.idleclans-market-flipper/notifications.db`: wysyłane są nowe i powracające pozycje Top 5 oraz zmiany zysku netto o co najmniej 5% względem ostatniego skutecznego alertu. Dla każdego przedmiotu obowiązuje 120-minutowy cooldown. Brak istotnych zmian oznacza brak wiadomości Discord, nie pusty raport.
+
 Moduł używa własnego pakietu `idleclans_market_flipper` i lokalnej bazy `~/.idleclans-market-flipper/market_flipper.db`. Nie importuje skanera produkcyjnego, nie otwiera jego SQLite ani stanu i nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. `tradeVolume` pozostaje surową metryką o niezweryfikowanej jednostce; moduł nie wyznacza ETA ani pozycji FIFO. Zysk z Discorda jest potencjałem pasywnej strategii Top 1, a nie gwarancją realizacji.
 ## Kontrakt API i replay offline
 

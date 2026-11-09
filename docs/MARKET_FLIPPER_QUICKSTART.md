@@ -72,6 +72,31 @@ Do rekomendacji trafiają wyłącznie przedmioty z dodatnim wynikiem po podatku,
 
 Zysk netto dla 1 000 sztuk jest liczony jako `(cena SELL × (1 − podatek sprzedawcy / 100) − cena BUY) × 1 000`. Wartość jest potencjalna i zakłada realizację obu pasywnych zleceń po pokazanych cenach. Parametr `--quantities` dotyczy scenariuszy w lokalnym raporcie JSON; nie zmienia stałej ilości 1 000 sztuk używanej w powiadomieniu Discord.
 
+### Wykrywanie zmian i ochrona przed spamem
+
+Sama flaga `--discord` nie wysyła już raportu przy każdym przebiegu. Przed wysłaniem rekomendacje są porównywane z trwałym stanem zapisanym w osobnej bazie SQLite:
+
+`~/.idleclans-market-flipper/notifications.db`
+
+Powiadomienie obejmuje wyłącznie pozycje z bieżącego Top 5 kwalifikujących się rekomendacji (dodatni zysk netto i co najmniej 1 000 szt. na obu najlepszych poziomach) i jest wysyłane tylko dla następujących zdarzeń:
+
+- **Nowa okazja** — przedmiot po raz pierwszy pojawia się w bieżącym Top 5.
+- **Powrót okazji** — przedmiot wraca do Top 5 po co najmniej jednym skanie, w którym był poza nim.
+- **Istotna zmiana** — potencjalny zysk netto na sztuce zmienia się o co najmniej 5% względem wartości z ostatniego skutecznie wysłanego powiadomienia. Zmiany cen BUY/SELL są więc sygnałem tylko wtedy, gdy powodują taką zmianę opłacalności.
+
+Obowiązuje osobny **120-minutowy cooldown dla każdego przedmiotu**. Nowa lub powracająca okazja wykryta w trakcie cooldownu pozostaje oczekująca i zostanie zgłoszona po jego wygaśnięciu, o ile nadal znajduje się w Top 5. Istotna zmiana jest oceniana ponownie przy każdym skanie względem ostatniego skutecznego alertu. Zniknięcie pozycji z Top 5 nie generuje wiadomości.
+
+Gdy nie ma nowych, powracających ani istotnie zmienionych pozycji, skrypt nie wysyła pustego embeda ani żadnego POST do Discorda. Po nieudanej wysyłce stan ostatniego skutecznego alertu nie jest przesuwany, więc zdarzenie może zostać ponowione przy następnym skanie. Po poprawnej odpowiedzi webhooka aktualizowany jest cooldown i próg odniesienia. Stan pozostaje zachowany po restarcie VPS.
+
+Domyślne parametry można nadpisać:
+
+```bash
+python tools/market_flipper.py scan --limit 20 --output market_flipper_scan.json --discord \
+  --discord-change-threshold-pct 5 --discord-cooldown-minutes 120
+```
+
+Ścieżkę bazy stanu można zmienić przez `--discord-state-db`. Nie należy usuwać tej bazy podczas normalnej pracy, ponieważ wyzerowałoby to historię deduplikacji i następny skan mógłby ponownie zgłosić wszystkie bieżące rekomendacje.
+
 To nadal scenariusz pasywny: zakłada kupno po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Widoczna ilość nie gwarantuje realizacji ani nie określa pozycji FIFO lub czasu oczekiwania. Embed nie wysyła negatywnych kandydatów, nie pinguję ról/użytkowników i wyłącza dozwolone wzmianki Discord.
 
 Market Flipper korzysta z tej samej zmiennej `DISCORD_WEBHOOK_URL`, którą odczytują `market_scanner.py` i `analyze_market_trends.py`. CLI ładuje `.env` z katalogu repozytorium przez `python-dotenv`, tak jak dotychczasowe skrypty. Nie trzeba tworzyć nowej zmiennej ani kopiować sekretu.
