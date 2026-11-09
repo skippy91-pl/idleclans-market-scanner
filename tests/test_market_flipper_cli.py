@@ -44,8 +44,8 @@ class MarketFlipperCliTests(unittest.TestCase):
         self.assertTrue(enabled_args.discord)
         self.assertEqual(enabled_args.discord_max_items, 5)
 
-    def test_missing_dedicated_webhook_stops_before_market_api_calls(self):
-        webhook_env = "MARKET_FLIPPER_DISCORD_WEBHOOK_URL"
+    def test_missing_existing_webhook_stops_before_market_api_calls(self):
+        webhook_env = "DISCORD_WEBHOOK_URL"
         with patch.dict(os.environ, {webhook_env: ""}):
             with patch.object(cli, "capture_market_flipper_snapshot") as scan:
                 result = cli.main(["scan", "--discord"])
@@ -53,7 +53,7 @@ class MarketFlipperCliTests(unittest.TestCase):
         scan.assert_not_called()
 
     def test_cli_sends_discord_only_when_flag_is_present(self):
-        webhook_env = "MARKET_FLIPPER_DISCORD_WEBHOOK_URL"
+        webhook_env = "DISCORD_WEBHOOK_URL"
         webhook_url = "https://discord.com/api/webhooks/123456/token"
         report = {"candidates": [], "settings": {}}
         fake_session = MagicMock()
