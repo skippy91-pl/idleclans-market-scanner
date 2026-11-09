@@ -50,7 +50,7 @@ jobs:
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
       - name: Compile production modules
-        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py idleclans_market_flipper/*.py tools/market_flipper.py
+        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
 
   ssh-smoke-test:
     name: Safe SSH connectivity test
@@ -589,17 +589,20 @@ jobs:
               print(f'Deployment failed: {exc!r}. Rolling back installed code only; live SQLite database was not modified.')
               rollback_errors = []
               try:
-                  shutil.rmtree(package_target, ignore_errors=True)
                   if package_backup.is_dir():
+                      shutil.rmtree(package_target, ignore_errors=True)
                       os.replace(package_backup, package_target)
                   elif not package_existed:
                       shutil.rmtree(package_target, ignore_errors=True)
+                  # If the original package still exists and no backup was created,
+                  # the package swap never started; leave the original untouched.
               except Exception as rollback_exc:
                   rollback_errors.append(f'{package_name}: {rollback_exc!r}')
               for filename, existed in original_files.items():
                   destination = project / filename
                   saved = backup_dir / filename
                   temporary = destination.with_suffix(destination.suffix + '.rollback')
+                  staged_temporary = destination.with_suffix(destination.suffix + '.new')
                   try:
                       if existed and saved.is_file():
                           destination.parent.mkdir(parents=True, exist_ok=True)
@@ -608,9 +611,11 @@ jobs:
                       elif not existed:
                           destination.unlink(missing_ok=True)
                       temporary.unlink(missing_ok=True)
+                      staged_temporary.unlink(missing_ok=True)
                   except Exception as rollback_exc:
                       rollback_errors.append(f'{filename}: {rollback_exc!r}')
                       temporary.unlink(missing_ok=True)
+                      staged_temporary.unlink(missing_ok=True)
               if rollback_errors:
                   raise RuntimeError('Code rollback was incomplete: ' + '; '.join(rollback_errors)) from exc
               raise
