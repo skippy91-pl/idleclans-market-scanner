@@ -3,6 +3,12 @@
 .env.*
 !.env.example
 
+# Dane i raporty lokalnego prototypu Market Flipper
+.idleclans-market-flipper/
+market_flipper.db
+market_flipper.db-*
+market_flipper_scan*.json
+
 # Stan i dane lokalne skanera
 items_cache.json
 top_opportunity_chart.png

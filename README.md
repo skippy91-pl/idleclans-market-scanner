@@ -156,6 +156,19 @@ Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyj
 - Obsługiwane wejścia: CSV oraz CSV.GZ z kolumną `item_id`, plus lokalny zrzut metadanych JSON.
 - Narzędzie nie wywołuje API, nie dotyka SQLite ani produkcyjnego stanu. Do repozytorium nie dodajemy rocznego archiwum ani raportów wygenerowanych z danych zewnętrznych.
 
+
+## Eksperymentalny Market Flipper
+
+Niezależny prototyp do analizy pasywnego spreadu i ręcznego rejestrowania ofert:
+
+- Instrukcja: [docs/MARKET_FLIPPER_QUICKSTART.md](docs/MARKET_FLIPPER_QUICKSTART.md).
+- Projekt i ograniczenia: [docs/MARKET_FLIPPER_DESIGN.md](docs/MARKET_FLIPPER_DESIGN.md).
+- Skan tylko do odczytu: `python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --output market_flipper_scan.json`.
+- Opcjonalny raport Discord: używa istniejącego `DISCORD_WEBHOOK_URL` z `.env`; wysyłka wymaga jawnej flagi `--discord`.
+- Dziennik ręcznych ofert: `python tools/market_flipper.py journal init`, `add-offer`, `event`, `report`.
+
+Prototyp używa własnego pakietu `idleclans_market_flipper` i lokalnej bazy `~/.idleclans-market-flipper/market_flipper.db`. Nie importuje skanera produkcyjnego, nie otwiera jego SQLite ani stanu, nie wysyła webhooków domyślnie (Discord używa wspólnego `DISCORD_WEBHOOK_URL` wyłącznie z flagą `--discord`) i nie składa ofert. `tradeVolume` pozostaje surową metryką o niezweryfikowanej jednostce; wskaźnik nie wyznacza ETA ani pozycji FIFO. Wynik skanu jest potencjalną ekonomią Top 1, a nie gwarancją realizacji.
+
 ## Kontrakt API i replay offline
 
 - Kontrakt konsumenta: [docs/MARKET_API_CONTRACT.md](docs/MARKET_API_CONTRACT.md)
