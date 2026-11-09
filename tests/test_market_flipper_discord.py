@@ -62,7 +62,7 @@ class DiscordPayloadTests(unittest.TestCase):
         self.assertNotIn("Net/szt.", str(payload))
         self.assertNotIn("Loss Item", str(payload))
         self.assertEqual(payload["allowed_mentions"], {"parse": []})
-        self.assertIn("nie gwarancja fillu", embed["footer"]["text"])
+        self.assertIn("nie gwarancja realizacji", embed["footer"]["text"])
         self.assertEqual(embed["timestamp"], "2026-11-09T18:00:00+00:00")
 
     def test_payload_excludes_positive_candidates_without_1000_units_at_both_top_prices(self):
@@ -86,7 +86,7 @@ class DiscordPayloadTests(unittest.TestCase):
         report = sample_report()
         report["candidates"] = [report["candidates"][1]]
         payload = build_discord_payload(report)
-        self.assertEqual(payload["embeds"][0]["fields"][0]["name"], "Brak dodatnich kandydatów")
+        self.assertEqual(payload["embeds"][0]["fields"][0]["name"], "Brak rekomendacji dla tej ilości")
 
     def test_payload_rejects_more_than_discord_field_budget(self):
         with self.assertRaises(ValueError):
