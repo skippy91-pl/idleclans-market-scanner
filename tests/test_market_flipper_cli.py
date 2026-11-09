@@ -54,9 +54,10 @@ class MarketFlipperCliTests(unittest.TestCase):
 
     def test_cli_sends_discord_only_when_flag_is_present(self):
         webhook_env = "MARKET_FLIPPER_DISCORD_WEBHOOK_URL"
+        webhook_url = "https://discord.com/api/webhooks/123456/token"
         report = {"candidates": [], "settings": {}}
         fake_session = MagicMock()
-        with patch.dict(os.environ, {webhook_env: "https://discord.com/api/webhooks/123456/token"}):
+        with patch.dict(os.environ, {webhook_env: webhook_url}):
             with patch.object(cli.requests, "Session") as session_factory:
                 session_factory.return_value.__enter__.return_value = fake_session
                 with patch.object(cli, "capture_market_flipper_snapshot", return_value=report):
@@ -67,7 +68,7 @@ class MarketFlipperCliTests(unittest.TestCase):
                             result = cli.main(["scan", "--discord"])
         self.assertEqual(result, 0)
         send.assert_called_once()
-        self.assertEqual(send.call_args.kwargs["webhook_url"], os.environ[webhook_env])
+        self.assertEqual(send.call_args.kwargs["webhook_url"], webhook_url)
 
     def test_parser_exposes_only_scan_and_manual_journal_commands(self):
         parser = cli.build_parser()
