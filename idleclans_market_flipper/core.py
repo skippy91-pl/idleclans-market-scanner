@@ -165,6 +165,31 @@ def _quantity_at_price(levels: list[dict[str, float]], price: float | None) -> f
     return sum(level["quantity"] for level in levels if level["price"] == price)
 
 
+def _sweep_levels(levels: list[dict[str, float]], quantity: int) -> dict[str, Any]:
+    """Estimate how a taker order would consume the returned visible levels."""
+    remaining = Decimal(quantity)
+    filled = Decimal("0")
+    gross_value = Decimal("0")
+    for level in levels:
+        available = Decimal(str(level["quantity"]))
+        take = min(remaining, available)
+        if take <= 0:
+            continue
+        filled += take
+        gross_value += Decimal(str(level["price"])) * take
+        remaining -= take
+        if remaining <= 0:
+            break
+    complete = remaining <= 0
+    return {
+        "filled_quantity": float(filled),
+        "unfilled_quantity": float(max(Decimal("0"), remaining)),
+        "gross_value_for_visible_fill": float(gross_value),
+        "average_price_for_visible_fill": float(gross_value / filled) if filled > 0 else None,
+        "complete_for_requested_quantity": complete,
+    }
+
+
 def analyze_order_book(
     *,
     item_id: int,
@@ -197,6 +222,10 @@ def analyze_order_book(
         "trade_volume_1d_raw": (activity or {}).get("trade_volume_1d_raw"),
         "trade_volume_unit": "unverified",
         "last_trade_timestamp": (activity or {}).get("last_trade_timestamp"),
+        "visible_ask_depth_quantity_returned": sum(level["quantity"] for level in sells),
+        "visible_bid_depth_quantity_returned": sum(level["quantity"] for level in buys),
+        "visible_ask_levels": sells,
+        "visible_bid_levels": buys,
         "queue_pressure": {
             "buy_same_price_visible_quantity": _quantity_at_price(buys, best_bid["price"] if best_bid else None),
             "sell_same_price_visible_quantity": _quantity_at_price(sells, best_ask["price"] if best_ask else None),
@@ -235,12 +264,29 @@ def analyze_order_book(
 
     for quantity in quantities:
         q = Decimal(quantity)
+        buy_sweep = _sweep_levels(sells, quantity)
+        sell_sweep = _sweep_levels(buys, quantity)
+        sweep_complete = (
+            buy_sweep["complete_for_requested_quantity"]
+            and sell_sweep["complete_for_requested_quantity"]
+        )
+        sweep_net_pnl = None
+        if sweep_complete:
+            net_sale = Decimal(str(sell_sweep["gross_value_for_visible_fill"])) * (Decimal("1") - tax_fraction)
+            sweep_net_pnl = float(net_sale - Decimal(str(buy_sweep["gross_value_for_visible_fill"])))
         result["quantity_scenarios"][str(quantity)] = {
             "quantity": quantity,
-            "potential_net_profit": float(net_per_unit * q),
+            "potential_net_profit_passive_top1": float(net_per_unit * q),
             "top_level_visible_quantity_both_sides": top_level_visible_quantity,
             "top_level_covers_quantity": top_level_visible_quantity >= quantity,
             "top_level_coverage_ratio": min(1.0, top_level_visible_quantity / quantity),
+            "immediate_book_sweep": {
+                "buy_through_asks": buy_sweep,
+                "sell_through_bids": sell_sweep,
+                "complete_for_requested_quantity": sweep_complete,
+                "potential_net_pnl_after_tax": sweep_net_pnl,
+                "is_realized_trade": False,
+            },
             "is_fill_probability": False,
         }
     return result
