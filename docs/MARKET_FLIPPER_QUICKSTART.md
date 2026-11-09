@@ -11,9 +11,10 @@
 - oblicza spread Top 1 i potencjalny zysk pasywnego BUY po najlepszym bid oraz SELL po najlepszym ask, po podatku sprzedawcy;
 - pokazuje ilości na najlepszych poziomach i widoczną konkurencję na tej samej cenie;
 - zapisuje raport JSON, bez zapisywania surowych odpowiedzi API;
+- opcjonalnie wysyła krótkie podsumowanie dodatnich okazji do Discorda po jawnej fladze `--discord` i użyciu dedykowanego webhooka;
 - udostępnia osobny lokalny dziennik ręcznie obserwowanych ofert i zdarzeń.
 
-Prototyp nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db, nie czyta scanner_state.json i nie wysyła webhooków.
+Prototyp nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db i nie czyta scanner_state.json. Powiadomienia Discord są domyślnie wyłączone i nie korzystają z produkcyjnego webhooka skanera.
 
 ## Wymagania
 
@@ -57,6 +58,38 @@ Raport zawiera między innymi:
 4. tradeVolume jest sortowane wyłącznie jako surowa wartość selekcji kandydatów. Jednostka i agregacja nie są potwierdzone; aplikacja nie przelicza go na sztuki/godzinę ani czas realizacji.
 5. API zwraca maksymalnie 10 poziomów na stronę. To nie musi być pełna księga.
 6. Odczyty są wykonywane sekwencyjnie, a nie jako atomowa migawka.
+
+## Opcjonalna integracja z Discordem
+
+Integracja wysyła jeden embed z maksymalnie 10 dodatnimi kandydatami po podatku. Embed zawiera bid/ask, widoczne ilości, spread, potencjalny zysk jednostkowy i informację o sweep. Nie wysyła negatywnych kandydatów, nie pinguję ról/użytkowników i wyłącza dozwolone wzmianki Discord.
+
+Webhook musi być osobny dla Market Flipper. Nie używaj `DISCORD_WEBHOOK_URL` istniejącego skanera. Wymagana zmienna środowiskowa:
+
+    MARKET_FLIPPER_DISCORD_WEBHOOK_URL
+
+Linux/macOS:
+
+    export MARKET_FLIPPER_DISCORD_WEBHOOK_URL="$MARKET_FLIPPER_DISCORD_WEBHOOK_URL"
+    python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --output market_flipper_scan.json --discord
+
+PowerShell:
+
+    $env:MARKET_FLIPPER_DISCORD_WEBHOOK_URL = "<adres dedykowanego webhooka>"
+    python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --output market_flipper_scan.json --discord
+
+Opcjonalnie ogranicz liczbę pozycji na Discordzie:
+
+    python tools/market_flipper.py scan --limit 20 --discord --discord-max-items 5
+
+Zachowanie:
+- Bez `--discord` nie jest wykonywany żaden request do Discorda i zmienna webhooka nie jest wymagana.
+- Z `--discord` brak dedykowanego webhooka zatrzymuje komendę przed rozpoczęciem skanu.
+- Najpierw zapisywany jest lokalny raport JSON, potem wysyłane jest pojedyncze powiadomienie.
+- Jeżeli wysyłka się nie powiedzie, raport lokalny pozostaje. CLI zwraca błąd i nie ponawia automatycznie POST, aby nie ryzykować duplikatów.
+- Webhook nie jest drukowany ani umieszczany w raporcie.
+- Testy używają mocków HTTP; nie wysyłają rzeczywistych wiadomości.
+
+Żądania do Idle Clans pozostają wyłącznie GET. Jedyny POST w tym przepływie jest kierowany do jawnie skonfigurowanego webhooka Discord.
 
 ## Dziennik ręcznych ofert
 
@@ -112,6 +145,6 @@ Testy są całkowicie syntetyczne i nie wykonują żądań sieciowych:
 
     python -m unittest tests.test_market_flipper -v
     python -m unittest discover -s tests -v
-    python -m py_compile market_flipper/*.py tools/market_flipper.py
+    python -m py_compile idleclans_market_flipper/*.py tools/market_flipper.py
 
 Nie dodawaj lokalnej bazy dziennika, raportów rynkowych ani eksportów konta do Git.
