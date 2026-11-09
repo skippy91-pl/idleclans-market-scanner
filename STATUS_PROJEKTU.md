@@ -1,7 +1,8 @@
 # Status projektu — IdleClans Market Suite
 
-**Checkpoint funkcjonalny:** 2026-10-27 — `989ce5e`, `Add bounded hourly market-depth pilot and exit analyzer` (zmiany funkcjonalne pilotażu na `main`)  
-**Ostatnia weryfikacja VPS:** 2026-10-27 — audyt tylko do odczytu, [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
+**Najnowszy checkpoint funkcjonalny:** 2026-11-09 — Market Flipper PR #37, commit `5282d95d73b2b94e9fcc7d87a8beb4b8f5074574`; uproszczone rekomendacje Discord dla 1 000 sztuk.  
+**Potwierdzenie działania VPS:** 2026-11-09 — właściciel potwierdził poprawne działanie po wdrożeniu Market Flipper. Jest to potwierdzenie użytkownika, nie niezależny audyt całego VPS.  
+**Ostatni niezależny audyt read-only VPS:** 2026-10-27 — [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
 **Repozytorium:** https://github.com/skippy91-pl/idleclans-market-scanner  
 **Domyślna gałąź:** `main`  
 **Charakter dokumentu:** bieżąca notatka przekazania pracy między sesjami. Aktualizuj ją po istotnym zakończonym etapie.
@@ -10,7 +11,21 @@
 
 Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji rynkowych i wysyłania alertów oraz Trend Analyzer do analizy historii, wskaźników i wykresów. Handel pozostaje ręczny.
 
-## Stan repozytorium (odczyt 2026-10-27)
+## Aktualny checkpoint: Market Flipper — 2026-11-09
+
+- PR #37 `Simplify Market Flipper Discord recommendations` został scalony do `main` metodą squash. Commit: `5282d95d73b2b94e9fcc7d87a8beb4b8f5074574`.
+- CI dla PR #37: [workflow #42693378320](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/42693378320) zakończył się sukcesem: 177 testów przeszło, a kompilacja modułów Pythona zakończyła się poprawnie.
+- Właściciel potwierdził poprawne działanie po wdrożeniu na VPS 2026-11-09. Nie odnotowano w tej notatce numeru osobnego workflow deployu ani niezależnego audytu powdrożeniowego tego modułu.
+- Discord wysyła maksymalnie 5 rekomendacji dla scenariusza 1 000 sztuk. Pozycje muszą mieć dodatni potencjał netto po podatku oraz co najmniej 1 000 sztuk widocznych na najlepszym poziomie BUY i SELL.
+- Każda pozycja pokazuje nazwę i ID, ilość/cenę kupna (najlepszy bid), wymagany kapitał, cenę sprzedaży (najlepszy ask) oraz szacowany zysk netto dla 1 000 sztuk po podatku sprzedawcy. Ranking rekomendacji jest sortowany malejąco według potencjalnego zysku netto na sztukę.
+- Wysyłka Discord nadal wymaga jawnej flagi `--discord` i używa istniejącego `DISCORD_WEBHOOK_URL` z `.env`. Domyślnie nie wysyła powiadomień.
+- Wskazany zysk zakłada pasywny zakup po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Widoczna ilość nie gwarantuje fillu, kolejka FIFO ani ETA nie są estymowane. Moduł nie wykonuje transakcji w grze.
+- Moduł korzysta z własnego pakietu `idleclans_market_flipper` oraz oddzielnej lokalnej bazy dziennika `~/.idleclans-market-flipper/market_flipper.db`. Nie używa produkcyjnej SQLite, `scanner_state.json` ani crona Market Scanner/Trend Analyzer.
+- Instrukcja operacyjna: [`docs/MARKET_FLIPPER_QUICKSTART.md`](docs/MARKET_FLIPPER_QUICKSTART.md). Założenia i ograniczenia: [`docs/MARKET_FLIPPER_DESIGN.md`](docs/MARKET_FLIPPER_DESIGN.md).
+
+## Historyczny stan repozytorium (odczyt 2026-10-27)
+
+
 
 - Commit funkcjonalny pilotażu na `main`: `989ce5e` — dodano ograniczony godzinny pilotaż głębokości rynku i analizator wyjść. Nowsze commity mogą zawierać wyłącznie dokumentację. Szczegóły checkpointu: [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
 - PR #23 (kontrakt API, parser comprehensive i narzędzia offline) oraz PR #24 (limity embedów Discorda) są scalone. PR #20 i #22 zamknięto bez scalania. Zakres kontraktu API z PR #22 przejęto w PR #23; synchronizacja dokumentacji/statusu z PR #20 jest teraz proponowana w PR #25.
