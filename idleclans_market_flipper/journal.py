@@ -170,6 +170,8 @@ def append_event(
         raise ValueError("PRICE_CHANGED requires limit_price.")
     if event_type == "PARTIAL_FILL" and fill_delta <= 0:
         raise ValueError("PARTIAL_FILL requires a positive fill_quantity_delta.")
+    if gold_delta is not None and event_type not in {"PARTIAL_FILL", "COMPLETED", "COLLECTED"}:
+        raise ValueError("actual_gold_delta is allowed only on fill or COLLECTED events.")
 
     with _connection(db_path) as conn:
         offer = conn.execute("SELECT * FROM offers WHERE offer_id = ?", (offer_id,)).fetchone()
@@ -178,6 +180,21 @@ def append_event(
         status = offer["status"]
         if status in TERMINAL_STATUSES and event_type != "COLLECTED":
             raise ValueError(f"Offer {offer_id} is already {status}.")
+        latest_event = conn.execute(
+            "SELECT event_at FROM offer_events WHERE offer_id = ? ORDER BY event_at DESC, event_id DESC LIMIT 1",
+            (offer_id,),
+        ).fetchone()
+        if timestamp < offer["listed_at"] or (latest_event and timestamp < latest_event["event_at"]):
+            raise ValueError("Offer event timestamps must not precede listing or a previously recorded event.")
+        if gold_delta is not None:
+            prior_settlement = conn.execute(
+                "SELECT event_type FROM offer_events WHERE offer_id = ? AND actual_gold_delta IS NOT NULL",
+                (offer_id,),
+            ).fetchall()
+            if event_type == "COLLECTED" and prior_settlement:
+                raise ValueError("COLLECTED settlement cannot be combined with gold deltas already recorded on fills.")
+            if event_type in {"PARTIAL_FILL", "COMPLETED"} and any(row["event_type"] == "COLLECTED" for row in prior_settlement):
+                raise ValueError("Fill settlement cannot be added after a COLLECTED total settlement.")
         new_filled = Decimal(str(offer["filled_quantity"])) + fill_delta
         total_qty = Decimal(str(offer["quantity"]))
         if new_filled > total_qty:
@@ -239,17 +256,32 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
         buy_filled = sum(float(row["filled_quantity"]) for row in cycle_offers if row["side"] == "BUY")
         sell_filled = sum(float(row["filled_quantity"]) for row in cycle_offers if row["side"] == "SELL")
         all_closed = all(row["status"] in TERMINAL_STATUSES for row in cycle_offers)
-        settlement_complete = all(
-            row["filled_quantity"] <= 0
-            or any(event["actual_gold_delta"] is not None for event in events_by_offer.get(row["offer_id"], []))
-            for row in cycle_offers
-        )
-        gold_deltas = [
-            float(event["actual_gold_delta"])
-            for row in cycle_offers
-            for event in events_by_offer.get(row["offer_id"], [])
-            if event["actual_gold_delta"] is not None
-        ]
+        settlement_complete = True
+        gold_deltas: list[float] = []
+        for offer in cycle_offers:
+            offer_events = events_by_offer.get(offer["offer_id"], [])
+            filled_quantity = float(offer["filled_quantity"])
+            settlement_events = [event for event in offer_events if event["actual_gold_delta"] is not None]
+            collected_events = [event for event in settlement_events if event["event_type"] == "COLLECTED"]
+            if filled_quantity <= 0:
+                offer_settled = True
+            elif len(collected_events) == 1 and len(settlement_events) == 1:
+                # One COLLECTED entry may record the complete actual gold movement for the offer.
+                offer_settled = True
+            else:
+                settled_fill_quantity = sum(
+                    float(event["fill_quantity_delta"])
+                    for event in settlement_events
+                    if event["event_type"] in {"PARTIAL_FILL", "COMPLETED"}
+                )
+                offer_settled = (
+                    not collected_events
+                    and math.isclose(settled_fill_quantity, filled_quantity, rel_tol=1e-9, abs_tol=1e-9)
+                )
+            if offer_settled:
+                gold_deltas.extend(float(event["actual_gold_delta"]) for event in settlement_events)
+            else:
+                settlement_complete = False
         net_profit = sum(gold_deltas) if settlement_complete else None
         slot_hours = 0.0
         if all_closed:
@@ -261,8 +293,11 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
                     raise RuntimeError(f"Negative offer duration found for {row['offer_id']}.")
                 slot_hours += elapsed
 
+        same_item = len({row["item_id"] for row in cycle_offers}) == 1
         balanced = buy_filled > 0 and math.isclose(buy_filled, sell_filled, rel_tol=1e-9, abs_tol=1e-9)
-        if not all_closed:
+        if not same_item:
+            cycle_status = "mixed_items"
+        elif not all_closed:
             cycle_status = "open_offers"
         elif not balanced:
             cycle_status = "not_round_tripped"
