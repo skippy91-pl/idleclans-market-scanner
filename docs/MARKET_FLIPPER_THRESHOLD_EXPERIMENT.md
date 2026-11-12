@@ -1,6 +1,6 @@
 # Market Flipper — eksperyment progów rentowności
 
-**Status:** zatwierdzony plan / implementacja analityki w toku  
+**Status:** plan zatwierdzony; analizator zaimplementowany i testy CI zaliczone; migawki oczekują na zebranie  
 **Zatwierdzony zakres:** 2026-11-12  
 **Właściciel:** Damian  
 **Gałąź robocza:** `experiment/market-flipper-thresholds`
@@ -137,6 +137,6 @@ Wynik eksperymentu jest materiałem decyzyjnym. Nie zmienia automatycznie progu 
 | Data | Etap | Wynik |
 |---|---|---|
 | 2026-11-12 | Plan zatwierdzony | 3 progi, 4 ilości, 3 migawki, limit 100 |
-| 2026-11-12 | Implementacja | W toku |
-| — | Migawki | Oczekują na wykonanie |
-| — | Analiza | Oczekuje na migawki |
+| 2026-11-12 | Implementacja | Analizator offline, CLI i testy gotowe; 196 testów CI zaliczonych |
+| — | Migawki | Oczekują na wykonanie ręczne |
+| — | Analiza | Oczekuje na trzy migawki |
