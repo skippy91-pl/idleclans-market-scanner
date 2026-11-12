@@ -1,7 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
-**Najnowszy checkpoint funkcjonalny:** 2026-11-09 — Market Flipper PR #37, commit `5282d95d73b2b94e9fcc7d87a8beb4b8f5074574`; uproszczone rekomendacje Discord dla 1 000 sztuk.  
-**Najnowszy merge:** PR #39 został scalony do `main` 2026-11-09 metodą squash; commit `8fea9b1a16e4e70ae76dc365f5ad49f779c3944c`. Deduplikacja powiadomień Discord Market Flipper została wdrożona na VPS przez workflow #268 (2026-11-09, deploy success).  
+**Najnowszy checkpoint funkcjonalny:** 2026-11-12 — Market Flipper PR #41, commit `4b25fe7c13028fdcc3db30916b688a9599dd0c8d`; analizator i eksperyment progów ROI zakończone, wyniki udokumentowane.  
+**Najnowszy merge:** PR #41 został scalony do `main` 2026-11-12 metodą squash; commit `4b25fe7c13028fdcc3db30916b688a9599dd0c8d`. Deduplikacja powiadomień Discord Market Flipper została wdrożona na VPS przez workflow #268 (2026-11-09, deploy success).  
 **CI PR #39:** [workflow #42702783175](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/42702783175) zakończony sukcesem: 190 testów i kompilacja modułów. Joby SSH, audytu VPS i deployu pominięte.  
 **Potwierdzenie działania VPS:** 2026-11-09 — właściciel potwierdził poprawne działanie po wdrożeniu Market Flipper. Jest to potwierdzenie użytkownika, nie niezależny audyt całego VPS.  
 **Ostatni niezależny audyt read-only VPS:** 2026-10-27 — [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
@@ -9,6 +9,24 @@
 **Domyślna gałąź:** `main`  
 **Charakter dokumentu:** bieżąca notatka przekazania pracy między sesjami. Aktualizuj ją po istotnym zakończonym etapie.
 
+## Aktualny checkpoint: eksperyment progów ROI Market Flipper — 2026-11-12
+
+- PR #41 `Add Market Flipper ROI threshold experiment` został scalony do `main` metodą squash (commit `4b25fe7c13028fdcc3db30916b688a9599dd0c8d`).
+- Pipeline po merge [#43259817895](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43259817895) zakończył się sukcesem; testy i kompilacja przeszły, a deploy został pominięty zgodnie z warunkiem ręcznego dispatchu.
+- Właściciel potwierdził wykonanie deployu VPS, stabilne działanie i przejście testów. Jest to potwierdzenie właściciela, nie niezależny audyt powdrożeniowy.
+- Eksperyment wykonano na trzech migawkach z 2026-11-12 (18:51:10, 19:21:10, 19:51:10 UTC), po 97 przedmiotów na migawkę. Analiza 3 492 obserwacji zakończyła się bez błędów strukturalnych.
+- Przetestowano ROI 5/10/15% oraz ilości 100/250/500/1 000. Dla 1 000 szt. próg 10% dał 158 kwalifikujących obserwacji, 67 ID w całym zbiorze i 41 ID spełniających warunki w każdej z trzech migawek; mediana ROI wyniosła 30,26%.
+- Wszystkie 1 164 kompletne kombinacje natychmiastowego sweepu miały ujemny PnL (mediana ROI od -18,93% do -20,81%, zależnie od ilości). To test natychmiastowego przekroczenia spreadu, nie scenariusz pasywnego fillu.
+- Wysokie ROI nie gwarantowało płynności dla zadanej ilości. Przykładowo Raw piranha (560%) nie pokrywała 1 000 szt.; Porcini (335,60%) miała 297 szt. na najlepszym ASK; Diamond amulet (77,80%) miał tylko 1 szt. na najlepszym BID.
+- Wniosek: 10% pozostaje kandydatem do dłuższej walidacji, nie progiem wdrożonym produkcyjnie. Nie zmieniono rankingu, Discorda, progów, crona, baz ani konfiguracji VPS.
+- Pełny raport wynikowy i plan: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md); metodologia i dziennik: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md).
+
+### Następne priorytety Market Flipper
+
+1. Ulepszyć analizator offline: rankingi unikalnych item_id, agregacja mediany/rozrzutu i pełne statystyki sweepu.
+2. Wykonać osobną 24-godzinną obserwację co 2 godziny (13 migawek, limit 100; maks. ok. 1 300 zapytań depth), sekwencyjnie i z kontrolą throttlingu.
+3. Ręcznie zweryfikować rzeczywiste fill/partial fill i PnL netto dla niewielkiej grupy kandydatów przez dziennik Market Flippera.
+4. Dopiero po dłuższych danych i obserwowanych realizacjach rozważyć osobny PR dotyczący produkcyjnych progów/rankingu. Do tego czasu produkcja pozostaje bez zmian.
 ## Cel projektu
 
 Projekt zawiera trzy niezależne narzędzia: Market Scanner, Trend Analyzer i Market Flipper. Handel pozostaje ręczny. Od 2026-11-09 głównym kierunkiem aktywnego rozwoju jest Market Flipper; dwa pozostałe narzędzia utrzymujemy bez rozbudowy funkcjonalnej, z wyjątkiem koniecznych poprawek jakości, bezpieczeństwa, niezawodności i zgodności.
