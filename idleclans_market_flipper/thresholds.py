@@ -196,6 +196,7 @@ def analyze_snapshots(
         "thresholds_pct": list(thresholds),
         "quantities": list(quantities),
         "summaries": summaries,
+        "observations": observations,
         "stability": stability,
         "rankings": ranking,
         "errors": errors,
