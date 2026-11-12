@@ -249,15 +249,11 @@ def write_reports(report: dict[str, Any], output_prefix: str | Path) -> tuple[Pa
     json_path, md_path, csv_path = (Path(str(prefix) + suffix) for suffix in (".json", ".md", ".csv"))
     json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     md_path.write_text(render_markdown(report), encoding="utf-8")
-    rows = []
-    for ranks in report["rankings"].values():
-        rows.extend(ranks["by_nominal_profit"])
-    # Export the complete observation table via a deterministic de-duplicated key.
-    unique = {(r["snapshot_index"], r["item_id"], r["threshold_pct"], r["quantity"]): r for r in rows}
-    # The JSON remains the complete record; CSV contains the ranked candidates.
+    # CSV contains every observation, not only Top 10 ranking entries.
+    rows = report.get("observations", [])
     fields = ["snapshot_index", "captured_at_utc", "item_id", "name", "threshold_pct", "quantity", "passive_roi_pct", "passive_capital", "passive_net_profit", "top_level_covers_quantity", "sweep_valid", "sweep_roi_pct", "sweep_net_profit"]
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(unique.values())
+        writer.writerows(rows)
     return json_path, md_path, csv_path
