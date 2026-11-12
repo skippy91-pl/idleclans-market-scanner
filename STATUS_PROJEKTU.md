@@ -186,3 +186,13 @@ Nie wykonywano deployu ani modyfikacji bazy, stanu, crona lub konfiguracji VPS. 
 - Zapisano plan kolejnego etapu: [`docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md`](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
 - `PLAN_REALIZACJI.md`, Etap 3, oraz kolejność priorytetów zostały zaktualizowane: najpierw zakończenie i kontrola danych pilotażu, następnie raport ekonomiczny offline i porównanie rankingów na identycznych snapshotach, potem walidacja poza próbą.
 - Próg produkcyjny 8%, ranking i zachowanie skanera pozostają bez zmian do czasu przeprowadzenia walidacji i uzyskania oddzielnej decyzji. Z samych godzinnych migawek nie wyciągamy wniosków o faktycznej kolejce ani fillu.
+
+
+## Aktualizacja checkpointu — eksperyment progów Market Flipper (2026-11-12)
+
+- Właściciel zatwierdził eksperyment: ROI netto 5%, 10%, 15%; ilości 100, 250, 500, 1 000; trzy migawki w odstępach 30 minut; limit 100 przedmiotów na migawkę; rankingi nominalnego zysku i ROI.
+- Specyfikacja: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md).
+- Implementacja analityki offline jest gotowa na gałęzi `experiment/market-flipper-thresholds`; obejmuje `idleclans_market_flipper/thresholds.py`, CLI `tools/analyze_flipper_thresholds.py` i testy `tests/test_market_flipper_thresholds.py`.
+- Analizator nie wykonuje żądań sieciowych, nie otwiera SQLite i nie wysyła Discorda. Nie zmienia kodu produkcyjnego skanowania ani konfiguracji VPS.
+- Migawki rynkowe nie zostały jeszcze zebrane; nie ma wyników ani rekomendacji progu. Po zakończeniu CI należy wykonać trzy osobne skany z `--limit 100 --quantities 100,250,500,1000` w odstępach 30 minut, a następnie uruchomić analizator zgodnie z planem.
+- PR #41: https://github.com/skippy91-pl/idleclans-market-scanner/pull/41. Status tej gałęzi nie oznacza merge ani wdrożenia. Wymagany jest przegląd PR; produkcyjne zmiany wymagają osobnej decyzji właściciela.

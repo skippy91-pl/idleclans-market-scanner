@@ -179,3 +179,12 @@ Moduł używa własnego pakietu `idleclans_market_flipper` i lokalnej bazy `~/.i
 - Deterministyczny baseline replay na syntetycznym fixture: `python tools/replay_market_ranking.py`
 
 Replay nie pobiera danych, nie otwiera SQLite i nie wysyła webhooków. Fixture jest wyłącznie testem technicznym; nie zastępuje backtestu historycznego ani porównania starego rankingu z kandydatem nowej logiki.
+
+
+### Market Flipper — eksperyment progów ROI (zatwierdzony 2026-11-12)
+
+- Plan: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md).
+- Progi netto: 5%, 10%, 15%; ilości: 100, 250, 500, 1 000 szt.; trzy migawki co 30 minut; limit 100 przedmiotów na skan.
+- Analizator offline: `python tools/analyze_flipper_thresholds.py --input SNAPSHOT_1.json --input SNAPSHOT_2.json --input SNAPSHOT_3.json --output-prefix RESULTS`.
+- Narzędzie analizuje pasywny BUY→SELL i natychmiastowy sweep oddzielnie; generuje JSON, Markdown i CSV. Nie pobiera danych, nie dotyka SQLite ani Discorda.
+- Eksperyment nie zmienia produkcyjnego rankingu, alertów, progów, harmonogramu ani VPS. Wyniki wymagają trzech rzeczywistych migawek; nie commituj raportów runtime ani danych wejściowych.

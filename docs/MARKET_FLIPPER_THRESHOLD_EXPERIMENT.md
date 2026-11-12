@@ -1,0 +1,142 @@
+# Market Flipper — eksperyment progów rentowności
+
+**Status:** plan zatwierdzony; analizator zaimplementowany i testy CI zaliczone; migawki oczekują na zebranie  
+**Zatwierdzony zakres:** 2026-11-12  
+**Właściciel:** Damian  
+**Gałąź robocza:** `experiment/market-flipper-thresholds`
+
+## 1. Cel i decyzje
+
+Celem jest porównanie minimalnego ROI netto **5%, 10% i 15%** oraz ilości **100, 250, 500 i 1 000 sztuk**. Dodatkowo raportuje się ranking według nominalnego potencjalnego zysku i według ROI.
+
+Eksperyment ma ustalić kompromis pomiędzy liczbą kandydatów, rentownością procentową, nominalnym potencjałem zysku, wymaganym kapitałem, widoczną ilością oraz krótkoterminową powtarzalnością sygnału.
+
+Nie zmienia on produkcyjnego rankingu, progów, rekomendacji Discord ani konfiguracji VPS.
+
+## 2. Zatwierdzone parametry
+
+| Parametr | Wartość |
+|---|---:|
+| Progi ROI netto | 5%, 10%, 15% |
+| Ilości | 100, 250, 500, 1 000 |
+| Liczba migawek | 3 |
+| Odstęp pomiędzy migawkami | 30 minut |
+| Łączny czas pomiaru | ok. 60 minut |
+| Limit głębokości na migawkę | 100 przedmiotów |
+| Rankingi | nominalny potencjalny zysk oraz ROI |
+| Discord | wyłączony |
+| Zapis do produkcyjnej SQLite | zabroniony |
+| Handel automatyczny | poza zakresem |
+
+Każda migawka jest osobnym odczytem rynku. Wybór do 100 przedmiotów nadal opiera się na bieżącej selekcji API Flippera według surowego `tradeVolume` malejąco. Jednostka i semantyka tej wartości pozostają niezweryfikowane. Próbka nie jest zatem reprezentatywnym losowaniem całego rynku.
+
+## 3. Pozyskanie migawek
+
+Wykonać trzy osobne skany w odstępach 30 minut. Każdy skan musi zapisać pełny raport JSON, zawierający ceny, podatek, poziomy ofert i scenariusze ilościowe.
+
+Przykładowe polecenie (zmienić nazwę pliku dla każdej migawki):
+
+```bash
+python tools/market_flipper.py scan --limit 100 --quantities 100,250,500,1000 --output data/flipper_threshold/snapshot_01.json
+```
+
+Powtórzyć po 30 i 60 minutach, używając odpowiednio `snapshot_02.json` i `snapshot_03.json`.
+
+Polecenie wykonuje tylko GET. Nie dodawać `--discord`. Każdy raport ma własny `captured_at_utc`; zachować oryginalne pliki wejściowe bez edycji. Jeżeli skan zwróci mniej niż 100 poprawnych ksiąg lub błędy elementów, zachować raport i uwzględnić ograniczenia w interpretacji. Nie ponawiać agresywnie żądań w przypadku 429.
+
+## 4. Metodologia
+
+### 4.1 Pasywny scenariusz BUY → SELL
+
+Obecny Flipper wylicza jednostkowy potencjał po podatku:
+
+```text
+net_profit_per_unit = best_ask_price * (1 - sell_tax_percentage / 100) - best_bid_price
+passive_roi_pct = net_profit_per_unit / best_bid_price * 100
+```
+
+Dla ilości `q`:
+
+- wymagany kapitał = `best_bid_price × q`;
+- potencjalny zysk netto = `net_profit_per_unit × q`;
+- ROI pozostaje równy `net_margin_pct`.
+
+Kandydat dla danej ilości kwalifikuje się do tabeli ilościowej tylko wtedy, gdy ROI osiąga dany próg, a najlepszy poziom BUY i SELL pokrywa całą ilość (`top_level_covers_quantity`). Pokrycie poziomu jest wyłącznie filtrem widocznej ilości, nie szacunkiem prawdopodobieństwa realizacji ani pozycji FIFO. Wynik zakłada pasywne wypełnienie po obserwowanych cenach.
+
+### 4.2 Natychmiastowy sweep księgi
+
+To odrębna analiza. Dla każdej ilości używa istniejącego `quantity_scenarios[q].immediate_book_sweep`. Wynik PnL i ROI jest raportowany tylko, jeśli obie strony mogą zostać w całości wypełnione na zwróconych poziomach.
+
+- koszt wejścia = `buy_through_asks.gross_value_for_visible_fill`;
+- przychód netto = `sell_through_bids.gross_value_for_visible_fill × (1 - tax)`;
+- PnL = przychód netto − koszt wejścia;
+- ROI sweep = PnL / koszt wejścia × 100%.
+
+Nie imputować brakujących poziomów. Nie traktować sweep jako strategii pasywnej ani potencjalnego zysku z późniejszej sprzedaży.
+
+### 4.3 Rankingi i statystyki
+
+Dla każdego progu i ilości raportować liczbę kwalifikujących się przedmiotów, medianę ROI, medianę i maksimum nominalnego potencjalnego zysku, medianę wymaganego kapitału oraz dane o pokryciu ilości. Oddzielnie tworzyć rankingi Top 10 według nominalnego zysku i ROI.
+
+Statystyki obejmują wyłącznie poprawne, kompletne obserwacje. Brak danych nie jest zerem. Wartości z różnych migawek są obserwacjami, a nie unikalnymi przedmiotami; raport rozróżnia liczbę obserwacji i liczbę unikalnych ID.
+
+### 4.4 Stabilność
+
+Łączyć obserwacje między migawkami po `item_id`. Dla przedmiotów obecnych w co najmniej jednej migawce raportować liczbę wystąpień, liczbę możliwych migawek, medianę/minimum/maksimum ROI oraz zmianę cen i widocznej ilości, gdy dane są dostępne. Brak przedmiotu w kolejnej migawce nie oznacza ROI=0; może wynikać ze zmiany selekcji 100 kandydatów lub błędu API.
+
+Trzy migawki w ciągu godziny mierzą wyłącznie krótkoterminową powtarzalność. Nie dowodzą długoterminowej trwałości spreadu, prawdopodobieństwa fillu ani zrealizowanej rentowności.
+
+## 5. Artefakty
+
+Analizator offline `tools/analyze_flipper_thresholds.py` przyjmuje trzy pliki JSON i generuje:
+
+- `<prefix>.json` — pełne podsumowanie, tabele progów/ilości, rankingi i stabilność;
+- `<prefix>.md` — raport czytelny dla człowieka;
+- `<prefix>.csv` — obserwacje per migawka, przedmiot, próg i ilość.
+
+Przykład:
+
+```bash
+python tools/analyze_flipper_thresholds.py \
+  --input data/flipper_threshold/snapshot_01.json \
+  --input data/flipper_threshold/snapshot_02.json \
+  --input data/flipper_threshold/snapshot_03.json \
+  --output-prefix data/flipper_threshold/results
+```
+
+Raport zachowuje źródłowe timestampy, progi i ilości. Analizator nie wykonuje żądań sieciowych, nie otwiera SQLite i nie wysyła webhooków.
+
+## 6. Testy i kryteria ukończenia
+
+Testy jednostkowe muszą pokrywać obliczenia po podatku, granice progów, ilości, pokrycie top-of-book, sweep kompletny/niekompletny, brakujące dane, stabilność między migawkami oraz deterministyczne generowanie artefaktów.
+
+Eksperyment jest gotowy do oceny, gdy:
+1. istnieją trzy migawki z timestampami i zachowanymi błędami;
+2. raport offline przetwarza je bez brakujących/niepoprawnych danych krytycznych;
+3. wszystkie testy przechodzą;
+4. można odtworzyć raport z tych samych wejść;
+5. ograniczenia próby i metodologii są jawnie przedstawione.
+
+Jeżeli migawki nie są kompletne, nie uzupełniać braków zerami ani nie przedstawiać częściowego zbioru jako pełnego eksperymentu.
+
+## 7. Ograniczenia i interpretacja
+
+- `tradeVolume` pozostaje surowe, o niepotwierdzonej jednostce; selekcja 100 przedmiotów może pomijać mniej aktywne, ale atrakcyjne pozycje.
+- Migawki są sekwencyjne, nie atomowe. Dane poszczególnych endpointów mogą pochodzić z nieco różnych chwil.
+- Najlepszy BID/ASK i widoczna ilość nie dowodzą, że nasza oferta zostanie zrealizowana.
+- Pasywny potencjał nie jest zrealizowanym PnL; nie uwzględnia czasu oczekiwania, konkurencji, zmian cen ani kosztu alternatywnego slotu.
+- Natychmiastowy sweep jest osobnym scenariuszem i może być ujemny nawet przy dodatnim pasywnym spreadzie.
+- Trzy migawki w jednej godzinie nie są backtestem ani walidacją strategii w długim okresie.
+
+## 8. Granica wdrożenia
+
+Wynik eksperymentu jest materiałem decyzyjnym. Nie zmienia automatycznie progu Discord, jego deduplikacji, rankingu produkcyjnego, crona, baz ani konfiguracji VPS. Ewentualna zmiana produkcyjna wymaga osobnej decyzji właściciela i osobnego PR/etapu wdrożenia.
+
+## 9. Dziennik realizacji
+
+| Data | Etap | Wynik |
+|---|---|---|
+| 2026-11-12 | Plan zatwierdzony | 3 progi, 4 ilości, 3 migawki, limit 100 |
+| 2026-11-12 | Implementacja | Analizator offline, CLI i testy gotowe; 196 testów CI zaliczonych |
+| — | Migawki | Oczekują na wykonanie ręczne |
+| — | Analiza | Oczekuje na trzy migawki |
