@@ -8,7 +8,7 @@
 
 Market Flipper jest jedynym głównym kierunkiem aktywnego rozwoju. Market Scanner i Trend Analyzer pozostają w trybie utrzymaniowym. Nie kontynuujemy osobnego programu rozwoju rankingu skanera opartego na mikrostrukturze rynku po negatywnym wyniku siedmiodniowego pilotażu: żaden przedmiot nie przekroczył przyjętego progu.
 
-Metryki i pomysły opisane dalej można wykorzystać wyłącznie wtedy, gdy odpowiadają na konkretną, testowalną potrzebę Market Flippera. Nie uruchamiać ponownie pilotażu, nie przedłużać zbierania danych i nie obniżać kryteriów bez nowej hipotezy oraz odrębnej decyzji. Nie zmieniać produkcyjnego rankingu ani progu 8% na podstawie tego pilotażu.
+Nie zmieniać produkcyjnego rankingu ani progu 8% na podstawie tego pilotażu. Szczegółowe wyniki: [raport 7-dniowego pilotażu](MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) i [metodologia](MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
 
 ## Główny wniosek
 
@@ -75,10 +75,10 @@ Następnie porównać alternatywne, eksperymentalne progi: stałe 8% oraz próg 
 
 ## 3. Kolejność implementacji
 
-### Etap A — zakończyć i ocenić 24-godzinny pilot
+### Etap A — historyczny pilot głębokości rynku (zakończony pilotem 7-dniowym)
 - [ ] Zweryfikować kompletność zaplanowanych przebiegów, artefaktów, manifestów, SHA-256, błędów HTTP/payload i zakresów timestampów.
 - [ ] Podać liczbę kompletnych snapshotów i poprawnych ksiąg oraz jawnie oznaczyć braki.
-- [ ] Wygenerować istniejące raporty pilotażu dla ilości 1, 5 i 10; nie przechowywać surowych artefaktów w Git.
+- [x] Zakończono audyt i raport 7-dniowego pilotażu dla zamrożonego zbioru; surowe artefakty pozostają poza Git. Wyniki nie zmieniły rankingu ani progu 8%.
 - [ ] Ustalić, czy jakość próbek uzasadnia rozszerzenie zbierania do 7–14 dni.
 
 ### Etap B — osobny PR: raport ekonomiczny offline

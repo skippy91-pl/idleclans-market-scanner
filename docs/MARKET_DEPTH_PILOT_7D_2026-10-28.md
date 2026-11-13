@@ -4,7 +4,8 @@
 
 ## Wynik końcowy — 2026-11-09
 
-- Właściciel przeanalizował wyniki siedmiodniowego pilotażu i potwierdził, że **żaden przedmiot nie przeszedł przyjętego progu**.
+- Szczegółowy audyt danych i prerejestrowanej walidacji: [raport końcowy](MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) oraz [metodologia i pochodzenie](MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
+- Właściciel przeanalizował wyniki siedmiodniowego pilotażu
 - Wniosek dotyczy tego konkretnego okna, zbioru obserwacji i zastosowanych kryteriów. Nie dowodzi, że każda strategia handlu na rynku Idle Clans jest z definicji nieopłacalna; oznacza, że pilot nie wykazał wystarczająco dobrych kandydatów według przyjętej metody.
 - Nie przedłużać pilotażu ani nie rozpoczynać kolejnego analogicznego zbierania danych automatycznie. Nie obniżać progu tylko po to, by wymusić pojawienie się rekomendacji.
 - Dalsze prace nad głębokością/ekonomiką rynku są wstrzymane jako osobny kierunek. Można do nich wrócić wyłącznie po sformułowaniu nowej, testowalnej hipotezy, która bezpośrednio poprawi Market Flippera.
