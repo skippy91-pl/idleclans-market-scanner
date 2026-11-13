@@ -236,6 +236,64 @@ def _fill_estimate(sweep: dict[str, Any], quantity: int) -> dict[str, Any]:
     }
 
 
+def _priority_passive(
+    *,
+    best_bid: dict[str, float] | None,
+    best_ask: dict[str, float] | None,
+    quantity: int,
+    sell_tax_percentage: float,
+    undercut_ticks: int,
+) -> dict[str, Any]:
+    """Calculate a passive priority quote without crossing the visible spread."""
+    result: dict[str, Any] = {
+        "undercut_ticks": undercut_ticks,
+        "quantity": quantity,
+        "priority_buy_price": None,
+        "priority_sell_price": None,
+        "required_capital": None,
+        "gross_revenue": None,
+        "net_revenue_after_tax": None,
+        "net_profit": None,
+        "net_roi_pct": None,
+        "viable": False,
+        "profitable": False,
+        "reason": None,
+    }
+    if undercut_ticks == 0:
+        result["reason"] = "disabled"
+        return result
+    if best_bid is None or best_ask is None:
+        result["reason"] = "incomplete_book"
+        return result
+
+    buy_price = Decimal(str(best_bid["price"])) + Decimal(undercut_ticks)
+    sell_price = Decimal(str(best_ask["price"])) - Decimal(undercut_ticks)
+    result["priority_buy_price"] = float(buy_price)
+    result["priority_sell_price"] = float(sell_price)
+    if buy_price >= sell_price:
+        result["reason"] = "spread_too_narrow"
+        return result
+
+    required_capital = buy_price * Decimal(quantity)
+    gross_revenue = sell_price * Decimal(quantity)
+    tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
+    net_revenue = gross_revenue * (Decimal("1") - tax_fraction)
+    net_profit = net_revenue - required_capital
+    result.update(
+        {
+            "required_capital": float(required_capital),
+            "gross_revenue": float(gross_revenue),
+            "net_revenue_after_tax": float(net_revenue),
+            "net_profit": float(net_profit),
+            "net_roi_pct": float(net_profit / required_capital * Decimal("100")),
+            "viable": True,
+            "profitable": net_profit > 0,
+            "reason": None if net_profit > 0 else "non_positive_after_tax",
+        }
+    )
+    return result
+
+
 def _execution_feasibility(
     *,
     quantity: int,
@@ -323,8 +381,15 @@ def analyze_order_book(
     sell_tax_percentage: float,
     activity: dict[str, Any] | None = None,
     quantities: tuple[int, ...] = (1, 5, 10),
+    undercut_ticks: int = 1,
 ) -> dict[str, Any]:
-    """Compute passive Top 1 reference economics and visible-book execution estimates."""
+    """Compute passive Top 1 and priority quotes with visible-book estimates."""
+    if (
+        isinstance(undercut_ticks, bool)
+        or not isinstance(undercut_ticks, int)
+        or undercut_ticks < 0
+    ):
+        raise ValueError("undercut_ticks must be a non-negative integer.")
     if not nonnegative_number(sell_tax_percentage) or float(sell_tax_percentage) > 100:
         raise ValueError("sell_tax_percentage must be in range 0..100.")
     if not quantities or any(
@@ -455,6 +520,13 @@ def analyze_order_book(
         )
 
         passive_profit = float(net_per_unit * q) if net_per_unit is not None else None
+        priority_passive = _priority_passive(
+            best_bid=best_bid,
+            best_ask=best_ask,
+            quantity=quantity,
+            sell_tax_percentage=float(sell_tax_percentage),
+            undercut_ticks=undercut_ticks,
+        )
         result["quantity_scenarios"][str(quantity)] = {
             "quantity": quantity,
             "potential_net_profit_passive_top1": passive_profit,
@@ -477,6 +549,7 @@ def analyze_order_book(
                 "is_realized_trade": False,
             },
             "execution_feasibility": feasibility,
+            "priority_passive": priority_passive,
             "is_fill_probability": False,
         }
 

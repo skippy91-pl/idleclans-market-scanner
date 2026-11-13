@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Market Flipper CLI: read-only market scan and manual offer journal."""
+
 from __future__ import annotations
 
 import argparse
@@ -51,11 +52,21 @@ load_dotenv(ROOT / ".env")
 def parse_quantities(value: str) -> tuple[int, ...]:
     """Parse a comma-separated list of unique positive quantities."""
     try:
-        quantities = tuple(int(part.strip()) for part in value.split(",") if part.strip())
+        quantities = tuple(
+            int(part.strip()) for part in value.split(",") if part.strip()
+        )
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("Quantities must be comma-separated positive integers.") from exc
-    if not quantities or any(q <= 0 for q in quantities) or len(set(quantities)) != len(quantities):
-        raise argparse.ArgumentTypeError("Quantities must be unique positive integers, e.g. 1,5,10.")
+        raise argparse.ArgumentTypeError(
+            "Quantities must be comma-separated positive integers."
+        ) from exc
+    if (
+        not quantities
+        or any(q <= 0 for q in quantities)
+        or len(set(quantities)) != len(quantities)
+    ):
+        raise argparse.ArgumentTypeError(
+            "Quantities must be unique positive integers, e.g. 1,5,10."
+        )
     return quantities
 
 
@@ -68,10 +79,23 @@ def parse_positive_quantity(value: str) -> int:
             "Discord quantity must be a positive integer."
         ) from exc
     if quantity <= 0:
-        raise argparse.ArgumentTypeError(
-            "Discord quantity must be a positive integer."
-        )
+        raise argparse.ArgumentTypeError("Discord quantity must be a positive integer.")
     return quantity
+
+
+def parse_nonnegative_ticks(value: str) -> int:
+    """Parse a non-negative integer number of priority price ticks."""
+    try:
+        ticks = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "Undercut ticks must be a non-negative integer."
+        ) from exc
+    if ticks < 0:
+        raise argparse.ArgumentTypeError(
+            "Undercut ticks must be a non-negative integer."
+        )
+    return ticks
 
 
 def write_json(payload: Any, output: str | None) -> None:
@@ -88,14 +112,29 @@ def write_json(payload: Any, output: str | None) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     """Create the scanner and manual-journal command-line interface."""
-    parser = argparse.ArgumentParser(description="Idle Clans Market Flipper (GET-only scanner + manual journal)")
+    parser = argparse.ArgumentParser(
+        description="Idle Clans Market Flipper (GET-only scanner + manual journal)"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    scan = commands.add_parser("scan", help="Read market settings/activity and a bounded number of order books")
+    scan = commands.add_parser(
+        "scan", help="Read market settings/activity and a bounded number of order books"
+    )
     scan.add_argument("--base-url", default=DEFAULT_BASE_URL)
-    scan.add_argument("--limit", type=int, default=20, help="Maximum comprehensive-depth GET requests (1..100)")
+    scan.add_argument(
+        "--limit",
+        type=int,
+        default=20,
+        help="Maximum comprehensive-depth GET requests (1..100)",
+    )
     scan.add_argument("--timeout", type=int, default=15)
     scan.add_argument("--quantities", type=parse_quantities, default=(1, 5, 10))
+    scan.add_argument(
+        "--undercut-ticks",
+        type=parse_nonnegative_ticks,
+        default=1,
+        help="Priority passive price offset in ticks per side (default: 1; 0 disables)",
+    )
     scan.add_argument("--output", help="Optional JSON report path")
     scan.add_argument(
         "--discord",
@@ -132,31 +171,60 @@ def build_parser() -> argparse.ArgumentParser:
         help="Minimum time between alerts for the same item (default: 120 minutes)",
     )
 
-    journal = commands.add_parser("journal", help="Manage the local manual offer journal")
-    journal.add_argument("--db", default=str(DEFAULT_DB_PATH), help="Independent local SQLite path")
+    journal = commands.add_parser(
+        "journal", help="Manage the local manual offer journal"
+    )
+    journal.add_argument(
+        "--db", default=str(DEFAULT_DB_PATH), help="Independent local SQLite path"
+    )
     journal_commands = journal.add_subparsers(dest="journal_command", required=True)
     journal_commands.add_parser("init", help="Create the journal schema")
 
-    add = journal_commands.add_parser("add-offer", help="Record a manually listed BUY or SELL offer")
+    add = journal_commands.add_parser(
+        "add-offer", help="Record a manually listed BUY or SELL offer"
+    )
     add.add_argument("--offer-id", required=True)
     add.add_argument("--cycle-id", required=True)
     add.add_argument("--item-id", type=int, required=True)
     add.add_argument("--side", choices=("BUY", "SELL"), required=True)
     add.add_argument("--price", type=float, required=True)
     add.add_argument("--quantity", type=float, required=True)
-    add.add_argument("--listed-at", help="ISO-8601 timestamp with timezone; defaults to current UTC")
+    add.add_argument(
+        "--listed-at", help="ISO-8601 timestamp with timezone; defaults to current UTC"
+    )
     add.add_argument("--note")
 
-    event = journal_commands.add_parser("event", help="Append a manually observed offer event")
+    event = journal_commands.add_parser(
+        "event", help="Append a manually observed offer event"
+    )
     event.add_argument("--offer-id", required=True)
-    event.add_argument("--type", dest="event_type", choices=("PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"), required=True)
-    event.add_argument("--event-at", help="ISO-8601 timestamp with timezone; defaults to current UTC")
+    event.add_argument(
+        "--type",
+        dest="event_type",
+        choices=(
+            "PARTIAL_FILL",
+            "PRICE_CHANGED",
+            "CANCELLED",
+            "COMPLETED",
+            "COLLECTED",
+        ),
+        required=True,
+    )
+    event.add_argument(
+        "--event-at", help="ISO-8601 timestamp with timezone; defaults to current UTC"
+    )
     event.add_argument("--price", type=float)
     event.add_argument("--fill-quantity", type=float, default=0)
-    event.add_argument("--actual-gold-delta", type=float, help="Actual account gold change; seller proceeds must be net of tax")
+    event.add_argument(
+        "--actual-gold-delta",
+        type=float,
+        help="Actual account gold change; seller proceeds must be net of tax",
+    )
     event.add_argument("--note")
 
-    journal_commands.add_parser("report", help="Summarize completed cycles and realized slot efficiency")
+    journal_commands.add_parser(
+        "report", help="Summarize completed cycles and realized slot efficiency"
+    )
     return parser
 
 
@@ -174,12 +242,16 @@ def main(argv: list[str] | None = None) -> int:
                 not math.isfinite(args.discord_change_threshold_pct)
                 or args.discord_change_threshold_pct <= 0
             ):
-                parser.error("--discord-change-threshold-pct must be a finite positive number")
+                parser.error(
+                    "--discord-change-threshold-pct must be a finite positive number"
+                )
             if (
                 not math.isfinite(args.discord_cooldown_minutes)
                 or args.discord_cooldown_minutes < 0
             ):
-                parser.error("--discord-cooldown-minutes must be a finite non-negative number")
+                parser.error(
+                    "--discord-cooldown-minutes must be a finite non-negative number"
+                )
             webhook_url = None
             scan_quantities = args.quantities
             if args.discord:
@@ -193,15 +265,18 @@ def main(argv: list[str] | None = None) -> int:
                         f"{DISCORD_WEBHOOK_ENV} is required when --discord is used."
                     )
             with requests.Session() as session:
-                session.headers.update({
-                    "Accept": "application/json",
-                    "User-Agent": "IdleClans-Market-Flipper/0.1.0",
-                })
+                session.headers.update(
+                    {
+                        "Accept": "application/json",
+                        "User-Agent": "IdleClans-Market-Flipper/0.1.0",
+                    }
+                )
                 report = capture_market_flipper_snapshot(
                     session,
                     base_url=args.base_url,
                     limit=args.limit,
                     quantities=scan_quantities,
+                    undercut_ticks=args.undercut_ticks,
                     timeout=args.timeout,
                 )
             write_json(report, args.output)
@@ -229,6 +304,7 @@ def main(argv: list[str] | None = None) -> int:
                             report=discord_report,
                             max_items=args.discord_max_items,
                             quantity=args.discord_quantity,
+                            undercut_ticks=args.undercut_ticks,
                         )
                     mark_notifications_sent(
                         args.discord_state_db,

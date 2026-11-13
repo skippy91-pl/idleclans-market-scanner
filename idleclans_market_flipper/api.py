@@ -1,4 +1,5 @@
 """GET-only Idle Clans market API client for Market Flipper."""
+
 from __future__ import annotations
 
 import time
@@ -61,10 +62,12 @@ def get_json(
             response = session.get(url, timeout=timeout)
             response.raise_for_status()
             if timing is not None:
-                timing.update({
-                    "request_started_at_utc": request_started_at_utc,
-                    "response_received_at_utc": datetime.now(UTC).isoformat(),
-                })
+                timing.update(
+                    {
+                        "request_started_at_utc": request_started_at_utc,
+                        "response_received_at_utc": datetime.now(UTC).isoformat(),
+                    }
+                )
             return response.json()
         except requests.RequestException as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
@@ -74,7 +77,9 @@ def get_json(
                 exc, (requests.Timeout, requests.ConnectionError)
             )
             if not retryable or attempt >= max_attempts:
-                raise MarketApiError(f"GET {path} failed: {type(exc).__name__}: {exc}") from exc
+                raise MarketApiError(
+                    f"GET {path} failed: {type(exc).__name__}: {exc}"
+                ) from exc
             time.sleep(_retry_delay(attempt, response))
         except (ValueError, TypeError) as exc:
             raise MarketApiError(f"GET {path} returned invalid JSON: {exc}") from exc
@@ -87,6 +92,7 @@ def capture_market_flipper_snapshot(
     base_url: str = DEFAULT_BASE_URL,
     limit: int = 20,
     quantities: tuple[int, ...] = (1, 5, 10),
+    undercut_ticks: int = 1,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     request_pause_seconds: float = 0.15,
 ) -> dict[str, Any]:
@@ -105,23 +111,33 @@ def capture_market_flipper_snapshot(
         timeout=timeout,
         timing=settings_timing,
     )
-    metadata_payload = get_json(session, base_url=base_url, path="/api/Items/metadata", timeout=timeout)
+    metadata_payload = get_json(
+        session, base_url=base_url, path="/api/Items/metadata", timeout=timeout
+    )
     summary_payload = get_json(
-        session, base_url=base_url, path="/api/PlayerMarket/items/prices/summary?period=1d", timeout=timeout
+        session,
+        base_url=base_url,
+        path="/api/PlayerMarket/items/prices/summary?period=1d",
+        timeout=timeout,
     )
 
     settings = parse_market_settings(settings_payload)
-    settings.update({
-        "sell_tax_source_endpoint": settings_endpoint,
-        "sell_tax_source_field": "sellTaxPercentage",
-        "sell_tax_request_started_at_utc": settings_timing["request_started_at_utc"],
-        "sell_tax_fetched_at_utc": settings_timing["response_received_at_utc"],
-    })
+    settings.update(
+        {
+            "sell_tax_source_endpoint": settings_endpoint,
+            "sell_tax_source_field": "sellTaxPercentage",
+            "sell_tax_request_started_at_utc": settings_timing[
+                "request_started_at_utc"
+            ],
+            "sell_tax_fetched_at_utc": settings_timing["response_received_at_utc"],
+        }
+    )
     catalog = parse_catalog(metadata_payload)
     activity = parse_activity_summary(summary_payload)
 
     candidate_ids = [
-        item_id for item_id, info in catalog.items()
+        item_id
+        for item_id, info in catalog.items()
         if info.get("tradeable") is not False
         and info.get("discontinued") is not True
         and item_id in activity
@@ -146,23 +162,30 @@ def capture_market_flipper_snapshot(
                 timeout=timeout,
             )
             depth = parse_depth_payload(payload, expected_item_id=item_id)
-            candidates.append(analyze_order_book(
-                item_id=item_id,
-                name=catalog[item_id]["name"],
-                depth=depth,
-                sell_tax_percentage=settings["sell_tax_percentage"],
-                activity=activity[item_id],
-                quantities=quantities,
-            ))
+            candidates.append(
+                analyze_order_book(
+                    item_id=item_id,
+                    name=catalog[item_id]["name"],
+                    depth=depth,
+                    sell_tax_percentage=settings["sell_tax_percentage"],
+                    activity=activity[item_id],
+                    quantities=quantities,
+                    undercut_ticks=undercut_ticks,
+                )
+            )
         except (MarketApiError, ValueError) as exc:
             errors.append({"item_id": item_id, "error": f"{type(exc).__name__}: {exc}"})
 
     candidates.sort(
         key=lambda row: (
             row.get("opportunity_status") == "positive_after_tax",
-            row.get("net_profit_per_unit") if row.get("net_profit_per_unit") is not None else float("-inf"),
+            row.get("net_profit_per_unit")
+            if row.get("net_profit_per_unit") is not None
+            else float("-inf"),
             row.get("top_level_visible_quantity_both_sides", 0.0),
-            row.get("trade_volume_1d_raw") if row.get("trade_volume_1d_raw") is not None else 0.0,
+            row.get("trade_volume_1d_raw")
+            if row.get("trade_volume_1d_raw") is not None
+            else 0.0,
         ),
         reverse=True,
     )

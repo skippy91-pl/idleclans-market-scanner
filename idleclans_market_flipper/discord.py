@@ -76,6 +76,18 @@ def _scenario_feasibility(
     return feasibility if isinstance(feasibility, dict) else None
 
 
+def _scenario_priority_passive(
+    row: dict[str, Any],
+    quantity: int,
+) -> dict[str, Any] | None:
+    scenarios = row.get("quantity_scenarios")
+    scenario = scenarios.get(str(quantity)) if isinstance(scenarios, dict) else None
+    if not isinstance(scenario, dict):
+        return None
+    priority = scenario.get("priority_passive")
+    return priority if isinstance(priority, dict) else None
+
+
 def eligible_candidates(
     report: dict[str, Any],
     *,
@@ -214,6 +226,7 @@ def build_discord_payload(
     *,
     max_items: int = DEFAULT_MAX_ITEMS,
     quantity: int = DEFAULT_RECOMMENDATION_QUANTITY,
+    undercut_ticks: int = 1,
 ) -> dict[str, Any]:
     """Build passive-buy recommendations and explicitly label liquidity constraints."""
     if (
@@ -224,6 +237,12 @@ def build_discord_payload(
         raise ValueError("max_items must be an integer between 1 and 10.")
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
         raise ValueError("quantity must be a positive integer.")
+    if (
+        isinstance(undercut_ticks, bool)
+        or not isinstance(undercut_ticks, int)
+        or undercut_ticks < 0
+    ):
+        raise ValueError("undercut_ticks must be a non-negative integer.")
 
     eligible = eligible_candidates(report, quantity=quantity)
     selected = eligible[:max_items]
@@ -268,6 +287,26 @@ def build_discord_payload(
             f"🔵 **SPRZEDAJ:** {quantity:,} szt. po **{_fmt_gold(ask)}**\n"
             f"💰 **SZACOWANY ZYSK NETTO:** **+{_fmt_gold(expected_profit)}**"
         ).replace(",", " ")
+        priority = _scenario_priority_passive(row, quantity)
+        if undercut_ticks > 0 and priority is not None:
+            if priority.get("undercut_ticks") == undercut_ticks:
+                if priority.get("viable") is True:
+                    priority_profit = _number(priority.get("net_profit"))
+                    if priority_profit is not None and priority_profit > 0:
+                        value += (
+                            f"\nPriorytet ±{undercut_ticks}: "
+                            f"KUP po **{_fmt_gold(priority.get('priority_buy_price'))}** "
+                            f"(kapitał **{_fmt_gold(priority.get('required_capital'))}**) "
+                            f"→ SPRZEDAJ po **{_fmt_gold(priority.get('priority_sell_price'))}** "
+                            f"| Zysk netto: **+{_fmt_gold(priority_profit)}**"
+                        )
+                    else:
+                        value += f"\nPriorytet ±{undercut_ticks}: brak zysku po podatku"
+                elif priority.get("reason") == "spread_too_narrow":
+                    value += f"\nPriorytet ±{undercut_ticks}: brak miejsca w spreadzie"
+                elif priority.get("reason") == "incomplete_book":
+                    value += f"\nPriorytet ±{undercut_ticks}: brak pełnej księgi"
+
         feasibility = _scenario_feasibility(row, quantity)
         if feasibility is not None:
             value += (
@@ -326,13 +365,19 @@ def send_discord_report(
     report: dict[str, Any],
     max_items: int = DEFAULT_MAX_ITEMS,
     quantity: int = DEFAULT_RECOMMENDATION_QUANTITY,
+    undercut_ticks: int = 1,
     timeout: int = DISCORD_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     """POST one notification only when explicitly invoked by the CLI."""
     url = validate_webhook_url(webhook_url)
     if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
         raise ValueError("timeout must be a positive integer.")
-    payload = build_discord_payload(report, max_items=max_items, quantity=quantity)
+    payload = build_discord_payload(
+        report,
+        max_items=max_items,
+        quantity=quantity,
+        undercut_ticks=undercut_ticks,
+    )
     response = None
     try:
         response = session.post(url, json=payload, timeout=timeout)

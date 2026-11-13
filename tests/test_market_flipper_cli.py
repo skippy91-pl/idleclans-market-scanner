@@ -23,14 +23,30 @@ class MarketFlipperCliTests(unittest.TestCase):
 
     def test_quantities_parser_rejects_duplicates_and_nonpositive_values(self):
         for value in ("1,1", "0,5", "-1,5", "not-a-number", ""):
-            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+            with (
+                self.subTest(value=value),
+                self.assertRaises(argparse.ArgumentTypeError),
+            ):
                 cli.parse_quantities(value)
 
     def test_discord_quantity_parser_accepts_only_positive_integer(self):
         self.assertEqual(cli.parse_positive_quantity("250"), 250)
         for value in ("0", "-1", "1.5", "not-a-number", ""):
-            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+            with (
+                self.subTest(value=value),
+                self.assertRaises(argparse.ArgumentTypeError),
+            ):
                 cli.parse_positive_quantity(value)
+
+    def test_undercut_ticks_parser_accepts_nonnegative_integers(self):
+        self.assertEqual(cli.parse_nonnegative_ticks("0"), 0)
+        self.assertEqual(cli.parse_nonnegative_ticks("2"), 2)
+        for value in ("-1", "1.5", "not-a-number", ""):
+            with (
+                self.subTest(value=value),
+                self.assertRaises(argparse.ArgumentTypeError),
+            ):
+                cli.parse_nonnegative_ticks(value)
 
     def test_write_json_prints_when_output_is_not_supplied(self):
         with patch("builtins.print") as printed:
@@ -43,7 +59,9 @@ class MarketFlipperCliTests(unittest.TestCase):
             output = Path(directory) / "nested" / "scan.json"
             with patch("builtins.print") as printed:
                 cli.write_json({"name": "Łódź"}, str(output))
-            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), {"name": "Łódź"})
+            self.assertEqual(
+                json.loads(output.read_text(encoding="utf-8")), {"name": "Łódź"}
+            )
             self.assertTrue(output.read_text(encoding="utf-8").endswith("\n"))
             printed.assert_called_once()
 
@@ -58,19 +76,33 @@ class MarketFlipperCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("scan", result.stdout)
         self.assertIn("--discord-quantity DISCORD_QUANTITY", result.stdout)
+        self.assertIn("--undercut-ticks UNDERCUT_TICKS", result.stdout)
 
     def test_discord_is_explicitly_opt_in_and_defaults_to_1000(self):
         parser = cli.build_parser()
         default_args = parser.parse_args(["scan"])
         enabled_args = parser.parse_args(
-            ["scan", "--discord", "--discord-max-items", "5", "--discord-quantity", "250"]
+            [
+                "scan",
+                "--discord",
+                "--discord-max-items",
+                "5",
+                "--discord-quantity",
+                "250",
+                "--undercut-ticks",
+                "2",
+            ]
         )
         self.assertFalse(default_args.discord)
         self.assertEqual(default_args.discord_max_items, 5)
-        self.assertEqual(default_args.discord_quantity, cli.DEFAULT_RECOMMENDATION_QUANTITY)
+        self.assertEqual(
+            default_args.discord_quantity, cli.DEFAULT_RECOMMENDATION_QUANTITY
+        )
+        self.assertEqual(default_args.undercut_ticks, 1)
         self.assertTrue(enabled_args.discord)
         self.assertEqual(enabled_args.discord_max_items, 5)
         self.assertEqual(enabled_args.discord_quantity, 250)
+        self.assertEqual(enabled_args.undercut_ticks, 2)
 
     def test_invalid_discord_quantity_is_rejected_by_argparse(self):
         with self.assertRaises(SystemExit) as raised:
@@ -89,15 +121,28 @@ class MarketFlipperCliTests(unittest.TestCase):
         fake_session = MagicMock()
         with patch.object(cli.requests, "Session") as session_factory:
             session_factory.return_value.__enter__.return_value = fake_session
-            with patch.object(cli, "capture_market_flipper_snapshot", return_value=report) as scan:
+            with patch.object(
+                cli, "capture_market_flipper_snapshot", return_value=report
+            ) as scan:
                 with patch.object(cli, "write_json") as write:
-                    result = cli.main(["scan", "--limit", "5", "--quantities", "2,4"])
+                    result = cli.main(
+                        [
+                            "scan",
+                            "--limit",
+                            "5",
+                            "--quantities",
+                            "2,4",
+                            "--undercut-ticks",
+                            "0",
+                        ]
+                    )
         self.assertEqual(result, 0)
         scan.assert_called_once_with(
             fake_session,
             base_url=cli.DEFAULT_BASE_URL,
             limit=5,
             quantities=(2, 4),
+            undercut_ticks=0,
             timeout=15,
         )
         write.assert_called_once_with(report, None)
@@ -105,28 +150,36 @@ class MarketFlipperCliTests(unittest.TestCase):
     def test_custom_discord_quantity_flows_through_capture_state_and_delivery(self):
         webhook_url = "https://discord.com/api/webhooks/123456/token"
         report = {"candidates": [], "settings": {}}
-        eligible = [{
-            "item_id": 42,
-            "name": "Synthetic Item",
-            "opportunity_status": "positive_after_tax",
-            "best_bid_price": 95,
-            "best_bid_quantity": 3000,
-            "best_ask_price": 110,
-            "best_ask_quantity": 3000,
-            "net_profit_per_unit": 6.75,
-            "notification_reason": "new",
-            "_notification_quantity": 250,
-        }]
+        eligible = [
+            {
+                "item_id": 42,
+                "name": "Synthetic Item",
+                "opportunity_status": "positive_after_tax",
+                "best_bid_price": 95,
+                "best_bid_quantity": 3000,
+                "best_ask_price": 110,
+                "best_ask_quantity": 3000,
+                "net_profit_per_unit": 6.75,
+                "notification_reason": "new",
+                "_notification_quantity": 250,
+            }
+        ]
         fake_session = MagicMock()
         with patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}):
             with patch.object(cli.requests, "Session") as session_factory:
                 session_factory.return_value.__enter__.return_value = fake_session
-                with patch.object(cli, "capture_market_flipper_snapshot", return_value=report) as scan:
+                with patch.object(
+                    cli, "capture_market_flipper_snapshot", return_value=report
+                ) as scan:
                     with patch.object(cli, "write_json"):
                         with patch.object(
-                            cli, "prepare_notification_candidates", return_value=eligible
+                            cli,
+                            "prepare_notification_candidates",
+                            return_value=eligible,
                         ) as prepare:
-                            with patch.object(cli, "mark_notifications_sent") as mark_sent:
+                            with patch.object(
+                                cli, "mark_notifications_sent"
+                            ) as mark_sent:
                                 with patch.object(
                                     cli,
                                     "send_discord_report",
@@ -136,23 +189,31 @@ class MarketFlipperCliTests(unittest.TestCase):
                                         "status": "sent",
                                     },
                                 ) as send:
-                                    result = cli.main([
-                                        "scan",
-                                        "--discord",
-                                        "--discord-quantity",
-                                        "250",
-                                        "--quantities",
-                                        "1,5",
-                                    ])
+                                    result = cli.main(
+                                        [
+                                            "scan",
+                                            "--discord",
+                                            "--discord-quantity",
+                                            "250",
+                                            "--undercut-ticks",
+                                            "2",
+                                            "--quantities",
+                                            "1,5",
+                                        ]
+                                    )
         self.assertEqual(result, 0)
         scan.assert_called_once()
         self.assertEqual(scan.call_args.kwargs["quantities"], (1, 5, 250))
+        self.assertEqual(scan.call_args.kwargs["undercut_ticks"], 2)
         prepare.assert_called_once()
         self.assertEqual(prepare.call_args.kwargs["quantity"], 250)
         send.assert_called_once()
         self.assertEqual(send.call_args.kwargs["quantity"], 250)
+        self.assertEqual(send.call_args.kwargs["undercut_ticks"], 2)
         self.assertEqual(send.call_args.kwargs["report"]["candidates"], eligible)
-        mark_sent.assert_called_once_with(str(cli.DEFAULT_NOTIFICATION_DB_PATH), eligible)
+        mark_sent.assert_called_once_with(
+            str(cli.DEFAULT_NOTIFICATION_DB_PATH), eligible
+        )
 
     def test_default_discord_quantity_is_added_to_snapshot_exactly_once(self):
         webhook_url = "https://discord.com/api/webhooks/123456/token"
@@ -161,15 +222,21 @@ class MarketFlipperCliTests(unittest.TestCase):
         with patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}):
             with patch.object(cli.requests, "Session") as session_factory:
                 session_factory.return_value.__enter__.return_value = fake_session
-                with patch.object(cli, "capture_market_flipper_snapshot", return_value=report) as scan:
+                with patch.object(
+                    cli, "capture_market_flipper_snapshot", return_value=report
+                ) as scan:
                     with patch.object(cli, "write_json"):
-                        with patch.object(cli, "prepare_notification_candidates", return_value=[]):
-                            result = cli.main([
-                                "scan",
-                                "--discord",
-                                "--quantities",
-                                "1,5,1000",
-                            ])
+                        with patch.object(
+                            cli, "prepare_notification_candidates", return_value=[]
+                        ):
+                            result = cli.main(
+                                [
+                                    "scan",
+                                    "--discord",
+                                    "--quantities",
+                                    "1,5,1000",
+                                ]
+                            )
         self.assertEqual(result, 0)
         self.assertEqual(scan.call_args.kwargs["quantities"], (1, 5, 1000))
 
@@ -187,9 +254,13 @@ class MarketFlipperCliTests(unittest.TestCase):
         with patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}):
             with patch.object(cli.requests, "Session") as session_factory:
                 session_factory.return_value.__enter__.return_value = fake_session
-                with patch.object(cli, "capture_market_flipper_snapshot", return_value=report):
+                with patch.object(
+                    cli, "capture_market_flipper_snapshot", return_value=report
+                ):
                     with patch.object(cli, "write_json"):
-                        with patch.object(cli, "prepare_notification_candidates", return_value=[]):
+                        with patch.object(
+                            cli, "prepare_notification_candidates", return_value=[]
+                        ):
                             with patch.object(cli, "send_discord_report") as send:
                                 result = cli.main(["scan", "--discord"])
         self.assertEqual(result, 0)
@@ -198,31 +269,39 @@ class MarketFlipperCliTests(unittest.TestCase):
     def test_cli_does_not_mark_alert_sent_when_webhook_fails(self):
         webhook_url = "https://discord.com/api/webhooks/123456/token"
         report = {"candidates": [], "settings": {}}
-        eligible = [{
-            "item_id": 42,
-            "name": "Synthetic Item",
-            "opportunity_status": "positive_after_tax",
-            "best_bid_price": 95,
-            "best_bid_quantity": 3000,
-            "best_ask_price": 110,
-            "best_ask_quantity": 3000,
-            "net_profit_per_unit": 6.75,
-            "notification_reason": "new",
-            "_notification_quantity": 1000,
-        }]
+        eligible = [
+            {
+                "item_id": 42,
+                "name": "Synthetic Item",
+                "opportunity_status": "positive_after_tax",
+                "best_bid_price": 95,
+                "best_bid_quantity": 3000,
+                "best_ask_price": 110,
+                "best_ask_quantity": 3000,
+                "net_profit_per_unit": 6.75,
+                "notification_reason": "new",
+                "_notification_quantity": 1000,
+            }
+        ]
         with patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}):
             with patch.object(cli.requests, "Session"):
-                with patch.object(cli, "capture_market_flipper_snapshot", return_value=report):
+                with patch.object(
+                    cli, "capture_market_flipper_snapshot", return_value=report
+                ):
                     with patch.object(cli, "write_json"):
                         with patch.object(
-                            cli, "prepare_notification_candidates", return_value=eligible
+                            cli,
+                            "prepare_notification_candidates",
+                            return_value=eligible,
                         ):
                             with patch.object(
                                 cli,
                                 "send_discord_report",
                                 side_effect=cli.DiscordDeliveryError("webhook failed"),
                             ):
-                                with patch.object(cli, "mark_notifications_sent") as mark_sent:
+                                with patch.object(
+                                    cli, "mark_notifications_sent"
+                                ) as mark_sent:
                                     result = cli.main(["scan", "--discord"])
         self.assertEqual(result, 2)
         mark_sent.assert_not_called()
@@ -235,6 +314,8 @@ class MarketFlipperCliTests(unittest.TestCase):
             ["--discord-change-threshold-pct", "nan"],
             ["--discord-cooldown-minutes", "-1"],
             ["--discord-cooldown-minutes", "inf"],
+            ["--undercut-ticks", "-1"],
+            ["--undercut-ticks", "1.5"],
         )
         for extra in invalid_args:
             with self.subTest(extra=extra):
@@ -246,7 +327,9 @@ class MarketFlipperCliTests(unittest.TestCase):
 
     def test_scan_catches_market_api_error_and_returns_two(self):
         with patch.object(
-            cli, "capture_market_flipper_snapshot", side_effect=cli.MarketApiError("offline")
+            cli,
+            "capture_market_flipper_snapshot",
+            side_effect=cli.MarketApiError("offline"),
         ):
             with patch("builtins.print") as printed:
                 result = cli.main(["scan"])
@@ -254,7 +337,9 @@ class MarketFlipperCliTests(unittest.TestCase):
         self.assertIn("Błąd: MarketApiError", printed.call_args.args[0])
 
     def test_scan_catches_output_os_error_and_returns_two(self):
-        with patch.object(cli, "capture_market_flipper_snapshot", return_value={"candidates": []}):
+        with patch.object(
+            cli, "capture_market_flipper_snapshot", return_value={"candidates": []}
+        ):
             with patch.object(cli, "write_json", side_effect=OSError("disk full")):
                 with patch("builtins.print") as printed:
                     result = cli.main(["scan"])
@@ -272,17 +357,28 @@ class MarketFlipperCliTests(unittest.TestCase):
     def test_journal_add_offer_passes_manual_offer_fields(self):
         with patch.object(cli, "create_offer") as add:
             with patch("builtins.print"):
-                result = cli.main([
-                    "journal", "add-offer",
-                    "--offer-id", "buy-001",
-                    "--cycle-id", "cycle-001",
-                    "--item-id", "42",
-                    "--side", "BUY",
-                    "--price", "100",
-                    "--quantity", "2",
-                    "--listed-at", "2026-11-13T12:00:00+00:00",
-                    "--note", "manual",
-                ])
+                result = cli.main(
+                    [
+                        "journal",
+                        "add-offer",
+                        "--offer-id",
+                        "buy-001",
+                        "--cycle-id",
+                        "cycle-001",
+                        "--item-id",
+                        "42",
+                        "--side",
+                        "BUY",
+                        "--price",
+                        "100",
+                        "--quantity",
+                        "2",
+                        "--listed-at",
+                        "2026-11-13T12:00:00+00:00",
+                        "--note",
+                        "manual",
+                    ]
+                )
         self.assertEqual(result, 0)
         self.assertEqual(add.call_args.kwargs["offer_id"], "buy-001")
         self.assertEqual(add.call_args.kwargs["item_id"], 42)
@@ -292,15 +388,24 @@ class MarketFlipperCliTests(unittest.TestCase):
     def test_journal_event_passes_actual_fill_and_gold_delta(self):
         with patch.object(cli, "append_event") as append:
             with patch("builtins.print"):
-                result = cli.main([
-                    "journal", "event",
-                    "--offer-id", "buy-001",
-                    "--type", "PARTIAL_FILL",
-                    "--fill-quantity", "1",
-                    "--actual-gold-delta", "-100",
-                    "--price", "100",
-                    "--note", "manual fill",
-                ])
+                result = cli.main(
+                    [
+                        "journal",
+                        "event",
+                        "--offer-id",
+                        "buy-001",
+                        "--type",
+                        "PARTIAL_FILL",
+                        "--fill-quantity",
+                        "1",
+                        "--actual-gold-delta",
+                        "-100",
+                        "--price",
+                        "100",
+                        "--note",
+                        "manual fill",
+                    ]
+                )
         self.assertEqual(result, 0)
         self.assertEqual(append.call_args.kwargs["event_type"], "PARTIAL_FILL")
         self.assertEqual(append.call_args.kwargs["fill_quantity_delta"], 1.0)

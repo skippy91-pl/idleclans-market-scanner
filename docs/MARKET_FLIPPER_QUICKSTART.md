@@ -9,6 +9,7 @@
 - pobiera ustawienia rynku, katalog przedmiotów i podsumowanie aktywności 1d;
 - wybiera ograniczoną liczbę przedmiotów do pobrania szczegółowej księgi ofert;
 - oblicza spread Top 1 i potencjalny zysk pasywnego BUY po najlepszym bid oraz SELL po najlepszym ask, po podatku sprzedawcy;
+- oblicza dodatkowy wariant pasywnego pozycjonowania `priority_passive`: BUY po `best_bid + undercut_ticks` i SELL po `best_ask - undercut_ticks`, domyślnie z przesunięciem o jeden tick; wariant nie przecina spreadu i oddzielnie raportuje wykonalność oraz zysk po podatku;
 - pokazuje ilości na najlepszych poziomach i widoczną konkurencję na tej samej cenie;
 - zapisuje raport JSON, bez zapisywania surowych odpowiedzi API;
 - opcjonalnie wysyła do Discorda maksymalnie 5 rekomendacji dla ilości docelowej, domyślnie 1 000 sztuk; ilość można ustawić przez `--discord-quantity`, a wysyłkę uruchamia wyłącznie jawna flaga `--discord`, używając istniejącego webhooka skonfigurowanego dla skanera;
@@ -44,6 +45,7 @@ Raport zawiera między innymi:
 - reference_prices — jawne ceny referencyjne Top 1, surowy spread przed podatkiem oraz potencjalny wynik pasywnego BUY/SELL;
 - net_profit_per_unit i net_margin_pct — potencjalny wynik pasywnych zleceń po cenach Top 1, bez założenia o ich realizacji;
 - quantity_scenarios — scenariusze pasywnego Top 1 i ocena głębokości dla każdej żądanej ilości;
+- `quantity_scenarios[*].priority_passive` — ceny priorytetowe, kapitał, przychód i zysk netto po podatku, ROI, `viable`, `profitable` oraz przyczyna odrzucenia wariantu;
 - visible_ask_levels i visible_bid_levels — wszystkie zwrócone poziomy księgi (do 10 na stronę) oraz ich widoczne sumy ilości;
 - immediate_book_sweep — symulacja przejścia po poziomach ask przy zakupie i bid przy sprzedaży; podaje osobne wypełnienie, VWAP wejścia/wyjścia i PnL tylko dla pełnego sweepu po obu stronach;
 - execution_feasibility — status `sufficient_visible_liquidity`, `liquidity_limited` albo `incomplete_book`, wypełnione i brakujące ilości, VWAP oraz ograniczające strony;
@@ -63,6 +65,37 @@ Raport zawiera między innymi:
 9. API zwraca maksymalnie 10 poziomów na stronę. To nie musi być pełna księga.
 10. Odczyty są wykonywane sekwencyjnie, a nie jako atomowa migawka.
 
+### Priorytet pasywny Undercut ±tick
+
+Model Top 1 pozostaje bazowym, niezmienionym punktem odniesienia: kupno po najlepszym BID `N`, sprzedaż po najlepszym ASK `M`, kapitał i potencjalny zysk netto po podatku. Dla każdej ilości w `quantity_scenarios` moduł dodatkowo oblicza `priority_passive`:
+
+- `priority_buy_price = best_bid_price + undercut_ticks`;
+- `priority_sell_price = best_ask_price - undercut_ticks`;
+- `required_capital = priority_buy_price × quantity`;
+- `net_profit = priority_sell_price × quantity × (1 − sell_tax_percentage / 100) − required_capital`;
+- `net_roi_pct = net_profit / required_capital × 100`.
+
+Flaga `--undercut-ticks` jest dostępna w podkomendzie `scan`. Domyślnie wynosi `1`, a wartość `2` przesuwa obie strony o dwa ticki. Wartość `0` wyłącza wariant priorytetowy, ale nie zmienia ani nie wyłącza planu Top 1.
+
+Przykłady:
+
+```bash
+# Domyślny wariant ±1 tick
+python tools/market_flipper.py scan --limit 20 --quantities 1,5,10
+
+# Wariant ±2 ticki
+python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --undercut-ticks 2
+
+# Wyłącznie bazowy Top 1, bez wariantu priorytetowego
+python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --undercut-ticks 0
+```
+
+Wariant jest niewykonalny (`viable: false`) i nie otrzymuje wyliczonego zysku, gdy księga nie ma obu stron (`incomplete_book`) albo `priority_buy_price >= priority_sell_price` (`spread_too_narrow`). To zabezpieczenie zapobiega ręcznemu wpisaniu ceny, która zrównałaby się z ofertą sprzedaży lub przecięła spread.
+
+Jeżeli spread pozostaje dodatni, model wylicza wynik po podatku. Wariant może być wykonalny, ale nieopłacalny: wtedy `viable: true`, `profitable: false`, a `reason: non_positive_after_tax`. Nie należy traktować samej flagi `viable` jako potwierdzenia zysku. Dla `undercut_ticks: 0` powód ma wartość `disabled`.
+
+Przykład dla BID 100, ASK 169, ilości 1 000 i podatku 1%: priorytetowy BUY 101, SELL 168, kapitał 101 000, przychód brutto 168 000, przychód po podatku 166 320 i zysk netto 65 320 (ROI 64,67%). Ceny i zysk Top 1 pozostają równolegle dostępne w `reference_prices`.
+
 ## Opcjonalna integracja z Discordem
 
 Integracja wysyła jeden embed z maksymalnie 5 rekomendacjami dla ilości docelowej. Domyślna ilość to **1 000 sztuk**; zmienia ją `--discord-quantity`. Każda pozycja pokazuje wyłącznie:
@@ -71,6 +104,8 @@ Integracja wysyła jeden embed z maksymalnie 5 rekomendacjami dla ilości docelo
 - wymagany kapitał;
 - po ile wystawić sprzedaż (najlepszy SELL ask);
 - szacowany zysk netto dla wybranej ilości po podatku sprzedawcy.
+
+Plan Top 1 pozostaje główną rekomendacją. Gdy wariant `priority_passive` dla tej samej ilości jest wykonalny i zyskowny po podatku, embed dodaje krótką linię porównawczą `Priorytet ±N` z cenami BUY/SELL, wymaganym kapitałem i zyskiem netto. Przy zbyt wąskim spreadzie lub nieopłacalności po podatku pokazuje ostrzeżenie zamiast zachęcać do ręcznego wpisania ceny. Dla starych raportów bez pola `priority_passive` zachowuje dotychczasowy wygląd.
 
 Dla nowych raportów do rekomendacji trafiają przedmioty z dodatnim wynikiem pasywnego Top 1 i statusem `sufficient_visible_liquidity` dla ilości wskazanej przez `--discord-quantity`. Ocena obejmuje wszystkie zwrócone poziomy ASK i BID, a nie tylko najlepszy poziom. Jeżeli `--discord` jest aktywne, CLI automatycznie dodaje ilość docelową do `--quantities`, gdy jeszcze jej tam nie ma, dzięki czemu scenariusz jest obecny w migawce. Pozycje są sortowane malejąco według pasywnego zysku netto na sztukę. Ograniczone i niekompletne księgi trafiają do osobnego pola ostrzegawczego, wyraźnie oznaczonego jako brak rekomendacji do realizacji. Starsze raporty bez `execution_feasibility` zachowują poprzednią walidację ilości Top 1.
 
@@ -96,7 +131,7 @@ Domyślne parametry można nadpisać:
 
 ```bash
 python tools/market_flipper.py scan --limit 20 --output market_flipper_scan.json --discord \
-  --discord-quantity 1000 --discord-change-threshold-pct 5 --discord-cooldown-minutes 120
+  --discord-quantity 1000 --discord-change-threshold-pct 5 --discord-cooldown-minutes 120 --undercut-ticks 1
 ```
 
 Ścieżkę bazy stanu można zmienić przez `--discord-state-db`. Nie należy usuwać tej bazy podczas normalnej pracy, ponieważ wyzerowałoby to historię deduplikacji i następny skan mógłby ponownie zgłosić wszystkie bieżące rekomendacje.

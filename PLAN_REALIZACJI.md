@@ -15,13 +15,14 @@ Market Flipper pozostaje głównym obszarem nowych funkcji. Prace mają poprawia
 5. **Dziennik ręcznych ofert:** lokalny SQLite rejestruje ręcznie wprowadzone oferty, zdarzenia fill/partial fill, anulowanie, zakończenie, odbiór i rzeczywiste zmiany złota. Raport zysku na slot na godzinę wymaga zamkniętego, zbilansowanego cyklu i potwierdzonego rozliczenia.
 6. **Analiza progów offline — PR #53:** `thresholds.py` i CLI `tools/analyze_flipper_thresholds.py` analizują zapisane migawki, oddzielając pasywny Top 1 od sweepu, statusy płynności, fill ratio, VWAP oraz agregacje per przedmiot/ilość. CLI zapisuje JSON, Markdown i CSV bez sieci ani bazy danych. Eksperyment 5/10/15% pozostaje materiałem badawczym; próg 10% nie jest zmianą produkcyjną.
 7. **Stan powiadomień v2 — PR #53:** trwałe śledzenie `recommendation_state_v2` per `(item_id, quantity)`, migracja v1, rejestrowanie statusów widocznej płynności i cooldown uruchamiany wyłącznie po skutecznej wysyłce alertu.
+8. **Ilość rekomendacji Discord w CLI — PR #54:** `--discord-quantity` płynie bez rozjazdu przez scenariusze migawki, selekcję, stan powiadomień per `(item_id, quantity)` i payload Discord; narzędzie offline progów ma wielokrotne wejścia i trzy formaty raportu.
+9. **Priorytetowe pozycjonowanie pasywne — [Draft PR #55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55):** `priority_passive` wycenia `best_bid + ticks` i `best_ask - ticks`, odrzuca przecięcie spreadu, liczy wynik po podatku i pozostawia Top 1 jako bazę. Zmiana oczekuje na pełne CI i przegląd.
 
 ### Następne etapy
 
-1. **Domknięcie CLI end-to-end:** w `tools/market_flipper.py` udostępnić ilość docelową powiadomienia Discord i przepuścić ją bez rozjazdu przez żądane scenariusze migawki, kwalifikację, tabelę `recommendation_state_v2` oraz payload Discord. W `tools/analyze_flipper_thresholds.py` utrzymać jawny, powtarzalny interfejs do analizy jednego lub wielu plików snapshot JSON. Dodać testy parserów, ścieżek sukcesu/błędu i pokrycie `tools/market_flipper.py` powyżej 90%.
+1. **Walidacja ręcznych realizacji:** porównać potencjał Top 1 i wariant priorytetowy z ręcznie zgłoszonymi fillami oraz rzeczywistymi zmianami salda zapisanymi w `journal.py`. Nie wnioskować o kolejce, ETA ani fill probability z pojedynczej migawki.
 2. **Dłuższa obserwacja i walidacja ręczna:**
    - używać tylko jawnie zatwierdzonych i zachowanych migawek z timestampami;
-   - porównywać potencjał Top 1 i symulację sweepu z rzeczywistymi fillami zapisanymi w dzienniku;
    - mierzyć czas pierwszego fillu, pełnej realizacji, slot-hours i gold-hours dopiero na rzeczywistych zdarzeniach;
    - nie wyciągać prawdopodobieństwa fillu lub ETA z pojedynczej migawki.
 3. **Ocena wpływu i decyzja produkcyjna:** ewentualna zmiana kryteriów rekomendacji, progów lub powiadomień wymaga osobnej hipotezy, offline'owej walidacji, PR/CI i jawnej decyzji operatora. Bez automatycznego składania lub edycji ofert.
