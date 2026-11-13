@@ -288,8 +288,7 @@ def _execution_feasibility(
         tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
         net_pnl_decimal = exit_proceeds * (Decimal("1") - tax_fraction) - entry_cost
         net_pnl = float(net_pnl_decimal)
-        if entry_cost > 0:
-            net_margin = float(net_pnl_decimal / entry_cost * Decimal("100"))
+        net_margin = float(net_pnl_decimal / entry_cost * Decimal("100"))
 
     return {
         "liquidity_status": liquidity_status,
