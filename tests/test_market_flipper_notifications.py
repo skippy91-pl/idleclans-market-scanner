@@ -6,6 +6,8 @@ from pathlib import Path
 from idleclans_market_flipper.notification_state import (
     DEFAULT_CHANGE_THRESHOLD_PCT,
     DEFAULT_COOLDOWN_SECONDS,
+    _liquidity_status,
+    _report_liquidity_states,
     mark_notifications_sent,
     prepare_notification_candidates,
 )
@@ -302,6 +304,85 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
             with self.subTest(baseline=baseline):
                 self.assertIsNone(_profit_change_pct(10, baseline))
         self.assertAlmostEqual(_profit_change_pct(10, 10.5), 100 / 21)
+
+    def test_malformed_legacy_schema_is_marked_migrated_without_copying_rows(self):
+        with sqlite3.connect(self.db) as connection:
+            connection.execute(
+                "CREATE TABLE recommendation_state (unrelated TEXT)"
+            )
+            connection.execute(
+                "INSERT INTO recommendation_state VALUES ('legacy')"
+            )
+        self.assertEqual(self.prepare(report(), now=1000), [])
+        with sqlite3.connect(self.db) as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM recommendation_state_v2"
+            ).fetchone()[0]
+            marker = connection.execute(
+                """
+                SELECT value FROM notification_state_meta
+                WHERE key = 'legacy_state_v1_migrated'
+                """
+            ).fetchone()
+        self.assertEqual(count, 0)
+        self.assertEqual(marker, ("1",))
+
+    def test_mark_sent_infers_quantity_from_execution_scenario_when_metadata_missing(self):
+        row = candidate()
+        row["quantity_scenarios"] = {
+            "ignored": None,
+            "250": {
+                "execution_feasibility": {
+                    "requested_quantity": 250,
+                    "liquidity_status": "sufficient_visible_liquidity",
+                }
+            },
+        }
+        self.mark([row], now=1234)
+        with sqlite3.connect(self.db) as connection:
+            state = connection.execute(
+                """
+                SELECT quantity, last_notified_at, liquidity_status
+                FROM recommendation_state_v2
+                WHERE item_id = 42
+                """
+            ).fetchone()
+        self.assertEqual(
+            state,
+            (250, 1234.0, "sufficient_visible_liquidity"),
+        )
+
+    def test_mark_sent_legacy_fallback_uses_default_quantity(self):
+        self.mark([candidate()], now=2000)
+        with sqlite3.connect(self.db) as connection:
+            state = connection.execute(
+                """
+                SELECT quantity, liquidity_status
+                FROM recommendation_state_v2
+                WHERE item_id = 42
+                """
+            ).fetchone()
+        self.assertEqual(state, (1000, "legacy_top1"))
+
+    def test_liquidity_helpers_cover_legacy_malformed_and_invalid_report_paths(self):
+        self.assertEqual(_liquidity_status(candidate(), 1000), "legacy_top1")
+        self.assertEqual(
+            _liquidity_status({"quantity_scenarios": []}, 1000),
+            "legacy_top1",
+        )
+        self.assertEqual(
+            _liquidity_status(
+                {"quantity_scenarios": {"1000": {"execution_feasibility": None}}},
+                1000,
+            ),
+            "unknown",
+        )
+        self.assertEqual(
+            _report_liquidity_states(report(candidate(), None), 1000),
+            {42: "legacy_top1"},
+        )
+        with self.assertRaisesRegex(ValueError, "candidates array"):
+            _report_liquidity_states({"candidates": None}, 1000)
 
 
 if __name__ == "__main__":
