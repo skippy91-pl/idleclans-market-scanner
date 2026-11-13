@@ -94,8 +94,8 @@ class MarketHistoryNameEnrichmentTests(unittest.TestCase):
     def test_cli_maps_multiple_inputs_to_outputs_in_argument_order(self):
         first_input = self.root / "first.csv"
         second_input = self.root / "second.csv"
-        first_input.write_text("item_id,average_price\\n1,10\\n", encoding="utf-8")
-        second_input.write_text("item_id,average_price\\n2,20\\n", encoding="utf-8")
+        first_input.write_text("item_id,average_price\n1,10\n", encoding="utf-8")
+        second_input.write_text("item_id,average_price\n2,20\n", encoding="utf-8")
         output_dir = self.root / "multiple-output"
 
         result = subprocess.run([
