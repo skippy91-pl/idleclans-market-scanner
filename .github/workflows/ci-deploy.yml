@@ -47,11 +47,49 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          python -m pip install "ruff==0.17.5"
+          python -m pip install "ruff==0.17.5" coverage
       - name: Run Ruff static analysis
         run: ruff check --output-format=github .
+      - name: Measure Ruff formatting baseline (informational)
+        continue-on-error: true
+        run: |
+          set +e
+          ruff format --check . > "$RUNNER_TEMP/ruff-format-check.txt" 2>&1
+          format_status=$?
+          set -e
+
+          echo "### Ruff format --check baseline" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$format_status" -eq 0 ]; then
+            echo "All Python files already match Ruff formatting." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Ruff format --check reported formatting differences (informational only):" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo '~~~text' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/ruff-format-check.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          exit "$format_status"
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
+      - name: Measure branch coverage baseline (informational)
+        continue-on-error: true
+        run: |
+          set +e
+          coverage run --branch -m unittest discover -s tests -v
+          test_status=$?
+          coverage report -m > "$RUNNER_TEMP/coverage-report.txt" 2>&1
+          report_status=$?
+          set -e
+
+          echo "### Branch coverage baseline (coverage.py)" >> "$GITHUB_STEP_SUMMARY"
+          echo '~~~text' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/coverage-report.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$test_status" -ne 0 ]; then
+            echo "Coverage test execution exited with status $test_status." >&2
+            exit "$test_status"
+          fi
+          exit "$report_status"
       - name: Compile production modules
         run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
 
