@@ -12,6 +12,11 @@ from typing import Any
 
 DEFAULT_THRESHOLDS = (5.0, 10.0, 15.0)
 DEFAULT_QUANTITIES = (100, 250, 500, 1000)
+EXECUTION_LIQUIDITY_STATUSES = {
+    "sufficient_visible_liquidity",
+    "liquidity_limited",
+    "incomplete_book",
+}
 
 
 def _finite(value: Any) -> float | None:
