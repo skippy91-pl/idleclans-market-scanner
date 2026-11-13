@@ -108,7 +108,7 @@ python tools/analyze_flipper_thresholds.py \
   --output-prefix data/flipper_threshold/results
 ```
 
-Raport zachowuje źródłowe timestampy, progi i ilości. JSON schema v2 zawiera item_aggregates (agregacja per item_id/próg/ilość) i sweep_summaries (kompletność, dodatni/zerowy/ujemny PnL, mediany i zakresy), a rankingi Top 10 są deduplikowane po item_id. CSV nadal eksportuje szczegółowe obserwacje. Analizator nie wykonuje żądań sieciowych, nie otwiera SQLite i nie wysyła webhooków.
+Raport zachowuje źródłowe timestampy, progi i ilości. JSON schema v2 zawiera item_aggregates (agregacja per item_id/próg/ilość) i sweep_summaries (kompletność, dodatni/zerowy/ujemny PnL, mediany i zakresy), a rankingi Top 10 są deduplikowane po item_id. CSV nadal eksportuje szczegółowe obserwacje wraz z wartością podatku i timestampem jej pobrania dla każdej migawki. Analizator nie wykonuje żądań sieciowych, nie otwiera SQLite i nie wysyła webhooków.
 
 ## 6. Testy i kryteria ukończenia
 
