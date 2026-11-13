@@ -8,7 +8,7 @@
 - Aktywny skaner to `[ścieżka serwera pominięta]`.
 - Kod aktywnego skanera ustawia `STATE_FILE = PROJECT_DIR / "scanner_state.json"`, więc używany plik stanu znajduje się w katalogu projektu: `[ścieżka serwera pominięta]`.
 - Cron skanera uruchamia skrypt z katalogu projektu o 09:30, 12:30, 15:30, 18:30 i 21:30.
-- W audycie wykryto również osobny plik `[ścieżka serwera pominięta]`. Miał rozmiar 245 bajtów, modyfikację 2026-10-16 18:30:03 +0200 i SHA-256: `[historyczny skrót pliku pominięty]`.
+- W audycie wykryto również osobny plik `[ścieżka serwera pominięta]`. Miał rozmiar 245 bajtów, modyfikację 2026-10-16 18:30:03 +0200 i SHA-256 `[historyczny skrót SHA-256 pominięty]`.
 - Oba pliki stanu miały różne rozmiary, sumy kontrolne i zestawy kluczy. Nie były identycznymi kopiami.
 - W przeszukanych aktywnych skryptach i konfiguracji nie znaleziono odwołania do zewnętrznej ścieżki. Dopasowania do względnej nazwy `scanner_state.json` znalezione w kopiach backupów nie dowodzą aktywnego użycia.
 - Audyt nie wykazał dopasowanych usług/timerów systemd ani procesów skanera w chwili pomiaru. To obserwacja punktowa, a nie dowód braku wszelkich możliwych odwołań.
