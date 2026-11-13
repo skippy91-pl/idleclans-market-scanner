@@ -26,9 +26,9 @@ W logu pojawiło się również ostrzeżenie, że `webfactory/ssh-agent@v0.9.0` 
 
 | Plik na VPS | SHA-256 | Porównanie | Składnia |
 |---|---|---|---|
-| `market_scanner.py` | `53707124c5ab26a06c31837e7b48946266a6aacaa9120004e8802cc957fc448f` | MATCH | OK |
-| `analyze_market_trends.py` | `d76986836c988335cf6bdc531e2ed7d86a68529ece37ecbc282b2400411dae69` | MATCH | OK |
-| `market_trend_analyzer.py` | `d76986836c988335cf6bdc531e2ed7d86a68529ece37ecbc282b2400411dae69` | MATCH | OK |
+| `market_scanner.py` | `[historyczny skrót SHA-256 pominięty]` | MATCH | OK |
+| `analyze_market_trends.py` | `[historyczny skrót SHA-256 pominięty]` | MATCH | OK |
+| `market_trend_analyzer.py` | `[historyczny skrót SHA-256 pominięty]` | MATCH | OK |
 
 Audyt struktury źródła oznaczył wszystkie trzy porównania jako `IDENTICAL`. Oba pliki analizatora mają ten sam hash; kopia wskazywana przez cron jest zgodna z `analyze_market_trends.py` w repozytorium.
 
@@ -110,7 +110,7 @@ Audyt zakończył się bez zmian w produkcji. Wynik potwierdza zgodność aktual
 
 - Plik: idleclans-history-export-an34_tmu.zip.
 - Rozmiar: 944 602 bajty; liczba członków ZIP: 3; suma rozmiarów po rozpakowaniu: 3 805 771 bajtów.
-- SHA-256 archiwum: e768b7e47384eaaa6878e16ef4eb5366549f411f28bda096cc6190c39911c382.
+- SHA-256 archiwum: [historyczny skrót SHA-256 pominięty].
 - Kontrola CRC ZIP: OK. Manifest wewnątrz eksportu deklaruje źródło o nazwie market_history.db, tryb SQLite tylko do odczytu z PRAGMA query_only=ON, integralność bazy jako OK oraz czas eksportu 2026-10-25T22:41:51.044785+00:00. To potwierdza metadane zapisane w samym eksporcie, ale nie jest niezależnym dowodem jego pochodzenia.
 
 | Członek archiwum | Rekordy / zakres | Pola i braki |

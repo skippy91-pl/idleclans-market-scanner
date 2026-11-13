@@ -19,7 +19,7 @@ W odczytanym cronie nie znaleziono zadań dla `idleclans_trend_analyzer.py`, `mi
 
 Na VPS `market_trend_analyzer.py` i `analyze_market_trends.py` miały tę samą sumę SHA-256:
 
-`427294cad49ce0fd54625fe0c78da3fe8afd4e6c5a38d4f2e293fe46b01f6d0e`
+`[historyczny skrót SHA-256 pominięty]`
 
 To potwierdza identyczność tych plików w chwili audytu.
 
