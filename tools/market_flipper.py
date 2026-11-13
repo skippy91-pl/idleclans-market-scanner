@@ -37,6 +37,7 @@ load_dotenv(ROOT / ".env")
 
 
 def parse_quantities(value: str) -> tuple[int, ...]:
+    """Parse a comma-separated list of unique positive quantities."""
     try:
         quantities = tuple(int(part.strip()) for part in value.split(",") if part.strip())
     except ValueError as exc:
@@ -47,6 +48,7 @@ def parse_quantities(value: str) -> tuple[int, ...]:
 
 
 def write_json(payload: Any, output: str | None) -> None:
+    """Write a JSON report to a file, or print it when no path is supplied."""
     rendered = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
     if output:
         path = Path(output).expanduser()
@@ -58,6 +60,7 @@ def write_json(payload: Any, output: str | None) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Create the scanner and manual-journal command-line interface."""
     parser = argparse.ArgumentParser(description="Idle Clans Market Flipper (GET-only scanner + manual journal)")
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -125,6 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run one CLI command and return its process exit status."""
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

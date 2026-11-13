@@ -4,7 +4,6 @@ from unittest.mock import Mock
 import requests
 
 from idleclans_market_flipper.discord import (
-    DISCORD_WEBHOOK_ENV,
     DiscordDeliveryError,
     build_discord_payload,
     send_discord_report,

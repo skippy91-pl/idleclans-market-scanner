@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import unittest
 from pathlib import Path
@@ -6,7 +7,6 @@ from unittest.mock import MagicMock, patch
 import market_scanner as scanner
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "analyze_market_trends.py"
-import importlib.util
 
 _spec = importlib.util.spec_from_file_location("analyze_market_trends_contract", MODULE_PATH)
 trend = importlib.util.module_from_spec(_spec)
