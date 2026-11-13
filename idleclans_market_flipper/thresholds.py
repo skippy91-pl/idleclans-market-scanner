@@ -201,7 +201,7 @@ def analyze_snapshots(
                 errors.append({"snapshot": index, "error": "invalid_candidate_row"})
                 continue
             for quantity in quantities:
-                passive = _passive_metrics(row, quantity)
+                passive = _passive_metrics(row, quantity, tax)
                 sweep = _sweep_metrics(row, quantity, tax)
                 for threshold in thresholds:
                     qualifies = (
