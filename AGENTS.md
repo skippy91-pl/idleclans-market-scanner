@@ -27,6 +27,7 @@ W tym projekcie lokalny sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt 
 
 - `idleclans_market_flipper/api.py` pozostaje klientem GET-only. Nie dodawaj mutujących operacji rynku ani automatycznego handlu.
 - `core.py` oddziela pasywny potencjał referencyjny Top 1 (`reference_prices`) od oceny widocznej głębokości i marketable sweepu (`execution_feasibility`). Status widocznej płynności nie jest prognozą fillu, FIFO, ETA ani realizacją.
+- Wariant `quantity_scenarios[*].priority_passive` jest odrębny od `reference_prices`: stosuje `best_bid + undercut_ticks` i `best_ask - undercut_ticks`, domyślnie ±1 tick; `undercut_ticks == 0` go wyłącza, a spread zbyt wąski/niepełna księga nie otrzymują wyliczonego PnL. `viable` i `profitable` są odrębnymi flagami.
 - PnL sweepu pozostaje nieznany, gdy widoczna głębokość nie pokrywa pełnej ilości po obu stronach. Nie imputuj brakujących poziomów ani wartości.
 - `discord.py` nie może traktować ograniczonych lub niekompletnych ksiąg jako rekomendacji realizacji; zachowuj zgodność ze starszym schematem raportu.
 - `journal.py` zapisuje ręczne zdarzenia i rzeczywiste zmiany złota, a nie symulowane fille. Zmiany modelu i stanu powiadomień wymagają deterministycznych testów offline.
@@ -52,7 +53,7 @@ Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_tren
 
 - Wersja lintera w CI jest przypięta do `ruff==0.17.5`.
 - Aktywny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`. Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
-- Pełny zestaw regresyjny obejmuje `273` testy `unittest` (pełny przebieg CI #335 na `main` po PR #53). Zmiany wymagają uruchomienia pełnego zestawu w CI.
+- Pełny zestaw regresyjny obejmuje `307` testów `unittest` na gałęzi z wariantem Undercut (`296` po PR #54 plus `11` nowych testów wariantu priorytetowego). Zmiany wymagają uruchomienia pełnego zestawu w CI.
 - CI publikuje informacyjny wynik `ruff format --check .` w GitHub Step Summary. To baseline, nie blokująca bramka i nie polecenie do automatycznego przepisywania plików.
 - CI publikuje informacyjny raport branch coverage z `coverage run --branch` i `coverage report -m` w GitHub Step Summary. Nie traktuj samego raportu informacyjnego jako bramki blokującej.
 - Baseline jakości po PR #53 (2026-11-13): `core.py` ma 100% branch coverage (88 gałęzi, 0 częściowo pokrytych); `api.py` ma 98% Cover, `discord.py` 90% Cover, `notification_state.py` 97% Cover, a `thresholds.py` 100% Cover według Coverage.py (kolumna Cover łączy instrukcje i gałęzie); cały pakiet Market Flipper ma 82% Cover. `ruff check` przechodzi, a 29 plików w repozytorium nadal wymaga formatowania według informacyjnego `ruff format --check .`; cztery pliki Python zmienione w PR #53 są sformatowane. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
