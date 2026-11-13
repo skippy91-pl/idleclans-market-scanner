@@ -3,7 +3,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from idleclans_market_flipper.thresholds import analyze_snapshots, write_reports
+from idleclans_market_flipper.thresholds import (
+    _finite,
+    _numeric_summary,
+    _parse_utc_timestamp,
+    _passive_metrics,
+    _sweep_metrics,
+    analyze_snapshots,
+    load_snapshot,
+    render_markdown,
+    write_reports,
+)
 
 
 def snapshot(captured, roi=10.0, bid_qty=1200, ask_qty=1200, sweep_complete=True, item_id=42, sweep_pnl_override=None):
@@ -49,6 +59,31 @@ def snapshot(captured, roi=10.0, bid_qty=1200, ask_qty=1200, sweep_complete=True
                 "quantity_scenarios": quantity_scenarios,
             }],
         },
+    }
+
+
+def attach_feasibility(
+    data,
+    status,
+    covered,
+    *,
+    requested_quantity=100,
+    entry_ratio=1.0,
+    exit_ratio=1.0,
+    entry_price=110.0,
+    exit_price=100.0,
+    net_pnl=-1.0,
+):
+    row = data["payload"]["candidates"][0]
+    row["quantity_scenarios"]["100"]["execution_feasibility"] = {
+        "requested_quantity": requested_quantity,
+        "liquidity_status": status,
+        "visible_depth_covers_requested_quantity": covered,
+        "entry_fill_estimate": {"visible_fill_ratio": entry_ratio},
+        "exit_fill_estimate": {"visible_fill_ratio": exit_ratio},
+        "estimated_entry_price": entry_price,
+        "estimated_exit_price": exit_price,
+        "estimated_net_pnl_after_tax": net_pnl,
     }
 
 
@@ -210,6 +245,291 @@ class ThresholdAnalysisTests(unittest.TestCase):
             analyze_snapshots([snapshot("t1")], thresholds=(float("nan"),))
         with self.assertRaises(ValueError):
             analyze_snapshots([snapshot("t1")], thresholds=(float("inf"),))
+
+
+
+class ThresholdFeasibilityAndBoundaryTests(unittest.TestCase):
+    def test_new_execution_feasibility_replaces_top1_gate(self):
+        sufficient = snapshot("sufficient", roi=10, bid_qty=1, ask_qty=1)
+        limited = snapshot("limited", roi=10, bid_qty=1000, ask_qty=1000)
+        incomplete = snapshot("incomplete", roi=10, bid_qty=1000, ask_qty=1000)
+        unknown = snapshot("unknown", roi=10, bid_qty=1000, ask_qty=1000)
+
+        attach_feasibility(
+            sufficient,
+            "sufficient_visible_liquidity",
+            True,
+            requested_quantity=100,
+        )
+        attach_feasibility(
+            limited,
+            "liquidity_limited",
+            False,
+            requested_quantity=100,
+        )
+        attach_feasibility(
+            incomplete,
+            "incomplete_book",
+            False,
+            requested_quantity=100,
+        )
+        attach_feasibility(
+            unknown,
+            "not_a_known_status",
+            True,
+            requested_quantity=100,
+        )
+        report = analyze_snapshots(
+            [sufficient, limited, incomplete, unknown],
+            thresholds=(5,),
+            quantities=(100,),
+        )
+        rows = report["observations"]
+        self.assertEqual(
+            [row["passive_qualifies"] for row in rows],
+            [True, False, False, False],
+        )
+        self.assertFalse(rows[0]["top_level_covers_quantity"])
+        self.assertTrue(rows[0]["visible_depth_covers_quantity"])
+        self.assertEqual(
+            rows[0]["execution_liquidity_status"],
+            "sufficient_visible_liquidity",
+        )
+        summary = report["summaries"][0]["execution_status_counts"]
+        self.assertEqual(summary["sufficient_visible_liquidity"], 1)
+        self.assertEqual(summary["liquidity_limited"], 1)
+        self.assertEqual(summary["incomplete_book"], 1)
+        self.assertEqual(summary["unknown"], 1)
+
+    def test_execution_feasibility_quantity_mismatch_fails_closed(self):
+        data = snapshot("wrong-size", roi=20, bid_qty=1000, ask_qty=1000)
+        attach_feasibility(
+            data,
+            "sufficient_visible_liquidity",
+            True,
+            requested_quantity=250,
+        )
+        report = analyze_snapshots(
+            [data],
+            thresholds=(5,),
+            quantities=(100,),
+        )
+        self.assertFalse(report["observations"][0]["passive_qualifies"])
+        self.assertFalse(report["observations"][0]["visible_depth_covers_quantity"])
+
+    def test_legacy_snapshot_keeps_top1_qualification(self):
+        report = analyze_snapshots(
+            [snapshot("legacy", roi=10, bid_qty=100, ask_qty=100)],
+            thresholds=(5,),
+            quantities=(100,),
+        )
+        row = report["observations"][0]
+        self.assertEqual(row["execution_liquidity_status"], "legacy_top1")
+        self.assertFalse(row["execution_feasibility_present"])
+        self.assertTrue(row["passive_qualifies"])
+
+    def test_execution_fill_details_flow_into_observations_and_aggregates(self):
+        data = snapshot("detailed", roi=12, bid_qty=1000, ask_qty=1000)
+        attach_feasibility(
+            data,
+            "sufficient_visible_liquidity",
+            True,
+            requested_quantity=100,
+            entry_ratio=0.9,
+            exit_ratio=0.8,
+            entry_price=123.5,
+            exit_price=140.25,
+            net_pnl=321,
+        )
+        report = analyze_snapshots(
+            [data],
+            thresholds=(5,),
+            quantities=(100,),
+        )
+        row = report["observations"][0]
+        aggregate = report["item_aggregates"][0]
+        self.assertEqual(row["entry_visible_fill_ratio"], 0.9)
+        self.assertEqual(row["exit_visible_fill_ratio"], 0.8)
+        self.assertEqual(row["estimated_entry_price"], 123.5)
+        self.assertEqual(row["estimated_exit_price"], 140.25)
+        self.assertEqual(row["execution_net_profit"], 321)
+        self.assertEqual(
+            aggregate["execution_liquidity_by_snapshot"],
+            {"1": "sufficient_visible_liquidity"},
+        )
+        self.assertEqual(
+            aggregate["entry_fill_ratio_summary"]["median"],
+            0.9,
+        )
+
+    def test_execution_payload_malformed_is_not_treated_as_legacy(self):
+        data = snapshot("malformed", roi=10)
+        data["payload"]["candidates"][0]["quantity_scenarios"]["100"][
+            "execution_feasibility"
+        ] = None
+        report = analyze_snapshots(
+            [data],
+            thresholds=(5,),
+            quantities=(100,),
+        )
+        row = report["observations"][0]
+        self.assertEqual(row["execution_liquidity_status"], "unknown")
+        self.assertTrue(row["execution_feasibility_present"])
+        self.assertFalse(row["passive_qualifies"])
+
+    def test_numeric_and_timestamp_helpers_cover_invalid_values(self):
+        for value in (True, "1", None, float("nan"), float("inf")):
+            with self.subTest(value=value):
+                self.assertIsNone(_finite(value))
+        self.assertEqual(_finite(1.25), 1.25)
+        for value in (None, "", "not-a-date", "2026-11-12T18:00:00"):
+            with self.subTest(timestamp=value):
+                self.assertIsNone(_parse_utc_timestamp(value))
+        self.assertIsNone(_parse_utc_timestamp("2026-11-12T18:00:00+01:00"))
+        self.assertIsNotNone(_parse_utc_timestamp("2026-11-12T18:00:00Z"))
+
+        self.assertEqual(
+            _numeric_summary([]),
+            {"count": 0, "median": None, "min": None, "max": None},
+        )
+        self.assertEqual(
+            _numeric_summary([True, "4", None]),
+            {"count": 0, "median": None, "min": None, "max": None},
+        )
+        self.assertEqual(_numeric_summary([1, 3])["median"], 2)
+
+    def test_passive_metric_invalid_inputs_and_legacy_fallback(self):
+        invalid = _passive_metrics({}, 100, 5)
+        self.assertFalse(invalid["valid"])
+        self.assertEqual(invalid["reason"], "missing_passive_inputs")
+        fallback = _passive_metrics(
+            {
+                "best_bid_price": 100,
+                "best_ask_price": 120,
+                "net_profit_per_unit": 10,
+                "net_margin_pct": 10,
+                "best_bid_quantity": 100,
+                "best_ask_quantity": 50,
+            },
+            100,
+            5,
+        )
+        self.assertTrue(fallback["valid"])
+        self.assertFalse(fallback["top_level_covers_quantity"])
+        self.assertFalse(fallback["visible_depth_covers_quantity"])
+        malformed = _passive_metrics(
+            {
+                "best_bid_price": 100,
+                "best_ask_price": 120,
+                "net_profit_per_unit": 10,
+                "net_margin_pct": 10,
+                "quantity_scenarios": {
+                    "100": {"execution_feasibility": {"liquidity_status": "unknown"}}
+                },
+            },
+            100,
+            5,
+        )
+        self.assertEqual(malformed["execution_liquidity_status"], "unknown")
+        self.assertFalse(malformed["visible_depth_covers_quantity"])
+
+    def test_sweep_metric_rejects_every_incomplete_shape_and_bad_value(self):
+        self.assertFalse(_sweep_metrics({}, 100, 5)["valid"])
+        cases = (
+            ({"quantity_scenarios": {"100": {"immediate_book_sweep": None}}}, "incomplete_sweep"),
+            (
+                {"quantity_scenarios": {"100": {
+                    "immediate_book_sweep": {"complete_for_requested_quantity": True}
+                }}},
+                "missing_sweep_sides",
+            ),
+            (
+                {"quantity_scenarios": {"100": {
+                    "immediate_book_sweep": {
+                        "complete_for_requested_quantity": True,
+                        "buy_through_asks": None,
+                        "sell_through_bids": {},
+                    }
+                }}},
+                "missing_sweep_sides",
+            ),
+            (
+                {"quantity_scenarios": {"100": {
+                    "immediate_book_sweep": {
+                        "complete_for_requested_quantity": True,
+                        "buy_through_asks": {"gross_value_for_visible_fill": 0},
+                        "sell_through_bids": {"gross_value_for_visible_fill": 100},
+                    }
+                }}},
+                "missing_sweep_values",
+            ),
+        )
+        for row, reason in cases:
+            with self.subTest(reason=reason):
+                self.assertEqual(_sweep_metrics(row, 100, 5)["reason"], reason)
+
+    def test_load_snapshot_validates_io_json_and_report_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            missing = root / "missing.json"
+            with self.assertRaisesRegex(ValueError, "Cannot read snapshot"):
+                load_snapshot(missing)
+            malformed = root / "malformed.json"
+            malformed.write_text("{", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Cannot read snapshot"):
+                load_snapshot(malformed)
+            wrong_shape = root / "wrong.json"
+            wrong_shape.write_text('{"candidates": {}}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "must be a Market Flipper report"):
+                load_snapshot(wrong_shape)
+            missing_timestamp = root / "timestamp.json"
+            missing_timestamp.write_text('{"candidates": []}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing captured_at_utc"):
+                load_snapshot(missing_timestamp)
+            valid = root / "valid.json"
+            valid.write_text(
+                '{"captured_at_utc":"2026-11-12T18:00:00Z","candidates":[]}',
+                encoding="utf-8",
+            )
+            self.assertEqual(load_snapshot(valid)["payload"]["candidates"], [])
+
+    def test_threshold_and_quantity_arguments_reject_empty_duplicate_and_invalid(self):
+        base = [snapshot("args")]
+        for kwargs in (
+            {"thresholds": ()},
+            {"thresholds": (-1,)},
+            {"thresholds": (True,)},
+            {"thresholds": (5, 5)},
+            {"quantities": ()},
+            {"quantities": (0,)},
+            {"quantities": (True,)},
+            {"quantities": (100, 100)},
+            {"quantities": (100.0,)},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                analyze_snapshots(base, **kwargs)
+        with self.assertRaises(ValueError):
+            analyze_snapshots([])
+
+    def test_invalid_candidate_rows_are_recorded_and_markdown_renders_errors(self):
+        data = snapshot("bad-rows")
+        data["payload"]["candidates"] = [
+            None,
+            {"item_id": True},
+            {"item_id": 51, "sell_tax_percentage": 4},
+        ]
+        report = analyze_snapshots([data], thresholds=(5,), quantities=(100,))
+        self.assertEqual(
+            [row["error"] for row in report["errors"]],
+            [
+                "invalid_candidate_row",
+                "invalid_candidate_row",
+                "candidate_sell_tax_mismatch",
+            ],
+        )
+        markdown = render_markdown(report)
+        self.assertIn("Migawka 1: invalid_candidate_row", markdown)
+        self.assertIn("## Widoczna wykonalność i płynność", markdown)
 
 
 if __name__ == "__main__":
