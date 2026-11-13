@@ -12,11 +12,6 @@ from typing import Any
 
 DEFAULT_THRESHOLDS = (5.0, 10.0, 15.0)
 DEFAULT_QUANTITIES = (100, 250, 500, 1000)
-EXECUTION_LIQUIDITY_STATUSES = {
-    "sufficient_visible_liquidity",
-    "liquidity_limited",
-    "incomplete_book",
-}
 
 
 def _finite(value: Any) -> float | None:
@@ -53,25 +48,123 @@ def load_snapshot(path: str | Path) -> dict[str, Any]:
     return {"path": str(source), "payload": payload}
 
 
-def _passive_metrics(row: dict[str, Any], quantity: int, tax_pct: float) -> dict[str, Any]:
-    """Derive passive top-of-book ROI and capital without assuming a fill."""
+def _passive_metrics(
+    row: dict[str, Any], quantity: int, tax_pct: float
+) -> dict[str, Any]:
+    """Derive passive ROI and use visible execution depth when the schema provides it."""
     bid = _finite(row.get("best_bid_price"))
     ask = _finite(row.get("best_ask_price"))
     per_unit = _finite(row.get("net_profit_per_unit"))
     margin = _finite(row.get("net_margin_pct"))
     scenarios = row.get("quantity_scenarios")
     scenario = scenarios.get(str(quantity)) if isinstance(scenarios, dict) else None
-    coverage_value = scenario.get("top_level_covers_quantity") if isinstance(scenario, dict) else None
+    coverage_value = (
+        scenario.get("top_level_covers_quantity")
+        if isinstance(scenario, dict)
+        else None
+    )
     bid_qty = _finite(row.get("best_bid_quantity"))
     ask_qty = _finite(row.get("best_ask_quantity"))
     if isinstance(coverage_value, bool):
-        coverage = coverage_value
+        top_level_coverage = coverage_value
     elif bid_qty is not None and ask_qty is not None:
-        coverage = bid_qty >= quantity and ask_qty >= quantity
+        top_level_coverage = bid_qty >= quantity and ask_qty >= quantity
     else:
-        coverage = None
+        top_level_coverage = None
+
+    execution = (
+        scenario.get("execution_feasibility")
+        if isinstance(scenario, dict)
+        else None
+    )
+    execution_present = isinstance(scenario, dict) and (
+        "execution_feasibility" in scenario
+    )
+    if not execution_present:
+        liquidity_status = "legacy_top1"
+        visible_coverage = top_level_coverage
+        entry_fill_ratio = None
+        exit_fill_ratio = None
+        estimated_entry_price = None
+        estimated_exit_price = None
+        execution_net_pnl = None
+    else:
+        reported_status = (
+            execution.get("liquidity_status")
+            if isinstance(execution, dict)
+            else None
+        )
+        liquidity_status = (
+            reported_status
+            if reported_status in EXECUTION_LIQUIDITY_STATUSES
+            else "unknown"
+        )
+        requested = (
+            execution.get("requested_quantity")
+            if isinstance(execution, dict)
+            else None
+        )
+        quantity_matches = (
+            requested is None
+            or (
+                isinstance(requested, int)
+                and not isinstance(requested, bool)
+                and requested == quantity
+            )
+        )
+        visible_coverage = (
+            liquidity_status == "sufficient_visible_liquidity"
+            and isinstance(execution, dict)
+            and execution.get("visible_depth_covers_requested_quantity") is True
+            and quantity_matches
+        )
+        entry_fill = (
+            execution.get("entry_fill_estimate")
+            if isinstance(execution, dict)
+            else None
+        )
+        exit_fill = (
+            execution.get("exit_fill_estimate")
+            if isinstance(execution, dict)
+            else None
+        )
+        entry_fill_ratio = (
+            _finite(entry_fill.get("visible_fill_ratio"))
+            if isinstance(entry_fill, dict)
+            else None
+        )
+        exit_fill_ratio = (
+            _finite(exit_fill.get("visible_fill_ratio"))
+            if isinstance(exit_fill, dict)
+            else None
+        )
+        estimated_entry_price = _finite(
+            execution.get("estimated_entry_price")
+        ) if isinstance(execution, dict) else None
+        estimated_exit_price = _finite(
+            execution.get("estimated_exit_price")
+        ) if isinstance(execution, dict) else None
+        execution_net_pnl = _finite(
+            execution.get("estimated_net_pnl_after_tax")
+        ) if isinstance(execution, dict) else None
+
+    execution_fields = {
+        "execution_feasibility_present": execution_present,
+        "execution_liquidity_status": liquidity_status,
+        "visible_depth_covers_quantity": visible_coverage,
+        "entry_visible_fill_ratio": entry_fill_ratio,
+        "exit_visible_fill_ratio": exit_fill_ratio,
+        "estimated_entry_price": estimated_entry_price,
+        "estimated_exit_price": estimated_exit_price,
+        "execution_net_profit": execution_net_pnl,
+    }
     if bid is None or ask is None or per_unit is None or margin is None or bid <= 0:
-        return {"valid": False, "reason": "missing_passive_inputs"}
+        return {
+            "valid": False,
+            "reason": "missing_passive_inputs",
+            "top_level_covers_quantity": top_level_coverage,
+            **execution_fields,
+        }
     capital = bid * quantity
     return {
         "valid": True,
@@ -80,12 +173,13 @@ def _passive_metrics(row: dict[str, Any], quantity: int, tax_pct: float) -> dict
         "net_profit": per_unit * quantity,
         "bid_quantity": bid_qty,
         "ask_quantity": ask_qty,
-        "top_level_covers_quantity": coverage,
+        "top_level_covers_quantity": top_level_coverage,
+        "visible_depth_covers_quantity": visible_coverage,
         "tax_pct": tax_pct,
         "bid": bid,
         "ask": ask,
+        **execution_fields,
     }
-
 
 def _sweep_metrics(row: dict[str, Any], quantity: int, tax_pct: float) -> dict[str, Any]:
     """Calculate immediate visible-book sweep PnL only when both sides fill."""
@@ -157,6 +251,18 @@ def _build_item_aggregates(observations: list[dict[str, Any]], snapshot_count: i
             "top_level_coverage_by_snapshot": {
                 str(r["snapshot_index"]): r["top_level_covers_quantity"] for r in rows
             },
+            "execution_liquidity_by_snapshot": {
+                str(r["snapshot_index"]): r["execution_liquidity_status"] for r in rows
+            },
+            "visible_depth_coverage_by_snapshot": {
+                str(r["snapshot_index"]): r["visible_depth_covers_quantity"] for r in rows
+            },
+            "entry_fill_ratio_summary": _numeric_summary(
+                r["entry_visible_fill_ratio"] for r in rows
+            ),
+            "exit_fill_ratio_summary": _numeric_summary(
+                r["exit_visible_fill_ratio"] for r in rows
+            ),
         })
     return result
 
@@ -272,7 +378,7 @@ def analyze_snapshots(
                         passive.get("valid") is True
                         and passive.get("roi_pct") is not None
                         and passive["roi_pct"] >= threshold
-                        and passive.get("top_level_covers_quantity") is True
+                        and passive.get("visible_depth_covers_quantity") is True
                     )
                     observations.append({
                         "snapshot_index": index,
@@ -291,6 +397,14 @@ def analyze_snapshots(
                         "passive_capital": passive.get("capital"),
                         "passive_net_profit": passive.get("net_profit"),
                         "top_level_covers_quantity": passive.get("top_level_covers_quantity"),
+                        "execution_feasibility_present": passive.get("execution_feasibility_present"),
+                        "execution_liquidity_status": passive.get("execution_liquidity_status"),
+                        "visible_depth_covers_quantity": passive.get("visible_depth_covers_quantity"),
+                        "entry_visible_fill_ratio": passive.get("entry_visible_fill_ratio"),
+                        "exit_visible_fill_ratio": passive.get("exit_visible_fill_ratio"),
+                        "estimated_entry_price": passive.get("estimated_entry_price"),
+                        "estimated_exit_price": passive.get("estimated_exit_price"),
+                        "execution_net_profit": passive.get("execution_net_profit"),
                         "best_bid_quantity": passive.get("bid_quantity"),
                         "best_ask_quantity": passive.get("ask_quantity"),
                         "best_bid_price": passive.get("bid"),
@@ -322,6 +436,18 @@ def analyze_snapshots(
                 "max_passive_net_profit": _numeric_summary(r["passive_net_profit"] for r in eligible)["max"],
                 "median_required_capital": _numeric_summary(r["passive_capital"] for r in eligible)["median"],
                 "sweep_complete_observations": sweep_by_quantity[quantity]["complete_observations"],
+                "execution_status_counts": {
+                    status: sum(
+                        row["execution_liquidity_status"] == status for row in rows
+                    )
+                    for status in (
+                        "sufficient_visible_liquidity",
+                        "liquidity_limited",
+                        "incomplete_book",
+                        "legacy_top1",
+                        "unknown",
+                    )
+                },
             })
 
     rankings: dict[str, Any] = {}
@@ -389,7 +515,8 @@ def analyze_snapshots(
         "rankings": rankings,
         "errors": errors,
         "methodology": {
-            "passive": "net_profit_per_unit / best_bid_price; qualification requires top-level BUY and SELL quantities to cover requested quantity",
+            "passive": "net_profit_per_unit / best_bid_price; qualification requires ROI threshold and visible quantity coverage",
+            "execution_feasibility": "new snapshots require sufficient_visible_liquidity and visible_depth_covers_requested_quantity=true; snapshots without execution_feasibility retain the legacy Top 1 coverage rule",
             "item_aggregation": "one row per item_id, threshold and quantity; ROI distribution uses valid observations; qualifying profit/capital uses only qualifying snapshots",
             "ranking": "Top 10 contains unique item_id aggregates, ordered separately by median qualifying nominal profit and median qualifying ROI",
             "sweep": "de-duplicated by snapshot_index, item_id and quantity; seller tax applied to proceeds; zero classified with 1e-9 tolerance",
@@ -421,6 +548,23 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"| {row['threshold_pct']:g}% | {row['quantity']} | {row['candidate_observations']} | {row['unique_items']} | "
             f"{row['items_qualified_in_all_snapshots']} | {fmt(row['median_passive_roi_pct'], '%')} | "
             f"{fmt(row['median_passive_net_profit'])} | {fmt(row['max_passive_net_profit'])} | {fmt(row['median_required_capital'])} |"
+        )
+
+    lines += [
+        "",
+        "## Widoczna wykonalność i płynność",
+        "",
+        "| ROI min. | Ilość | Wystarczająca płynność | Ograniczona płynność | Niekompletna księga | Legacy Top 1 | Nieznany status |",
+        "|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in report["summaries"]:
+        counts = row.get("execution_status_counts", {})
+        lines.append(
+            f"| {row['threshold_pct']:g}% | {row['quantity']} | "
+            f"{counts.get('sufficient_visible_liquidity', 0)} | "
+            f"{counts.get('liquidity_limited', 0)} | "
+            f"{counts.get('incomplete_book', 0)} | "
+            f"{counts.get('legacy_top1', 0)} | {counts.get('unknown', 0)} |"
         )
 
     lines += ["", "## Pełne statystyki natychmiastowego sweepu", "", "| Ilość | Kompletne | Niekompletne | Dodatni PnL | Zerowy PnL | Ujemny PnL | Mediana ROI | Min ROI | Maks. ROI | Mediana PnL | Min PnL | Maks. PnL |", "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -467,7 +611,7 @@ def write_reports(report: dict[str, Any], output_prefix: str | Path) -> tuple[Pa
     md_path.write_text(render_markdown(report), encoding="utf-8")
     # CSV contains every observation, not only Top 10 ranking entries.
     rows = report.get("observations", [])
-    fields = ["snapshot_index", "captured_at_utc", "sell_tax_percentage", "sell_tax_request_started_at_utc", "sell_tax_fetched_at_utc", "item_id", "name", "threshold_pct", "quantity", "passive_roi_pct", "passive_capital", "passive_net_profit", "top_level_covers_quantity", "sweep_valid", "sweep_roi_pct", "sweep_net_profit"]
+    fields = ["snapshot_index", "captured_at_utc", "sell_tax_percentage", "sell_tax_request_started_at_utc", "sell_tax_fetched_at_utc", "item_id", "name", "threshold_pct", "quantity", "passive_roi_pct", "passive_capital", "passive_net_profit", "top_level_covers_quantity", "execution_feasibility_present", "execution_liquidity_status", "visible_depth_covers_quantity", "entry_visible_fill_ratio", "exit_visible_fill_ratio", "estimated_entry_price", "estimated_exit_price", "execution_net_profit", "sweep_valid", "sweep_roi_pct", "sweep_net_profit"]
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
