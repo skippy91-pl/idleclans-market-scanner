@@ -109,24 +109,30 @@ Sweep symuluje natychmiastowy zakup przez poziomy ASK, a następnie natychmiasto
 
 Łącznie: 1 164 z 1 164 kompletnych kombinacji sweep miało ujemny PnL; żadna nie osiągnęła zera ani dodatniego wyniku. W tej próbce nie ma podstaw do strategii natychmiastowego kupna i natychmiastowej odsprzedaży. Ujemny sweep nie obala pasywnego scenariusza, ponieważ ten zakłada późniejszy fill po cenach BID/ASK; pokazuje jednak koszt natychmiastowego przekroczenia spreadu po obu stronach.
 
-## 7. Ograniczenia raportu i poprawki analityzatora
+## 7. Poprawki analizatora — schema v2
 
-1. Rankingi Top 10 w obecnym raporcie sortują obserwacje, a nie unikalne przedmioty. Ten sam item_id może wystąpić kilka razy z powodu trzech migawek. Ranking należy traktować jako listę obserwacji, nie Top 10 unikalnych okazji.
-2. Następna wersja analizatora powinna agregować po item_id, pokazywać liczbę migawek, medianę/minimum/maksimum ROI, widoczne pokrycie ilości oraz medianę PnL i kapitału. Ranking nominalny i ranking ROI muszą być osobne i deduplikowane.
-3. Raport powinien pokazywać pełną dystrybucję sweepów i udział dodatnich/ujemnych wyników, a nie tylko liczbę kompletnych sweepów i medianę PnL.
-4. „Stabilność” przez trzy migawki co pół godziny oznacza wyłącznie powtarzalność w krótkim, około godzinnym oknie. Nie jest to stabilność dzienna ani tygodniowa.
-5. Wybór próby bazuje na surowym tradeVolume malejąco; jego jednostka i semantyka pozostają niezweryfikowane. 97 pozycji w migawce nie stanowi losowej ani reprezentatywnej próbki całego rynku.
-6. Pasywny ROI jest potencjałem, nie zrealizowanym PnL. Nie uwzględnia czasu oczekiwania, kolejki FIFO, konkurencji, zmian ceny ani kosztu alternatywnego slotu.
+Pierwotne raportowanie miało dwa ograniczenia: rankingi Top 10 sortowały pojedyncze obserwacje, więc ten sam item_id mógł zajmować kilka pozycji, a sweep pokazywał jedynie liczbę kompletnych przypadków i medianę PnL. Poprawki offline rozwiązują oba problemy:
+
+1. Rankingi Top 10 są deduplikowane po item_id, osobno dla każdej kombinacji progu ROI i ilości. Każdy przedmiot zajmuje najwyżej jedną pozycję w rankingu.
+2. Ranking nominalnego zysku sortuje po medianie potencjalnego zysku netto z kwalifikujących się migawek; ranking ROI sortuje po medianie ROI kwalifikujących się migawek.
+3. Agregat przedmiotu zawiera liczbę migawek obecności, liczbę migawek z poprawnymi danymi oraz liczbę migawek, w których przedmiot spełnił jednocześnie próg ROI i pokrycie ilości. Raportuje medianę, minimum i maksimum ROI, medianę/minimum/maksimum potencjalnego zysku oraz medianę wymaganego kapitału.
+4. Statystyki sweepu są niezależne od progu ROI i deduplikowane po (snapshot_index, item_id, quantity). Pokazują kompletne/niekompletne przypadki, liczbę dodatnich/zerowych/ujemnych PnL, medianę ROI i PnL oraz minima i maksima.
+5. Brakujące i niekompletne dane nadal nie są zamieniane na zero. Zero PnL klasyfikowane jest z tolerancją 1e-9. Analizator odrzuca również niefinitywne progi ROI (NaN/Infinity).
+6. Eksport observations do CSV pozostaje szczegółowy: nadal zawiera wszystkie wiersze obserwacji per migawka, item_id, próg i ilość. Nowe agregaty są dostępne w JSON i czytelnym raporcie Markdown.
+
+Nowy raport JSON ma schema_version=2 i dodaje item_aggregates oraz sweep_summaries. Nie zmienia to semantyki danych wejściowych ani obliczeń produkcyjnych. Testy regresji obejmują deduplikację rankingu, mediany i zakresy ROI, rozróżnienie obecności od kwalifikacji oraz rozkład sweep PnL.
 
 ## 8. Plan działania
 
 ### Etap 1 — poprawa raportowania offline
 
-- Deduplikować rankingi po item_id i nie przedstawiać trzech obserwacji tego samego przedmiotu jako trzech niezależnych okazji.
-- Dla każdego przedmiotu i ilości pokazać liczbę obecności, liczbę kwalifikacji, medianę/minimum/maksimum ROI, rozrzut ROI, pokrycie ilości oraz medianę kapitału i potencjalnego zysku.
-- Raportować sweep niezależnie: liczba kompletnych obserwacji, dodatnie/zerowe/ujemne PnL, mediana ROI i PnL oraz zakres.
-- Dodać ostrzeżenie dla rekordów o wysokim ROI, które nie pokrywają testowanej ilości albo pojawiają się w niepełnej liczbie migawek.
-- Dodać testy regresji dla deduplikacji oraz agregacji po item_id. Zmiany wyłącznie offline; bez dotykania produkcyjnego skanera.
+**Status: wykonano w PR #43.**
+
+- Rankingi zostały zdeduplikowane po item_id i używają median per przedmiot zamiast powtarzających się obserwacji.
+- JSON zawiera agregaty per item_id/próg/ilość: obecność, kwalifikacje, medianę/minimum/maksimum ROI oraz statystyki potencjalnego zysku i kapitału.
+- Sweep jest raportowany niezależnie od progu: kompletność, dodatnie/zerowe/ujemne PnL, mediany i zakresy ROI/PnL.
+- Dodano regresje dla deduplikacji, agregacji, pokrycia ilości i rozkładu sweepu.
+- Zmiany są offline-only; produkcyjny skaner, progi, Discord, harmonogramy, SQLite i VPS nie zostały zmienione.
 
 ### Etap 2 — dłuższa obserwacja rynku
 
