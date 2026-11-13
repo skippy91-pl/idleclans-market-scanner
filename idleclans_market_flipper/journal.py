@@ -16,6 +16,7 @@ EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLE
 
 
 def utc_timestamp(value: str | None = None) -> str:
+    """Normalize an ISO-8601 timestamp to UTC; default to the current time."""
     if value is None:
         dt = datetime.now(timezone.utc)
     else:
@@ -30,6 +31,7 @@ def utc_timestamp(value: str | None = None) -> str:
 
 
 def _decimal(value: Any, *, field: str, positive: bool = False, nonnegative: bool = False) -> Decimal:
+    """Parse a finite decimal and enforce optional sign constraints."""
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal, str)):
         raise ValueError(f"{field} must be numeric.")
     try:
@@ -69,6 +71,7 @@ def _connection(db_path: str | Path) -> Iterator[sqlite3.Connection]:
 
 
 def init_journal(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
+    """Create or validate the journal schema and return its database path."""
     path = Path(db_path).expanduser()
     with _connection(path) as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -119,6 +122,7 @@ def create_offer(
     listed_at: str | None = None,
     note: str | None = None,
 ) -> None:
+    """Record a manually listed offer and its initial LISTED event atomically."""
     init_journal(db_path)
     offer_id = str(offer_id).strip()
     cycle_id = str(cycle_id).strip()
@@ -158,6 +162,7 @@ def append_event(
     actual_gold_delta: Any | None = None,
     note: str | None = None,
 ) -> None:
+    """Append a manual offer event after validating its chronology and accounting."""
     init_journal(db_path)
     event_type = str(event_type).upper()
     if event_type not in EVENT_TYPES:
@@ -239,6 +244,7 @@ def append_event(
 
 
 def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any]:
+    """Summarize offer cycles using recorded fills and actual gold movements only."""
     init_journal(db_path)
     with _connection(db_path) as conn:
         offers = [dict(row) for row in conn.execute("SELECT * FROM offers ORDER BY listed_at, offer_id")]

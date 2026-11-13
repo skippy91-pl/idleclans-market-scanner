@@ -75,6 +75,22 @@ class ThresholdAnalysisTests(unittest.TestCase):
         self.assertFalse(row["sweep_valid"])
         self.assertIsNone(row["sweep_net_profit"])
 
+    def test_malformed_sweep_scenario_is_reported_without_crashing(self):
+        data = snapshot("t1")
+        data["payload"]["candidates"][0]["quantity_scenarios"]["100"][
+            "immediate_book_sweep"
+        ] = None
+
+        report = analyze_snapshots([data])
+        row = next(
+            item for item in report["observations"]
+            if item["quantity"] == 100 and item["threshold_pct"] == 5.0
+        )
+
+        self.assertTrue(row["passive_valid"])
+        self.assertFalse(row["sweep_valid"])
+        self.assertIsNone(row["sweep_net_profit"])
+
     def test_stability_matches_item_ids_across_snapshots(self):
         report = analyze_snapshots([snapshot("t1", roi=10), snapshot("t2", roi=12), snapshot("t3", roi=8)])
         item = next(x for x in report["stability"] if x["item_id"] == 42)

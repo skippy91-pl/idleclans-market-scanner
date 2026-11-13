@@ -66,6 +66,7 @@ def eligible_candidates(
     *,
     quantity: int,
 ) -> list[dict[str, Any]]:
+    """Select positive after-tax candidates with enough depth at both best prices."""
     candidates = report.get("candidates")
     if not isinstance(candidates, list):
         raise ValueError("Scan report is missing the candidates array.")

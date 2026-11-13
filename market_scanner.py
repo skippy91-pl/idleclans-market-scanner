@@ -1,8 +1,9 @@
+"""Production market scanner and Discord opportunity notifier."""
+
 import json
 import math
 import os
 import sqlite3
-import tempfile
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path

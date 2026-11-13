@@ -20,11 +20,6 @@ def _finite(value: Any) -> float | None:
     return result if math.isfinite(result) else None
 
 
-def _median(values: Iterable[float]) -> float | None:
-    clean = [v for v in values if _finite(v) is not None]
-    return statistics.median(clean) if clean else None
-
-
 def _parse_utc_timestamp(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value.strip():
         return None
@@ -39,6 +34,7 @@ def _parse_utc_timestamp(value: Any) -> datetime | None:
 
 
 def load_snapshot(path: str | Path) -> dict[str, Any]:
+    """Load and validate the minimal structure of one saved scan report."""
     source = Path(path)
     try:
         payload = json.loads(source.read_text(encoding="utf-8"))
@@ -52,11 +48,13 @@ def load_snapshot(path: str | Path) -> dict[str, Any]:
 
 
 def _passive_metrics(row: dict[str, Any], quantity: int, tax_pct: float) -> dict[str, Any]:
+    """Derive passive top-of-book ROI and capital without assuming a fill."""
     bid = _finite(row.get("best_bid_price"))
     ask = _finite(row.get("best_ask_price"))
     per_unit = _finite(row.get("net_profit_per_unit"))
     margin = _finite(row.get("net_margin_pct"))
-    scenario = row.get("quantity_scenarios", {}).get(str(quantity), {})
+    scenarios = row.get("quantity_scenarios")
+    scenario = scenarios.get(str(quantity)) if isinstance(scenarios, dict) else None
     coverage_value = scenario.get("top_level_covers_quantity") if isinstance(scenario, dict) else None
     bid_qty = _finite(row.get("best_bid_quantity"))
     ask_qty = _finite(row.get("best_ask_quantity"))
@@ -84,12 +82,18 @@ def _passive_metrics(row: dict[str, Any], quantity: int, tax_pct: float) -> dict
 
 
 def _sweep_metrics(row: dict[str, Any], quantity: int, tax_pct: float) -> dict[str, Any]:
-    scenario = row.get("quantity_scenarios", {}).get(str(quantity), {})
-    sweep = scenario.get("immediate_book_sweep", {})
-    if not isinstance(sweep, dict) or not sweep.get("complete_for_requested_quantity"):
+    """Calculate immediate visible-book sweep PnL only when both sides fill."""
+    scenarios = row.get("quantity_scenarios")
+    scenario = scenarios.get(str(quantity)) if isinstance(scenarios, dict) else None
+    if not isinstance(scenario, dict):
+        return {"valid": False, "reason": "missing_sweep_scenario"}
+    sweep = scenario.get("immediate_book_sweep")
+    if not isinstance(sweep, dict) or sweep.get("complete_for_requested_quantity") is not True:
         return {"valid": False, "reason": "incomplete_sweep"}
-    buy = sweep.get("buy_through_asks", {})
-    sell = sweep.get("sell_through_bids", {})
+    buy = sweep.get("buy_through_asks")
+    sell = sweep.get("sell_through_bids")
+    if not isinstance(buy, dict) or not isinstance(sell, dict):
+        return {"valid": False, "reason": "missing_sweep_sides"}
     cost = _finite(buy.get("gross_value_for_visible_fill"))
     proceeds = _finite(sell.get("gross_value_for_visible_fill"))
     if cost is None or proceeds is None or cost <= 0:
@@ -109,6 +113,7 @@ def _numeric_summary(values: Iterable[Any]) -> dict[str, float | int | None]:
 
 
 def _build_item_aggregates(observations: list[dict[str, Any]], snapshot_count: int) -> list[dict[str, Any]]:
+    """Aggregate passive observations by item, threshold, and quantity."""
     groups: dict[tuple[float, int, int], list[dict[str, Any]]] = {}
     for row in observations:
         groups.setdefault((row["threshold_pct"], row["quantity"], row["item_id"]), []).append(row)
@@ -151,6 +156,7 @@ def _build_item_aggregates(observations: list[dict[str, Any]], snapshot_count: i
 
 
 def _build_sweep_summaries(observations: list[dict[str, Any]], quantities: tuple[int, ...]) -> list[dict[str, Any]]:
+    """Summarize complete sweeps once per snapshot, item, and quantity."""
     # A sweep is independent of threshold and is counted once per snapshot/item/quantity.
     unique: dict[tuple[int, int, int], dict[str, Any]] = {}
     for row in observations:
@@ -189,6 +195,7 @@ def analyze_snapshots(
     thresholds: tuple[float, ...] = DEFAULT_THRESHOLDS,
     quantities: tuple[int, ...] = DEFAULT_QUANTITIES,
 ) -> dict[str, Any]:
+    """Analyze snapshots while keeping passive offers separate from taker sweeps."""
     if not snapshots:
         raise ValueError("At least one snapshot is required.")
     if not thresholds or any(_finite(x) is None or x < 0 for x in thresholds):
@@ -387,6 +394,7 @@ def analyze_snapshots(
 
 
 def render_markdown(report: dict[str, Any]) -> str:
+    """Render the computed report as a human-readable Markdown summary."""
     lines = [
         "# Market Flipper — raport progów rentowności",
         "",
@@ -441,7 +449,9 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines += ["", "Rankingi są deduplikowane po item_id i bazują na medianach obserwacji kwalifikujących. Statystyki sweepu są niezależne od progu ROI i deduplikowane po (snapshot_index, item_id, quantity). Pasywne wyniki są potencjałem, nie zrealizowanym PnL. Sweep jest odrębną symulacją natychmiastowego przejścia przez widoczne poziomy. Brak danych nie oznacza zera. Trzy migawki nie dowodzą długoterminowej trwałości ani prawdopodobieństwa realizacji.", ""]
     return "\n".join(lines)
 
+
 def write_reports(report: dict[str, Any], output_prefix: str | Path) -> tuple[Path, Path, Path]:
+    """Write the report as JSON, Markdown, and observation-level CSV."""
     prefix = Path(output_prefix)
     prefix.parent.mkdir(parents=True, exist_ok=True)
     json_path, md_path, csv_path = (Path(str(prefix) + suffix) for suffix in (".json", ".md", ".csv"))

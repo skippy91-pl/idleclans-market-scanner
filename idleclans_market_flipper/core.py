@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import math
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 
 def is_number(value: Any) -> bool:
+    """Return whether value is a finite numeric scalar, excluding bool."""
     return (
         isinstance(value, (int, float, Decimal))
         and not isinstance(value, bool)
@@ -15,14 +16,17 @@ def is_number(value: Any) -> bool:
 
 
 def positive_number(value: Any) -> bool:
+    """Return whether value is a finite number greater than zero."""
     return is_number(value) and float(value) > 0
 
 
 def nonnegative_number(value: Any) -> bool:
+    """Return whether value is a finite number greater than or equal to zero."""
     return is_number(value) and float(value) >= 0
 
 
 def valid_item_id(value: Any) -> int | None:
+    """Normalize a positive integer item ID, or return None when invalid."""
     if isinstance(value, bool):
         return None
     try:
@@ -34,19 +38,8 @@ def valid_item_id(value: Any) -> int | None:
     return item_id if item_id > 0 else None
 
 
-def as_decimal(value: Any, *, field: str) -> Decimal:
-    if not is_number(value):
-        raise ValueError(f"{field} must be a finite number.")
-    try:
-        result = Decimal(str(value))
-    except (InvalidOperation, ValueError) as exc:
-        raise ValueError(f"{field} is not a valid decimal number.") from exc
-    if not result.is_finite():
-        raise ValueError(f"{field} must be finite.")
-    return result
-
-
 def parse_market_settings(payload: Any) -> dict[str, Any]:
+    """Validate market settings and normalize the fields used by the scanner."""
     if not isinstance(payload, dict):
         raise ValueError("Market settings response must be a JSON object.")
     tax = payload.get("sellTaxPercentage")
@@ -67,6 +60,7 @@ def parse_market_settings(payload: Any) -> dict[str, Any]:
 
 
 def parse_catalog(payload: Any) -> dict[int, dict[str, Any]]:
+    """Build an item-ID keyed catalog from the API metadata array."""
     if not isinstance(payload, list) or not payload:
         raise ValueError("Items metadata response must be a non-empty JSON array.")
     catalog: dict[int, dict[str, Any]] = {}
@@ -116,6 +110,7 @@ def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
 
 
 def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
+    """Validate and sort price/quantity levels in best-price-first order."""
     if not isinstance(raw, list):
         raise ValueError(f"{side} offer levels must be a JSON array.")
     levels: list[dict[str, float]] = []
@@ -134,6 +129,7 @@ def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
 
 
 def parse_depth_payload(payload: Any, *, expected_item_id: int) -> dict[str, Any]:
+    """Validate one order-book response and preserve missing sides as empty."""
     if not isinstance(payload, dict):
         raise ValueError("Comprehensive-depth response must be a JSON object.")
     if "lowestSellPricesWithVolume" not in payload or "highestBuyPricesWithVolume" not in payload:
