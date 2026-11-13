@@ -195,9 +195,7 @@ class ActivityAndDepthParsingTests(unittest.TestCase):
         self.assertEqual(mapped[42]["max_trade_price"], 12)
         self.assertIsNone(mapped[43]["max_trade_price"])
 
-        listed = parse_activity_summary(
-            [{"itemId": 44, "tradeVolume": Decimal("3.5")}]
-        )
+        listed = parse_activity_summary([{"itemId": 44, "tradeVolume": Decimal("3.5")}])
         self.assertEqual(listed[44]["trade_volume_1d_raw"], 3.5)
         self.assertEqual(listed[44]["trade_volume_unit"], "unverified")
 
