@@ -301,7 +301,7 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
         for baseline in (None, 0, -1, float("nan"), float("inf")):
             with self.subTest(baseline=baseline):
                 self.assertIsNone(_profit_change_pct(10, baseline))
-        self.assertEqual(_profit_change_pct(10, 10.5), 5.0)
+        self.assertAlmostEqual(_profit_change_pct(10, 10.5), 100 / 21)
 
 
 if __name__ == "__main__":
