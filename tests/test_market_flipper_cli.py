@@ -32,6 +32,13 @@ class MarketFlipperCliTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 cli.parse_positive_quantity(value)
 
+    def test_undercut_ticks_parser_accepts_nonnegative_integers(self):
+        self.assertEqual(cli.parse_nonnegative_ticks("0"), 0)
+        self.assertEqual(cli.parse_nonnegative_ticks("2"), 2)
+        for value in ("-1", "1.5", "not-a-number", ""):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+                cli.parse_nonnegative_ticks(value)
+
     def test_write_json_prints_when_output_is_not_supplied(self):
         with patch("builtins.print") as printed:
             cli.write_json({"item_id": 42}, None)
@@ -58,19 +65,25 @@ class MarketFlipperCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("scan", result.stdout)
         self.assertIn("--discord-quantity DISCORD_QUANTITY", result.stdout)
+        self.assertIn("--undercut-ticks UNDERCUT_TICKS", result.stdout)
 
     def test_discord_is_explicitly_opt_in_and_defaults_to_1000(self):
         parser = cli.build_parser()
         default_args = parser.parse_args(["scan"])
         enabled_args = parser.parse_args(
-            ["scan", "--discord", "--discord-max-items", "5", "--discord-quantity", "250"]
+            [
+                "scan", "--discord", "--discord-max-items", "5",
+                "--discord-quantity", "250", "--undercut-ticks", "2",
+            ]
         )
         self.assertFalse(default_args.discord)
         self.assertEqual(default_args.discord_max_items, 5)
         self.assertEqual(default_args.discord_quantity, cli.DEFAULT_RECOMMENDATION_QUANTITY)
+        self.assertEqual(default_args.undercut_ticks, 1)
         self.assertTrue(enabled_args.discord)
         self.assertEqual(enabled_args.discord_max_items, 5)
         self.assertEqual(enabled_args.discord_quantity, 250)
+        self.assertEqual(enabled_args.undercut_ticks, 2)
 
     def test_invalid_discord_quantity_is_rejected_by_argparse(self):
         with self.assertRaises(SystemExit) as raised:
@@ -91,13 +104,17 @@ class MarketFlipperCliTests(unittest.TestCase):
             session_factory.return_value.__enter__.return_value = fake_session
             with patch.object(cli, "capture_market_flipper_snapshot", return_value=report) as scan:
                 with patch.object(cli, "write_json") as write:
-                    result = cli.main(["scan", "--limit", "5", "--quantities", "2,4"])
+                    result = cli.main([
+                        "scan", "--limit", "5", "--quantities", "2,4",
+                        "--undercut-ticks", "0",
+                    ])
         self.assertEqual(result, 0)
         scan.assert_called_once_with(
             fake_session,
             base_url=cli.DEFAULT_BASE_URL,
             limit=5,
             quantities=(2, 4),
+            undercut_ticks=0,
             timeout=15,
         )
         write.assert_called_once_with(report, None)
@@ -141,16 +158,20 @@ class MarketFlipperCliTests(unittest.TestCase):
                                         "--discord",
                                         "--discord-quantity",
                                         "250",
+                                        "--undercut-ticks",
+                                        "2",
                                         "--quantities",
                                         "1,5",
                                     ])
         self.assertEqual(result, 0)
         scan.assert_called_once()
         self.assertEqual(scan.call_args.kwargs["quantities"], (1, 5, 250))
+        self.assertEqual(scan.call_args.kwargs["undercut_ticks"], 2)
         prepare.assert_called_once()
         self.assertEqual(prepare.call_args.kwargs["quantity"], 250)
         send.assert_called_once()
         self.assertEqual(send.call_args.kwargs["quantity"], 250)
+        self.assertEqual(send.call_args.kwargs["undercut_ticks"], 2)
         self.assertEqual(send.call_args.kwargs["report"]["candidates"], eligible)
         mark_sent.assert_called_once_with(str(cli.DEFAULT_NOTIFICATION_DB_PATH), eligible)
 
@@ -235,6 +256,8 @@ class MarketFlipperCliTests(unittest.TestCase):
             ["--discord-change-threshold-pct", "nan"],
             ["--discord-cooldown-minutes", "-1"],
             ["--discord-cooldown-minutes", "inf"],
+            ["--undercut-ticks", "-1"],
+            ["--undercut-ticks", "1.5"],
         )
         for extra in invalid_args:
             with self.subTest(extra=extra):
