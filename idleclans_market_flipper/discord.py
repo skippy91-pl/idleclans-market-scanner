@@ -294,7 +294,7 @@ def build_discord_payload(
                     priority_profit = _number(priority.get("net_profit"))
                     if priority_profit is not None and priority_profit > 0:
                         value += (
-                            f"\n**Priorytet ±{undercut_ticks}:** "
+                            f"\nPriorytet ±{undercut_ticks}: "
                             f"KUP po **{_fmt_gold(priority.get('priority_buy_price'))}** "
                             f"(kapitał **{_fmt_gold(priority.get('required_capital'))}**) "
                             f"→ SPRZEDAJ po **{_fmt_gold(priority.get('priority_sell_price'))}** "
@@ -302,17 +302,17 @@ def build_discord_payload(
                         )
                     else:
                         value += (
-                            f"\n**Priorytet ±{undercut_ticks}:** "
+                            f"\nPriorytet ±{undercut_ticks}: "
                             "brak zysku po podatku"
                         )
                 elif priority.get("reason") == "spread_too_narrow":
                     value += (
-                        f"\n**Priorytet ±{undercut_ticks}:** "
+                        f"\nPriorytet ±{undercut_ticks}: "
                         "brak miejsca w spreadzie"
                     )
                 elif priority.get("reason") == "incomplete_book":
                     value += (
-                        f"\n**Priorytet ±{undercut_ticks}:** "
+                        f"\nPriorytet ±{undercut_ticks}: "
                         "brak pełnej księgi"
                     )
 
