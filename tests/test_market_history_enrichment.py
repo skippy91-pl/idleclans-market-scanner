@@ -91,6 +91,48 @@ class MarketHistoryNameEnrichmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "item_id"):
             ENRICHER.enrich_csv(source, self.root / "out.csv", self.catalog)
 
+    def test_cli_maps_multiple_inputs_to_outputs_in_argument_order(self):
+        first_input = self.root / "first.csv"
+        second_input = self.root / "second.csv"
+        first_input.write_text("item_id,average_price\\n1,10\\n", encoding="utf-8")
+        second_input.write_text("item_id,average_price\\n2,20\\n", encoding="utf-8")
+        output_dir = self.root / "multiple-output"
+
+        result = subprocess.run([
+            sys.executable, str(MODULE_PATH),
+            "--metadata", str(self.metadata),
+            "--input", str(first_input),
+            "--input", str(second_input),
+            "--output-dir", str(output_dir),
+        ], capture_output=True, text=True, check=False)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first_output = output_dir / "first_named.csv"
+        second_output = output_dir / "second_named.csv"
+        self.assertTrue(first_output.is_file())
+        self.assertTrue(second_output.is_file())
+
+        with first_output.open(encoding="utf-8-sig", newline="") as stream:
+            first_rows = list(csv.DictReader(stream))
+        with second_output.open(encoding="utf-8-sig", newline="") as stream:
+            second_rows = list(csv.DictReader(stream))
+        self.assertEqual([row["item_name"] for row in first_rows], ["Spruce log"])
+        self.assertEqual([row["item_name"] for row in second_rows], ["Normal spear"])
+
+        report = json.loads(
+            (output_dir / "item_metadata_enrichment_report.json").read_text(encoding="utf-8")
+        )
+        generated = report["generated_files"]
+        self.assertEqual(len(generated), 2)
+        self.assertEqual(
+            [Path(entry["input_file"]).name for entry in generated],
+            ["first.csv", "second.csv"],
+        )
+        self.assertEqual(
+            [Path(entry["output_file"]).name for entry in generated],
+            ["first_named.csv", "second_named.csv"],
+        )
+
     def test_cli_generates_reports_and_hash_manifest(self):
         source = self.root / "change.csv"
         source.write_text("item_id,percent_change\n1,12\n", encoding="utf-8")
