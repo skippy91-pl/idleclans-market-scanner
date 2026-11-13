@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 
 from idleclans_market_flipper.thresholds import (
@@ -19,8 +20,8 @@ def _float_list(value: str) -> tuple[float, ...]:
         result = tuple(float(part.strip()) for part in value.split(",") if part.strip())
     except ValueError as exc:
         raise argparse.ArgumentTypeError("Expected comma-separated percentages.") from exc
-    if not result or len(set(result)) != len(result) or any(x < 0 for x in result):
-        raise argparse.ArgumentTypeError("Percentages must be unique and non-negative.")
+    if not result or len(set(result)) != len(result) or any(not math.isfinite(x) or x < 0 for x in result):
+        raise argparse.ArgumentTypeError("Percentages must be unique finite non-negative values.")
     return result
 
 
