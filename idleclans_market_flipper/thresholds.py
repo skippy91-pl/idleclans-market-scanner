@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import statistics
 from pathlib import Path
 from typing import Any, Iterable
@@ -15,7 +16,7 @@ def _finite(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     result = float(value)
-    return result if result == result and abs(result) != float("inf") else None
+    return result if math.isfinite(result) else None
 
 
 def _median(values: Iterable[float]) -> float | None:
@@ -42,9 +43,15 @@ def _passive_metrics(row: dict[str, Any], quantity: int, tax_pct: float) -> dict
     per_unit = _finite(row.get("net_profit_per_unit"))
     margin = _finite(row.get("net_margin_pct"))
     scenario = row.get("quantity_scenarios", {}).get(str(quantity), {})
-    coverage = scenario.get("top_level_covers_quantity")
+    coverage_value = scenario.get("top_level_covers_quantity") if isinstance(scenario, dict) else None
     bid_qty = _finite(row.get("best_bid_quantity"))
     ask_qty = _finite(row.get("best_ask_quantity"))
+    if isinstance(coverage_value, bool):
+        coverage = coverage_value
+    elif bid_qty is not None and ask_qty is not None:
+        coverage = bid_qty >= quantity and ask_qty >= quantity
+    else:
+        coverage = None
     if bid is None or ask is None or per_unit is None or margin is None or bid <= 0:
         return {"valid": False, "reason": "missing_passive_inputs"}
     capital = bid * quantity
@@ -55,9 +62,7 @@ def _passive_metrics(row: dict[str, Any], quantity: int, tax_pct: float) -> dict
         "net_profit": per_unit * quantity,
         "bid_quantity": bid_qty,
         "ask_quantity": ask_qty,
-        "top_level_covers_quantity": bool(coverage) if coverage is not None else (
-            bid_qty is not None and ask_qty is not None and bid_qty >= quantity and ask_qty >= quantity
-        ),
+        "top_level_covers_quantity": coverage,
         "tax_pct": tax_pct,
         "bid": bid,
         "ask": ask,
@@ -79,6 +84,92 @@ def _sweep_metrics(row: dict[str, Any], quantity: int, tax_pct: float) -> dict[s
     return {"valid": True, "capital": cost, "net_profit": pnl, "roi_pct": pnl / cost * 100.0}
 
 
+def _numeric_summary(values: Iterable[Any]) -> dict[str, float | int | None]:
+    clean = [number for value in values if (number := _finite(value)) is not None]
+    return {
+        "count": len(clean),
+        "median": statistics.median(clean) if clean else None,
+        "min": min(clean) if clean else None,
+        "max": max(clean) if clean else None,
+    }
+
+
+def _build_item_aggregates(observations: list[dict[str, Any]], snapshot_count: int) -> list[dict[str, Any]]:
+    groups: dict[tuple[float, int, int], list[dict[str, Any]]] = {}
+    for row in observations:
+        groups.setdefault((row["threshold_pct"], row["quantity"], row["item_id"]), []).append(row)
+
+    result = []
+    for (threshold, quantity, item_id), rows in sorted(groups.items()):
+        valid = [r for r in rows if r["passive_valid"] and r["passive_roi_pct"] is not None]
+        qualified = [r for r in rows if r["passive_qualifies"]]
+        roi = _numeric_summary(r["passive_roi_pct"] for r in valid)
+        qualified_roi = _numeric_summary(r["passive_roi_pct"] for r in qualified)
+        profit = _numeric_summary(r["passive_net_profit"] for r in qualified)
+        capital = _numeric_summary(r["passive_capital"] for r in qualified)
+        observed_count = len({r["snapshot_index"] for r in rows})
+        qualified_count = len({r["snapshot_index"] for r in qualified})
+        result.append({
+            "threshold_pct": threshold,
+            "quantity": quantity,
+            "item_id": item_id,
+            "name": rows[0]["name"],
+            "observed_snapshots": observed_count,
+            "possible_snapshots": snapshot_count,
+            "passive_valid_snapshots": len({r["snapshot_index"] for r in valid}),
+            "qualifying_snapshots": qualified_count,
+            "qualified_in_all_snapshots": qualified_count == snapshot_count,
+            "roi_median_pct": roi["median"],
+            "roi_min_pct": roi["min"],
+            "roi_max_pct": roi["max"],
+            "qualifying_roi_median_pct": qualified_roi["median"],
+            "qualifying_roi_min_pct": qualified_roi["min"],
+            "qualifying_roi_max_pct": qualified_roi["max"],
+            "median_net_profit": profit["median"],
+            "min_net_profit": profit["min"],
+            "max_net_profit": profit["max"],
+            "median_required_capital": capital["median"],
+            "top_level_coverage_by_snapshot": {
+                str(r["snapshot_index"]): r["top_level_covers_quantity"] for r in rows
+            },
+        })
+    return result
+
+
+def _build_sweep_summaries(observations: list[dict[str, Any]], quantities: tuple[int, ...]) -> list[dict[str, Any]]:
+    # A sweep is independent of threshold and is counted once per snapshot/item/quantity.
+    unique: dict[tuple[int, int, int], dict[str, Any]] = {}
+    for row in observations:
+        unique.setdefault((row["snapshot_index"], row["item_id"], row["quantity"]), row)
+
+    result = []
+    for quantity in quantities:
+        rows = [row for key, row in unique.items() if key[2] == quantity]
+        complete = [row for row in rows if row["sweep_valid"] and row["sweep_net_profit"] is not None]
+        pnls = [row["sweep_net_profit"] for row in complete]
+        roi = _numeric_summary(row["sweep_roi_pct"] for row in complete)
+        pnl = _numeric_summary(pnls)
+        positive = sum(value > 1e-9 for value in pnls)
+        negative = sum(value < -1e-9 for value in pnls)
+        result.append({
+            "quantity": quantity,
+            "total_observations": len(rows),
+            "complete_observations": len(complete),
+            "incomplete_observations": len(rows) - len(complete),
+            "unique_items": len({row["item_id"] for row in rows}),
+            "positive_pnl_count": positive,
+            "zero_pnl_count": len(pnls) - positive - negative,
+            "negative_pnl_count": negative,
+            "median_roi_pct": roi["median"],
+            "min_roi_pct": roi["min"],
+            "max_roi_pct": roi["max"],
+            "median_net_profit": pnl["median"],
+            "min_net_profit": pnl["min"],
+            "max_net_profit": pnl["max"],
+        })
+    return result
+
+
 def analyze_snapshots(
     snapshots: list[dict[str, Any]],
     thresholds: tuple[float, ...] = DEFAULT_THRESHOLDS,
@@ -88,30 +179,36 @@ def analyze_snapshots(
         raise ValueError("At least one snapshot is required.")
     if not thresholds or any(_finite(x) is None or x < 0 for x in thresholds):
         raise ValueError("Thresholds must be finite non-negative percentages.")
+    if len(set(thresholds)) != len(thresholds):
+        raise ValueError("Thresholds must be unique.")
     if not quantities or any(isinstance(q, bool) or not isinstance(q, int) or q <= 0 for q in quantities):
         raise ValueError("Quantities must be positive integers.")
+    if len(set(quantities)) != len(quantities):
+        raise ValueError("Quantities must be unique.")
 
     observations: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     for index, snap in enumerate(snapshots, start=1):
         payload = snap["payload"]
         captured = payload["captured_at_utc"]
-        tax = _finite(payload.get("settings", {}).get("sell_tax_percentage"))
+        settings = payload.get("settings")
+        tax = _finite(settings.get("sell_tax_percentage")) if isinstance(settings, dict) else None
         if tax is None or not 0 <= tax <= 100:
             errors.append({"snapshot": index, "error": "invalid_or_missing_sell_tax"})
             continue
         for row in payload["candidates"]:
-            if not isinstance(row, dict) or not isinstance(row.get("item_id"), int):
+            if not isinstance(row, dict) or isinstance(row.get("item_id"), bool) or not isinstance(row.get("item_id"), int):
                 errors.append({"snapshot": index, "error": "invalid_candidate_row"})
                 continue
             for quantity in quantities:
-                passive = _passive_metrics(row, quantity, tax)
+                passive = _passive_metrics(row, quantity)
                 sweep = _sweep_metrics(row, quantity, tax)
                 for threshold in thresholds:
                     qualifies = (
-                        passive.get("valid")
+                        passive.get("valid") is True
+                        and passive.get("roi_pct") is not None
                         and passive["roi_pct"] >= threshold
-                        and passive["top_level_covers_quantity"]
+                        and passive.get("top_level_covers_quantity") is True
                     )
                     observations.append({
                         "snapshot_index": index,
@@ -126,7 +223,7 @@ def analyze_snapshots(
                         "passive_roi_pct": passive.get("roi_pct"),
                         "passive_capital": passive.get("capital"),
                         "passive_net_profit": passive.get("net_profit"),
-                        "top_level_covers_quantity": passive.get("top_level_covers_quantity", False),
+                        "top_level_covers_quantity": passive.get("top_level_covers_quantity"),
                         "best_bid_quantity": passive.get("bid_quantity"),
                         "best_ask_quantity": passive.get("ask_quantity"),
                         "best_bid_price": passive.get("bid"),
@@ -137,72 +234,98 @@ def analyze_snapshots(
                         "sweep_net_profit": sweep.get("net_profit"),
                     })
 
+    item_aggregates = _build_item_aggregates(observations, len(snapshots))
+    sweep_summaries = _build_sweep_summaries(observations, quantities)
+    sweep_by_quantity = {row["quantity"]: row for row in sweep_summaries}
+
     summaries = []
     for threshold in thresholds:
         for quantity in quantities:
             rows = [r for r in observations if r["threshold_pct"] == threshold and r["quantity"] == quantity]
             eligible = [r for r in rows if r["passive_qualifies"]]
-            profits = [r["passive_net_profit"] for r in eligible if r["passive_net_profit"] is not None]
-            rois = [r["passive_roi_pct"] for r in eligible if r["passive_roi_pct"] is not None]
-            capitals = [r["passive_capital"] for r in eligible if r["passive_capital"] is not None]
-            sweep_rows = [r for r in rows if r["sweep_valid"]]
-            sweep_pnls = [r["sweep_net_profit"] for r in sweep_rows if r["sweep_net_profit"] is not None]
+            grouped = [r for r in item_aggregates if r["threshold_pct"] == threshold and r["quantity"] == quantity]
             summaries.append({
                 "threshold_pct": threshold,
                 "quantity": quantity,
                 "candidate_observations": len(eligible),
                 "unique_items": len({r["item_id"] for r in eligible}),
-                "median_passive_roi_pct": _median(rois),
-                "median_passive_net_profit": _median(profits),
-                "max_passive_net_profit": max(profits) if profits else None,
-                "median_required_capital": _median(capitals),
-                "sweep_complete_observations": len(sweep_rows),
-                "median_sweep_net_profit": _median(sweep_pnls),
+                "items_qualified_in_all_snapshots": sum(1 for r in grouped if r["qualified_in_all_snapshots"]),
+                "median_passive_roi_pct": _numeric_summary(r["passive_roi_pct"] for r in eligible)["median"],
+                "median_passive_net_profit": _numeric_summary(r["passive_net_profit"] for r in eligible)["median"],
+                "max_passive_net_profit": _numeric_summary(r["passive_net_profit"] for r in eligible)["max"],
+                "median_required_capital": _numeric_summary(r["passive_capital"] for r in eligible)["median"],
+                "sweep_complete_observations": sweep_by_quantity[quantity]["complete_observations"],
             })
 
+    rankings: dict[str, Any] = {}
+    for threshold in thresholds:
+        for quantity in quantities:
+            eligible = [
+                row for row in item_aggregates
+                if row["threshold_pct"] == threshold and row["quantity"] == quantity
+                and row["qualifying_snapshots"] > 0
+            ]
+            key = f"{threshold:g}% / {quantity}"
+            by_profit = sorted(
+                eligible,
+                key=lambda row: (
+                    row["median_net_profit"] is not None,
+                    row["median_net_profit"] if row["median_net_profit"] is not None else float("-inf"),
+                    -row["item_id"],
+                ),
+                reverse=True,
+            )[:10]
+            by_roi = sorted(
+                eligible,
+                key=lambda row: (
+                    row["qualifying_roi_median_pct"] is not None,
+                    row["qualifying_roi_median_pct"] if row["qualifying_roi_median_pct"] is not None else float("-inf"),
+                    -row["item_id"],
+                ),
+                reverse=True,
+            )[:10]
+            rankings[key] = {"by_nominal_profit": by_profit, "by_roi": by_roi}
+
+    base_threshold, base_quantity = thresholds[0], quantities[0]
+    base_rows = [r for r in observations if r["threshold_pct"] == base_threshold and r["quantity"] == base_quantity]
     by_item: dict[int, list[dict[str, Any]]] = {}
-    for row in observations:
-        if row["quantity"] == quantities[0] and row["threshold_pct"] == thresholds[0]:
-            by_item.setdefault(row["item_id"], []).append(row)
+    for row in base_rows:
+        by_item.setdefault(row["item_id"], []).append(row)
     stability = []
     for item_id, rows in sorted(by_item.items()):
         valid = [r for r in rows if r["passive_valid"] and r["passive_roi_pct"] is not None]
-        rois = [r["passive_roi_pct"] for r in valid]
+        stats = _numeric_summary(r["passive_roi_pct"] for r in valid)
+        qualifying = [r for r in rows if r["passive_qualifies"]]
         stability.append({
             "item_id": item_id,
             "name": rows[0]["name"],
             "observed_snapshots": len({r["snapshot_index"] for r in rows}),
             "possible_snapshots": len(snapshots),
-            "median_roi_pct": _median(rois),
-            "min_roi_pct": min(rois) if rois else None,
-            "max_roi_pct": max(rois) if rois else None,
+            "qualifying_snapshots": len({r["snapshot_index"] for r in qualifying}),
+            "median_roi_pct": stats["median"],
+            "min_roi_pct": stats["min"],
+            "max_roi_pct": stats["max"],
             "roi_values_by_snapshot": {str(r["snapshot_index"]): r["passive_roi_pct"] for r in valid},
         })
 
-    ranking = {}
-    for threshold in thresholds:
-        for quantity in quantities:
-            eligible = [r for r in observations if r["threshold_pct"] == threshold and r["quantity"] == quantity and r["passive_qualifies"]]
-            key = f"{threshold:g}% / {quantity}"
-            ranking[key] = {
-                "by_nominal_profit": sorted(eligible, key=lambda r: r["passive_net_profit"] or float("-inf"), reverse=True)[:10],
-                "by_roi": sorted(eligible, key=lambda r: r["passive_roi_pct"] or float("-inf"), reverse=True)[:10],
-            }
-
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "snapshot_count": len(snapshots),
         "snapshots": [{"path": s.get("path"), "captured_at_utc": s["payload"]["captured_at_utc"]} for s in snapshots],
         "thresholds_pct": list(thresholds),
         "quantities": list(quantities),
         "summaries": summaries,
+        "item_aggregates": item_aggregates,
+        "sweep_summaries": sweep_summaries,
         "observations": observations,
         "stability": stability,
-        "rankings": ranking,
+        "rankings": rankings,
         "errors": errors,
         "methodology": {
-            "passive": "net_profit_per_unit / best_bid_price; requires top-level BUY and SELL quantities to cover requested quantity",
-            "sweep": "full visible ask-side buy and bid-side sell sweeps; seller tax applied to proceeds; ROI denominator is sweep buy cost",
+            "passive": "net_profit_per_unit / best_bid_price; qualification requires top-level BUY and SELL quantities to cover requested quantity",
+            "item_aggregation": "one row per item_id, threshold and quantity; ROI distribution uses valid observations; qualifying profit/capital uses only qualifying snapshots",
+            "ranking": "Top 10 contains unique item_id aggregates, ordered separately by median qualifying nominal profit and median qualifying ROI",
+            "sweep": "de-duplicated by snapshot_index, item_id and quantity; seller tax applied to proceeds; zero classified with 1e-9 tolerance",
             "missing_values": "missing or incomplete values are not converted to zero",
             "stability": "matched by item_id; absence in a snapshot is not interpreted as zero ROI",
         },
@@ -219,30 +342,50 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "## Podsumowanie pasywnego BUY → SELL",
         "",
-        "| ROI min. | Ilość | Obserwacje | Unikalne ID | Mediana ROI | Mediana zysku | Maks. zysk | Mediana kapitału | Sweep kompletne |",
+        "| ROI min. | Ilość | Obserwacje kwalifikujące | Unikalne ID | ID we wszystkich migawkach | Mediana ROI | Mediana zysku | Maks. zysk | Mediana kapitału |",
         "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    for s in report["summaries"]:
-        fmt = lambda v: "n/d" if v is None else f"{v:.2f}"
-        lines.append(f"| {s['threshold_pct']:g}% | {s['quantity']} | {s['candidate_observations']} | {s['unique_items']} | {fmt(s['median_passive_roi_pct'])}% | {fmt(s['median_passive_net_profit'])} | {fmt(s['max_passive_net_profit'])} | {fmt(s['median_required_capital'])} | {s['sweep_complete_observations']} |")
-    lines += ["", "## Stabilność między migawkami", "", "| ID | Przedmiot | Migawki | Mediana ROI | Min. ROI | Maks. ROI |", "|---:|---|---:|---:|---:|---:|"]
-    for s in report["stability"]:
-        fmt = lambda v: "n/d" if v is None else f"{v:.2f}%"
-        lines.append(f"| {s['item_id']} | {s['name']} | {s['observed_snapshots']}/{s['possible_snapshots']} | {fmt(s['median_roi_pct'])} | {fmt(s['min_roi_pct'])} | {fmt(s['max_roi_pct'])} |")
-    lines += ["", "## Rankingi Top 10", ""]
-    for key, ranks in report["rankings"].items():
-        lines += [f"### {key}", "", "**Według nominalnego zysku**", "", "| ID | Przedmiot | ROI | Zysk netto | Kapitał |", "|---:|---|---:|---:|---:|"]
-        for r in ranks["by_nominal_profit"]:
-            lines.append(f"| {r['item_id']} | {r['name']} | {r['passive_roi_pct']:.2f}% | {r['passive_net_profit']:.2f} | {r['passive_capital']:.2f} |")
-        lines += ["", "**Według ROI**", "", "| ID | Przedmiot | ROI | Zysk netto | Kapitał |", "|---:|---|---:|---:|---:|"]
-        for r in ranks["by_roi"]:
-            lines.append(f"| {r['item_id']} | {r['name']} | {r['passive_roi_pct']:.2f}% | {r['passive_net_profit']:.2f} | {r['passive_capital']:.2f} |")
-        lines.append("")
-    lines += ["## Błędy i ograniczenia", ""]
-    lines += [f"- Migawka {e['snapshot']}: {e['error']}" for e in report["errors"]] or ["- Brak błędów strukturalnych zgłoszonych przez analizator."]
-    lines += ["", "Pasywne wyniki są potencjałem, nie zrealizowanym PnL. Sweep jest odrębną symulacją natychmiastowego przejścia przez widoczne poziomy. Brak danych nie oznacza zera. Trzy migawki nie dowodzą długoterminowej trwałości ani prawdopodobieństwa realizacji.", ""]
-    return "\n".join(lines)
+    fmt = lambda value, suffix="": "n/d" if value is None else f"{value:.2f}{suffix}"
+    for row in report["summaries"]:
+        lines.append(
+            f"| {row['threshold_pct']:g}% | {row['quantity']} | {row['candidate_observations']} | {row['unique_items']} | "
+            f"{row['items_qualified_in_all_snapshots']} | {fmt(row['median_passive_roi_pct'], '%')} | "
+            f"{fmt(row['median_passive_net_profit'])} | {fmt(row['max_passive_net_profit'])} | {fmt(row['median_required_capital'])} |"
+        )
 
+    lines += ["", "## Pełne statystyki natychmiastowego sweepu", "", "| Ilość | Kompletne | Niekompletne | Dodatni PnL | Zerowy PnL | Ujemny PnL | Mediana ROI | Min ROI | Maks. ROI | Mediana PnL | Min PnL | Maks. PnL |", "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for row in report["sweep_summaries"]:
+        lines.append(
+            f"| {row['quantity']} | {row['complete_observations']} | {row['incomplete_observations']} | "
+            f"{row['positive_pnl_count']} | {row['zero_pnl_count']} | {row['negative_pnl_count']} | "
+            f"{fmt(row['median_roi_pct'], '%')} | {fmt(row['min_roi_pct'], '%')} | {fmt(row['max_roi_pct'], '%')} | "
+            f"{fmt(row['median_net_profit'])} | {fmt(row['min_net_profit'])} | {fmt(row['max_net_profit'])} |"
+        )
+
+    lines += ["", "## Stabilność między migawkami", "", "| ID | Przedmiot | Migawki obecności | Migawki kwalifikacji | Mediana ROI | Min. ROI | Maks. ROI |", "|---:|---|---:|---:|---:|---:|---:|"]
+    for row in report["stability"]:
+        lines.append(
+            f"| {row['item_id']} | {row['name']} | {row['observed_snapshots']}/{row['possible_snapshots']} | "
+            f"{row['qualifying_snapshots']}/{row['possible_snapshots']} | {fmt(row['median_roi_pct'], '%')} | "
+            f"{fmt(row['min_roi_pct'], '%')} | {fmt(row['max_roi_pct'], '%')} |"
+        )
+
+    lines += ["", "## Rankingi Top 10 unikalnych przedmiotów", ""]
+    for key, ranks in report["rankings"].items():
+        lines += [f"### {key}", "", "**Według mediany nominalnego zysku netto**", "", "| ID | Przedmiot | Migawki kwalifikacji | Mediana ROI | Zakres ROI | Mediana zysku | Mediana kapitału |", "|---:|---|---:|---:|---:|---:|---:|"]
+        for row in ranks["by_nominal_profit"]:
+            roi_range = f"{fmt(row['qualifying_roi_min_pct'], '%')}–{fmt(row['qualifying_roi_max_pct'], '%')}"
+            lines.append(f"| {row['item_id']} | {row['name']} | {row['qualifying_snapshots']}/{row['possible_snapshots']} | {fmt(row['qualifying_roi_median_pct'], '%')} | {roi_range} | {fmt(row['median_net_profit'])} | {fmt(row['median_required_capital'])} |")
+        lines += ["", "**Według mediany ROI**", "", "| ID | Przedmiot | Migawki kwalifikacji | Mediana ROI | Zakres ROI | Mediana zysku | Mediana kapitału |", "|---:|---|---:|---:|---:|---:|---:|"]
+        for row in ranks["by_roi"]:
+            roi_range = f"{fmt(row['qualifying_roi_min_pct'], '%')}–{fmt(row['qualifying_roi_max_pct'], '%')}"
+            lines.append(f"| {row['item_id']} | {row['name']} | {row['qualifying_snapshots']}/{row['possible_snapshots']} | {fmt(row['qualifying_roi_median_pct'], '%')} | {roi_range} | {fmt(row['median_net_profit'])} | {fmt(row['median_required_capital'])} |")
+        lines.append("")
+
+    lines += ["## Błędy i ograniczenia", ""]
+    lines += [f"- Migawka {row['snapshot']}: {row['error']}" for row in report["errors"]] or ["- Brak błędów strukturalnych zgłoszonych przez analizator."]
+    lines += ["", "Rankingi są deduplikowane po item_id i bazują na medianach obserwacji kwalifikujących. Statystyki sweepu są niezależne od progu ROI i deduplikowane po (snapshot_index, item_id, quantity). Pasywne wyniki są potencjałem, nie zrealizowanym PnL. Sweep jest odrębną symulacją natychmiastowego przejścia przez widoczne poziomy. Brak danych nie oznacza zera. Trzy migawki nie dowodzą długoterminowej trwałości ani prawdopodobieństwa realizacji.", ""]
+    return "\n".join(lines)
 
 def write_reports(report: dict[str, Any], output_prefix: str | Path) -> tuple[Path, Path, Path]:
     prefix = Path(output_prefix)
