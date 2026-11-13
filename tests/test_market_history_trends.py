@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +22,7 @@ class MarketHistoryTrendTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.source = self.root / "history.csv"
         self.rows = []
-        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        start = datetime(2026, 1, 1, tzinfo=UTC)
         for index in range(14):
             ts = start + timedelta(weeks=index)
             self.rows.append({

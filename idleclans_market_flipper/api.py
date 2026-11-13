@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import requests
@@ -54,7 +54,7 @@ def get_json(
     if max_attempts < 1:
         raise ValueError("max_attempts must be positive.")
     url = f"{base_url.rstrip('/')}/{path.lstrip('/')}"
-    request_started_at_utc = datetime.now(timezone.utc).isoformat()
+    request_started_at_utc = datetime.now(UTC).isoformat()
     for attempt in range(1, max_attempts + 1):
         response = None
         try:

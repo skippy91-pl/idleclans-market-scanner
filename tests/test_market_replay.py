@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -284,7 +284,7 @@ class OfflineMarketReplayTests(unittest.TestCase):
         self.assertIn("snapshot_absolute_age_exceeded", live_only["errors"])
 
     def test_fresh_depth_cannot_mask_stale_core_price_observations(self):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         oldest = (now - timedelta(seconds=120)).isoformat()
         core = {
             "responses/market_settings.json": (now - timedelta(seconds=115)).isoformat(),

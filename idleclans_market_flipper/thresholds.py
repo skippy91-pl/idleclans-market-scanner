@@ -6,8 +6,9 @@ import json
 import math
 import statistics
 from datetime import datetime
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 DEFAULT_THRESHOLDS = (5.0, 10.0, 15.0)
 DEFAULT_QUANTITIES = (100, 250, 500, 1000)

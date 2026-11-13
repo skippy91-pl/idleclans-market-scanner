@@ -1,6 +1,6 @@
 import sys
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,7 +11,7 @@ from analyze_market_depth_pilot import analyze_snapshots, evaluate_candidate_tra
 
 class MarketDepthPilotAnalysisTests(unittest.TestCase):
     def setUp(self):
-        self.entry_time = datetime(2026, 10, 27, 10, 0, tzinfo=timezone.utc)
+        self.entry_time = datetime(2026, 10, 27, 10, 0, tzinfo=UTC)
         self.entry_depth = {
             "status": "ok",
             "sell_levels": [{"price": 100, "quantity": 1}, {"price": 105, "quantity": 2}],

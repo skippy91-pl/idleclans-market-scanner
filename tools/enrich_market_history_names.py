@@ -17,8 +17,9 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 
 def sha256_file(path: Path) -> str:
@@ -77,7 +78,7 @@ def load_catalog(metadata_path: Path) -> tuple[dict[str, str], str, int]:
 def open_csv_text(path: Path):
     if path.name.lower().endswith(".gz"):
         return gzip.open(path, mode="rt", encoding="utf-8-sig", newline="")
-    return path.open(mode="r", encoding="utf-8-sig", newline="")
+    return path.open(encoding="utf-8-sig", newline="")
 
 
 def output_name_for(input_path: Path) -> str:

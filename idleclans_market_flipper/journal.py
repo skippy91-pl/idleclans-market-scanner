@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import math
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
 SCHEMA_VERSION = 1
@@ -18,7 +19,7 @@ EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLE
 def utc_timestamp(value: str | None = None) -> str:
     """Normalize an ISO-8601 timestamp to UTC; default to the current time."""
     if value is None:
-        dt = datetime.now(timezone.utc)
+        dt = datetime.now(UTC)
     else:
         try:
             dt = datetime.fromisoformat(value.replace("Z", "+00:00"))

@@ -106,7 +106,7 @@ def _finite_positive(value: Any) -> bool:
 
 
 def _parse_utc(value: Any):
-    from datetime import datetime, timezone
+    from datetime import UTC, datetime
     if not isinstance(value, str) or not value.strip():
         return None
     try:
@@ -115,7 +115,7 @@ def _parse_utc(value: Any):
         return None
     if parsed.tzinfo is None:
         return None
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def validate_snapshot_timing(
@@ -193,8 +193,8 @@ def validate_snapshot_timing(
     if span is not None and span > max_skew_seconds:
         errors.append("snapshot_temporal_skew_exceeded")
 
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc)
+    from datetime import UTC, datetime
+    now = datetime.now(UTC)
     # Fresh depth must not hide old core price inputs. A live-use age gate is
     # based on the oldest required observation in the capture, not the newest.
     oldest_observation = min(timestamps) if timestamps else None
