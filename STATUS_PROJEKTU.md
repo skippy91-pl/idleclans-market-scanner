@@ -37,7 +37,7 @@ Kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_trends.py`, u
 | Testy regresyjne | 214 testów `unittest` |
 | Coverage | 78% baseline |
 | Ruff | przypięty `ruff==0.17.5`, reguły `E/F/I/B/UP` |
-| Ruff Format | 30 z 65 plików zgodnych z `ruff format --check` |
+| Ruff Format | 31 z 66 plików zgodnych z `ruff format --check`; 35 wymaga formatowania |
 | Formatowanie | raport informacyjny, nieblokujący, publikowany w GitHub Step Summary |
 | Branch coverage | `coverage run --branch` i `coverage report -m`, raport informacyjny w GitHub Step Summary |
 
