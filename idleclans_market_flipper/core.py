@@ -1,4 +1,5 @@
 """Pure parsing and analysis functions for the Market Flipper prototype."""
+
 from __future__ import annotations
 
 import math
@@ -44,7 +45,9 @@ def parse_market_settings(payload: Any) -> dict[str, Any]:
         raise ValueError("Market settings response must be a JSON object.")
     tax = payload.get("sellTaxPercentage")
     if not nonnegative_number(tax) or float(tax) > 100:
-        raise ValueError("Market settings must contain sellTaxPercentage in range 0..100.")
+        raise ValueError(
+            "Market settings must contain sellTaxPercentage in range 0..100."
+        )
 
     result: dict[str, Any] = {"sell_tax_percentage": float(tax)}
     for source, target in (
@@ -54,7 +57,9 @@ def parse_market_settings(payload: Any) -> dict[str, Any]:
         value = payload.get(source)
         if value is not None:
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                raise ValueError(f"{source} must be a non-negative integer when present.")
+                raise ValueError(
+                    f"{source} must be a non-negative integer when present."
+                )
             result[target] = value
     return result
 
@@ -88,7 +93,9 @@ def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
     elif isinstance(payload, list):
         rows = [(None, value) for value in payload]
     else:
-        raise ValueError("Market summary must be an object keyed by item ID or an array.")
+        raise ValueError(
+            "Market summary must be an object keyed by item ID or an array."
+        )
 
     activity: dict[int, dict[str, Any]] = {}
     for key, row in rows:
@@ -148,15 +155,15 @@ def parse_depth_payload(payload: Any, *, expected_item_id: int) -> dict[str, Any
         raise ValueError(
             f"Comprehensive-depth response itemId {response_item_id} does not match requested {expected_item_id}."
         )
-    sells = normalize_offer_levels(
-        payload["lowestSellPricesWithVolume"], side="sell"
-    )
-    buys = normalize_offer_levels(
-        payload["highestBuyPricesWithVolume"], side="buy"
-    )
+    sells = normalize_offer_levels(payload["lowestSellPricesWithVolume"], side="sell")
+    buys = normalize_offer_levels(payload["highestBuyPricesWithVolume"], side="buy")
     return {
         "item_id": expected_item_id,
-        "depth_status": "ok" if sells and buys else "partial" if sells or buys else "empty",
+        "depth_status": "ok"
+        if sells and buys
+        else "partial"
+        if sells or buys
+        else "empty",
         "sell_levels": sells,
         "buy_levels": buys,
         "average_price_1d": (
@@ -182,17 +189,13 @@ def parse_depth_payload(payload: Any, *, expected_item_id: int) -> dict[str, Any
     }
 
 
-def _quantity_at_price(
-    levels: list[dict[str, float]], price: float | None
-) -> float:
+def _quantity_at_price(levels: list[dict[str, float]], price: float | None) -> float:
     if price is None:
         return 0.0
     return sum(level["quantity"] for level in levels if level["price"] == price)
 
 
-def _sweep_levels(
-    levels: list[dict[str, float]], quantity: int
-) -> dict[str, Any]:
+def _sweep_levels(levels: list[dict[str, float]], quantity: int) -> dict[str, Any]:
     """Estimate how a taker order would consume the returned visible levels."""
     remaining = Decimal(quantity)
     filled = Decimal("0")
@@ -325,8 +328,7 @@ def analyze_order_book(
     if not nonnegative_number(sell_tax_percentage) or float(sell_tax_percentage) > 100:
         raise ValueError("sell_tax_percentage must be in range 0..100.")
     if not quantities or any(
-        isinstance(q, bool) or not isinstance(q, int) or q <= 0
-        for q in quantities
+        isinstance(q, bool) or not isinstance(q, int) or q <= 0 for q in quantities
     ):
         raise ValueError("quantities must contain positive integers.")
 
@@ -352,9 +354,7 @@ def analyze_order_book(
         "visible_ask_depth_quantity_returned": sum(
             level["quantity"] for level in sells
         ),
-        "visible_bid_depth_quantity_returned": sum(
-            level["quantity"] for level in buys
-        ),
+        "visible_bid_depth_quantity_returned": sum(level["quantity"] for level in buys),
         "visible_ask_levels": sells,
         "visible_bid_levels": buys,
         "reference_prices": {
@@ -395,32 +395,34 @@ def analyze_order_book(
         net_per_unit = ask_price * (Decimal("1") - tax_fraction) - bid_price
         spread_pct = (ask_price - bid_price) / bid_price * Decimal("100")
         margin_pct = net_per_unit / bid_price * Decimal("100")
-        top_level_visible_quantity = min(
-            best_ask["quantity"], best_bid["quantity"]
-        )
+        top_level_visible_quantity = min(best_ask["quantity"], best_bid["quantity"])
         opportunity_status = (
-            "positive_after_tax"
-            if net_per_unit > 0
-            else "non_positive_after_tax"
+            "positive_after_tax" if net_per_unit > 0 else "non_positive_after_tax"
         )
-        result["reference_prices"].update({
-            "raw_spread_absolute": float(ask_price - bid_price),
-            "raw_spread_pct": float(spread_pct),
-            "passive_net_profit_per_unit_after_tax": float(net_per_unit),
-            "passive_net_margin_pct_after_tax": float(margin_pct),
-        })
-        result.update({
-            "spread_pct": float(spread_pct),
-            "net_profit_per_unit": float(net_per_unit),
-            "net_margin_pct": float(margin_pct),
-            "top_level_visible_quantity_both_sides": top_level_visible_quantity,
-        })
+        result["reference_prices"].update(
+            {
+                "raw_spread_absolute": float(ask_price - bid_price),
+                "raw_spread_pct": float(spread_pct),
+                "passive_net_profit_per_unit_after_tax": float(net_per_unit),
+                "passive_net_margin_pct_after_tax": float(margin_pct),
+            }
+        )
+        result.update(
+            {
+                "spread_pct": float(spread_pct),
+                "net_profit_per_unit": float(net_per_unit),
+                "net_margin_pct": float(margin_pct),
+                "top_level_visible_quantity_both_sides": top_level_visible_quantity,
+            }
+        )
     else:
-        result.update({
-            "spread_pct": None,
-            "net_profit_per_unit": None,
-            "net_margin_pct": None,
-        })
+        result.update(
+            {
+                "spread_pct": None,
+                "net_profit_per_unit": None,
+                "net_margin_pct": None,
+            }
+        )
 
     result["opportunity_status"] = opportunity_status
 
@@ -434,9 +436,8 @@ def analyze_order_book(
         )
         sweep_net_pnl = None
         if sweep_complete:
-            net_sale = (
-                Decimal(str(sell_sweep["gross_value_for_visible_fill"]))
-                * (Decimal("1") - Decimal(str(sell_tax_percentage)) / Decimal("100"))
+            net_sale = Decimal(str(sell_sweep["gross_value_for_visible_fill"])) * (
+                Decimal("1") - Decimal(str(sell_tax_percentage)) / Decimal("100")
             )
             sweep_net_pnl = float(
                 net_sale - Decimal(str(buy_sweep["gross_value_for_visible_fill"]))
@@ -453,9 +454,7 @@ def analyze_order_book(
             sell_tax_percentage=float(sell_tax_percentage),
         )
 
-        passive_profit = (
-            float(net_per_unit * q) if net_per_unit is not None else None
-        )
+        passive_profit = float(net_per_unit * q) if net_per_unit is not None else None
         result["quantity_scenarios"][str(quantity)] = {
             "quantity": quantity,
             "potential_net_profit_passive_top1": passive_profit,
