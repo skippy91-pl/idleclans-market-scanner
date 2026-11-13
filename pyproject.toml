@@ -4,6 +4,8 @@ target-version = "py312"
 [tool.ruff.lint]
 # Catch syntax-adjacent errors, unused imports/locals, and undefined names.
 select = ["E4", "E7", "E9", "F"]
+# Add import ordering and Bugbear checks without replacing the existing rule set.
+extend-select = ["I", "B"]
 
 [tool.ruff.lint.per-file-ignores]
 # These files intentionally import project modules after adding their roots to sys.path.
