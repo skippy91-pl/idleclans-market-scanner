@@ -30,9 +30,7 @@ def sample_report():
                 "top_level_visible_quantity_both_sides": 3000,
                 "quantity_scenarios": {
                     "1": {
-                        "immediate_book_sweep": {
-                            "potential_net_pnl_after_tax": -15.0
-                        }
+                        "immediate_book_sweep": {"potential_net_pnl_after_tax": -15.0}
                     },
                     "1000": {
                         "priority_passive": {
@@ -69,8 +67,12 @@ class DiscordPayloadTests(unittest.TestCase):
         self.assertIn("Synthetic Item", embed["fields"][0]["name"])
         self.assertIn("**KUP:** 1 000 szt. po **95**", embed["fields"][0]["value"])
         self.assertIn("Kapitał: **95 000**", embed["fields"][0]["value"])
-        self.assertIn("**SPRZEDAJ:** 1 000 szt. po **110**", embed["fields"][0]["value"])
-        self.assertIn("**SZACOWANY ZYSK NETTO:** **+6 750**", embed["fields"][0]["value"])
+        self.assertIn(
+            "**SPRZEDAJ:** 1 000 szt. po **110**", embed["fields"][0]["value"]
+        )
+        self.assertIn(
+            "**SZACOWANY ZYSK NETTO:** **+6 750**", embed["fields"][0]["value"]
+        )
         self.assertIn(
             "Priorytet ±1: KUP po **96** (kapitał **96 000**) "
             "→ SPRZEDAJ po **109** | Zysk netto: **+4 925**",
@@ -86,7 +88,9 @@ class DiscordPayloadTests(unittest.TestCase):
 
     def test_payload_reports_priority_when_undercut_profit_is_nonpositive(self):
         report = sample_report()
-        report["candidates"][0]["quantity_scenarios"]["1000"]["priority_passive"].update(
+        report["candidates"][0]["quantity_scenarios"]["1000"][
+            "priority_passive"
+        ].update(
             {
                 "net_profit": 0,
                 "net_roi_pct": 0,
@@ -104,13 +108,15 @@ class DiscordPayloadTests(unittest.TestCase):
         ):
             with self.subTest(reason=reason):
                 report = sample_report()
-                report["candidates"][0]["quantity_scenarios"]["1000"]["priority_passive"].update(
-                    {"viable": False, "profitable": False, "reason": reason}
-                )
+                report["candidates"][0]["quantity_scenarios"]["1000"][
+                    "priority_passive"
+                ].update({"viable": False, "profitable": False, "reason": reason})
                 value = build_discord_payload(report)["embeds"][0]["fields"][0]["value"]
                 self.assertIn(f"Priorytet ±1: {expected}", value)
 
-    def test_payload_hides_disabled_or_mismatched_priority_and_keeps_legacy_reports(self):
+    def test_payload_hides_disabled_or_mismatched_priority_and_keeps_legacy_reports(
+        self,
+    ):
         report = sample_report()
         disabled = build_discord_payload(report, undercut_ticks=0)
         self.assertNotIn("Priorytet", disabled["embeds"][0]["fields"][0]["value"])
@@ -125,8 +131,9 @@ class DiscordPayloadTests(unittest.TestCase):
 
     def test_payload_rejects_invalid_undercut_ticks(self):
         for ticks in (-1, 1.5, True):
-            with self.subTest(ticks=ticks), self.assertRaisesRegex(
-                ValueError, "undercut_ticks"
+            with (
+                self.subTest(ticks=ticks),
+                self.assertRaisesRegex(ValueError, "undercut_ticks"),
             ):
                 build_discord_payload(sample_report(), undercut_ticks=ticks)
 
@@ -146,19 +153,22 @@ class DiscordPayloadTests(unittest.TestCase):
             session.post.call_args.kwargs["json"]["embeds"][0]["fields"][0]["value"],
         )
 
-
-    def test_payload_excludes_positive_candidates_without_1000_units_at_both_top_prices(self):
+    def test_payload_excludes_positive_candidates_without_1000_units_at_both_top_prices(
+        self,
+    ):
         report = sample_report()
-        report["candidates"].append({
-            "item_id": 44,
-            "name": "Too Thin",
-            "opportunity_status": "positive_after_tax",
-            "best_bid_price": 100,
-            "best_bid_quantity": 5000,
-            "best_ask_price": 150,
-            "best_ask_quantity": 999,
-            "net_profit_per_unit": 30,
-        })
+        report["candidates"].append(
+            {
+                "item_id": 44,
+                "name": "Too Thin",
+                "opportunity_status": "positive_after_tax",
+                "best_bid_price": 100,
+                "best_bid_quantity": 5000,
+                "best_ask_price": 150,
+                "best_ask_quantity": 999,
+                "net_profit_per_unit": 30,
+            }
+        )
         payload = build_discord_payload(report)
         rendered = str(payload)
         self.assertIn("Synthetic Item", rendered)
@@ -168,7 +178,10 @@ class DiscordPayloadTests(unittest.TestCase):
         report = sample_report()
         report["candidates"] = [report["candidates"][1]]
         payload = build_discord_payload(report)
-        self.assertEqual(payload["embeds"][0]["fields"][0]["name"], "Brak rekomendacji dla tej ilości")
+        self.assertEqual(
+            payload["embeds"][0]["fields"][0]["name"],
+            "Brak rekomendacji dla tej ilości",
+        )
 
     def test_payload_rejects_more_than_discord_field_budget(self):
         with self.assertRaises(ValueError):
