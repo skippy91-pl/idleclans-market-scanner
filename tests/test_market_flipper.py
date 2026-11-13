@@ -6,7 +6,11 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from idleclans_market_flipper.api import MarketApiError, capture_market_flipper_snapshot, get_json
+from idleclans_market_flipper.api import (
+    MarketApiError,
+    capture_market_flipper_snapshot,
+    get_json,
+)
 from idleclans_market_flipper.core import (
     analyze_order_book,
     parse_activity_summary,

@@ -7,7 +7,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .discord import DEFAULT_MAX_ITEMS, DEFAULT_RECOMMENDATION_QUANTITY, eligible_candidates
+from .discord import (
+    DEFAULT_MAX_ITEMS,
+    DEFAULT_RECOMMENDATION_QUANTITY,
+    eligible_candidates,
+)
 
 DEFAULT_NOTIFICATION_DB_PATH = (
     Path.home() / ".idleclans-market-flipper" / "notifications.db"

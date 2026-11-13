@@ -1,11 +1,12 @@
-import os
 import json
-import time
 import math
+import os
 import sqlite3
-import requests
-from pathlib import Path
+import time
 from datetime import datetime
+from pathlib import Path
+
+import requests
 from dotenv import load_dotenv
 
 # Import biblioteki graficznej z rozszerzeniem bez okna (headless backend)
