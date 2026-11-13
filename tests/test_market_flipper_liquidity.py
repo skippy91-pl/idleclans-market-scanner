@@ -75,7 +75,7 @@ class LiquidityFeasibilityTests(unittest.TestCase):
             feasibility["opportunity_classification"],
             "positive_reference_with_sufficient_visible_liquidity",
         )
-        self.assertTrue(feasibility["is_executable_at_snapshot"])
+        self.assertTrue(feasibility["visible_depth_covers_requested_quantity"])
         self.assertEqual(
             feasibility["entry_fill_estimate"]["visible_fill_quantity"],
             4.0,
@@ -128,7 +128,7 @@ class LiquidityFeasibilityTests(unittest.TestCase):
             0.6,
         )
         self.assertEqual(feasibility["limiting_sides"], ["entry", "exit"])
-        self.assertFalse(feasibility["is_executable_at_snapshot"])
+        self.assertFalse(feasibility["visible_depth_covers_requested_quantity"])
         self.assertIsNone(feasibility["estimated_net_pnl_after_tax"])
         self.assertIsNone(feasibility["estimated_net_margin_pct_after_tax"])
 
@@ -146,7 +146,7 @@ class LiquidityFeasibilityTests(unittest.TestCase):
         )
         self.assertIsNone(feasibility["estimated_entry_price"])
         self.assertEqual(feasibility["estimated_exit_price"], 100.0)
-        self.assertIsNone(feasibility["is_executable_at_snapshot"])
+        self.assertIsNone(feasibility["visible_depth_covers_requested_quantity"])
         self.assertIsNone(feasibility["estimated_net_pnl_after_tax"])
 
     def test_missing_exit_liquidity_is_not_replaced_with_zero_price_or_profit(self):
@@ -205,7 +205,7 @@ class LiquidityFeasibilityTests(unittest.TestCase):
             feasibility["opportunity_classification"],
             "non_positive_reference_with_sufficient_visible_liquidity",
         )
-        self.assertTrue(feasibility["is_executable_at_snapshot"])
+        self.assertTrue(feasibility["visible_depth_covers_requested_quantity"])
         self.assertLess(feasibility["estimated_net_pnl_after_tax"], 0)
 
 
