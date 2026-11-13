@@ -80,7 +80,7 @@ Projekt zawiera trzy niezależne narzędzia: Market Scanner, Trend Analyzer i Ma
 
 
 - Commit funkcjonalny pilotażu na `main`: `989ce5e` — dodano ograniczony godzinny pilotaż głębokości rynku i analizator wyjść. Nowsze commity mogą zawierać wyłącznie dokumentację. Szczegóły checkpointu: [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
-aktualizacja dokumentacji/statusu została scalona w PR #25; narzędzia diagnostyczne i bramka audytu read-only zostały scalone w PR #26.
+- Synchronizacja dokumentacji/statusu została scalona w PR #25; narzędzia diagnostyczne i bramka audytu read-only zostały scalone w PR #26.
 - Bazowy audyt VPS [#40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053) zaliczył 108 testów i kompilację. Uzupełniający audyt [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) zaliczył 113 testów i kompilację oraz zakończył się sukcesem w trybie tylko do odczytu. Job deployu został pominięty.
 - Job deployu, osobny SSH smoke test i osobny job audytu stanu zostały w tym przebiegu pominięte. Nie wykonywano wdrożenia w ramach audytu.
 - Audyt potwierdził zgodność SHA-256 trzech skryptów produkcyjnych z `main`, integralność aktywnej bazy i sprawdzonych kopii zapasowych oraz zachowanie harmonogramów crona. Szczegóły i ograniczenia: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
@@ -196,11 +196,11 @@ Bazowy audyt: [workflow #40555838053](https://github.com/skippy91-pl/idleclans-m
 
 Nie wykonywano deployu ani modyfikacji bazy, stanu, crona lub konfiguracji VPS. Uzupełniający skrypt diagnostyczny i testy zostały scalone w [PR #26](https://github.com/skippy91-pl/idleclans-market-scanner/pull/26); synchronizacja dokumentacji została scalona w [PR #25](https://github.com/skippy91-pl/idleclans-market-scanner/pull/25).
 
-## Checkpoint pilotażu głębokości rynku — 2026-10-27
+## Historyczny checkpoint przed startem pilotażu głębokości rynku — 2026-10-27
 
 - PR #28 i PR #29 są zamknięte, a ich odpowiedni kod jest obecny na `main`. PR #28 miał potwierdzony CI dla poprzedzającej go wersji: 137 testów i kompilacja Pythona przeszły.
 - W repozytorium istnieje `.github/workflows/market-depth-pilot.yml`: GET-only, harmonogram co godzinę o :17 UTC, okno od 2026-10-27 21:17 UTC do 2026-10-28 21:17 UTC, artefakty z retencją 14 dni.
-- W czasie kontroli 2026-10-27 20:37 UTC pierwsza próbka nie była jeszcze należna. Wyniki pilotażu nie są dostępne; nie należy interpretować braku artefaktu przed rozpoczęciem jako awarii.
+- W czasie kontroli 2026-10-27 20:37 UTC pierwsza próbka nie była jeszcze należna; w tamtym momencie wynik nie był jeszcze dostępny. To zapis stanu sprzed startu, a nie końcowy rezultat. Końcowe wyniki i decyzję NO-GO opisano w sekcji „Szczegółowy wynik pilotażu market-depth — 2026-11-05” oraz w raporcie 7-dniowym.
 - Bezpośredni status checks dla `989ce5e` był pusty, ale późniejszy pełny CI [#40580299284](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40580299284) na potomnym snapshotcie kodu pilotażu zakończył się sukcesem; deploy, SSH i audyty produkcyjne pominięto.
 - Plan działań, kryteria zakończenia i ograniczenia analizy opisuje [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
 - Brak zmian w VPS, SQLite produkcyjnej, stanie skanera, cronie, Discordzie, Uptime Kuma i wdrożeniu. Wyniki pilotażu nie mogą same w sobie zatwierdzić zmiany rankingu produkcyjnego.
