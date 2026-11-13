@@ -207,12 +207,14 @@ def analyze_snapshots(
         tax = _finite(settings.get("sell_tax_percentage")) if isinstance(settings, dict) else None
         tax_fetched_at = settings.get("sell_tax_fetched_at_utc") if isinstance(settings, dict) else None
         tax_source = settings.get("sell_tax_source_endpoint") if isinstance(settings, dict) else None
+        tax_source_field = settings.get("sell_tax_source_field") if isinstance(settings, dict) else None
         snapshot_metadata.append({
             "path": snap.get("path"),
             "captured_at_utc": captured,
             "sell_tax_percentage": tax,
             "sell_tax_fetched_at_utc": tax_fetched_at,
             "sell_tax_source_endpoint": tax_source,
+            "sell_tax_source_field": tax_source_field,
         })
         if tax is None or not 0 <= tax <= 100:
             errors.append({"snapshot": index, "error": "invalid_or_missing_sell_tax"})
@@ -220,7 +222,10 @@ def analyze_snapshots(
         if not _is_timezone_aware_timestamp(tax_fetched_at):
             errors.append({"snapshot": index, "error": "invalid_or_missing_sell_tax_timestamp"})
             continue
-        if tax_source != "/api/Configuration/market-settings":
+        if (
+            tax_source != "/api/Configuration/market-settings"
+            or tax_source_field != "sellTaxPercentage"
+        ):
             errors.append({"snapshot": index, "error": "invalid_or_missing_sell_tax_source"})
             continue
         for row in payload["candidates"]:
