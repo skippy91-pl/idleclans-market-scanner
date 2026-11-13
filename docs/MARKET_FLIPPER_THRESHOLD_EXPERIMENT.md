@@ -1,6 +1,6 @@
 # Market Flipper — eksperyment progów rentowności
 
-**Status:** plan zatwierdzony; analizator zaimplementowany i testy CI zaliczone; migawki oczekują na zebranie  
+**Status:** eksperyment wykonany 2026-11-12; trzy migawki i analiza offline zakończone; wyniki: [raport wynikowy](MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md)  
 **Zatwierdzony zakres:** 2026-11-12  
 **Właściciel:** Damian  
 **Gałąź robocza:** `experiment/market-flipper-thresholds`
@@ -138,5 +138,13 @@ Wynik eksperymentu jest materiałem decyzyjnym. Nie zmienia automatycznie progu 
 |---|---|---|
 | 2026-11-12 | Plan zatwierdzony | 3 progi, 4 ilości, 3 migawki, limit 100 |
 | 2026-11-12 | Implementacja | Analizator offline, CLI i testy gotowe; 196 testów CI zaliczonych |
-| — | Migawki | Oczekują na wykonanie ręczne |
-| — | Analiza | Oczekuje na trzy migawki |
+| 2026-11-12 | Migawki | 3 kompletne migawki co ok. 30 min; 97 przedmiotów na migawkę; bez błędów strukturalnych |
+| 2026-11-12 | Analiza | JSON, Markdown i CSV wygenerowane; wyniki i plan dalszych działań w raporcie wynikowym |
+
+## 10. Wynik pierwszego przebiegu i dalszy plan
+
+Pierwszy przebieg zakończył się 2026-11-12. Trzy migawki wykonano o 18:51:10, 19:21:10 i 19:51:10 UTC. Analizator przetworzył 3 492 wiersze obserwacji i nie zgłosił błędów strukturalnych. Próg 10% został wskazany jako hipoteza do dalszej walidacji, nie jako zatwierdzona zmiana produkcyjna.
+
+W 1 164 unikalnych (migawka, item_id, ilość) kompletnych sweepach wszystkie wyniki PnL były ujemne. Oznacza to brak opłacalnego natychmiastowego round-trip w badanej próbce; nie jest to test pasywnego fillu.
+
+Pełne tabele wyników, przypadki ograniczonej płynności, ograniczenia metodologii i plan następnych etapów opisuje [raport wynikowy](MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md). Nie zmieniono kodu produkcyjnego, rankingu, progów Discord, crona ani konfiguracji VPS.

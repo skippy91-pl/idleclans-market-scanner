@@ -181,10 +181,11 @@ Moduł używa własnego pakietu `idleclans_market_flipper` i lokalnej bazy `~/.i
 Replay nie pobiera danych, nie otwiera SQLite i nie wysyła webhooków. Fixture jest wyłącznie testem technicznym; nie zastępuje backtestu historycznego ani porównania starego rankingu z kandydatem nowej logiki.
 
 
-### Market Flipper — eksperyment progów ROI (zatwierdzony 2026-11-12)
+### Market Flipper — eksperyment progów ROI (zakończony 2026-11-12)
 
-- Plan: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md).
-- Progi netto: 5%, 10%, 15%; ilości: 100, 250, 500, 1 000 szt.; trzy migawki co 30 minut; limit 100 przedmiotów na skan.
-- Analizator offline: `python tools/analyze_flipper_thresholds.py --input SNAPSHOT_1.json --input SNAPSHOT_2.json --input SNAPSHOT_3.json --output-prefix RESULTS`.
-- Narzędzie analizuje pasywny BUY→SELL i natychmiastowy sweep oddzielnie; generuje JSON, Markdown i CSV. Nie pobiera danych, nie dotyka SQLite ani Discorda.
-- Eksperyment nie zmienia produkcyjnego rankingu, alertów, progów, harmonogramu ani VPS. Wyniki wymagają trzech rzeczywistych migawek; nie commituj raportów runtime ani danych wejściowych.
+- Plan i metodologia: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md).
+- Wyniki, tabele, ograniczenia i plan dalszych działań: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md).
+- Przetestowano progi netto 5%, 10%, 15% oraz ilości 100, 250, 500 i 1 000 sztuk na trzech migawkach co ok. 30 minut (97 przedmiotów na migawkę). Analizator nie zgłosił błędów strukturalnych.
+- Wstępny wniosek: 10% jest kandydatem do dalszej walidacji; nie zatwierdzono zmiany produkcyjnej. Wszystkie 1 164 kompletne kombinacje natychmiastowego sweepu miały ujemny PnL.
+- Wyniki pokazały ograniczenia samego ROI: część rekordów z bardzo wysokim spreadem nie ma widocznej ilości dla większych zleceń. Rankingi bieżącego raportu zawierają powtórzenia item_id między migawkami i nie są rankingiem unikalnych przedmiotów.
+- Eksperyment nie zmienił produkcyjnego rankingu, progów, alertów Discord, harmonogramu, baz ani VPS. Nie commituj surowych migawkowych JSON ani wyników runtime; w repozytorium przechowujemy zagregowaną dokumentację.
