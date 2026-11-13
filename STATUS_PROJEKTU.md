@@ -55,6 +55,8 @@ Kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_trends.py`, u
 
 Ostatnia pełna weryfikacja aktualnego `main`: [GitHub Actions CI #339](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43490386137), commit `f991f3af01ca857dcbbd6ab58a12d83106b97cfc`, wynik **success**. Workflow wykonał Ruff, 296 testów `unittest`, raport branch coverage i kompilację; joby SSH, audytu VPS oraz deployu zostały pominięte. PR #54 raportował `tools/market_flipper.py` na poziomie 98% Cover (134 instrukcje, 36 gałęzi; 1 niepokryta instrukcja i 3 częściowo pokryte gałęzie).
 
+Weryfikacja gałęzi [Draft PR #55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55): [GitHub Actions CI #347](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43513711354), HEAD `76ee4881aa57d865df8316e7ca47ffaff69b3b59`, wynik **success**. Wykonano 307 testów `unittest`; `ruff check` i kompilacja przeszły. Branch coverage `core.py`: 100% (216 instrukcji, 96 gałęzi, brak niepokrytych/ częściowo pokrytych gałęzi). Coverage.py `Cover`: `discord.py` 91% (184 instrukcje, 84 gałęzie) oraz `tools/market_flipper.py` 98% (143 instrukcje, 38 gałęzi). Globalny, informacyjny `ruff format --check .` zgłosił 25 historycznie nieformatowanych plików, ale żaden z siedmiu zmienionych plików Python w PR #55 nie znajduje się na tej liście. Joby SSH, audytu i deployu zostały pominięte.
+
 | Metryka / moduł | Wynik | Interpretacja |
 |---|---:|---|
 | Testy regresyjne | 296 | Pełny zestaw `unittest`, CI #339 success |
@@ -82,7 +84,7 @@ Sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt GitHub i CI odbywa się 
 
 Przed rozpoczęciem każdego zadania agent ponownie wykonuje protokół z [AGENTS.md](AGENTS.md).
 
-1. **Market Flipper — priorytetowe pozycjonowanie pasywne:** [Draft PR #55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55) na gałęzi `feat/market-flipper-undercut-pricing`; implementacja i 11 nowych testów są w PR. Oczekuje na pełne CI i weryfikację metryk; nie scalać przed przeglądem.
+1. **Market Flipper — priorytetowe pozycjonowanie pasywne:** [Draft PR #55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55) na gałęzi `feat/market-flipper-undercut-pricing`; implementacja i 11 nowych testów, CI #347 success (307 testów) oraz wymagane metryki pokrycia potwierdzone. PR pozostaje Draft i nie jest scalony; oczekuje na przegląd.
 2. **Market Flipper — walidacja ręcznych realizacji:** porównać prognozy z rzeczywistymi zdarzeniami z `journal.py`, wykorzystując wyłącznie ręcznie przekazane fille i rzeczywiste zmiany złota. Dopiero odpowiednia próbka może uzasadnić metryki rotacji slotów i kapitału.
 3. **Crafting Arbitrage V3/V3.1 — badania offline:** zbudować deterministyczny model kosztu receptury, dostępności składników i wyceny wyjścia, a następnie przeprowadzić walidację wrażliwości na tych samych fixture'ach. Bez automatycznego handlu.
 
