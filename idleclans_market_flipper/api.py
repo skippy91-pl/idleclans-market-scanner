@@ -7,7 +7,13 @@ from typing import Any
 
 import requests
 
-from .core import analyze_order_book, parse_activity_summary, parse_catalog, parse_depth_payload, parse_market_settings
+from .core import (
+    analyze_order_book,
+    parse_activity_summary,
+    parse_catalog,
+    parse_depth_payload,
+    parse_market_settings,
+)
 
 DEFAULT_BASE_URL = "https://query.idleclans.com"
 DEFAULT_TIMEOUT_SECONDS = 15

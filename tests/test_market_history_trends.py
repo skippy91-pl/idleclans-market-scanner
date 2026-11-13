@@ -57,6 +57,35 @@ class MarketHistoryTrendTests(unittest.TestCase):
         self.assertEqual(item["average_price_13w_end"], 23)
         self.assertEqual(item["positive_observed_steps"], 13)
         self.assertEqual(item["negative_observed_steps"], 0)
+        self.assertEqual(meta["timestamp_gap_days_counts"], {"7": 13})
+
+    def test_single_observation_has_no_price_steps(self):
+        self.write_csv(self.source, [self.rows[0]])
+        rows = ANALYZER.load_history(self.source)
+
+        meta, summary = ANALYZER.summarize(rows)
+
+        self.assertEqual(meta["input_rows"], 1)
+        self.assertEqual(len(summary), 1)
+        item = summary[0]
+        self.assertEqual(item["positive_observed_steps"], 0)
+        self.assertEqual(item["negative_observed_steps"], 0)
+        self.assertEqual(item["unchanged_observed_steps"], 0)
+        self.assertIsNone(item["median_abs_observed_step_change_pct"])
+
+    def test_single_global_timestamp_has_no_timestamp_gaps(self):
+        first = dict(self.rows[0])
+        second = dict(self.rows[1])
+        second["item_id"] = "2"
+        second["timestamp_utc"] = first["timestamp_utc"]
+        self.write_csv(self.source, [first, second])
+
+        meta, summary = ANALYZER.summarize(ANALYZER.load_history(self.source))
+
+        self.assertEqual(meta["input_rows"], 2)
+        self.assertEqual(meta["distinct_timestamps"], 1)
+        self.assertEqual(meta["timestamp_gap_days_counts"], {})
+        self.assertEqual(len(summary), 2)
 
     def test_does_not_interpolate_missing_trade_bucket(self):
         self.write_csv(self.source, [self.rows[0], self.rows[-1]])

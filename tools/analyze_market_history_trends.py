@@ -129,7 +129,8 @@ def summarize(rows):
         p13_start, p13_end = exact.get(anchor_13w), exact.get(end)
         p52_start, p52_end = exact.get(anchor_52w), exact.get(end)
         moves, up, down, flat = [], 0, 0, 0
-        for before, after in zip(points, points[1:]):
+        # Adjacent observations use shifted slices that intentionally differ in length.
+        for before, after in zip(points, points[1:], strict=False):
             move = pct_change(before["average_price"], after["average_price"])
             if move is None:
                 continue
@@ -166,7 +167,8 @@ def summarize(rows):
             "sum_observed_trade_volume": sum(r["trade_volume"] for r in points),
         })
 
-    gaps = Counter((b - a).days for a, b in zip(dates, dates[1:]))
+    # Adjacent dates use shifted slices that intentionally differ in length.
+    gaps = Counter((b - a).days for a, b in zip(dates, dates[1:], strict=False))
     changes_13w = [r["change_13w_pct"] for r in summaries if r["change_13w_pct"] is not None]
     changes_52w = [r["change_52w_pct"] for r in summaries if r["change_52w_pct"] is not None]
     meta = {

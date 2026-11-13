@@ -1,15 +1,16 @@
-import os
 import json
-import time
 import math
+import os
 import sqlite3
-import requests
-from pathlib import Path
+import time
 from datetime import datetime
-from dotenv import load_dotenv
+from pathlib import Path
 
 # Import biblioteki graficznej z rozszerzeniem bez okna (headless backend)
 import matplotlib
+import requests
+from dotenv import load_dotenv
+
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 

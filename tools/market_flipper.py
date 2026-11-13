@@ -18,13 +18,24 @@ sys.path.insert(0, str(ROOT))
 
 import requests
 from dotenv import load_dotenv
-from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, capture_market_flipper_snapshot
+
+from idleclans_market_flipper.api import (
+    DEFAULT_BASE_URL,
+    MarketApiError,
+    capture_market_flipper_snapshot,
+)
 from idleclans_market_flipper.discord import (
     DISCORD_WEBHOOK_ENV,
     DiscordDeliveryError,
     send_discord_report,
 )
-from idleclans_market_flipper.journal import DEFAULT_DB_PATH, append_event, build_journal_report, create_offer, init_journal
+from idleclans_market_flipper.journal import (
+    DEFAULT_DB_PATH,
+    append_event,
+    build_journal_report,
+    create_offer,
+    init_journal,
+)
 from idleclans_market_flipper.notification_state import (
     DEFAULT_CHANGE_THRESHOLD_PCT,
     DEFAULT_COOLDOWN_SECONDS,

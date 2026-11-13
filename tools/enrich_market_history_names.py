@@ -187,7 +187,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             raise ValueError("Nazwy plików wyjściowych kolidują; podaj pliki wejściowe o różnych nazwach.")
 
         results = []
-        for input_path, output_path in zip(args.input, output_paths):
+        for input_path, output_path in zip(args.input, output_paths, strict=True):
             result = enrich_csv(input_path, output_path, catalog)
             results.append(result)
             print(
