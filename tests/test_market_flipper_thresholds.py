@@ -100,11 +100,20 @@ class ThresholdAnalysisTests(unittest.TestCase):
         self.assertEqual(report["errors"], [{"snapshot": 1, "error": "invalid_or_missing_sell_tax"}])
         self.assertEqual(report["observations"], [])
 
-    def test_missing_or_naive_tax_timestamp_blocks_snapshot(self):
-        for timestamp in (None, "2026-11-12T18:50:00", "not-a-timestamp"):
-            with self.subTest(timestamp=timestamp):
+    def test_missing_invalid_non_utc_or_reversed_tax_timestamps_block_snapshot(self):
+        invalid_cases = (
+            ("sell_tax_request_started_at_utc", None, "2026-11-12T18:50:00Z"),
+            ("sell_tax_request_started_at_utc", "2026-11-12T18:49:59", "2026-11-12T18:50:00Z"),
+            ("sell_tax_fetched_at_utc", "2026-11-12T18:49:59Z", None),
+            ("sell_tax_fetched_at_utc", "2026-11-12T18:49:59Z", "2026-11-12T18:50:00"),
+            ("sell_tax_fetched_at_utc", "2026-11-12T18:49:59Z", "2026-11-12T19:50:00+01:00"),
+            ("sell_tax_request_started_at_utc", "2026-11-12T18:50:01Z", "2026-11-12T18:50:00Z"),
+        )
+        for field, request_started, fetched_at in invalid_cases:
+            with self.subTest(field=field, request_started=request_started, fetched_at=fetched_at):
                 data = snapshot("t1")
-                data["payload"]["settings"]["sell_tax_fetched_at_utc"] = timestamp
+                data["payload"]["settings"]["sell_tax_request_started_at_utc"] = request_started
+                data["payload"]["settings"]["sell_tax_fetched_at_utc"] = fetched_at
                 report = analyze_snapshots([data])
                 self.assertEqual(
                     report["errors"],
