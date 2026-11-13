@@ -112,7 +112,7 @@ def eligible_candidates(
         if feasibility is not None:
             if (
                 feasibility.get("liquidity_status") != "sufficient_visible_liquidity"
-                or feasibility.get("is_executable_at_snapshot") is not True
+                or feasibility.get("visible_depth_covers_requested_quantity") is not True
             ):
                 continue
         elif (
@@ -152,7 +152,7 @@ def _liquidity_limited_candidates(
             row.get("opportunity_status") == "positive_after_tax"
             and (
                 status != "sufficient_visible_liquidity"
-                or feasibility.get("is_executable_at_snapshot") is not True
+                or feasibility.get("visible_depth_covers_requested_quantity") is not True
             )
         ):
             limited.append(row)
