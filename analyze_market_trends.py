@@ -6,11 +6,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+# Import biblioteki graficznej z rozszerzeniem bez okna (headless backend)
+import matplotlib
 import requests
 from dotenv import load_dotenv
 
-# Import biblioteki graficznej z rozszerzeniem bez okna (headless backend)
-import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
