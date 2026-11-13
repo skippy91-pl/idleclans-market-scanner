@@ -1,4 +1,5 @@
 """Explicit, optional Discord reporting for Market Flipper scans."""
+
 from __future__ import annotations
 
 import math
@@ -91,7 +92,10 @@ def eligible_candidates(
 
     eligible: list[dict[str, Any]] = []
     for row in candidates:
-        if not isinstance(row, dict) or row.get("opportunity_status") != "positive_after_tax":
+        if (
+            not isinstance(row, dict)
+            or row.get("opportunity_status") != "positive_after_tax"
+        ):
             continue
         bid = _number(row.get("best_bid_price"))
         ask = _number(row.get("best_ask_price"))
@@ -112,7 +116,8 @@ def eligible_candidates(
         if feasibility is not None:
             if (
                 feasibility.get("liquidity_status") != "sufficient_visible_liquidity"
-                or feasibility.get("visible_depth_covers_requested_quantity") is not True
+                or feasibility.get("visible_depth_covers_requested_quantity")
+                is not True
             ):
                 continue
         elif (
@@ -188,9 +193,7 @@ def _liquidity_warning(
             "liquidity_limited": "niewystarczająca głębokość",
             "incomplete_book": "niekompletna księga",
         }.get(status, "brak wiarygodnej oceny")
-        entry = _render_fill_estimate(
-            feasibility.get("entry_fill_estimate"), quantity
-        )
+        entry = _render_fill_estimate(feasibility.get("entry_fill_estimate"), quantity)
         exit_fill = _render_fill_estimate(
             feasibility.get("exit_fill_estimate"), quantity
         )
@@ -212,7 +215,11 @@ def build_discord_payload(
     quantity: int = DEFAULT_RECOMMENDATION_QUANTITY,
 ) -> dict[str, Any]:
     """Build passive-buy recommendations and explicitly label liquidity constraints."""
-    if isinstance(max_items, bool) or not isinstance(max_items, int) or not 1 <= max_items <= 10:
+    if (
+        isinstance(max_items, bool)
+        or not isinstance(max_items, int)
+        or not 1 <= max_items <= 10
+    ):
         raise ValueError("max_items must be an integer between 1 and 10.")
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
         raise ValueError("quantity must be a positive integer.")
@@ -272,21 +279,25 @@ def build_discord_payload(
             "return": "↩️ ",
             "changed": "📈 ",
         }.get(row.get("notification_reason"), "")
-        embed["fields"].append({
-            "name": f"{reason_prefix}{name[:175]} (#{item_id})",
-            "value": value,
-            "inline": False,
-        })
+        embed["fields"].append(
+            {
+                "name": f"{reason_prefix}{name[:175]} (#{item_id})",
+                "value": value,
+                "inline": False,
+            }
+        )
 
     if not selected:
-        embed["fields"].append({
-            "name": "Brak rekomendacji dla tej ilości",
-            "value": (
-                f"Nie znaleziono przedmiotu z dodatnim wynikiem po podatku i "
-                f"wystarczającą widoczną głębokością dla {quantity:,} sztuk."
-            ).replace(",", " "),
-            "inline": False,
-        })
+        embed["fields"].append(
+            {
+                "name": "Brak rekomendacji dla tej ilości",
+                "value": (
+                    f"Nie znaleziono przedmiotu z dodatnim wynikiem po podatku i "
+                    f"wystarczającą widoczną głębokością dla {quantity:,} sztuk."
+                ).replace(",", " "),
+                "inline": False,
+            }
+        )
 
     warning = _liquidity_warning(limited, quantity=quantity, max_items=max_items)
     if warning is not None:
@@ -335,9 +346,7 @@ def send_discord_report(
         ) from exc
     return {
         "status": "sent",
-        "eligible_candidate_count": len(
-            eligible_candidates(report, quantity=quantity)
-        ),
+        "eligible_candidate_count": len(eligible_candidates(report, quantity=quantity)),
         "included_candidate_count": len(
             eligible_candidates(report, quantity=quantity)[:max_items]
         ),
