@@ -216,6 +216,18 @@ def build_discord_payload(
     limited = _liquidity_limited_candidates(report, quantity=quantity)
     captured_at = report.get("captured_at_utc")
 
+    candidate_rows = report.get("candidates", [])
+    has_execution_assessment = isinstance(candidate_rows, list) and any(
+        isinstance(row, dict) and _scenario_feasibility(row, quantity) is not None
+        for row in candidate_rows
+    )
+    footer_text = "Zysk potencjalny, nie gwarancja realizacji ofert."
+    if has_execution_assessment:
+        footer_text = (
+            "Widoczna głębokość to pojedyncza migawka, nie gwarancja realizacji ofert. "
+            "Sweep nie jest zrealizowaną transakcją; FIFO i ETA pozostają nieznane."
+        )
+
     embed: dict[str, Any] = {
         "title": "Market Flipper | Rekomendacje zakupowe",
         "description": (
@@ -224,12 +236,7 @@ def build_discord_payload(
         ).replace(",", " "),
         "color": 0x2D8A62 if selected else 0x777777,
         "fields": [],
-        "footer": {
-            "text": (
-                "Widoczna głębokość to pojedyncza migawka, nie gwarancja pasywnego fillu. "
-                "Sweep nie jest zrealizowaną transakcją; FIFO i ETA pozostają nieznane."
-            )
-        },
+        "footer": {"text": footer_text},
     }
 
     for row in selected:
