@@ -74,6 +74,21 @@ def parse_positive_quantity(value: str) -> int:
     return quantity
 
 
+def parse_nonnegative_ticks(value: str) -> int:
+    """Parse a non-negative integer number of priority price ticks."""
+    try:
+        ticks = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "Undercut ticks must be a non-negative integer."
+        ) from exc
+    if ticks < 0:
+        raise argparse.ArgumentTypeError(
+            "Undercut ticks must be a non-negative integer."
+        )
+    return ticks
+
+
 def write_json(payload: Any, output: str | None) -> None:
     """Write a JSON report to a file, or print it when no path is supplied."""
     rendered = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
@@ -96,6 +111,12 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--limit", type=int, default=20, help="Maximum comprehensive-depth GET requests (1..100)")
     scan.add_argument("--timeout", type=int, default=15)
     scan.add_argument("--quantities", type=parse_quantities, default=(1, 5, 10))
+    scan.add_argument(
+        "--undercut-ticks",
+        type=parse_nonnegative_ticks,
+        default=1,
+        help="Priority passive price offset in ticks per side (default: 1; 0 disables)",
+    )
     scan.add_argument("--output", help="Optional JSON report path")
     scan.add_argument(
         "--discord",
@@ -202,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
                     base_url=args.base_url,
                     limit=args.limit,
                     quantities=scan_quantities,
+                    undercut_ticks=args.undercut_ticks,
                     timeout=args.timeout,
                 )
             write_json(report, args.output)
@@ -229,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
                             report=discord_report,
                             max_items=args.discord_max_items,
                             quantity=args.discord_quantity,
+                            undercut_ticks=args.undercut_ticks,
                         )
                     mark_notifications_sent(
                         args.discord_state_db,
