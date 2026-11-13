@@ -3,6 +3,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -374,6 +375,22 @@ class OfflineMarketReplayTests(unittest.TestCase):
         self.assertEqual(report["report_type"], "offline-market-ranking-replay")
         self.assertEqual(report["fixture"]["sha256"], self.digest)
         self.assertEqual(report["baseline"]["eligible_count"], 6)
+        self.assertEqual(report["comparison"]["status"], "blocked_no_candidate")
+
+    def test_cli_resolves_default_fixture_from_unrelated_working_directory(self):
+        with tempfile.TemporaryDirectory() as unrelated_cwd:
+            result = subprocess.run(
+                [sys.executable, str(REPLAY_PATH)],
+                cwd=unrelated_cwd,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["report_type"], "offline-market-ranking-replay")
+        self.assertEqual(report["fixture"]["sha256"], self.digest)
         self.assertEqual(report["comparison"]["status"], "blocked_no_candidate")
 
     def test_replay_does_not_access_network_database_or_notification_services(self):
