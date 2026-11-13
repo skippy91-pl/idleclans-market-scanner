@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from analyze_market_depth_pilot import analyze_snapshots, evaluate_candidate_trade, load_snapshots
+from analyze_market_depth_pilot import analyze_snapshots, evaluate_candidate_trade
 
 
 class MarketDepthPilotAnalysisTests(unittest.TestCase):

@@ -407,7 +407,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         "| ROI min. | Ilość | Obserwacje kwalifikujące | Unikalne ID | ID we wszystkich migawkach | Mediana ROI | Mediana zysku | Maks. zysk | Mediana kapitału |",
         "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    fmt = lambda value, suffix="": "n/d" if value is None else f"{value:.2f}{suffix}"
+    def fmt(value: float | int | None, suffix: str = "") -> str:
+        """Format optional numeric values without treating missing data as zero."""
+        return "n/d" if value is None else f"{value:.2f}{suffix}"
     for row in report["summaries"]:
         lines.append(
             f"| {row['threshold_pct']:g}% | {row['quantity']} | {row['candidate_observations']} | {row['unique_items']} | "

@@ -497,7 +497,6 @@ def build_depth_aware_candidate_ranking(
     rejected = [item for item in evaluated if item["rejection_reason"] is not None]
     reason_counts = Counter(item["rejection_reason"] for item in rejected)
     eligible_by_id = {item["item_id"]: item for item in eligible}
-    evaluated_by_id = {item["item_id"]: item for item in evaluated}
     comparisons = []
     for item in sorted(
         evaluated,

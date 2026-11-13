@@ -574,7 +574,6 @@ def main() -> int:
                 max_depth_requests=args.max_depth_requests,
                 include_item_ids=include_item_ids,
             )
-            explicitly_included_ids = set(include_item_ids)
     
             depth_by_id: dict[int, dict[str, Any]] = {}
             for index, item_id in enumerate(selected_ids):
