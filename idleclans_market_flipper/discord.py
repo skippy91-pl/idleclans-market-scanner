@@ -301,20 +301,11 @@ def build_discord_payload(
                             f"| Zysk netto: **+{_fmt_gold(priority_profit)}**"
                         )
                     else:
-                        value += (
-                            f"\nPriorytet ±{undercut_ticks}: "
-                            "brak zysku po podatku"
-                        )
+                        value += f"\nPriorytet ±{undercut_ticks}: brak zysku po podatku"
                 elif priority.get("reason") == "spread_too_narrow":
-                    value += (
-                        f"\nPriorytet ±{undercut_ticks}: "
-                        "brak miejsca w spreadzie"
-                    )
+                    value += f"\nPriorytet ±{undercut_ticks}: brak miejsca w spreadzie"
                 elif priority.get("reason") == "incomplete_book":
-                    value += (
-                        f"\nPriorytet ±{undercut_ticks}: "
-                        "brak pełnej księgi"
-                    )
+                    value += f"\nPriorytet ±{undercut_ticks}: brak pełnej księgi"
 
         feasibility = _scenario_feasibility(row, quantity)
         if feasibility is not None:
