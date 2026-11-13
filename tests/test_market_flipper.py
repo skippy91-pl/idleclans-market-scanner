@@ -259,10 +259,22 @@ class MarketFlipperApiTests(unittest.TestCase):
         session = Mock()
         session.get.side_effect = [response(payload) for payload in payloads]
         with patch("idleclans_market_flipper.api.time.sleep"):
-            report = capture_market_flipper_snapshot(session, limit=2, quantities=(1, 5), request_pause_seconds=0)
+            report = capture_market_flipper_snapshot(
+                session,
+                limit=2,
+                quantities=(1, 5),
+                undercut_ticks=2,
+                request_pause_seconds=0,
+            )
         self.assertEqual(session.get.call_count, 5)
         self.assertEqual(report["candidate_selection"]["selected_count"], 2)
         self.assertEqual([row["item_id"] for row in report["candidates"]], [42, 43])
+        self.assertTrue(
+            all(
+                row["quantity_scenarios"]["1"]["priority_passive"]["undercut_ticks"] == 2
+                for row in report["candidates"]
+            )
+        )
         self.assertEqual(report["settings"]["sell_tax_percentage"], 10.0)
         self.assertEqual(
             report["settings"]["sell_tax_source_endpoint"],
