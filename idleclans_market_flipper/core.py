@@ -304,7 +304,7 @@ def _execution_feasibility(
         "depth_status": depth_status,
         "execution_mode": "immediate_marketable_sweep",
         "fill_basis": "visible_levels_in_one_point_in_time_snapshot",
-        "is_executable_at_snapshot": (
+        "visible_depth_covers_requested_quantity": (
             entry_complete and exit_complete if has_asks and has_bids else None
         ),
         "is_fill_probability": False,
