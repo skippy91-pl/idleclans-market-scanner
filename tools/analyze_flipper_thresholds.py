@@ -36,11 +36,36 @@ def _int_list(value: str) -> tuple[int, ...]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", action="append", required=True, help="Snapshot JSON; repeat once per capture")
-    parser.add_argument("--thresholds", type=_float_list, default=DEFAULT_THRESHOLDS)
-    parser.add_argument("--quantities", type=_int_list, default=DEFAULT_QUANTITIES)
-    parser.add_argument("--output-prefix", required=True, help="Output path without extension")
+    parser = argparse.ArgumentParser(
+        description=(
+            "Offline analysis of Market Flipper scan snapshots; no network or database access."
+        )
+    )
+    parser.add_argument(
+        "--input",
+        action="append",
+        required=True,
+        metavar="SNAPSHOT.json",
+        help="Snapshot JSON produced by tools/market_flipper.py scan; repeat once per capture",
+    )
+    parser.add_argument(
+        "--thresholds",
+        type=_float_list,
+        default=DEFAULT_THRESHOLDS,
+        help="Unique non-negative ROI percentages (default: 5,10,15)",
+    )
+    parser.add_argument(
+        "--quantities",
+        type=_int_list,
+        default=DEFAULT_QUANTITIES,
+        help="Unique positive target quantities (default: 100,250,500,1000)",
+    )
+    parser.add_argument(
+        "--output-prefix",
+        required=True,
+        metavar="PATH",
+        help="Output path prefix; writes .json, .md and .csv reports",
+    )
     args = parser.parse_args(argv)
     try:
         snapshots = [load_snapshot(path) for path in args.input]

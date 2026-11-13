@@ -11,7 +11,7 @@
 - oblicza spread Top 1 i potencjalny zysk pasywnego BUY po najlepszym bid oraz SELL po najlepszym ask, po podatku sprzedawcy;
 - pokazuje ilości na najlepszych poziomach i widoczną konkurencję na tej samej cenie;
 - zapisuje raport JSON, bez zapisywania surowych odpowiedzi API;
-- opcjonalnie wysyła do Discorda maksymalnie 5 prostych rekomendacji zakupu dla 1 000 sztuk po jawnej fladze `--discord`, używając istniejącego webhooka skonfigurowanego dla skanera;
+- opcjonalnie wysyła do Discorda maksymalnie 5 rekomendacji dla ilości docelowej, domyślnie 1 000 sztuk; ilość można ustawić przez `--discord-quantity`, a wysyłkę uruchamia wyłącznie jawna flaga `--discord`, używając istniejącego webhooka skonfigurowanego dla skanera;
 - udostępnia osobny lokalny dziennik ręcznie obserwowanych ofert i zdarzeń.
 
 Moduł nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db i nie czyta scanner_state.json. Powiadomienia Discord są domyślnie wyłączone; po jawnym dodaniu `--discord` trafiają na ten sam webhook i do tego samego kanału co alerty dotychczasowych skryptów.
@@ -65,24 +65,24 @@ Raport zawiera między innymi:
 
 ## Opcjonalna integracja z Discordem
 
-Integracja wysyła jeden prosty embed z maksymalnie 5 rekomendacjami dla **1 000 sztuk**. Każda pozycja pokazuje wyłącznie:
+Integracja wysyła jeden embed z maksymalnie 5 rekomendacjami dla ilości docelowej. Domyślna ilość to **1 000 sztuk**; zmienia ją `--discord-quantity`. Każda pozycja pokazuje wyłącznie:
 - nazwę przedmiotu;
 - ile kupić i po jakiej cenie (najlepszy BUY bid);
 - wymagany kapitał;
 - po ile wystawić sprzedaż (najlepszy SELL ask);
-- szacowany zysk netto dla 1 000 sztuk po podatku sprzedawcy.
+- szacowany zysk netto dla wybranej ilości po podatku sprzedawcy.
 
-Dla nowych raportów do rekomendacji trafiają przedmioty z dodatnim wynikiem pasywnego Top 1 i statusem sufficient_visible_liquidity dla 1 000 sztuk. Ocena obejmuje wszystkie zwrócone poziomy ASK i BID, a nie tylko najlepszy poziom. Pozycje są sortowane malejąco według pasywnego zysku netto na sztukę. Ograniczone i niekompletne księgi trafiają do osobnego pola ostrzegawczego, wyraźnie oznaczonego jako brak rekomendacji do realizacji. Starsze raporty bez execution_feasibility zachowują poprzednią walidację ilości Top 1.
+Dla nowych raportów do rekomendacji trafiają przedmioty z dodatnim wynikiem pasywnego Top 1 i statusem `sufficient_visible_liquidity` dla ilości wskazanej przez `--discord-quantity`. Ocena obejmuje wszystkie zwrócone poziomy ASK i BID, a nie tylko najlepszy poziom. Jeżeli `--discord` jest aktywne, CLI automatycznie dodaje ilość docelową do `--quantities`, gdy jeszcze jej tam nie ma, dzięki czemu scenariusz jest obecny w migawce. Pozycje są sortowane malejąco według pasywnego zysku netto na sztukę. Ograniczone i niekompletne księgi trafiają do osobnego pola ostrzegawczego, wyraźnie oznaczonego jako brak rekomendacji do realizacji. Starsze raporty bez `execution_feasibility` zachowują poprzednią walidację ilości Top 1.
 
-Zysk netto dla 1 000 sztuk jest liczony jako `(cena SELL × (1 − podatek sprzedawcy / 100) − cena BUY) × 1 000`. Wartość jest potencjalna i zakłada realizację obu pasywnych zleceń po pokazanych cenach. Parametr `--quantities` dotyczy scenariuszy w lokalnym raporcie JSON; nie zmienia stałej ilości 1 000 sztuk używanej w powiadomieniu Discord.
+Zysk netto dla ilości docelowej q jest liczony jako `(cena SELL × (1 − podatek sprzedawcy / 100) − cena BUY) × q`. Wartość jest potencjalna i zakłada realizację obu pasywnych zleceń po pokazanych cenach. Parametr `--discord-quantity` wybiera q dla rekomendacji i stanu powiadomień; przy `--discord` q jest automatycznie dodawane do listy scenariuszy migawki `--quantities`.
 
 ### Wykrywanie zmian i ochrona przed spamem
 
 Sama flaga `--discord` nie wysyła już raportu przy każdym przebiegu. Przed wysłaniem rekomendacje są porównywane z trwałym stanem zapisanym w osobnej bazie SQLite:
 
-`~/.idleclans-market-flipper/notifications.db`
+`~/.idleclans-market-flipper/notifications.db` (tabela `recommendation_state_v2`, klucz złożony `(item_id, quantity)`)
 
-Powiadomienie obejmuje wyłącznie pozycje z bieżącego Top 5 kwalifikujących się rekomendacji. Dla nowych raportów kandydat musi mieć dodatni potencjał pasywnego Top 1 oraz status `sufficient_visible_liquidity` i pokrycie ilości 1 000 sztuk na podstawie wszystkich zwróconych poziomów ASK i BID, nie tylko poziomów Top 1. Pozycje z `liquidity_limited` lub `incomplete_book` są raportowane jako ostrzeżenia, a nie rekomendacje do realizacji. Starsze raporty bez `execution_feasibility` zachowują walidację widocznej ilości Top 1. Dopiero kwalifikujące się rekomendacje są poddawane deduplikacji i cooldownowi oraz mogą wywołać następujące zdarzenia:
+Powiadomienie obejmuje wyłącznie pozycje z bieżącego Top N kwalifikujących się rekomendacji (`--discord-max-items`). Stan jest niezależny dla każdej pary `(item_id, quantity)`, więc różne ilości nie współdzielą deduplikacji ani cooldownu. Dla nowych raportów kandydat musi mieć dodatni potencjał pasywnego Top 1 oraz status `sufficient_visible_liquidity` i pokrycie ilości `--discord-quantity` na podstawie wszystkich zwróconych poziomów ASK i BID, nie tylko poziomów Top 1. Pozycje z `liquidity_limited` lub `incomplete_book` są raportowane jako ostrzeżenia, a nie rekomendacje do realizacji. Starsze raporty bez `execution_feasibility` zachowują walidację widocznej ilości Top 1. Dopiero kwalifikujące się rekomendacje są poddawane deduplikacji i cooldownowi oraz mogą wywołać następujące zdarzenia:
 
 - **Nowa okazja** — przedmiot po raz pierwszy pojawia się w bieżącym Top 5.
 - **Powrót okazji** — przedmiot wraca do Top 5 po co najmniej jednym skanie, w którym był poza nim.
@@ -96,7 +96,7 @@ Domyślne parametry można nadpisać:
 
 ```bash
 python tools/market_flipper.py scan --limit 20 --output market_flipper_scan.json --discord \
-  --discord-change-threshold-pct 5 --discord-cooldown-minutes 120
+  --discord-quantity 1000 --discord-change-threshold-pct 5 --discord-cooldown-minutes 120
 ```
 
 Ścieżkę bazy stanu można zmienić przez `--discord-state-db`. Nie należy usuwać tej bazy podczas normalnej pracy, ponieważ wyzerowałoby to historię deduplikacji i następny skan mógłby ponownie zgłosić wszystkie bieżące rekomendacje.
@@ -116,6 +116,12 @@ PowerShell (alternatywnie, gdy zmienna jest ustawiana w bieżącej sesji):
 
 Uwaga: z flagą `--discord` Market Flipper wysyła raport do tego samego kanału Discord, co dotychczasowy skaner.
 
+Wybierz inną ilość docelową bez rozjazdu pomiędzy migawką, stanem powiadomień i payloadem:
+
+    python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --discord --discord-quantity 250
+
+CLI automatycznie dopisze `250` do scenariuszy migawki, jeżeli nie występuje już na liście `--quantities`.
+
 Opcjonalnie ogranicz liczbę pozycji na Discordzie:
 
     python tools/market_flipper.py scan --limit 20 --discord --discord-max-items 5
@@ -129,6 +135,21 @@ Zachowanie:
 - Testy używają mocków HTTP; nie wysyłają rzeczywistych wiadomości.
 
 Żądania do Idle Clans pozostają wyłącznie GET. Jedyny POST w tym przepływie jest kierowany do jawnie skonfigurowanego webhooka Discord.
+
+## Analiza progów offline
+
+CLI analizuje jeden lub wiele wcześniej zapisanych raportów JSON z komendy `scan`. Nie wykonuje żądań sieciowych, nie otwiera bazy dziennika ani bazy powiadomień. Raport zawiera poziomy JSON, Markdown i CSV:
+
+```bash
+python tools/analyze_flipper_thresholds.py \
+  --input market_flipper_scan_1.json \
+  --input market_flipper_scan_2.json \
+  --thresholds 5,10,15 \
+  --quantities 100,250,500,1000 \
+  --output-prefix reports/flipper_thresholds
+```
+
+Powstaną pliki `reports/flipper_thresholds.json`, `.md` i `.csv`. Wartości progów muszą być unikalnymi, skończonymi procentami nieujemnymi, a ilości unikalnymi dodatnimi liczbami całkowitymi. Migawki muszą zawierać `captured_at_utc` i metadane podatku wymagane przez analizator. Braki i niekompletna płynność pozostają jawnie oznaczone; nie są zamieniane na zera.
 
 ## Dziennik ręcznych ofert
 
@@ -186,6 +207,6 @@ Testy są całkowicie syntetyczne i nie wykonują żądań sieciowych:
 
     python -m unittest tests.test_market_flipper -v
     python -m unittest discover -s tests -v
-    python -m py_compile idleclans_market_flipper/*.py tools/market_flipper.py
+    python -m py_compile idleclans_market_flipper/*.py tools/market_flipper.py tools/analyze_flipper_thresholds.py
 
 Nie dodawaj lokalnej bazy dziennika, raportów rynkowych ani eksportów konta do Git.

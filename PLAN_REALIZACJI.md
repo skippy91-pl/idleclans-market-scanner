@@ -13,27 +13,18 @@ Market Flipper pozostaje głównym obszarem nowych funkcji. Prace mają poprawia
 3. **Ocena wykonalności i płynności — PR #51:** wdrożono `reference_prices` oraz `quantity_scenarios[*].execution_feasibility`. Model analizuje wszystkie zwrócone poziomy ASK (wejście) i BID (wyjście), szacuje widoczne ilości, brakujące ilości, fill ratio i VWAP, a następnie klasyfikuje przypadek jako `sufficient_visible_liquidity`, `liquidity_limited` lub `incomplete_book`. PnL sweepu jest dostępny wyłącznie przy pełnym pokryciu obu stron.
 4. **Raportowanie Discord:** rekomendacje nowych raportów wymagają dodatniego pasywnego potencjału Top 1 i wystarczającej widocznej głębokości dla ilości docelowej. Ograniczone/niekompletne księgi są przedstawiane osobno jako ostrzeżenia. Raporty starszego schematu zachowują kompatybilność.
 5. **Dziennik ręcznych ofert:** lokalny SQLite rejestruje ręcznie wprowadzone oferty, zdarzenia fill/partial fill, anulowanie, zakończenie, odbiór i rzeczywiste zmiany złota. Raport zysku na slot na godzinę wymaga zamkniętego, zbilansowanego cyklu i potwierdzonego rozliczenia.
-6. **Analiza progów offline:** istnieją `thresholds.py` oraz CLI `tools/analyze_flipper_thresholds.py`, które przetwarzają zapisane migawki bez sieci i bazy danych. Dotychczasowy eksperyment 5/10/15% pozostaje materiałem badawczym; próg 10% jest hipotezą do walidacji, nie zmianą produkcyjną.
+6. **Analiza progów offline — PR #53:** `thresholds.py` i CLI `tools/analyze_flipper_thresholds.py` analizują zapisane migawki, oddzielając pasywny Top 1 od sweepu, statusy płynności, fill ratio, VWAP oraz agregacje per przedmiot/ilość. CLI zapisuje JSON, Markdown i CSV bez sieci ani bazy danych. Eksperyment 5/10/15% pozostaje materiałem badawczym; próg 10% nie jest zmianą produkcyjną.
+7. **Stan powiadomień v2 — PR #53:** trwałe śledzenie `recommendation_state_v2` per `(item_id, quantity)`, migracja v1, rejestrowanie statusów widocznej płynności i cooldown uruchamiany wyłącznie po skutecznej wysyłce alertu.
 
 ### Następne etapy
 
-1. **Stan płynności w `notification_state.py`:**
-   - zapisywać status płynności per przedmiot i ilość docelową, bez utożsamiania go z samą wartością ROI;
-   - definiować przejścia między `sufficient_visible_liquidity`, `liquidity_limited` i `incomplete_book`;
-   - powiązać zmiany statusu z deduplikacją i cooldownem w sposób, który nie generuje alertów przy każdym skanie;
-   - zachować regułę, że stan ostatniego skutecznego powiadomienia zmienia się dopiero po udanym POST;
-   - dodać migracje i testy offline dla istniejącej bazy stanu oraz wszystkich przejść.
-2. **Kalibracja płynności w `thresholds.py` i `tools/analyze_flipper_thresholds.py`:**
-   - rozszerzyć wejście o `reference_prices` i `execution_feasibility`, zachowując obsługę historycznych snapshotów;
-   - raportować kompletność księgi, statusy płynności, widoczne fill ratio, VWAP wejścia/wyjścia i PnL wyłącznie dla pełnego pokrycia;
-   - agregować obserwacje per `item_id`, ilość i migawkę, w tym mediany/percentyle oraz stabilność między migawkami;
-   - zachować rozróżnienie braku danych, niekompletnej księgi i wartości zero. Wszystkie testy i kalibracje pozostają offline.
-3. **Dłuższa obserwacja i walidacja ręczna:**
+1. **Domknięcie CLI end-to-end:** w `tools/market_flipper.py` udostępnić ilość docelową powiadomienia Discord i przepuścić ją bez rozjazdu przez żądane scenariusze migawki, kwalifikację, tabelę `recommendation_state_v2` oraz payload Discord. W `tools/analyze_flipper_thresholds.py` utrzymać jawny, powtarzalny interfejs do analizy jednego lub wielu plików snapshot JSON. Dodać testy parserów, ścieżek sukcesu/błędu i pokrycie `tools/market_flipper.py` powyżej 90%.
+2. **Dłuższa obserwacja i walidacja ręczna:**
    - używać tylko jawnie zatwierdzonych i zachowanych migawek z timestampami;
    - porównywać potencjał Top 1 i symulację sweepu z rzeczywistymi fillami zapisanymi w dzienniku;
    - mierzyć czas pierwszego fillu, pełnej realizacji, slot-hours i gold-hours dopiero na rzeczywistych zdarzeniach;
    - nie wyciągać prawdopodobieństwa fillu lub ETA z pojedynczej migawki.
-4. **Ocena wpływu i decyzja produkcyjna:** ewentualna zmiana kryteriów rekomendacji, progów lub powiadomień wymaga osobnej hipotezy, offline'owej walidacji, PR/CI i jawnej decyzji operatora. Bez automatycznego składania lub edycji ofert.
+3. **Ocena wpływu i decyzja produkcyjna:** ewentualna zmiana kryteriów rekomendacji, progów lub powiadomień wymaga osobnej hipotezy, offline'owej walidacji, PR/CI i jawnej decyzji operatora. Bez automatycznego składania lub edycji ofert.
 
 Dokumenty implementacyjne: [instrukcja Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md), [projekt i ograniczenia](docs/MARKET_FLIPPER_DESIGN.md), [metodologia eksperymentu progów](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md) i [wyniki eksperymentu](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md).
 

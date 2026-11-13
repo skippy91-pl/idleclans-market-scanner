@@ -1,7 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
 **Stan na:** 2026-11-13  
-**Bieżący `main`:** `cf07b4e6f29fc289ecfde769bbaa6fc7080a17e1`  
+**Bieżący `main`:** `2b1b41495dcc4172f185fa015944cc729a3e07f9`  
 **Źródło prawdy:** wyłącznie ten dokument. Starsze checkpointy w Issues, planach i raportach historycznych nie opisują bieżącego stanu.
 
 ## Bieżący stan repozytorium i ostatnie kamienie milowe
@@ -14,8 +14,10 @@
 | [#49](https://github.com/skippy91-pl/idleclans-market-scanner/pull/49) | Konsolidacja dokumentacji i handoffu agenta | Scalony squash | `2cdf3f1f714949c2572e243ebbbc871244557299` |
 | [#50](https://github.com/skippy91-pl/idleclans-market-scanner/pull/50) | Rozszerzenie testów API/core i branch coverage | Scalony squash | `66deef548eeda762759b7ecb2d9e6e964bd5f93b` |
 | [#51](https://github.com/skippy91-pl/idleclans-market-scanner/pull/51) | Ocena wykonalności realizacji i widocznej płynności Market Flippera | Scalony squash | `cf07b4e6f29fc289ecfde769bbaa6fc7080a17e1` |
+| [#52](https://github.com/skippy91-pl/idleclans-market-scanner/pull/52) | Synchronizacja dokumentacji po PR #51 | Scalony squash | `257e6597da0e74e627c46078be214a1bbb315cd1` |
+| [#53](https://github.com/skippy91-pl/idleclans-market-scanner/pull/53) | Status płynności w powiadomieniach i analiza progów | Scalony squash | `2b1b41495dcc4172f185fa015944cc729a3e07f9` |
 
-PR #49 uporządkował hierarchię dokumentów, protokół pracy agenta i usunął z dokumentacji wrażliwe dane historyczne. PR #50 zwiększył pokrycie testami parserów i analizy księgi. PR #51 dodał rozdzielenie pasywnego potencjału Top 1 od oceny widocznej głębokości i natychmiastowego sweepu. Aktualny `main` wskazuje bezpośrednio na commit scalający PR #51.
+PR #49 uporządkował hierarchię dokumentów i protokół pracy agenta. PR #50 zwiększył pokrycie testami parserów i analizy księgi. PR #51 dodał ocenę wielopoziomowej głębokości i natychmiastowego sweepu. PR #52 zsynchronizował dokumentację po PR #51, a PR #53 wdrożył stan powiadomień per przedmiot/ilość oraz analizę progów świadomą widocznej płynności. Aktualny `main` wskazuje na squash commit PR #53.
 
 ## Niezmienne decyzje produkcyjne
 
@@ -42,22 +44,25 @@ Kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_trends.py`, u
 - `execution_feasibility` ocenia wszystkie zwrócone poziomy ASK dla wejścia i BID dla wyjścia. Raportuje `sufficient_visible_liquidity`, `liquidity_limited` albo `incomplete_book`, widoczne i brakujące ilości, fill ratio oraz VWAP.
 - PnL sweepu jest podawany tylko przy pełnym pokryciu żądanej ilości po obu stronach. Jedna sekwencyjna migawka nie jest prawdopodobieństwem fillu, gwarancją realizacji, pozycją FIFO, ETA ani zrealizowaną transakcją.
 - `discord.py` kwalifikuje nowe raporty do rekomendacji tylko przy dodatnim potencjale pasywnego Top 1 i wystarczającej widocznej płynności dla wymaganej ilości. Ograniczone i niekompletne księgi trafiają do osobnego ostrzeżenia, nie do listy rekomendacji. Zachowana jest obsługa starszych raportów bez nowych pól.
-- `notification_state.py` utrzymuje stan nowych/powracających/zmienionych rekomendacji i cooldown. Jawne zapamiętywanie zmian statusu płynności pozostaje kolejnym etapem, opisanym w Handoff.
+- `notification_state.py` utrzymuje tabelę `recommendation_state_v2` z kluczem `(item_id, quantity)`, status płynności, aktywność, oczekujące zdarzenie, czas ostatniego skutecznego alertu i bazowy zysk. Migracja v1 przypisuje stare rekordy do domyślnej ilości i statusu `legacy_top1`. Ograniczona/niekompletna płynność nie uruchamia cooldownu; czas i baseline przesuwają się dopiero po potwierdzonym POST Discord.
+- `thresholds.py` analizuje `reference_prices` i `execution_feasibility` offline. Nowe raporty wymagają `sufficient_visible_liquidity`, pełnego pokrycia ilości oraz zgodnego `requested_quantity`; historyczne raporty bez `execution_feasibility` zachowują regułę Top 1. Wyniki obejmują statusy, fill ratio, VWAP i agregację per snapshot/item/ilość.
 - `journal.py` zapisuje wyłącznie ręcznie zaobserwowane zdarzenia ofert i rzeczywiste zmiany salda złota. Symulowany sweep ani szacowany PnL nie są księgowane jako realizacja.
 
 ## Jakość i CI
 
-Ostatnia pełna weryfikacja PR #51: [GitHub Actions CI #324](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43477217316), commit wejściowy `2ff7cb3b33c88a7724dd2f1390d6afa731ce2de0`, wynik **success**. Workflow uruchomił pełne testy, Ruff, raport branch coverage i kompilację. Zestaw regresyjny został wykonany na 250 testach `unittest`.
+Ostatnia pełna weryfikacja aktualnego `main`: [GitHub Actions CI #335](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43487590406), commit `2b1b41495dcc4172f185fa015944cc729a3e07f9`, wynik **success**. Workflow uruchomił testy, Ruff, raport branch coverage i kompilację; joby SSH, audytu VPS oraz deployu zostały pominięte. Zestaw regresyjny wykonał 273 testy `unittest`. Dokładne metryki modułów po PR #53 pochodzą z [CI #334](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43482056325), które sprawdzało ten sam tree kodu PR.
 
 | Metryka / moduł | Wynik | Interpretacja |
 |---|---:|---|
-| Testy regresyjne | 250 | Pełny zestaw `unittest`, CI #324 success |
+| Testy regresyjne | 273 | Pełny zestaw `unittest`, CI #335 success |
 | `core.py` | 100% branch coverage | 88 gałęzi, 0 częściowo pokrytych gałęzi |
 | `api.py` | 98% Cover | Coverage.py łączy pokrycie instrukcji i gałęzi; 22 gałęzie, 1 częściowo pokryta |
 | `discord.py` | 90% Cover | Coverage.py łączy pokrycie instrukcji i gałęzi; 68 gałęzi, 12 częściowo pokrytych |
-| Pakiet Market Flipper | 80% Cover | Łączny wynik raportu Coverage.py |
+| `notification_state.py` | 97% Cover | 166 instrukcji, 72 gałęzie; 4 częściowo pokryte miejsca gałęziowe |
+| `thresholds.py` | 100% Cover | 256 instrukcji, 88 gałęzi; brak niepokrytych instrukcji i gałęzi |
+| Pakiet Market Flipper | 82% Cover | Łączny wynik raportu Coverage.py po PR #53 |
 | Ruff | `ruff==0.17.5`, `E/F/I/B/UP` | `ruff check` przechodzi |
-| Ruff Format | 33 pliki do formatowania | Raport repozytoryjny jest informacyjny i nieblokujący; pliki Python zmienione w PR #51 są sformatowane |
+| Ruff Format | 29 plików do formatowania | Raport repozytoryjny jest informacyjny i nieblokujący; pliki Python zmienione w PR #53 są sformatowane |
 
 Wartości `98%` dla `api.py` i `90%` dla `discord.py` pochodzą z kolumny `Cover` Coverage.py, która łączy instrukcje i gałęzie. Nie są one deklarowane jako samodzielne procenty branch coverage. W całym repozytorium pozostały 33 wcześniej niesformatowane pliki; nie należy wykonywać masowego formatowania w ramach niezwiązanego zadania.
 
@@ -73,9 +78,8 @@ Sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt GitHub i CI odbywa się 
 
 Przed rozpoczęciem każdego zadania agent ponownie wykonuje protokół z [AGENTS.md](AGENTS.md).
 
-1. **Market Flipper — integracja statusów płynności z powiadomieniami:** rozszerzyć `notification_state.py` o jawne przechowywanie i porównywanie statusu płynności dla przedmiotu i ilości. Zdefiniować zachowanie przy przejściach `sufficient_visible_liquidity` ↔ `liquidity_limited` / `incomplete_book`, zachować deduplikację i cooldown oraz nie utożsamiać zmiany płynności ze zmianą ROI. Dodać deterministyczne testy offline i migrację stanu, jeżeli będzie potrzebna.
-2. **Market Flipper — kalibracja offline:** rozszerzyć `thresholds.py` oraz istniejący CLI [`tools/analyze_flipper_thresholds.py`](tools/analyze_flipper_thresholds.py) o analizę `reference_prices` i `execution_feasibility`: rozkłady statusów, fill ratio, VWAP, kompletność głębokości i agregację per `item_id`/ilość między migawkami. Pracować wyłącznie na zamrożonych wejściach; braków nie imputować, a statusu widocznej płynności nie przedstawiać jako prawdopodobieństwa przyszłego fillu.
-3. **Market Flipper — walidacja ręcznych realizacji:** porównać prognozy z rzeczywistymi zdarzeniami z `journal.py`, wykorzystując wyłącznie ręcznie przekazane fille i rzeczywiste zmiany złota. Dopiero odpowiednia próbka może uzasadnić metryki rotacji slotów i kapitału.
-4. **Crafting Arbitrage V3/V3.1 — badania offline:** zbudować deterministyczny model kosztu receptury, dostępności składników i wyceny wyjścia, a następnie przeprowadzić walidację wrażliwości na tych samych fixture'ach. Bez automatycznego handlu.
+1. **Market Flipper — domknięcie CLI end-to-end:** udostępnić w `tools/market_flipper.py` jawny wybór ilości powiadomienia Discord i zapewnić spójny przepływ tej ilości przez migawkę, selekcję, stan `recommendation_state_v2` i payload. Utrzymać `tools/analyze_flipper_thresholds.py` jako offline'owego konsumenta zapisanych migawek, z raportami JSON/Markdown/CSV i testami CLI. Pokrycie `tools/market_flipper.py` ma przekraczać 90%.
+2. **Market Flipper — walidacja ręcznych realizacji:** porównać prognozy z rzeczywistymi zdarzeniami z `journal.py`, wykorzystując wyłącznie ręcznie przekazane fille i rzeczywiste zmiany złota. Dopiero odpowiednia próbka może uzasadnić metryki rotacji slotów i kapitału.
+3. **Crafting Arbitrage V3/V3.1 — badania offline:** zbudować deterministyczny model kosztu receptury, dostępności składników i wyceny wyjścia, a następnie przeprowadzić walidację wrażliwości na tych samych fixture'ach. Bez automatycznego handlu.
 
 Nie uruchamiać kolejnego pilotażu market-depth ani nie zmieniać rankingu skanera/progu 8% bez nowej hipotezy i jawnej decyzji operatora.

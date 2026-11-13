@@ -52,10 +52,10 @@ Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_tren
 
 - Wersja lintera w CI jest przypięta do `ruff==0.17.5`.
 - Aktywny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`. Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
-- Pełny zestaw regresyjny to `250` testów `unittest` (stan potwierdzony przez CI #324 po PR #51). Zmiany wymagają uruchomienia pełnego zestawu w CI.
+- Pełny zestaw regresyjny obejmuje `273` testy `unittest` (pełny przebieg CI #335 na `main` po PR #53). Zmiany wymagają uruchomienia pełnego zestawu w CI.
 - CI publikuje informacyjny wynik `ruff format --check .` w GitHub Step Summary. To baseline, nie blokująca bramka i nie polecenie do automatycznego przepisywania plików.
 - CI publikuje informacyjny raport branch coverage z `coverage run --branch` i `coverage report -m` w GitHub Step Summary. Nie traktuj samego raportu informacyjnego jako bramki blokującej.
-- Baseline jakości po PR #51 (2026-11-13): `core.py` ma 100% branch coverage (88 gałęzi, 0 częściowo pokrytych); `api.py` ma 98% Cover, a `discord.py` 90% Cover według Coverage.py (kolumna łączy instrukcje i gałęzie); cały pakiet Market Flipper ma 80% Cover. `ruff check` przechodzi, a 33 pliki w repozytorium nadal wymagają formatowania według informacyjnego `ruff format --check .`. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
+- Baseline jakości po PR #53 (2026-11-13): `core.py` ma 100% branch coverage (88 gałęzi, 0 częściowo pokrytych); `api.py` ma 98% Cover, `discord.py` 90% Cover, `notification_state.py` 97% Cover, a `thresholds.py` 100% Cover według Coverage.py (kolumna Cover łączy instrukcje i gałęzie); cały pakiet Market Flipper ma 82% Cover. `ruff check` przechodzi, a 29 plików w repozytorium nadal wymaga formatowania według informacyjnego `ruff format --check .`; cztery pliki Python zmienione w PR #53 są sformatowane. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
 - Lokalny sandbox nie ma dostępu do sieci/DNS. Lokalna weryfikacja zależności zewnętrznych jest ograniczona; instalację i weryfikację zależności oraz pełne bramki wykonuje GitHub Actions CI.
 
 Podstawowe komendy:
