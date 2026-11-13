@@ -25,6 +25,7 @@ from idleclans_market_flipper.api import (
     capture_market_flipper_snapshot,
 )
 from idleclans_market_flipper.discord import (
+    DEFAULT_RECOMMENDATION_QUANTITY,
     DISCORD_WEBHOOK_ENV,
     DiscordDeliveryError,
     send_discord_report,
@@ -58,6 +59,21 @@ def parse_quantities(value: str) -> tuple[int, ...]:
     return quantities
 
 
+def parse_positive_quantity(value: str) -> int:
+    """Parse one positive recommendation quantity."""
+    try:
+        quantity = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "Discord quantity must be a positive integer."
+        ) from exc
+    if quantity <= 0:
+        raise argparse.ArgumentTypeError(
+            "Discord quantity must be a positive integer."
+        )
+    return quantity
+
+
 def write_json(payload: Any, output: str | None) -> None:
     """Write a JSON report to a file, or print it when no path is supplied."""
     rendered = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
@@ -85,6 +101,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--discord",
         action="store_true",
         help=f"Send a compact summary to Discord using {DISCORD_WEBHOOK_ENV} (off by default)",
+    )
+    scan.add_argument(
+        "--discord-quantity",
+        type=parse_positive_quantity,
+        default=DEFAULT_RECOMMENDATION_QUANTITY,
+        help="Target quantity tracked independently in notification state (default: 1000)",
     )
     scan.add_argument(
         "--discord-max-items",
@@ -159,7 +181,12 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 parser.error("--discord-cooldown-minutes must be a finite non-negative number")
             webhook_url = None
+            scan_quantities = args.quantities
             if args.discord:
+                scan_quantities = tuple(
+                    dict.fromkeys((*args.quantities, args.discord_quantity))
+                )
+
                 webhook_url = os.environ.get(DISCORD_WEBHOOK_ENV)
                 if not webhook_url:
                     raise DiscordDeliveryError(
@@ -174,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
                     session,
                     base_url=args.base_url,
                     limit=args.limit,
-                    quantities=args.quantities,
+                    quantities=scan_quantities,
                     timeout=args.timeout,
                 )
             write_json(report, args.output)
@@ -185,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
                     max_items=args.discord_max_items,
                     change_threshold_pct=args.discord_change_threshold_pct,
                     cooldown_seconds=args.discord_cooldown_minutes * 60,
+                    quantity=args.discord_quantity,
                 )
                 if not notification_candidates:
                     print(
@@ -200,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
                             webhook_url=webhook_url,
                             report=discord_report,
                             max_items=args.discord_max_items,
+                            quantity=args.discord_quantity,
                         )
                     mark_notifications_sent(
                         args.discord_state_db,
@@ -207,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     print(
                         "Discord: wysłano zmiany; "
-                        f"rekomendacje dostępne dla 1 000 szt.: {delivery['eligible_candidate_count']}, "
+                        f"rekomendacje dostępne dla {args.discord_quantity:,} szt.: {delivery['eligible_candidate_count']}, "
                         f"pokazane: {delivery['included_candidate_count']}."
                     )
             return 0
