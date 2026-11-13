@@ -82,7 +82,7 @@ Sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt GitHub i CI odbywa się 
 
 Przed rozpoczęciem każdego zadania agent ponownie wykonuje protokół z [AGENTS.md](AGENTS.md).
 
-1. **Market Flipper — priorytetowe pozycjonowanie pasywne:** gałąź `feat/market-flipper-undercut-pricing` zawiera implementację i testy wariantu `Undercut ±tick`; oczekuje na Draft PR i pełne CI. Nie scalać przed przeglądem i potwierdzeniem wymaganych metryk.
+1. **Market Flipper — priorytetowe pozycjonowanie pasywne:** [Draft PR #55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55) na gałęzi `feat/market-flipper-undercut-pricing`; implementacja i 11 nowych testów są w PR. Oczekuje na pełne CI i weryfikację metryk; nie scalać przed przeglądem.
 2. **Market Flipper — walidacja ręcznych realizacji:** porównać prognozy z rzeczywistymi zdarzeniami z `journal.py`, wykorzystując wyłącznie ręcznie przekazane fille i rzeczywiste zmiany złota. Dopiero odpowiednia próbka może uzasadnić metryki rotacji slotów i kapitału.
 3. **Crafting Arbitrage V3/V3.1 — badania offline:** zbudować deterministyczny model kosztu receptury, dostępności składników i wyceny wyjścia, a następnie przeprowadzić walidację wrażliwości na tych samych fixture'ach. Bez automatycznego handlu.
 
