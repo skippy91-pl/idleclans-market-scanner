@@ -6,7 +6,7 @@ from pathlib import Path
 from idleclans_market_flipper.thresholds import analyze_snapshots, write_reports
 
 
-def snapshot(captured, roi=10.0, bid_qty=1200, ask_qty=1200, sweep_complete=True):
+def snapshot(captured, roi=10.0, bid_qty=1200, ask_qty=1200, sweep_complete=True, item_id=42, sweep_pnl_override=None):
     bid = 100.0
     tax = 5.0
     ask = (bid * (1 + roi / 100) + bid) / (1 - tax / 100) / 2
@@ -19,7 +19,10 @@ def snapshot(captured, roi=10.0, bid_qty=1200, ask_qty=1200, sweep_complete=True
             "immediate_book_sweep": {
                 "complete_for_requested_quantity": sweep_complete,
                 "buy_through_asks": {"gross_value_for_visible_fill": ask * q},
-                "sell_through_bids": {"gross_value_for_visible_fill": bid * q},
+                "sell_through_bids": {"gross_value_for_visible_fill": (
+                    (ask * q + sweep_pnl_override) / (1 - tax / 100)
+                    if sweep_pnl_override is not None else bid * q
+                )},
             },
         }
     return {
@@ -28,8 +31,8 @@ def snapshot(captured, roi=10.0, bid_qty=1200, ask_qty=1200, sweep_complete=True
             "captured_at_utc": captured,
             "settings": {"sell_tax_percentage": tax},
             "candidates": [{
-                "item_id": 42,
-                "name": "Test item",
+                "item_id": item_id,
+                "name": f"Test item {item_id}",
                 "best_bid_price": bid,
                 "best_ask_price": ask,
                 "best_bid_quantity": bid_qty,
@@ -89,6 +92,55 @@ class ThresholdAnalysisTests(unittest.TestCase):
         report = analyze_snapshots([data])
         self.assertEqual(report["errors"], [{"snapshot": 1, "error": "invalid_or_missing_sell_tax"}])
         self.assertEqual(report["observations"], [])
+
+
+
+    def test_rankings_are_unique_by_item_id_and_use_snapshot_medians(self):
+        report = analyze_snapshots([
+            snapshot("t1", roi=10, item_id=42),
+            snapshot("t2", roi=14, item_id=42),
+            snapshot("t3", roi=12, item_id=43),
+        ], thresholds=(5,), quantities=(100,))
+        ranking = report["rankings"]["5% / 100"]["by_roi"]
+        ids = [row["item_id"] for row in ranking]
+        self.assertEqual(len(ids), len(set(ids)))
+        item = next(row for row in ranking if row["item_id"] == 42)
+        self.assertEqual(item["qualifying_snapshots"], 2)
+        self.assertEqual(item["qualifying_roi_median_pct"], 12)
+        self.assertEqual(item["qualifying_roi_min_pct"], 10)
+        self.assertEqual(item["qualifying_roi_max_pct"], 14)
+
+    def test_item_aggregate_separates_presence_from_qualification(self):
+        report = analyze_snapshots([
+            snapshot("t1", roi=25, bid_qty=1000, ask_qty=1000),
+            snapshot("t2", roi=25, bid_qty=50, ask_qty=50),
+            snapshot("t3", roi=25, bid_qty=1000, ask_qty=1000),
+        ], thresholds=(10,), quantities=(100,))
+        item = report["item_aggregates"][0]
+        self.assertEqual(item["observed_snapshots"], 3)
+        self.assertEqual(item["qualifying_snapshots"], 2)
+        self.assertFalse(item["qualified_in_all_snapshots"])
+        self.assertEqual(item["qualifying_roi_median_pct"], 25)
+
+    def test_sweep_stats_are_deduped_and_include_sign_distribution_and_range(self):
+        report = analyze_snapshots([
+            snapshot("t1", roi=10, sweep_pnl_override=-10),
+            snapshot("t2", roi=10, sweep_pnl_override=0),
+            snapshot("t3", roi=10, sweep_pnl_override=10),
+        ])
+        sweep = next(row for row in report["sweep_summaries"] if row["quantity"] == 100)
+        self.assertEqual(sweep["total_observations"], 3)
+        self.assertEqual(sweep["complete_observations"], 3)
+        self.assertEqual(sweep["positive_pnl_count"], 1)
+        self.assertEqual(sweep["zero_pnl_count"], 1)
+        self.assertEqual(sweep["negative_pnl_count"], 1)
+        self.assertLess(sweep["min_net_profit"], sweep["max_net_profit"])
+
+    def test_non_finite_thresholds_are_rejected(self):
+        with self.assertRaises(ValueError):
+            analyze_snapshots([snapshot("t1")], thresholds=(float("nan"),))
+        with self.assertRaises(ValueError):
+            analyze_snapshots([snapshot("t1")], thresholds=(float("inf"),))
 
 
 if __name__ == "__main__":
