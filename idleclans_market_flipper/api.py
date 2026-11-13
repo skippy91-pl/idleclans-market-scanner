@@ -87,6 +87,7 @@ def capture_market_flipper_snapshot(
     base_url: str = DEFAULT_BASE_URL,
     limit: int = 20,
     quantities: tuple[int, ...] = (1, 5, 10),
+    undercut_ticks: int = 1,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     request_pause_seconds: float = 0.15,
 ) -> dict[str, Any]:
@@ -153,6 +154,7 @@ def capture_market_flipper_snapshot(
                 sell_tax_percentage=settings["sell_tax_percentage"],
                 activity=activity[item_id],
                 quantities=quantities,
+                undercut_ticks=undercut_ticks,
             ))
         except (MarketApiError, ValueError) as exc:
             errors.append({"item_id": item_id, "error": f"{type(exc).__name__}: {exc}"})
