@@ -237,8 +237,6 @@ class ThresholdAnalysisTests(unittest.TestCase):
         )
         self.assertEqual(report["observations"], [])
 
-
-
     def test_rankings_are_unique_by_item_id_and_use_snapshot_medians(self):
         report = analyze_snapshots(
             [
@@ -295,7 +293,6 @@ class ThresholdAnalysisTests(unittest.TestCase):
             analyze_snapshots([snapshot("t1")], thresholds=(float("nan"),))
         with self.assertRaises(ValueError):
             analyze_snapshots([snapshot("t1")], thresholds=(float("inf"),))
-
 
 
 class ThresholdFeasibilityAndBoundaryTests(unittest.TestCase):

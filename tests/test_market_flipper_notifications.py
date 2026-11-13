@@ -68,9 +68,7 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
 
         self.assertEqual(self.prepare(report(candidate()), now=1100), [])
         self.assertEqual(
-            self.prepare(
-                report(candidate()), now=1000 + DEFAULT_COOLDOWN_SECONDS + 1
-            ),
+            self.prepare(report(candidate()), now=1000 + DEFAULT_COOLDOWN_SECONDS + 1),
             [],
         )
 
@@ -321,12 +319,8 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
 
     def test_malformed_legacy_schema_is_marked_migrated_without_copying_rows(self):
         with sqlite3.connect(self.db) as connection:
-            connection.execute(
-                "CREATE TABLE recommendation_state (unrelated TEXT)"
-            )
-            connection.execute(
-                "INSERT INTO recommendation_state VALUES ('legacy')"
-            )
+            connection.execute("CREATE TABLE recommendation_state (unrelated TEXT)")
+            connection.execute("INSERT INTO recommendation_state VALUES ('legacy')")
         self.assertEqual(self.prepare(report(), now=1000), [])
         with sqlite3.connect(self.db) as connection:
             count = connection.execute(
@@ -341,7 +335,9 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
         self.assertEqual(count, 0)
         self.assertEqual(marker, ("1",))
 
-    def test_mark_sent_infers_quantity_from_execution_scenario_when_metadata_missing(self):
+    def test_mark_sent_infers_quantity_from_execution_scenario_when_metadata_missing(
+        self,
+    ):
         row = candidate()
         row["quantity_scenarios"] = {
             "ignored": None,
