@@ -5,8 +5,8 @@ import csv
 import json
 import math
 import statistics
-from datetime import datetime
 from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 

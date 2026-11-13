@@ -27,7 +27,7 @@ def utc_timestamp(value: str | None = None) -> str:
             raise ValueError("Timestamp must be ISO-8601 with a timezone, e.g. 2026-11-09T12:30:00Z.") from exc
         if dt.tzinfo is None or dt.utcoffset() is None:
             raise ValueError("Timestamp must include a timezone offset.")
-        dt = dt.astimezone(timezone.utc)
+        dt = dt.astimezone(UTC)
     return dt.isoformat().replace("+00:00", "Z")
 
 

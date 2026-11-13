@@ -599,7 +599,7 @@ def scan_all_market_opportunities():
             ):
                 depth = fetch_market_depth_snapshot(session, item["item_id"])
                 depth_records.append({
-                    "observed_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "observed_at_utc": datetime.now(UTC).isoformat(),
                     "item_id": item["item_id"],
                     "item_name": item["name"],
                     "source_rank": source_rank,

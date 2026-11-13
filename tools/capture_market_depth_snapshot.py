@@ -452,7 +452,7 @@ def main() -> int:
             if item_id not in include_item_ids:
                 include_item_ids.append(item_id)
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     output_dir = args.output_dir or Path(f"market-depth-capture-{stamp}")
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, Any] = {

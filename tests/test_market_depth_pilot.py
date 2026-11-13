@@ -74,12 +74,12 @@ class MarketDepthPilotAnalysisTests(unittest.TestCase):
     def test_finds_first_profitable_observed_exit_after_tax(self):
         future = [
             (
-                datetime(2026, 10, 27, 11, 0, tzinfo=timezone.utc),
+                datetime(2026, 10, 27, 11, 0, tzinfo=UTC),
                 {"status": "ok", "buy_levels": [{"price": 102, "quantity": 3}]},
                 1.0,
             ),
             (
-                datetime(2026, 10, 27, 12, 0, tzinfo=timezone.utc),
+                datetime(2026, 10, 27, 12, 0, tzinfo=UTC),
                 {"status": "ok", "buy_levels": [{"price": 120, "quantity": 3}]},
                 1.0,
             ),
@@ -94,7 +94,7 @@ class MarketDepthPilotAnalysisTests(unittest.TestCase):
     def test_incomplete_exit_depth_does_not_claim_a_profit(self):
         future = [
             (
-                datetime(2026, 10, 27, 11, 0, tzinfo=timezone.utc),
+                datetime(2026, 10, 27, 11, 0, tzinfo=UTC),
                 {"status": "ok", "buy_levels": [{"price": 150, "quantity": 1}]},
                 1.0,
             )
@@ -114,7 +114,7 @@ class MarketDepthPilotAnalysisTests(unittest.TestCase):
     def test_short_collection_window_is_censored_not_a_failed_exit(self):
         future = [
             (
-                datetime(2026, 10, 27, 11, 0, tzinfo=timezone.utc),
+                datetime(2026, 10, 27, 11, 0, tzinfo=UTC),
                 {"status": "ok", "buy_levels": [{"price": 90, "quantity": 3}]},
                 1.0,
             )
