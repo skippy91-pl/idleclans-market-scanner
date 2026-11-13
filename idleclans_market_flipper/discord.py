@@ -57,8 +57,22 @@ def validate_webhook_url(webhook_url: str) -> str:
             f"{DISCORD_WEBHOOK_ENV} must contain a canonical HTTPS Discord webhook URL."
         )
     if len(parsed.path.split("/")) < 5 or not parsed.path.split("/")[-1]:
-        raise DiscordDeliveryError(f"{DISCORD_WEBHOOK_ENV} does not look like a complete Discord webhook URL.")
+        raise DiscordDeliveryError(
+            f"{DISCORD_WEBHOOK_ENV} does not look like a complete Discord webhook URL."
+        )
     return url
+
+
+def _scenario_feasibility(
+    row: dict[str, Any],
+    quantity: int,
+) -> dict[str, Any] | None:
+    scenarios = row.get("quantity_scenarios")
+    scenario = scenarios.get(str(quantity)) if isinstance(scenarios, dict) else None
+    if not isinstance(scenario, dict):
+        return None
+    feasibility = scenario.get("execution_feasibility")
+    return feasibility if isinstance(feasibility, dict) else None
 
 
 def eligible_candidates(
@@ -66,7 +80,11 @@ def eligible_candidates(
     *,
     quantity: int,
 ) -> list[dict[str, Any]]:
-    """Select positive after-tax candidates with enough depth at both best prices."""
+    """Select positive passive references with sufficient visible depth when available.
+
+    Legacy snapshots without execution_feasibility retain the former Top 1 quantity
+    contract. New snapshots require both visible sides to cover the requested size.
+    """
     candidates = report.get("candidates")
     if not isinstance(candidates, list):
         raise ValueError("Scan report is missing the candidates array.")
@@ -81,11 +99,30 @@ def eligible_candidates(
         ask_quantity = _number(row.get("best_ask_quantity"))
         net_per_unit = _number(row.get("net_profit_per_unit"))
         if (
-            bid is None or ask is None or bid_quantity is None or ask_quantity is None
-            or net_per_unit is None or bid <= 0 or ask <= 0 or net_per_unit <= 0
-            or bid_quantity < quantity or ask_quantity < quantity
+            bid is None
+            or ask is None
+            or net_per_unit is None
+            or bid <= 0
+            or ask <= 0
+            or net_per_unit <= 0
         ):
             continue
+
+        feasibility = _scenario_feasibility(row, quantity)
+        if feasibility is not None:
+            if (
+                feasibility.get("liquidity_status") != "sufficient_visible_liquidity"
+                or feasibility.get("is_executable_at_snapshot") is not True
+            ):
+                continue
+        elif (
+            bid_quantity is None
+            or ask_quantity is None
+            or bid_quantity < quantity
+            or ask_quantity < quantity
+        ):
+            continue
+
         eligible.append(row)
 
     eligible.sort(
@@ -95,13 +132,80 @@ def eligible_candidates(
     return eligible
 
 
+def _liquidity_limited_candidates(
+    report: dict[str, Any],
+    *,
+    quantity: int,
+) -> list[dict[str, Any]]:
+    candidates = report.get("candidates")
+    if not isinstance(candidates, list):
+        return []
+    limited = []
+    for row in candidates:
+        if not isinstance(row, dict) or row.get("opportunity_status") != "positive_after_tax":
+            continue
+        feasibility = _scenario_feasibility(row, quantity)
+        if feasibility is not None and (
+            feasibility.get("liquidity_status") != "sufficient_visible_liquidity"
+            or feasibility.get("is_executable_at_snapshot") is not True
+        ):
+            limited.append(row)
+    return limited
+
+
+def _render_fill_estimate(fill: Any, quantity: int) -> str:
+    if not isinstance(fill, dict):
+        return f"n/d / {quantity}"
+    visible = _number(fill.get("visible_fill_quantity"))
+    average_price = _number(fill.get("average_execution_price"))
+    rendered = f"{_fmt_gold(visible)} / {quantity}"
+    if average_price is not None:
+        rendered += f" @ VWAP {_fmt_gold(average_price)}"
+    return rendered
+
+
+def _liquidity_warning(
+    candidates: list[dict[str, Any]],
+    *,
+    quantity: int,
+    max_items: int,
+) -> dict[str, Any] | None:
+    if not candidates:
+        return None
+    lines = []
+    for row in candidates[:max_items]:
+        item_id = row.get("item_id")
+        name = str(row.get("name") or f"Item #{item_id}")
+        feasibility = _scenario_feasibility(row, quantity) or {}
+        status = feasibility.get("liquidity_status")
+        label = {
+            "liquidity_limited": "niewystarczająca głębokość",
+            "incomplete_book": "niekompletna księga",
+        }.get(status, "brak wiarygodnej oceny")
+        entry = _render_fill_estimate(
+            feasibility.get("entry_fill_estimate"), quantity
+        )
+        exit_fill = _render_fill_estimate(
+            feasibility.get("exit_fill_estimate"), quantity
+        )
+        lines.append(
+            f"**{name[:80]} (#{item_id})**: {label}; "
+            f"wejście {entry}; wyjście {exit_fill}."
+        )
+    return {
+        "name": "Ograniczenie realizacji — nie są to rekomendacje",
+        "value": "\n".join(lines)[:1024],
+        "inline": False,
+    }
+
+
 def build_discord_payload(
     report: dict[str, Any],
     *,
     max_items: int = DEFAULT_MAX_ITEMS,
     quantity: int = DEFAULT_RECOMMENDATION_QUANTITY,
 ) -> dict[str, Any]:
-    """Build concise passive-buy recommendations for one fixed target quantity."""
+    """Build passive-buy recommendations and explicitly label liquidity constraints."""
     if isinstance(max_items, bool) or not isinstance(max_items, int) or not 1 <= max_items <= 10:
         raise ValueError("max_items must be an integer between 1 and 10.")
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
@@ -109,18 +213,22 @@ def build_discord_payload(
 
     eligible = eligible_candidates(report, quantity=quantity)
     selected = eligible[:max_items]
+    limited = _liquidity_limited_candidates(report, quantity=quantity)
     captured_at = report.get("captured_at_utc")
 
     embed: dict[str, Any] = {
         "title": "Market Flipper | Rekomendacje zakupowe",
         "description": (
-            f"Plan dla **{quantity:,} sztuk** na każdą pozycję. "
-            "Zysk jest szacowany po podatku sprzedawcy i zakłada pasywne zlecenia BUY/SELL."
+            f"Plan pasywny dla **{quantity:,} sztuk** na każdą pozycję. "
+            "Zysk Top 1 jest potencjalny i zakłada realizację pasywnych BUY/SELL."
         ).replace(",", " "),
         "color": 0x2D8A62 if selected else 0x777777,
         "fields": [],
         "footer": {
-            "text": "Zysk potencjalny, nie gwarancja realizacji ofert."
+            "text": (
+                "Widoczna głębokość to pojedyncza migawka, nie gwarancja pasywnego fillu. "
+                "Sweep nie jest zrealizowaną transakcją; FIFO i ETA pozostają nieznane."
+            )
         },
     }
 
@@ -139,6 +247,13 @@ def build_discord_payload(
             f"🔵 **SPRZEDAJ:** {quantity:,} szt. po **{_fmt_gold(ask)}**\n"
             f"💰 **SZACOWANY ZYSK NETTO:** **+{_fmt_gold(expected_profit)}**"
         ).replace(",", " ")
+        feasibility = _scenario_feasibility(row, quantity)
+        if feasibility is not None:
+            value += (
+                "\n\n**Widoczny sweep (nie pasywny fill):** "
+                f"wejście {_render_fill_estimate(feasibility.get('entry_fill_estimate'), quantity)}; "
+                f"wyjście {_render_fill_estimate(feasibility.get('exit_fill_estimate'), quantity)}."
+            )
         reason_prefix = {
             "new": "🆕 ",
             "return": "↩️ ",
@@ -154,11 +269,15 @@ def build_discord_payload(
         embed["fields"].append({
             "name": "Brak rekomendacji dla tej ilości",
             "value": (
-                f"Nie znaleziono przedmiotu z dodatnim wynikiem po podatku i widoczną "
-                f"ilością co najmniej {quantity:,} szt. zarówno po stronie BUY, jak i SELL."
+                f"Nie znaleziono przedmiotu z dodatnim wynikiem po podatku i "
+                f"wystarczającą widoczną głębokością dla {quantity:,} sztuk."
             ).replace(",", " "),
             "inline": False,
         })
+
+    warning = _liquidity_warning(limited, quantity=quantity, max_items=max_items)
+    if warning is not None:
+        embed["fields"].append(warning)
 
     if isinstance(captured_at, str):
         try:
@@ -203,8 +322,10 @@ def send_discord_report(
         ) from exc
     return {
         "status": "sent",
-        "eligible_candidate_count": len(eligible_candidates(report, quantity=quantity)),
-        "included_candidate_count": len(payload["embeds"][0]["fields"])
-        if payload["embeds"][0]["fields"][0]["name"] != "Brak rekomendacji dla tej ilości"
-        else 0,
+        "eligible_candidate_count": len(
+            eligible_candidates(report, quantity=quantity)
+        ),
+        "included_candidate_count": len(
+            eligible_candidates(report, quantity=quantity)[:max_items]
+        ),
     }
