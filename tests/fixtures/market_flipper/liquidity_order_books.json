@@ -1,0 +1,48 @@
+{
+  "fixture_version": 1,
+  "description": "Frozen synthetic order-book responses for offline Market Flipper liquidity tests.",
+  "sell_tax_percentage": 10.0,
+  "scenarios": {
+    "full_book": {
+      "item_id": 901,
+      "lowestSellPricesWithVolume": [
+        {"key": 130, "value": 2},
+        {"key": 140, "value": 4}
+      ],
+      "highestBuyPricesWithVolume": [
+        {"key": 110, "value": 1},
+        {"key": 105, "value": 4}
+      ]
+    },
+    "partial_fill": {
+      "item_id": 902,
+      "lowestSellPricesWithVolume": [
+        {"key": 150, "value": 1},
+        {"key": 160, "value": 1}
+      ],
+      "highestBuyPricesWithVolume": [
+        {"key": 100, "value": 2},
+        {"key": 95, "value": 1}
+      ]
+    },
+    "one_sided_book": {
+      "item_id": 903,
+      "lowestSellPricesWithVolume": [],
+      "highestBuyPricesWithVolume": [
+        {"key": 100, "value": 4}
+      ]
+    },
+    "no_exit_liquidity": {
+      "item_id": 904,
+      "lowestSellPricesWithVolume": [
+        {"key": 130, "value": 4}
+      ],
+      "highestBuyPricesWithVolume": []
+    },
+    "empty_book": {
+      "item_id": 905,
+      "lowestSellPricesWithVolume": [],
+      "highestBuyPricesWithVolume": []
+    }
+  }
+}

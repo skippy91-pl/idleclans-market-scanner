@@ -1,4 +1,5 @@
 """Pure parsing and analysis functions for the Market Flipper prototype."""
+
 from __future__ import annotations
 
 import math
@@ -44,7 +45,9 @@ def parse_market_settings(payload: Any) -> dict[str, Any]:
         raise ValueError("Market settings response must be a JSON object.")
     tax = payload.get("sellTaxPercentage")
     if not nonnegative_number(tax) or float(tax) > 100:
-        raise ValueError("Market settings must contain sellTaxPercentage in range 0..100.")
+        raise ValueError(
+            "Market settings must contain sellTaxPercentage in range 0..100."
+        )
 
     result: dict[str, Any] = {"sell_tax_percentage": float(tax)}
     for source, target in (
@@ -54,7 +57,9 @@ def parse_market_settings(payload: Any) -> dict[str, Any]:
         value = payload.get(source)
         if value is not None:
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                raise ValueError(f"{source} must be a non-negative integer when present.")
+                raise ValueError(
+                    f"{source} must be a non-negative integer when present."
+                )
             result[target] = value
     return result
 
@@ -88,7 +93,9 @@ def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
     elif isinstance(payload, list):
         rows = [(None, value) for value in payload]
     else:
-        raise ValueError("Market summary must be an object keyed by item ID or an array.")
+        raise ValueError(
+            "Market summary must be an object keyed by item ID or an array."
+        )
 
     activity: dict[int, dict[str, Any]] = {}
     for key, row in rows:
@@ -101,7 +108,11 @@ def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
         activity[item_id] = {
             "trade_volume_1d_raw": float(volume),
             "last_trade_timestamp": row.get("lastTradeTimestamp"),
-            "max_trade_price": row.get("maxTradePrice") if positive_number(row.get("maxTradePrice")) else None,
+            "max_trade_price": (
+                row.get("maxTradePrice")
+                if positive_number(row.get("maxTradePrice"))
+                else None
+            ),
             "trade_volume_unit": "unverified",
         }
     if not activity:
@@ -124,7 +135,9 @@ def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
         levels.append({"price": float(price), "quantity": float(quantity)})
     levels.sort(key=lambda item: item["price"], reverse=(side == "buy"))
     if raw and not levels:
-        raise ValueError(f"{side} offer levels are non-empty but contain no valid price/quantity pairs.")
+        raise ValueError(
+            f"{side} offer levels are non-empty but contain no valid price/quantity pairs."
+        )
     return levels
 
 
@@ -132,7 +145,10 @@ def parse_depth_payload(payload: Any, *, expected_item_id: int) -> dict[str, Any
     """Validate one order-book response and preserve missing sides as empty."""
     if not isinstance(payload, dict):
         raise ValueError("Comprehensive-depth response must be a JSON object.")
-    if "lowestSellPricesWithVolume" not in payload or "highestBuyPricesWithVolume" not in payload:
+    if (
+        "lowestSellPricesWithVolume" not in payload
+        or "highestBuyPricesWithVolume" not in payload
+    ):
         raise ValueError("Comprehensive-depth response is missing offer-level arrays.")
     response_item_id = valid_item_id(payload.get("itemId"))
     if response_item_id is not None and response_item_id != expected_item_id:
@@ -143,14 +159,32 @@ def parse_depth_payload(payload: Any, *, expected_item_id: int) -> dict[str, Any
     buys = normalize_offer_levels(payload["highestBuyPricesWithVolume"], side="buy")
     return {
         "item_id": expected_item_id,
-        "depth_status": "ok" if sells and buys else "partial" if sells or buys else "empty",
+        "depth_status": "ok"
+        if sells and buys
+        else "partial"
+        if sells or buys
+        else "empty",
         "sell_levels": sells,
         "buy_levels": buys,
-        "average_price_1d": payload.get("averagePrice1Day") if positive_number(payload.get("averagePrice1Day")) else None,
-        "average_price_7d": payload.get("averagePrice7Days") if positive_number(payload.get("averagePrice7Days")) else None,
-        "average_price_30d": payload.get("averagePrice30Days") if positive_number(payload.get("averagePrice30Days")) else None,
+        "average_price_1d": (
+            payload.get("averagePrice1Day")
+            if positive_number(payload.get("averagePrice1Day"))
+            else None
+        ),
+        "average_price_7d": (
+            payload.get("averagePrice7Days")
+            if positive_number(payload.get("averagePrice7Days"))
+            else None
+        ),
+        "average_price_30d": (
+            payload.get("averagePrice30Days")
+            if positive_number(payload.get("averagePrice30Days"))
+            else None
+        ),
         "trade_volume_1d_comprehensive_raw": (
-            float(payload["tradeVolume1Day"]) if nonnegative_number(payload.get("tradeVolume1Day")) else None
+            float(payload["tradeVolume1Day"])
+            if nonnegative_number(payload.get("tradeVolume1Day"))
+            else None
         ),
     }
 
@@ -181,8 +215,103 @@ def _sweep_levels(levels: list[dict[str, float]], quantity: int) -> dict[str, An
         "filled_quantity": float(filled),
         "unfilled_quantity": float(max(Decimal("0"), remaining)),
         "gross_value_for_visible_fill": float(gross_value),
-        "average_price_for_visible_fill": float(gross_value / filled) if filled > 0 else None,
+        "average_price_for_visible_fill": (
+            float(gross_value / filled) if filled > 0 else None
+        ),
         "complete_for_requested_quantity": complete,
+    }
+
+
+def _fill_estimate(sweep: dict[str, Any], quantity: int) -> dict[str, Any]:
+    """Describe visible quantity coverage without predicting a future fill."""
+    filled = sweep["filled_quantity"]
+    return {
+        "requested_quantity": quantity,
+        "visible_fill_quantity": filled,
+        "unfilled_quantity": sweep["unfilled_quantity"],
+        "visible_fill_ratio": min(1.0, filled / quantity),
+        "average_execution_price": sweep["average_price_for_visible_fill"],
+        "gross_value_for_visible_fill": sweep["gross_value_for_visible_fill"],
+        "fully_covered_by_visible_levels": sweep["complete_for_requested_quantity"],
+    }
+
+
+def _execution_feasibility(
+    *,
+    quantity: int,
+    depth_status: str,
+    has_asks: bool,
+    has_bids: bool,
+    opportunity_status: str,
+    buy_sweep: dict[str, Any],
+    sell_sweep: dict[str, Any],
+    sell_tax_percentage: float,
+) -> dict[str, Any]:
+    """Assess snapshot depth and marketable-sweep prices, not passive fill probability."""
+    entry_complete = buy_sweep["complete_for_requested_quantity"]
+    exit_complete = sell_sweep["complete_for_requested_quantity"]
+    limiting_sides: list[str] = []
+
+    if not has_asks:
+        limiting_sides.append("entry")
+    elif not entry_complete:
+        limiting_sides.append("entry")
+    if not has_bids:
+        limiting_sides.append("exit")
+    elif not exit_complete:
+        limiting_sides.append("exit")
+
+    if not has_asks or not has_bids:
+        liquidity_status = "incomplete_book"
+    elif entry_complete and exit_complete:
+        liquidity_status = "sufficient_visible_liquidity"
+    else:
+        liquidity_status = "liquidity_limited"
+
+    if liquidity_status == "incomplete_book":
+        classification = "incomplete_book"
+    elif opportunity_status == "positive_after_tax":
+        classification = (
+            "positive_reference_with_sufficient_visible_liquidity"
+            if liquidity_status == "sufficient_visible_liquidity"
+            else "positive_reference_liquidity_limited"
+        )
+    else:
+        classification = (
+            "non_positive_reference_with_sufficient_visible_liquidity"
+            if liquidity_status == "sufficient_visible_liquidity"
+            else "non_positive_reference_liquidity_limited"
+        )
+
+    net_pnl = None
+    net_margin = None
+    if entry_complete and exit_complete:
+        entry_cost = Decimal(str(buy_sweep["gross_value_for_visible_fill"]))
+        exit_proceeds = Decimal(str(sell_sweep["gross_value_for_visible_fill"]))
+        tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
+        net_pnl_decimal = exit_proceeds * (Decimal("1") - tax_fraction) - entry_cost
+        net_pnl = float(net_pnl_decimal)
+        net_margin = float(net_pnl_decimal / entry_cost * Decimal("100"))
+
+    return {
+        "liquidity_status": liquidity_status,
+        "opportunity_classification": classification,
+        "requested_quantity": quantity,
+        "entry_fill_estimate": _fill_estimate(buy_sweep, quantity),
+        "exit_fill_estimate": _fill_estimate(sell_sweep, quantity),
+        "estimated_entry_price": buy_sweep["average_price_for_visible_fill"],
+        "estimated_exit_price": sell_sweep["average_price_for_visible_fill"],
+        "estimated_net_pnl_after_tax": net_pnl,
+        "estimated_net_margin_pct_after_tax": net_margin,
+        "limiting_sides": limiting_sides,
+        "depth_status": depth_status,
+        "execution_mode": "immediate_marketable_sweep",
+        "fill_basis": "visible_levels_in_one_point_in_time_snapshot",
+        "visible_depth_covers_requested_quantity": (
+            entry_complete and exit_complete if has_asks and has_bids else None
+        ),
+        "is_fill_probability": False,
+        "is_realized_trade": False,
     }
 
 
@@ -195,16 +324,20 @@ def analyze_order_book(
     activity: dict[str, Any] | None = None,
     quantities: tuple[int, ...] = (1, 5, 10),
 ) -> dict[str, Any]:
-    """Compute passive top-of-book spread economics; this is not a fill simulation."""
+    """Compute passive Top 1 reference economics and visible-book execution estimates."""
     if not nonnegative_number(sell_tax_percentage) or float(sell_tax_percentage) > 100:
         raise ValueError("sell_tax_percentage must be in range 0..100.")
-    if not quantities or any(isinstance(q, bool) or not isinstance(q, int) or q <= 0 for q in quantities):
+    if not quantities or any(
+        isinstance(q, bool) or not isinstance(q, int) or q <= 0 for q in quantities
+    ):
         raise ValueError("quantities must contain positive integers.")
 
     sells = depth["sell_levels"]
     buys = depth["buy_levels"]
     best_ask = sells[0] if sells else None
     best_bid = buys[0] if buys else None
+    has_asks = bool(best_ask)
+    has_bids = bool(best_bid)
 
     result: dict[str, Any] = {
         "item_id": item_id,
@@ -218,13 +351,29 @@ def analyze_order_book(
         "trade_volume_1d_raw": (activity or {}).get("trade_volume_1d_raw"),
         "trade_volume_unit": "unverified",
         "last_trade_timestamp": (activity or {}).get("last_trade_timestamp"),
-        "visible_ask_depth_quantity_returned": sum(level["quantity"] for level in sells),
+        "visible_ask_depth_quantity_returned": sum(
+            level["quantity"] for level in sells
+        ),
         "visible_bid_depth_quantity_returned": sum(level["quantity"] for level in buys),
         "visible_ask_levels": sells,
         "visible_bid_levels": buys,
+        "reference_prices": {
+            "best_bid_price": best_bid["price"] if best_bid else None,
+            "best_ask_price": best_ask["price"] if best_ask else None,
+            "raw_spread_absolute": None,
+            "raw_spread_pct": None,
+            "passive_buy_limit_price": best_bid["price"] if best_bid else None,
+            "passive_sell_limit_price": best_ask["price"] if best_ask else None,
+            "passive_net_profit_per_unit_after_tax": None,
+            "passive_net_margin_pct_after_tax": None,
+        },
         "queue_pressure": {
-            "buy_same_price_visible_quantity": _quantity_at_price(buys, best_bid["price"] if best_bid else None),
-            "sell_same_price_visible_quantity": _quantity_at_price(sells, best_ask["price"] if best_ask else None),
+            "buy_same_price_visible_quantity": _quantity_at_price(
+                buys, best_bid["price"] if best_bid else None
+            ),
+            "sell_same_price_visible_quantity": _quantity_at_price(
+                sells, best_ask["price"] if best_ask else None
+            ),
             "buy_better_price_quantity_at_best_bid": 0.0 if best_bid else None,
             "sell_better_price_quantity_at_best_ask": 0.0 if best_ask else None,
             "same_price_priority": "unknown",
@@ -233,30 +382,49 @@ def analyze_order_book(
         "quantity_scenarios": {},
     }
 
-    if not best_ask or not best_bid:
-        result.update({
-            "opportunity_status": "incomplete_book",
-            "spread_pct": None,
-            "net_profit_per_unit": None,
-            "net_margin_pct": None,
-        })
-        return result
+    opportunity_status = "incomplete_book"
+    net_per_unit = None
+    spread_pct = None
+    margin_pct = None
+    top_level_visible_quantity = None
 
-    ask_price = Decimal(str(best_ask["price"]))
-    bid_price = Decimal(str(best_bid["price"]))
-    tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
-    net_per_unit = ask_price * (Decimal("1") - tax_fraction) - bid_price
-    spread_pct = (ask_price - bid_price) / bid_price * Decimal("100")
-    margin_pct = net_per_unit / bid_price * Decimal("100")
-    top_level_visible_quantity = min(best_ask["quantity"], best_bid["quantity"])
+    if has_asks and has_bids:
+        ask_price = Decimal(str(best_ask["price"]))
+        bid_price = Decimal(str(best_bid["price"]))
+        tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
+        net_per_unit = ask_price * (Decimal("1") - tax_fraction) - bid_price
+        spread_pct = (ask_price - bid_price) / bid_price * Decimal("100")
+        margin_pct = net_per_unit / bid_price * Decimal("100")
+        top_level_visible_quantity = min(best_ask["quantity"], best_bid["quantity"])
+        opportunity_status = (
+            "positive_after_tax" if net_per_unit > 0 else "non_positive_after_tax"
+        )
+        result["reference_prices"].update(
+            {
+                "raw_spread_absolute": float(ask_price - bid_price),
+                "raw_spread_pct": float(spread_pct),
+                "passive_net_profit_per_unit_after_tax": float(net_per_unit),
+                "passive_net_margin_pct_after_tax": float(margin_pct),
+            }
+        )
+        result.update(
+            {
+                "spread_pct": float(spread_pct),
+                "net_profit_per_unit": float(net_per_unit),
+                "net_margin_pct": float(margin_pct),
+                "top_level_visible_quantity_both_sides": top_level_visible_quantity,
+            }
+        )
+    else:
+        result.update(
+            {
+                "spread_pct": None,
+                "net_profit_per_unit": None,
+                "net_margin_pct": None,
+            }
+        )
 
-    result.update({
-        "opportunity_status": "positive_after_tax" if net_per_unit > 0 else "non_positive_after_tax",
-        "spread_pct": float(spread_pct),
-        "net_profit_per_unit": float(net_per_unit),
-        "net_margin_pct": float(margin_pct),
-        "top_level_visible_quantity_both_sides": top_level_visible_quantity,
-    })
+    result["opportunity_status"] = opportunity_status
 
     for quantity in quantities:
         q = Decimal(quantity)
@@ -268,14 +436,39 @@ def analyze_order_book(
         )
         sweep_net_pnl = None
         if sweep_complete:
-            net_sale = Decimal(str(sell_sweep["gross_value_for_visible_fill"])) * (Decimal("1") - tax_fraction)
-            sweep_net_pnl = float(net_sale - Decimal(str(buy_sweep["gross_value_for_visible_fill"])))
+            net_sale = Decimal(str(sell_sweep["gross_value_for_visible_fill"])) * (
+                Decimal("1") - Decimal(str(sell_tax_percentage)) / Decimal("100")
+            )
+            sweep_net_pnl = float(
+                net_sale - Decimal(str(buy_sweep["gross_value_for_visible_fill"]))
+            )
+
+        feasibility = _execution_feasibility(
+            quantity=quantity,
+            depth_status=depth["depth_status"],
+            has_asks=has_asks,
+            has_bids=has_bids,
+            opportunity_status=opportunity_status,
+            buy_sweep=buy_sweep,
+            sell_sweep=sell_sweep,
+            sell_tax_percentage=float(sell_tax_percentage),
+        )
+
+        passive_profit = float(net_per_unit * q) if net_per_unit is not None else None
         result["quantity_scenarios"][str(quantity)] = {
             "quantity": quantity,
-            "potential_net_profit_passive_top1": float(net_per_unit * q),
+            "potential_net_profit_passive_top1": passive_profit,
             "top_level_visible_quantity_both_sides": top_level_visible_quantity,
-            "top_level_covers_quantity": top_level_visible_quantity >= quantity,
-            "top_level_coverage_ratio": min(1.0, top_level_visible_quantity / quantity),
+            "top_level_covers_quantity": (
+                top_level_visible_quantity >= quantity
+                if top_level_visible_quantity is not None
+                else None
+            ),
+            "top_level_coverage_ratio": (
+                min(1.0, top_level_visible_quantity / quantity)
+                if top_level_visible_quantity is not None
+                else None
+            ),
             "immediate_book_sweep": {
                 "buy_through_asks": buy_sweep,
                 "sell_through_bids": sell_sweep,
@@ -283,6 +476,8 @@ def analyze_order_book(
                 "potential_net_pnl_after_tax": sweep_net_pnl,
                 "is_realized_trade": False,
             },
+            "execution_feasibility": feasibility,
             "is_fill_probability": False,
         }
+
     return result
