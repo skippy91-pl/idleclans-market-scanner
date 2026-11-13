@@ -41,20 +41,24 @@ Parametr --limit ma zakres 1–100. Skan wykonuje trzy żądania bazowe i do lim
 Raport zawiera między innymi:
 
 - best_bid_price i best_ask_price wraz z widocznymi ilościami;
-- spread_pct — szerokość spreadu przed podatkiem;
-- net_profit_per_unit i net_margin_pct — potencjalny wynik pasywnego BUY/SELL przy cenach Top 1;
-- quantity_scenarios — potencjalny wynik dla zadanych ilości i informację, czy ilość mieści się w widocznym Top 1 po obu stronach;
+- reference_prices — jawne ceny referencyjne Top 1, surowy spread przed podatkiem oraz potencjalny wynik pasywnego BUY/SELL;
+- net_profit_per_unit i net_margin_pct — potencjalny wynik pasywnych zleceń po cenach Top 1, bez założenia o ich realizacji;
+- quantity_scenarios — scenariusze pasywnego Top 1 i ocena głębokości dla każdej żądanej ilości;
 - visible_ask_levels i visible_bid_levels — wszystkie zwrócone poziomy księgi (do 10 na stronę) oraz ich widoczne sumy ilości;
-- immediate_book_sweep w każdym scenariuszu ilości — symulacja przejścia po poziomach ask przy zakupie i bid przy sprzedaży. PnL po podatku jest podawany tylko wtedy, gdy obie strony widocznej księgi pokrywają całą ilość;
+- immediate_book_sweep — symulacja przejścia po poziomach ask przy zakupie i bid przy sprzedaży; podaje osobne wypełnienie, VWAP wejścia/wyjścia i PnL tylko dla pełnego sweepu po obu stronach;
+- execution_feasibility — status `sufficient_visible_liquidity`, `liquidity_limited` albo `incomplete_book`, wypełnione i brakujące ilości, VWAP oraz ograniczające strony;
 - queue_pressure — ilości widoczne na najlepszej cenie, bez twierdzenia o FIFO lub pozycji w kolejce;
 - surowe trade_volume_1d_raw.
 
 ### Interpretacja i ograniczenia
 
-1. Zysk jest potencjalny: zakłada realizację obu ofert po zaobserwowanych cenach Top 1. Nie jest symulatorem prawdopodobieństwa fillu.
-2. top_level_covers_quantity oznacza jedynie, że widoczna ilość na obu najlepszych poziomach nie jest mniejsza od testowanej ilości. Nie gwarantuje realizacji i nie uwzględnia zmian rynku.
-3. Ilość na tej samej cenie jest widoczną konkurencją. Reguła pierwszeństwa ofert o tej samej cenie nie jest potwierdzona, więc aplikacja nie podaje pozycji FIFO ani ETA.
-3a. immediate_book_sweep to symulacja przecięcia księgi z jednej sekwencyjnej migawki, a nie wynik zrealizowanej transakcji. Gdy nie ma pełnej ilości po obu stronach w zwróconych poziomach, PnL pozostaje null; brakująca głębokość nie jest dopowiadana.
+1. Zysk Top 1 jest potencjałem pasywnej strategii: zakłada BUY po best bid i SELL po best ask. Nie jest prognozą ani symulatorem prawdopodobieństwa fillu.
+2. top_level_covers_quantity nadal opisuje wyłącznie ilość na najlepszych poziomach. Nowe execution_feasibility sprawdza łączną ilość wszystkich zwróconych poziomów po stronie ASK (wejście) i BID (wyjście).
+3. sufficient_visible_liquidity oznacza jedynie, że obie strony widocznej księgi w tej migawce pokrywają zadaną ilość. Nie potwierdza pasywnej realizacji: nie modeluje kolejki, FIFO, anulowań ani zmian księgi.
+4. liquidity_limited oznacza, że obie strony istnieją, ale co najmniej jedna nie pokrywa całej ilości. incomplete_book oznacza brak jednej lub obu stron. Brakujące ilości, ceny i PnL pozostają jawnie nieznane, a nie zamieniane na zera.
+5. estimated_entry_price i estimated_exit_price są VWAP z natychmiastowego marketable sweepu: zakup przechodzi po ask, a sprzedaż po bid. To inny scenariusz niż pasywne BUY/SELL po Top 1 i dlatego może wykazać stratę nawet przy dodatnim pasywnym spreadzie.
+6. execution_feasibility używa wyłącznie widocznych poziomów z jednej migawki. Nie jest prawdopodobieństwem ani gwarancją fillu i nie jest zapisem zrealizowanej transakcji. PnL sweepu jest podawany tylko wtedy, gdy obie strony pokrywają całą ilość.
+7. Ilość na tej samej cenie jest widoczną konkurencją. Reguła pierwszeństwa ofert o tej samej cenie nie jest potwierdzona, więc aplikacja nie podaje pozycji FIFO ani ETA.
 4. tradeVolume jest sortowane wyłącznie jako surowa wartość selekcji kandydatów. Jednostka i agregacja nie są potwierdzone; aplikacja nie przelicza go na sztuki/godzinę ani czas realizacji.
 5. API zwraca maksymalnie 10 poziomów na stronę. To nie musi być pełna księga.
 6. Odczyty są wykonywane sekwencyjnie, a nie jako atomowa migawka.
@@ -68,7 +72,7 @@ Integracja wysyła jeden prosty embed z maksymalnie 5 rekomendacjami dla **1 000
 - po ile wystawić sprzedaż (najlepszy SELL ask);
 - szacowany zysk netto dla 1 000 sztuk po podatku sprzedawcy.
 
-Do rekomendacji trafiają wyłącznie przedmioty z dodatnim wynikiem po podatku, dla których widoczna ilość na obu najlepszych poziomach cenowych wynosi co najmniej 1 000 sztuk. Pozycje są sortowane malejąco według zysku netto na sztukę. Nie są pokazywane spread, sweep, marża ani szczegóły kolejki. Jeżeli żaden przedmiot nie spełnia warunków, embed wyjaśnia brak rekomendacji dla tej ilości.
+Dla nowych raportów do rekomendacji trafiają przedmioty z dodatnim wynikiem pasywnego Top 1 i statusem sufficient_visible_liquidity dla 1 000 sztuk. Ocena obejmuje wszystkie zwrócone poziomy ASK i BID, a nie tylko najlepszy poziom. Pozycje są sortowane malejąco według pasywnego zysku netto na sztukę. Ograniczone i niekompletne księgi trafiają do osobnego pola ostrzegawczego, wyraźnie oznaczonego jako brak rekomendacji do realizacji. Starsze raporty bez execution_feasibility zachowują poprzednią walidację ilości Top 1.
 
 Zysk netto dla 1 000 sztuk jest liczony jako `(cena SELL × (1 − podatek sprzedawcy / 100) − cena BUY) × 1 000`. Wartość jest potencjalna i zakłada realizację obu pasywnych zleceń po pokazanych cenach. Parametr `--quantities` dotyczy scenariuszy w lokalnym raporcie JSON; nie zmienia stałej ilości 1 000 sztuk używanej w powiadomieniu Discord.
 
@@ -97,7 +101,7 @@ python tools/market_flipper.py scan --limit 20 --output market_flipper_scan.json
 
 Ścieżkę bazy stanu można zmienić przez `--discord-state-db`. Nie należy usuwać tej bazy podczas normalnej pracy, ponieważ wyzerowałoby to historię deduplikacji i następny skan mógłby ponownie zgłosić wszystkie bieżące rekomendacje.
 
-To nadal scenariusz pasywny: zakłada kupno po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Widoczna ilość nie gwarantuje realizacji ani nie określa pozycji FIFO lub czasu oczekiwania. Embed nie wysyła negatywnych kandydatów, nie pinguję ról/użytkowników i wyłącza dozwolone wzmianki Discord.
+Pasywna rekomendacja nadal zakłada kupno po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Dodatkowy VWAP sweepu opisuje odrębny scenariusz natychmiastowego przecięcia księgi, a nie cenę pasywnego fillu. Widoczna ilość nie gwarantuje realizacji ani nie określa pozycji FIFO lub czasu oczekiwania. Embed nie pinguję ról/użytkowników i wyłącza dozwolone wzmianki Discord.
 
 Market Flipper korzysta z tej samej zmiennej `DISCORD_WEBHOOK_URL`, którą odczytują `market_scanner.py` i `analyze_market_trends.py`. CLI ładuje `.env` z katalogu repozytorium przez `python-dotenv`, tak jak dotychczasowe skrypty. Nie trzeba tworzyć nowej zmiennej ani kopiować sekretu.
 
@@ -164,6 +168,8 @@ W actual_gold_delta wpisuj faktyczną zmianę salda złota:
 - SELL: dodatni wpływ złota już po podatku.
 
 Kwotę tej samej zmiany wpisuj tylko raz. Można ją dodać do zdarzenia fill albo do COLLECTED, kiedy znana jest ostateczna kwota odebrana z rynku. Zdarzenia COLLECTED mogą być rejestrowane również po zamknięciu oferty.
+
+Dziennik pozostaje niezależny od prognoz order booka: zapisuje ręcznie zaobserwowane zdarzenia i rzeczywiste zmiany salda, a nie symulowane fill'e ani szacowany PnL.
 
 profit_per_slot_hour jest wyliczany wyłącznie wtedy, gdy:
 
