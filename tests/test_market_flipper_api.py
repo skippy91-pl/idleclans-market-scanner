@@ -525,6 +525,7 @@ class MarketApiRetryTests(unittest.TestCase):
             response=missing,
         )
         session.get.reset_mock()
+        session.get.side_effect = None
         session.get.return_value = missing
         with self.assertRaisesRegex(MarketApiError, "HTTPError"):
             get_json(
@@ -595,7 +596,6 @@ class MarketApiSnapshotTests(unittest.TestCase):
                 {
                     "1": {"tradeVolume": 100},
                     "2": {"tradeVolume": 90},
-                    "3": {"tradeVolume": 80},
                 }
             ),
         ]
