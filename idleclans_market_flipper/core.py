@@ -384,7 +384,11 @@ def analyze_order_book(
     undercut_ticks: int = 1,
 ) -> dict[str, Any]:
     """Compute passive Top 1 and priority quotes with visible-book estimates."""
-    if isinstance(undercut_ticks, bool) or not isinstance(undercut_ticks, int) or undercut_ticks < 0:
+    if (
+        isinstance(undercut_ticks, bool)
+        or not isinstance(undercut_ticks, int)
+        or undercut_ticks < 0
+    ):
         raise ValueError("undercut_ticks must be a non-negative integer.")
     if not nonnegative_number(sell_tax_percentage) or float(sell_tax_percentage) > 100:
         raise ValueError("sell_tax_percentage must be in range 0..100.")
