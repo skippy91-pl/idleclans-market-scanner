@@ -517,36 +517,40 @@ def get_item_catalog():
         return {}
 
 def get_comprehensive_depth_and_capital(item_id):
-    """Pobiera głębokość rynku z formatu API: key=price, value=amount."""
-    empty_result = {
-        "top1_sell": 0,
-        "top1_buy": 0,
-        "spread_pct": 0.0,
-        "buyout_cost": 0,
-        "buyout_volume": 0,
-    }
+    """Return depth metrics, or None when the API result is unavailable/invalid.
 
+    A valid response containing two empty offer arrays is a real empty book and
+    therefore returns zero metrics. Transport, HTTP and schema failures remain
+    unknown rather than being represented as fabricated zero prices/volume.
+    """
     try:
         res = requests.get(
             f"{BASE_URL}/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
             timeout=5,
         )
         if res.status_code != 200:
-            return empty_result
+            return None
 
         data = res.json()
         if not isinstance(data, dict):
-            return empty_result
+            return None
+
+        required_fields = (
+            "lowestSellPricesWithVolume",
+            "highestBuyPricesWithVolume",
+        )
+        if any(field not in data for field in required_fields):
+            return None
 
         def parse_offers(field):
-            raw_offers = data.get(field, [])
+            raw_offers = data[field]
             if not isinstance(raw_offers, list):
-                return []
+                return None
 
             offers = []
             for offer in raw_offers:
                 if not isinstance(offer, dict):
-                    continue
+                    return None
                 price = offer.get("key")
                 amount = offer.get("value")
                 if (
@@ -555,7 +559,7 @@ def get_comprehensive_depth_and_capital(item_id):
                     or not _finite_number(amount, minimum=0)
                     or float(amount) <= 0
                 ):
-                    continue
+                    return None
 
                 price = float(price)
                 amount = float(amount)
@@ -567,6 +571,8 @@ def get_comprehensive_depth_and_capital(item_id):
 
         lowest_offers = parse_offers("lowestSellPricesWithVolume")
         highest_buy_offers = parse_offers("highestBuyPricesWithVolume")
+        if lowest_offers is None or highest_buy_offers is None:
+            return None
 
         top1_sell = lowest_offers[0]["price"] if lowest_offers else 0
         top1_buy = highest_buy_offers[0]["price"] if highest_buy_offers else 0
@@ -594,8 +600,15 @@ def get_comprehensive_depth_and_capital(item_id):
             "buyout_cost": buyout_cost,
             "buyout_volume": buyout_volume,
         }
-    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError, OverflowError):
-        return empty_result
+    except (
+        requests.RequestException,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        OverflowError,
+    ):
+        return None
 
 def analyze_market_trends():
     sell_tax = get_market_tax()
@@ -689,7 +702,16 @@ def analyze_market_trends():
     print("🔍 Analiza głębokości rynku, RSI i wskaźników...")
     for item in top_losers:
         depth = get_comprehensive_depth_and_capital(item["id"])
-        item.update(depth)
+        if depth is None:
+            item.update({
+                "top1_sell": None,
+                "top1_buy": None,
+                "spread_pct": None,
+                "buyout_cost": None,
+                "buyout_volume": None,
+            })
+        else:
+            item.update(depth)
         item["rsi"] = calculate_rsi(item["id"])
 
     # Generowanie wykresu cenowego dla Top 1 Okazji
@@ -720,12 +742,17 @@ def analyze_market_trends():
     for i in top_losers:
         rsi_str = f" | RSI: `{i['rsi']}`" if i.get("rsi") is not None else ""
         craft_tag = " 🛠️ **[TANIO DLA CRAFTINGU]**" if i["gross_change_pct"] <= -20.0 else ""
-        capital_str = f"Wykup Top 5: `{i['buyout_cost']:,} gold` ({i['buyout_volume']:,} szt.)" if i['buyout_cost'] > 0 else ""
+        capital_str = (
+            f"Wykup Top 5: `{i['buyout_cost']:,} gold` ({i['buyout_volume']:,} szt.)"
+            if i["buyout_cost"] is not None and i["buyout_cost"] > 0
+            else ""
+        )
+        spread_str = f"{i['spread_pct']}%" if i["spread_pct"] is not None else "n/d"
         exit_str = f"Wyjście (100 szt.): ~{i['exit_time_hours']}h"
 
         line = (
             f"• 🔴 **{i['name']}**{craft_tag}: **{i['gross_change_pct']}%** (Netto: **{i['net_margin_pct']}%**)\n"
-            f"  ➔ `{int(i['first_price']):,}` ➔ `{int(i['last_price']):,} gold` | Spread: `{i['spread_pct']}%`{rsi_str}\n"
+            f"  ➔ `{int(i['first_price']):,}` ➔ `{int(i['last_price']):,} gold` | Spread: `{spread_str}`{rsi_str}\n"
             f"  ➔ 💰 {capital_str} | ⏱️ {exit_str}"
         )
         losers_lines.append(line)

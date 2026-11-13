@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import requests
+
 import market_scanner as scanner
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "analyze_market_trends.py"
@@ -148,18 +150,93 @@ class MarketApiConsumerContractTests(unittest.TestCase):
         self.assertEqual(depth["buyout_cost"], 805)
         self.assertEqual(depth["buyout_volume"], 8)
 
-    def test_comprehensive_parser_returns_zeroes_for_unknown_offer_shape(self):
+    def test_comprehensive_parser_returns_none_for_unknown_offer_shape(self):
         response = json_response({
             "itemId": 42,
             "lowestSellPricesWithVolume": [{"price": 100, "amount": 3}],
             "highestBuyPricesWithVolume": [{"price": 95, "amount": 4}],
         })
         with patch.object(trend.requests, "get", return_value=response):
+            self.assertIsNone(trend.get_comprehensive_depth_and_capital(42))
+
+    def test_comprehensive_empty_order_book_is_a_valid_zero_result(self):
+        response = json_response({
+            "itemId": 42,
+            "lowestSellPricesWithVolume": [],
+            "highestBuyPricesWithVolume": [],
+        })
+        with patch.object(trend.requests, "get", return_value=response):
             depth = trend.get_comprehensive_depth_and_capital(42)
-        self.assertEqual(depth["top1_sell"], 0)
-        self.assertEqual(depth["top1_buy"], 0)
-        self.assertEqual(depth["buyout_cost"], 0)
-        self.assertEqual(depth["buyout_volume"], 0)
+
+        self.assertEqual(
+            depth,
+            {
+                "top1_sell": 0,
+                "top1_buy": 0,
+                "spread_pct": 0.0,
+                "buyout_cost": 0,
+                "buyout_volume": 0,
+            },
+        )
+
+    def test_analyzer_comprehensive_timeout_returns_none(self):
+        with patch.object(
+            trend.requests, "get", side_effect=requests.Timeout("simulated timeout")
+        ) as http_get:
+            depth = trend.get_comprehensive_depth_and_capital(42)
+
+        self.assertIsNone(depth)
+        http_get.assert_called_once_with(
+            f"{trend.BASE_URL}/api/PlayerMarket/items/prices/latest/comprehensive/42",
+            timeout=5,
+        )
+
+    def test_analyzer_comprehensive_http_errors_return_none(self):
+        for status_code in (429, 500, 503):
+            with self.subTest(status_code=status_code):
+                response = MagicMock(status_code=status_code)
+                with patch.object(trend.requests, "get", return_value=response):
+                    self.assertIsNone(trend.get_comprehensive_depth_and_capital(42))
+
+    def test_analyzer_comprehensive_invalid_json_and_payloads_return_none(self):
+        invalid_json_response = MagicMock(status_code=200)
+        invalid_json_response.json.side_effect = ValueError("simulated invalid JSON")
+        with patch.object(trend.requests, "get", return_value=invalid_json_response):
+            self.assertIsNone(trend.get_comprehensive_depth_and_capital(42))
+
+        payloads = (
+            None,
+            [],
+            {},
+            {"lowestSellPricesWithVolume": "not-a-list", "highestBuyPricesWithVolume": []},
+            {"lowestSellPricesWithVolume": [], "highestBuyPricesWithVolume": [{"key": "nan", "value": 4}]},
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                response = json_response(payload)
+                with patch.object(trend.requests, "get", return_value=response):
+                    self.assertIsNone(trend.get_comprehensive_depth_and_capital(42))
+
+    def test_critical_scanner_endpoints_propagate_http_errors(self):
+        cases = (
+            (scanner.get_all_items_catalog, 10),
+            (scanner.get_market_volumes, 15),
+            (scanner.get_7d_price_averages, 15),
+        )
+        for consumer, timeout in cases:
+            with self.subTest(consumer=consumer.__name__):
+                response = MagicMock()
+                response.raise_for_status.side_effect = requests.HTTPError(
+                    "simulated HTTP 429"
+                )
+                session = MagicMock()
+                session.get.return_value = response
+
+                with self.assertRaisesRegex(requests.HTTPError, "HTTP 429"):
+                    consumer(session)
+
+                self.assertEqual(session.get.call_args.kwargs["timeout"], timeout)
+
 
 
 class MarketOpenApiConsumerContractTests(unittest.TestCase):

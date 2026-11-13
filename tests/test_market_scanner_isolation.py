@@ -1,4 +1,5 @@
 import unittest
+from contextlib import ExitStack
 from unittest.mock import MagicMock, patch
 
 import market_scanner as scanner
@@ -78,6 +79,61 @@ class ScannerFlowIsolationTests(unittest.TestCase):
         self.assertEqual(names[0], "🚨 [MEGA FLIP] Highest Profit")
         self.assertEqual(names[1], "🛒 Middle Profit")
         self.assertEqual(names[2], "🛒 Lower Profit")
+
+
+    def test_each_critical_market_fetch_failure_stops_before_side_effects(self):
+        fetchers = {
+            "get_market_tax": 10.0,
+            "get_all_items_catalog": {42: {"name": "Synthetic Item"}},
+            "get_market_volumes": {42: 20},
+            "get_7d_price_averages": {42: 120.0},
+        }
+        stages = (*fetchers.keys(), "latest_prices")
+
+        for failed_stage in stages:
+            with self.subTest(failed_stage=failed_stage):
+                session = MagicMock()
+                session.__enter__.return_value = session
+                session.__exit__.return_value = False
+
+                with ExitStack() as stack:
+                    stack.enter_context(
+                        patch.object(scanner.requests, "Session", return_value=session)
+                    )
+                    for name, value in fetchers.items():
+                        if name == failed_stage:
+                            context = patch.object(
+                                scanner,
+                                name,
+                                side_effect=RuntimeError(f"simulated {name} failure"),
+                            )
+                        else:
+                            context = patch.object(scanner, name, return_value=value)
+                        stack.enter_context(context)
+
+                    if failed_stage == "latest_prices":
+                        session.get.side_effect = RuntimeError(
+                            "simulated latest prices failure"
+                        )
+
+                    init_db = stack.enter_context(patch.object(scanner, "init_db"))
+                    save_snapshot = stack.enter_context(
+                        patch.object(scanner, "save_snapshot_to_db")
+                    )
+                    save_state = stack.enter_context(
+                        patch.object(scanner, "save_current_state")
+                    )
+                    send_push = stack.enter_context(
+                        patch.object(scanner, "send_push_to_uptime_kuma")
+                    )
+
+                    scanner.scan_all_market_opportunities()
+
+                init_db.assert_not_called()
+                save_snapshot.assert_not_called()
+                save_state.assert_not_called()
+                send_push.assert_not_called()
+                session.post.assert_not_called()
 
 
 if __name__ == "__main__":
