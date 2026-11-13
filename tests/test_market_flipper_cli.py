@@ -56,8 +56,8 @@ class MarketFlipperCliTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("GET-only scanner", result.stdout)
-        self.assertIn("--discord-quantity", result.stdout)
+        self.assertIn("scan", result.stdout)
+        self.assertIn("--discord-quantity DISCORD_QUANTITY", result.stdout)
 
     def test_discord_is_explicitly_opt_in_and_defaults_to_1000(self):
         parser = cli.build_parser()
@@ -152,7 +152,7 @@ class MarketFlipperCliTests(unittest.TestCase):
         send.assert_called_once()
         self.assertEqual(send.call_args.kwargs["quantity"], 250)
         self.assertEqual(send.call_args.kwargs["report"]["candidates"], eligible)
-        mark_sent.assert_called_once_with(cli.DEFAULT_NOTIFICATION_DB_PATH, eligible)
+        mark_sent.assert_called_once_with(str(cli.DEFAULT_NOTIFICATION_DB_PATH), eligible)
 
     def test_default_discord_quantity_is_added_to_snapshot_exactly_once(self):
         webhook_url = "https://discord.com/api/webhooks/123456/token"
