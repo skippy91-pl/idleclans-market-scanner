@@ -59,9 +59,9 @@ Raport zawiera między innymi:
 5. estimated_entry_price i estimated_exit_price są VWAP z natychmiastowego marketable sweepu: zakup przechodzi po ask, a sprzedaż po bid. To inny scenariusz niż pasywne BUY/SELL po Top 1 i dlatego może wykazać stratę nawet przy dodatnim pasywnym spreadzie.
 6. execution_feasibility używa wyłącznie widocznych poziomów z jednej migawki. Nie jest prawdopodobieństwem ani gwarancją fillu i nie jest zapisem zrealizowanej transakcji. PnL sweepu jest podawany tylko wtedy, gdy obie strony pokrywają całą ilość.
 7. Ilość na tej samej cenie jest widoczną konkurencją. Reguła pierwszeństwa ofert o tej samej cenie nie jest potwierdzona, więc aplikacja nie podaje pozycji FIFO ani ETA.
-4. tradeVolume jest sortowane wyłącznie jako surowa wartość selekcji kandydatów. Jednostka i agregacja nie są potwierdzone; aplikacja nie przelicza go na sztuki/godzinę ani czas realizacji.
-5. API zwraca maksymalnie 10 poziomów na stronę. To nie musi być pełna księga.
-6. Odczyty są wykonywane sekwencyjnie, a nie jako atomowa migawka.
+8. tradeVolume jest sortowane wyłącznie jako surowa wartość selekcji kandydatów. Jednostka i agregacja nie są potwierdzone; aplikacja nie przelicza go na sztuki/godzinę ani czas realizacji.
+9. API zwraca maksymalnie 10 poziomów na stronę. To nie musi być pełna księga.
+10. Odczyty są wykonywane sekwencyjnie, a nie jako atomowa migawka.
 
 ## Opcjonalna integracja z Discordem
 
@@ -82,7 +82,7 @@ Sama flaga `--discord` nie wysyła już raportu przy każdym przebiegu. Przed wy
 
 `~/.idleclans-market-flipper/notifications.db`
 
-Powiadomienie obejmuje wyłącznie pozycje z bieżącego Top 5 kwalifikujących się rekomendacji (dodatni zysk netto i co najmniej 1 000 szt. na obu najlepszych poziomach) i jest wysyłane tylko dla następujących zdarzeń:
+Powiadomienie obejmuje wyłącznie pozycje z bieżącego Top 5 kwalifikujących się rekomendacji. Dla nowych raportów kandydat musi mieć dodatni potencjał pasywnego Top 1 oraz status `sufficient_visible_liquidity` i pokrycie ilości 1 000 sztuk na podstawie wszystkich zwróconych poziomów ASK i BID, nie tylko poziomów Top 1. Pozycje z `liquidity_limited` lub `incomplete_book` są raportowane jako ostrzeżenia, a nie rekomendacje do realizacji. Starsze raporty bez `execution_feasibility` zachowują walidację widocznej ilości Top 1. Dopiero kwalifikujące się rekomendacje są poddawane deduplikacji i cooldownowi oraz mogą wywołać następujące zdarzenia:
 
 - **Nowa okazja** — przedmiot po raz pierwszy pojawia się w bieżącym Top 5.
 - **Powrót okazji** — przedmiot wraca do Top 5 po co najmniej jednym skanie, w którym był poza nim.
