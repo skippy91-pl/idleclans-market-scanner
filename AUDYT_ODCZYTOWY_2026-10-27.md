@@ -2,7 +2,7 @@
 
 **Rodzaj:** audyt zdalny tylko do odczytu. Nie wdrażano kodu, nie modyfikowano bazy, stanu ani crona.
 **Workflow:** [GitHub Actions #40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053)
-**Commit sprawdzony na `main`:** `711e364ce03c5e9c5a2a94cc073b75b0189156ef`.
+**Commit sprawdzony na `main`:** `[historyczny SHA pominięty]`.
 
 ## Wynik ogólny
 
@@ -41,14 +41,14 @@ Audyt struktury źródła oznaczył wszystkie trzy porównania jako `IDENTICAL`.
 
 ## Pliki stanu
 
-- Aktywny `/home/ubuntu/my_project/scanner_state.json`: istnieje, 309 bajtów, tryb `0664`, SHA-256 `5e8bdbfef3b7157857911cfff7013ecfc4332ba5decb1f035437094e9d58aaf1`.
-- `/home/ubuntu/scanner_state.json`: nie istnieje.
+- Aktywny `[ścieżka serwera pominięta]`: istnieje, 309 bajtów, tryb `0664`, SHA-256: `[historyczny skrót pliku pominięty]`.
+- `[ścieżka serwera pominięta]`: nie istnieje.
 - Audyt nie odczytywał i nie ujawniał treści pliku stanu.
 - Tryb `0664` oznacza zapis dla grupy; należy potwierdzić, czy to zamierzone. Nie zmieniano uprawnień.
 
 ## Aktywna baza i kopie zapasowe
 
-Aktywna baza `/home/ubuntu/my_project/market_history.db` ma 3 612 672 bajty i przechodzi `integrity_check = ok`. Audyt odczytał schemat i liczbę rekordów, bez modyfikacji danych.
+Aktywna baza `[ścieżka serwera pominięta]` ma 3 612 672 bajty i przechodzi `integrity_check = ok`. Audyt odczytał schemat i liczbę rekordów, bez modyfikacji danych.
 
 | Tabela | Rekordy | Znaczenie dla dalszych prac |
 |---|---:|---|

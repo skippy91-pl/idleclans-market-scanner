@@ -5,22 +5,22 @@
 
 ## Ustalenia
 
-- Aktywny skaner to `/home/ubuntu/my_project/market_scanner.py`.
-- Kod aktywnego skanera ustawia `STATE_FILE = PROJECT_DIR / "scanner_state.json"`, więc używany plik stanu znajduje się w katalogu projektu: `/home/ubuntu/my_project/scanner_state.json`.
+- Aktywny skaner to `[ścieżka serwera pominięta]`.
+- Kod aktywnego skanera ustawia `STATE_FILE = PROJECT_DIR / "scanner_state.json"`, więc używany plik stanu znajduje się w katalogu projektu: `[ścieżka serwera pominięta]`.
 - Cron skanera uruchamia skrypt z katalogu projektu o 09:30, 12:30, 15:30, 18:30 i 21:30.
-- W audycie wykryto również osobny plik `/home/ubuntu/scanner_state.json`. Miał rozmiar 245 bajtów, modyfikację 2026-10-16 18:30:03 +0200 i SHA-256 `3256d78d75c47342f11b77f39bbc8bf7d2cfd64cba151a6bb9e3ec6ec6af9d9d`.
+- W audycie wykryto również osobny plik `[ścieżka serwera pominięta]`. Miał rozmiar 245 bajtów, modyfikację 2026-10-16 18:30:03 +0200 i SHA-256: `[historyczny skrót pliku pominięty]`.
 - Oba pliki stanu miały różne rozmiary, sumy kontrolne i zestawy kluczy. Nie były identycznymi kopiami.
 - W przeszukanych aktywnych skryptach i konfiguracji nie znaleziono odwołania do zewnętrznej ścieżki. Dopasowania do względnej nazwy `scanner_state.json` znalezione w kopiach backupów nie dowodzą aktywnego użycia.
 - Audyt nie wykazał dopasowanych usług/timerów systemd ani procesów skanera w chwili pomiaru. To obserwacja punktowa, a nie dowód braku wszelkich możliwych odwołań.
 
 ## Decyzja i wykonanie
 
-Właściciel jawnie zdecydował o usunięciu zewnętrznego pliku `/home/ubuntu/scanner_state.json`.
+Właściciel jawnie zdecydował o usunięciu zewnętrznego pliku `[ścieżka serwera pominięta]`.
 
 Przed usunięciem potwierdzono, że SHA-256 pliku nadal odpowiadała wartości z audytu. Następnie właściciel wykonał na VPS:
 
 ```bash
-rm -- /home/ubuntu/scanner_state.json
+rm -- [ścieżka serwera pominięta]
 ```
 
 Kontrola po operacji zwróciła:
@@ -29,7 +29,7 @@ Kontrola po operacji zwróciła:
 OK: PLIK USUNIETY
 ```
 
-Plik `/home/ubuntu/my_project/scanner_state.json` pozostawiono bez zmian. Nie zmieniano kodu skanera, crona, bazy SQLite ani konfiguracji wdrożenia.
+Plik `[ścieżka serwera pominięta]` pozostawiono bez zmian. Nie zmieniano kodu skanera, crona, bazy SQLite ani konfiguracji wdrożenia.
 
 ## GitHub i przyszłe wdrożenia
 

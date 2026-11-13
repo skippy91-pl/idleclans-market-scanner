@@ -26,7 +26,7 @@ Zwiększyć spójność dokumentacji, sprawdzalność kontraktu API i wiarygodno
 - Kod trzech skryptów produkcyjnych jest bajtowo zgodny z main; składnia jest poprawna.
 - Aktywna baza SQLite oraz wszystkie sprawdzone kopie zapasowe mają PRAGMA integrity_check = ok.
 - Harmonogramy crona dla obu modułów są zachowane.
-- Aktywny plik stanu istnieje w katalogu projektu; zewnętrzny /home/ubuntu/scanner_state.json nie istnieje.
+- Aktywny plik stanu istnieje w katalogu projektu; zewnętrzny [ścieżka serwera pominięta] nie istnieje.
 - Bazowy workflow zaliczył 108 testów; uzupełniający workflow [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) zaliczył 113 testów, kompilację i cały job read-only audit. Job deployu został pominięty.
 
 ### Wyniki uzupełniające i otwarte ryzyka
