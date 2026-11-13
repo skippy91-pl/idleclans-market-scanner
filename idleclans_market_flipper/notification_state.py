@@ -1,4 +1,5 @@
 """Persistent change detection and liquidity-aware rate limiting for Discord alerts."""
+
 from __future__ import annotations
 
 import math
@@ -283,7 +284,10 @@ def prepare_notification_candidates(
 
                 if old is None or last_notified_at is None:
                     reason = PENDING_NEW
-                elif old["pending_reason"] in {PENDING_NEW, PENDING_RETURN} and old["active"]:
+                elif (
+                    old["pending_reason"] in {PENDING_NEW, PENDING_RETURN}
+                    and old["active"]
+                ):
                     reason = old["pending_reason"]
                 elif not old["active"]:
                     reason = PENDING_RETURN
@@ -294,10 +298,9 @@ def prepare_notification_candidates(
                     elif change_pct >= float(change_threshold_pct):
                         reason = REASON_CHANGED
 
-                cooldown_elapsed = (
-                    last_notified_at is None
-                    or timestamp - float(last_notified_at) >= float(cooldown_seconds)
-                )
+                cooldown_elapsed = last_notified_at is None or timestamp - float(
+                    last_notified_at
+                ) >= float(cooldown_seconds)
                 if reason is not None and cooldown_elapsed:
                     selected.append(
                         {
@@ -368,7 +371,11 @@ def mark_notifications_sent(
                         "Sent recommendation must have positive item_id and finite net profit."
                     )
                 quantity = row.get("_notification_quantity")
-                if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+                if (
+                    isinstance(quantity, bool)
+                    or not isinstance(quantity, int)
+                    or quantity <= 0
+                ):
                     quantity = DEFAULT_RECOMMENDATION_QUANTITY
                     scenarios = row.get("quantity_scenarios")
                     if isinstance(scenarios, dict):

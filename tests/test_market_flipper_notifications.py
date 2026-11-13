@@ -67,14 +67,21 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
         self.mark(selected, now=1000)
 
         self.assertEqual(self.prepare(report(candidate()), now=1100), [])
-        self.assertEqual(self.prepare(report(candidate()), now=1000 + DEFAULT_COOLDOWN_SECONDS + 1), [])
+        self.assertEqual(
+            self.prepare(
+                report(candidate()), now=1000 + DEFAULT_COOLDOWN_SECONDS + 1
+            ),
+            [],
+        )
 
     def test_profit_change_must_reach_five_percent_from_last_sent_baseline(self):
         first = self.prepare(report(candidate(net_profit=10)), now=1000)
         self.mark(first, now=1000)
 
         cooldown_end = 1000 + DEFAULT_COOLDOWN_SECONDS
-        self.assertEqual(self.prepare(report(candidate(net_profit=10.49)), now=cooldown_end), [])
+        self.assertEqual(
+            self.prepare(report(candidate(net_profit=10.49)), now=cooldown_end), []
+        )
         changed = self.prepare(report(candidate(net_profit=10.5)), now=cooldown_end + 1)
         self.assertEqual(len(changed), 1)
         self.assertEqual(changed[0]["notification_reason"], "changed")
@@ -86,7 +93,9 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
         self.assertEqual(self.prepare(report(candidate(net_profit=10.4)), now=1100), [])
         self.assertEqual(self.prepare(report(candidate(net_profit=10.4)), now=1200), [])
         self.assertEqual(
-            self.prepare(report(candidate(net_profit=10.4)), now=1000 + DEFAULT_COOLDOWN_SECONDS),
+            self.prepare(
+                report(candidate(net_profit=10.4)), now=1000 + DEFAULT_COOLDOWN_SECONDS
+            ),
             [],
         )
 
@@ -110,7 +119,9 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
             self.prepare(report(candidate()), now=1000 + DEFAULT_COOLDOWN_SECONDS - 1),
             [],
         )
-        returned = self.prepare(report(candidate()), now=1000 + DEFAULT_COOLDOWN_SECONDS)
+        returned = self.prepare(
+            report(candidate()), now=1000 + DEFAULT_COOLDOWN_SECONDS
+        )
         self.assertEqual(len(returned), 1)
         self.assertEqual(returned[0]["notification_reason"], "return")
 
@@ -133,7 +144,10 @@ class MarketFlipperNotificationStateTests(unittest.TestCase):
         self.assertEqual(self.prepare(report(candidate(net_profit=10.5)), now=9000), [])
 
     def test_only_five_best_eligible_candidates_are_considered(self):
-        rows = [candidate(item_id=n, net_profit=float(n), name=f"Item {n}") for n in range(1, 8)]
+        rows = [
+            candidate(item_id=n, net_profit=float(n), name=f"Item {n}")
+            for n in range(1, 8)
+        ]
         selected = self.prepare(report(*rows), now=1000)
         self.assertEqual([row["item_id"] for row in selected], [7, 6, 5, 4, 3])
 

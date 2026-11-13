@@ -545,9 +545,11 @@ def render_markdown(report: dict[str, Any]) -> str:
         "| ROI min. | Ilość | Obserwacje kwalifikujące | Unikalne ID | ID we wszystkich migawkach | Mediana ROI | Mediana zysku | Maks. zysk | Mediana kapitału |",
         "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
+
     def fmt(value: float | int | None, suffix: str = "") -> str:
         """Format optional numeric values without treating missing data as zero."""
         return "n/d" if value is None else f"{value:.2f}{suffix}"
+
     for row in report["summaries"]:
         lines.append(
             f"| {row['threshold_pct']:g}% | {row['quantity']} | {row['candidate_observations']} | {row['unique_items']} | "
@@ -572,7 +574,13 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"{counts.get('legacy_top1', 0)} | {counts.get('unknown', 0)} |"
         )
 
-    lines += ["", "## Pełne statystyki natychmiastowego sweepu", "", "| Ilość | Kompletne | Niekompletne | Dodatni PnL | Zerowy PnL | Ujemny PnL | Mediana ROI | Min ROI | Maks. ROI | Mediana PnL | Min PnL | Maks. PnL |", "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    lines += [
+        "",
+        "## Pełne statystyki natychmiastowego sweepu",
+        "",
+        "| Ilość | Kompletne | Niekompletne | Dodatni PnL | Zerowy PnL | Ujemny PnL | Mediana ROI | Min ROI | Maks. ROI | Mediana PnL | Min PnL | Maks. PnL |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
     for row in report["sweep_summaries"]:
         lines.append(
             f"| {row['quantity']} | {row['complete_observations']} | {row['incomplete_observations']} | "
@@ -581,7 +589,13 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"{fmt(row['median_net_profit'])} | {fmt(row['min_net_profit'])} | {fmt(row['max_net_profit'])} |"
         )
 
-    lines += ["", "## Stabilność między migawkami", "", "| ID | Przedmiot | Migawki obecności | Migawki kwalifikacji | Mediana ROI | Min. ROI | Maks. ROI |", "|---:|---|---:|---:|---:|---:|---:|"]
+    lines += [
+        "",
+        "## Stabilność między migawkami",
+        "",
+        "| ID | Przedmiot | Migawki obecności | Migawki kwalifikacji | Mediana ROI | Min. ROI | Maks. ROI |",
+        "|---:|---|---:|---:|---:|---:|---:|",
+    ]
     for row in report["stability"]:
         lines.append(
             f"| {row['item_id']} | {row['name']} | {row['observed_snapshots']}/{row['possible_snapshots']} | "
@@ -591,32 +605,97 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     lines += ["", "## Rankingi Top 10 unikalnych przedmiotów", ""]
     for key, ranks in report["rankings"].items():
-        lines += [f"### {key}", "", "**Według mediany nominalnego zysku netto**", "", "| ID | Przedmiot | Migawki kwalifikacji | Mediana ROI | Zakres ROI | Mediana zysku | Mediana kapitału |", "|---:|---|---:|---:|---:|---:|---:|"]
+        lines += [
+            f"### {key}",
+            "",
+            "**Według mediany nominalnego zysku netto**",
+            "",
+            "| ID | Przedmiot | Migawki kwalifikacji | Mediana ROI | Zakres ROI | Mediana zysku | Mediana kapitału |",
+            "|---:|---|---:|---:|---:|---:|---:|",
+        ]
         for row in ranks["by_nominal_profit"]:
-            roi_range = f"{fmt(row['qualifying_roi_min_pct'], '%')}–{fmt(row['qualifying_roi_max_pct'], '%')}"
-            lines.append(f"| {row['item_id']} | {row['name']} | {row['qualifying_snapshots']}/{row['possible_snapshots']} | {fmt(row['qualifying_roi_median_pct'], '%')} | {roi_range} | {fmt(row['median_net_profit'])} | {fmt(row['median_required_capital'])} |")
-        lines += ["", "**Według mediany ROI**", "", "| ID | Przedmiot | Migawki kwalifikacji | Mediana ROI | Zakres ROI | Mediana zysku | Mediana kapitału |", "|---:|---|---:|---:|---:|---:|---:|"]
+            roi_range = (
+                f"{fmt(row['qualifying_roi_min_pct'], '%')}–"
+                f"{fmt(row['qualifying_roi_max_pct'], '%')}"
+            )
+            lines.append(
+                f"| {row['item_id']} | {row['name']} | {row['qualifying_snapshots']}/{row['possible_snapshots']} | "
+                f"{fmt(row['qualifying_roi_median_pct'], '%')} | {roi_range} | "
+                f"{fmt(row['median_net_profit'])} | {fmt(row['median_required_capital'])} |"
+            )
+        lines += [
+            "",
+            "**Według mediany ROI**",
+            "",
+            "| ID | Przedmiot | Migawki kwalifikacji | Mediana ROI | Zakres ROI | Mediana zysku | Mediana kapitału |",
+            "|---:|---|---:|---:|---:|---:|---:|",
+        ]
         for row in ranks["by_roi"]:
-            roi_range = f"{fmt(row['qualifying_roi_min_pct'], '%')}–{fmt(row['qualifying_roi_max_pct'], '%')}"
-            lines.append(f"| {row['item_id']} | {row['name']} | {row['qualifying_snapshots']}/{row['possible_snapshots']} | {fmt(row['qualifying_roi_median_pct'], '%')} | {roi_range} | {fmt(row['median_net_profit'])} | {fmt(row['median_required_capital'])} |")
+            roi_range = (
+                f"{fmt(row['qualifying_roi_min_pct'], '%')}–"
+                f"{fmt(row['qualifying_roi_max_pct'], '%')}"
+            )
+            lines.append(
+                f"| {row['item_id']} | {row['name']} | {row['qualifying_snapshots']}/{row['possible_snapshots']} | "
+                f"{fmt(row['qualifying_roi_median_pct'], '%')} | {roi_range} | "
+                f"{fmt(row['median_net_profit'])} | {fmt(row['median_required_capital'])} |"
+            )
         lines.append("")
 
     lines += ["## Błędy i ograniczenia", ""]
-    lines += [f"- Migawka {row['snapshot']}: {row['error']}" for row in report["errors"]] or ["- Brak błędów strukturalnych zgłoszonych przez analizator."]
-    lines += ["", "Rankingi są deduplikowane po item_id i bazują na medianach obserwacji kwalifikujących. Statystyki sweepu są niezależne od progu ROI i deduplikowane po (snapshot_index, item_id, quantity). Pasywne wyniki są potencjałem, nie zrealizowanym PnL. Sweep jest odrębną symulacją natychmiastowego przejścia przez widoczne poziomy. Brak danych nie oznacza zera. Trzy migawki nie dowodzą długoterminowej trwałości ani prawdopodobieństwa realizacji.", ""]
+    lines += [
+        f"- Migawka {row['snapshot']}: {row['error']}" for row in report["errors"]
+    ] or ["- Brak błędów strukturalnych zgłoszonych przez analizator."]
+    lines += [
+        "",
+        "Rankingi są deduplikowane po item_id i bazują na medianach obserwacji kwalifikujących. Statystyki sweepu są niezależne od progu ROI i deduplikowane po (snapshot_index, item_id, quantity). Pasywne wyniki są potencjałem, nie zrealizowanym PnL. Sweep jest odrębną symulacją natychmiastowego przejścia przez widoczne poziomy. Brak danych nie oznacza zera. Trzy migawki nie dowodzą długoterminowej trwałości ani prawdopodobieństwa realizacji.",
+        "",
+    ]
     return "\n".join(lines)
 
 
-def write_reports(report: dict[str, Any], output_prefix: str | Path) -> tuple[Path, Path, Path]:
+def write_reports(
+    report: dict[str, Any], output_prefix: str | Path
+) -> tuple[Path, Path, Path]:
     """Write the report as JSON, Markdown, and observation-level CSV."""
     prefix = Path(output_prefix)
     prefix.parent.mkdir(parents=True, exist_ok=True)
-    json_path, md_path, csv_path = (Path(str(prefix) + suffix) for suffix in (".json", ".md", ".csv"))
-    json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    json_path, md_path, csv_path = (
+        Path(str(prefix) + suffix) for suffix in (".json", ".md", ".csv")
+    )
+    json_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
     md_path.write_text(render_markdown(report), encoding="utf-8")
     # CSV contains every observation, not only Top 10 ranking entries.
     rows = report.get("observations", [])
-    fields = ["snapshot_index", "captured_at_utc", "sell_tax_percentage", "sell_tax_request_started_at_utc", "sell_tax_fetched_at_utc", "item_id", "name", "threshold_pct", "quantity", "passive_roi_pct", "passive_capital", "passive_net_profit", "top_level_covers_quantity", "execution_feasibility_present", "execution_liquidity_status", "visible_depth_covers_quantity", "entry_visible_fill_ratio", "exit_visible_fill_ratio", "estimated_entry_price", "estimated_exit_price", "execution_net_profit", "sweep_valid", "sweep_roi_pct", "sweep_net_profit"]
+    fields = [
+        "snapshot_index",
+        "captured_at_utc",
+        "sell_tax_percentage",
+        "sell_tax_request_started_at_utc",
+        "sell_tax_fetched_at_utc",
+        "item_id",
+        "name",
+        "threshold_pct",
+        "quantity",
+        "passive_roi_pct",
+        "passive_capital",
+        "passive_net_profit",
+        "top_level_covers_quantity",
+        "execution_feasibility_present",
+        "execution_liquidity_status",
+        "visible_depth_covers_quantity",
+        "entry_visible_fill_ratio",
+        "exit_visible_fill_ratio",
+        "estimated_entry_price",
+        "estimated_exit_price",
+        "execution_net_profit",
+        "sweep_valid",
+        "sweep_roi_pct",
+        "sweep_net_profit",
+    ]
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
