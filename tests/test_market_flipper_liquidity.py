@@ -34,9 +34,7 @@ def analyze_frozen_case(name, *, quantities, tax=None):
         item_id=case["item_id"],
         name=name.replace("_", " ").title(),
         depth=depth,
-        sell_tax_percentage=(
-            fixture["sell_tax_percentage"] if tax is None else tax
-        ),
+        sell_tax_percentage=(fixture["sell_tax_percentage"] if tax is None else tax),
         quantities=quantities,
     )
     return row
@@ -178,7 +176,9 @@ class LiquidityFeasibilityTests(unittest.TestCase):
         self.assertIsNone(feasibility["estimated_entry_price"])
         self.assertIsNone(feasibility["estimated_exit_price"])
 
-    def test_sufficient_liquidity_does_not_turn_non_positive_reference_into_opportunity(self):
+    def test_sufficient_liquidity_does_not_turn_non_positive_reference_into_opportunity(
+        self,
+    ):
         depth = parse_depth_payload(
             {
                 "itemId": 906,
@@ -235,7 +235,9 @@ class LiquidityDiscordCompatibilityTests(unittest.TestCase):
         fields = payload["embeds"][0]["fields"]
 
         self.assertEqual(fields[0]["name"], "Brak rekomendacji dla tej ilości")
-        self.assertEqual(fields[1]["name"], "Ograniczenie realizacji — nie są to rekomendacje")
+        self.assertEqual(
+            fields[1]["name"], "Ograniczenie realizacji — nie są to rekomendacje"
+        )
         self.assertIn("niekompletna księga", fields[1]["value"])
         self.assertIn("One Sided Book", fields[1]["value"])
 
