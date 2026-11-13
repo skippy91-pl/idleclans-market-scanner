@@ -187,6 +187,7 @@ def _passive_metrics(
         **execution_fields,
     }
 
+
 def _sweep_metrics(
     row: dict[str, Any], quantity: int, tax_pct: float
 ) -> dict[str, Any]:
