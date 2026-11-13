@@ -8,18 +8,18 @@ Wyniki opisują stan zaobserwowany 2026-10-16. Nie są ciągłym monitoringiem i
 
 ## 1. Cron i aktywne skrypty rynkowe
 
-Cron użytkownika `ubuntu` zawiera:
+Cron użytkownika `konto-serwerowe` zawiera:
 
 | Zadanie | Polecenie | Harmonogram | Log |
 |---|---|---|---|
-| Trend Analyzer | `/home/ubuntu/my_project/venv/bin/python /home/ubuntu/my_project/market_trend_analyzer.py` | 08:00, 11:00, 14:00, 17:00, 20:00, 23:00 | `/home/ubuntu/my_project/market_analyzer.log` |
-| Market Scanner | `/home/ubuntu/my_project/venv/bin/python /home/ubuntu/my_project/market_scanner.py` | 09:30, 12:30, 15:30, 18:30, 21:30 | `/home/ubuntu/my_project/market_scanner.log` |
+| Trend Analyzer | `[ścieżka serwera pominięta] [ścieżka serwera pominięta]` | 08:00, 11:00, 14:00, 17:00, 20:00, 23:00 | `[ścieżka serwera pominięta]` |
+| Market Scanner | `[ścieżka serwera pominięta] [ścieżka serwera pominięta]` | 09:30, 12:30, 15:30, 18:30, 21:30 | `[ścieżka serwera pominięta]` |
 
 W odczytanym cronie nie znaleziono zadań dla `idleclans_trend_analyzer.py`, `milestone_whale_watcher.py` ani `my_character_stats.py`. Nie znaleziono też pasujących timerów systemd ani procesów o sprawdzonych nazwach w chwili wykonania poleceń. Nie wyklucza to uruchomień ręcznych lub innych mechanizmów.
 
 Na VPS `market_trend_analyzer.py` i `analyze_market_trends.py` miały tę samą sumę SHA-256:
 
-`427294cad49ce0fd54625fe0c78da3fe8afd4e6c5a38d4f2e293fe46b01f6d0e`
+`[historyczny skrót SHA-256 pominięty]`
 
 To potwierdza identyczność tych plików w chwili audytu.
 
@@ -29,7 +29,7 @@ Obie bazy zwróciły `ok` w `PRAGMA integrity_check`.
 
 ### Baza projektu
 
-Ścieżka: `/home/ubuntu/my_project/market_history.db`
+Ścieżka: `[ścieżka serwera pominięta]`
 
 | Tabela | Rekordy | Zakres timestamp z odczytu |
 |---|---:|---|
@@ -40,7 +40,7 @@ Obie bazy zwróciły `ok` w `PRAGMA integrity_check`.
 
 ### Baza w katalogu domowym
 
-Ścieżka: `/home/ubuntu/market_history.db`
+Ścieżka: `[ścieżka serwera pominięta]`
 
 | Tabela | Rekordy | Zakres timestamp z odczytu |
 |---|---:|---|
@@ -69,8 +69,8 @@ Aktualne pliki w katalogu projektu definiują ścieżki względem lokalizacji sk
 
 Znaleziono dwa pliki stanu:
 
-- `/home/ubuntu/my_project/scanner_state.json` — 146 bajtów podczas audytu;
-- `/home/ubuntu/scanner_state.json` — 245 bajtów podczas audytu.
+- `[ścieżka serwera pominięta]` — 146 bajtów podczas audytu;
+- `[ścieżka serwera pominięta]` — 245 bajtów podczas audytu.
 
 Ich zawartość jest różna. Aktywny skaner wskazuje plik stanu w katalogu projektu. Pochodzenie i dalsze zastosowanie pliku w katalogu domowym pozostaje niepotwierdzone.
 
@@ -117,15 +117,15 @@ Ta sekcja aktualizuje stan operacyjny po historycznym audycie opisanym powyżej.
 
 Właściciel wykonał na VPS następujące działania i przekazał wyniki weryfikacji:
 
-- usunięto `/home/ubuntu/market_history.db`;
-- usunięto `/home/ubuntu/my_project/idleclans_trend_analyzer.py`, `milestone_whale_watcher.py` i `my_character_stats.py`;
+- usunięto `[ścieżka serwera pominięta]`;
+- usunięto `[ścieżka serwera pominięta]`, `milestone_whale_watcher.py` i `my_character_stats.py`;
 - wpis crona uruchamiający `idleclans_trend_analyzer.py` został zakomentowany; pozostałe widoczne zadania cron pozostały aktywne;
 - sprawdzenie obecności plików potwierdziło, że wskazane cztery ścieżki nie istnieją;
 - logi skanera i analizatora zawierały ostatnie komunikaty o zapisach/analizie zakończonych sukcesem oraz sygnały Uptime Kuma.
 
 ### Stan głównej bazy po sprzątaniu
 
-Ścieżka: `/home/ubuntu/my_project/market_history.db`
+Ścieżka: `[ścieżka serwera pominięta]`
 
 Kontrola przez moduł `sqlite3` biblioteki standardowej Pythona, w trybie tylko do odczytu, zwróciła `PRAGMA integrity_check = ok`.
 
@@ -140,7 +140,7 @@ Kontrola przez moduł `sqlite3` biblioteki standardowej Pythona, w trybie tylko 
 
 Baza domowa zawierała w pomiarze przed usunięciem 7 553 rekordy `price_history` i 288 rekordów `processed_milestones`. Właściciel zdecydował o usunięciu pliku bez scalania tych rekordów z bazą projektu. Nie należy przedstawiać tych danych jako zmigrowanych ani dostępnych w aktywnej bazie. Ten dokument zachowuje ich historyczne pomiary wyłącznie jako zapis audytu.
 
-Podczas końcowej kontroli nie znaleziono w cronie aktywnego polecenia dla usuniętego analizatora; linia pozostaje jako komentarz. Nie ma potwierdzenia, że stan pliku `/home/ubuntu/scanner_state.json` został po sprzątaniu ponownie sprawdzony.
+Podczas końcowej kontroli nie znaleziono w cronie aktywnego polecenia dla usuniętego analizatora; linia pozostaje jako komentarz. Nie ma potwierdzenia, że stan pliku `[ścieżka serwera pominięta]` został po sprzątaniu ponownie sprawdzony.
 
 ### Zakres potwierdzenia
 

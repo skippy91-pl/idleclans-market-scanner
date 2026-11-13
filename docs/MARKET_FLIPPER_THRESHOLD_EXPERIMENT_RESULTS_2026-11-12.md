@@ -1,7 +1,7 @@
 # Market Flipper — wyniki eksperymentu progów ROI (2026-11-12)
 
 **Status:** eksperyment zakończony; dokumentacja wyników i plan kolejnego etapu
-**Repozytorium / kod:** main po merge PR #41, commit 4b25fe7c13028fdcc3db30916b688a9599dd0c8d
+**Zakres:** archiwalny eksperyment offline; ta notatka nie jest bieżącym checkpointem repozytorium.
 **Zakres pomiaru:** 3 migawki, odstęp 30 minut, 100-elementowy limit skanu, progi 5/10/15%, ilości 100/250/500/1 000 szt.
 
 ## 1. Streszczenie wykonawcze

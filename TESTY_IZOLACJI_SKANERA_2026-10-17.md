@@ -15,7 +15,7 @@ Dodano `tests/test_market_scanner_isolation.py` z dwoma testami regresyjnymi. Ws
 ## Wynik w chwili utworzenia wpisu
 
 - Plik testowy dodany do gałęzi PR #15.
-- **CI potwierdziło sukces** w runie #52 (`39030291727`, commit `8002ff2569a82e95fac5f0985e0856635a997f2d`): job `Tests and syntax` zakończył się `success`; kroki `Run regression tests` i `Compile production modules` zakończyły się sukcesem.
+- **CI potwierdziło sukces** w runie #52 (`39030291727`, commit `[historyczny SHA pominięty]`): job `Tests and syntax` zakończył się `success`; kroki `Run regression tests` i `Compile production modules` zakończyły się sukcesem.
 - Nie zmieniano `market_scanner.py`, konfiguracji CI ani kodu produkcyjnego.
 - Nie wykonywano żadnych połączeń z API gry, zapisów do bazy/stanu ani rzeczywistych webhooków.
 - Nie uruchamiano deployu i nie zmieniano VPS.
@@ -23,7 +23,7 @@ Dodano `tests/test_market_scanner_isolation.py` z dwoma testami regresyjnymi. Ws
 ## Wynik workflow
 
 - Workflow: [run #52](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/39030291727).
-- Commit: `8002ff2569a82e95fac5f0985e0856635a997f2d`.
+- Commit: `[historyczny SHA pominięty]`.
 - `Tests and syntax`: **success**.
 - `Run regression tests`: **success**.
 - `Compile production modules`: **success**.
@@ -40,7 +40,7 @@ Dodano `tests/test_market_scanner_edge_cases.py` z czterema testami:
 
 ## Status CI dla rozszerzonych testów
 
-Commit z dodatkowymi testami: `368fcdcfca2c37326f6e4150ca6467d98a75848e`. Run #54 (`39030396167`) zakończył job `Tests and syntax` wynikiem **success**. Kroki `Run regression tests` i `Compile production modules` zakończyły się sukcesem. Zadania audytu produkcji, audytu stanu, SSH smoke test i deploy zostały pominięte.
+Commit z dodatkowymi testami: `[historyczny SHA pominięty]`. Run #54 (`39030396167`) zakończył job `Tests and syntax` wynikiem **success**. Kroki `Run regression tests` i `Compile production modules` zakończyły się sukcesem. Zadania audytu produkcji, audytu stanu, SSH smoke test i deploy zostały pominięte.
 
 ## Poprawka algorytmu w PR #15
 

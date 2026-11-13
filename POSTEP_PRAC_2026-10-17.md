@@ -15,7 +15,7 @@ Ustabilizować punkt bazowy i udokumentować stan produkcji przed rozpoczęciem 
 | PR #14 | Na `main` | Read-only porównanie struktury skryptów produkcyjnych z repozytorium |
 | PR #15 | Otwarty | Dokumentacja audytu i decyzji dotyczącej zewnętrznego pliku stanu |
 
-PR #12 został scalony z commitem `175895e2edcebc0ee557d0ebc163dce4846d5598`, a PR #13 z commitem `719b6acb2e4e6d61e79e4f5fba602c642b12e3e7`. Zmiana strukturalnego audytu produkcji była na `main` jako commit `a75493e8f4060fa37dece0aab74e85dc4b1942c7`.
+PR #12 został scalony z commitem `[historyczny SHA pominięty]`, a PR #13 z commitem `[historyczny SHA pominięty]`. Zmiana strukturalnego audytu produkcji była na `main` jako commit `[historyczny SHA pominięty]`.
 
 ## Wyniki CI i audytów
 
@@ -27,10 +27,10 @@ PR #12 został scalony z commitem `175895e2edcebc0ee557d0ebc163dce4846d5598`, a 
 
 ## Stan produkcji odnotowany w audycie
 
-- Katalog projektu: `/home/ubuntu/my_project`.
+- Katalog projektu: `[ścieżka serwera pominięta]`.
 - Aktywny skaner: `market_scanner.py`, cron 09:30, 12:30, 15:30, 18:30, 21:30.
 - Analizator uruchamiany przez cron: `market_trend_analyzer.py`, cron 08:00, 11:00, 14:00, 17:00, 20:00, 23:00.
-- Aktywna baza: `/home/ubuntu/my_project/market_history.db`; kontrola SQLite zwróciła `integrity_check = ok`.
+- Aktywna baza: `[ścieżka serwera pominięta]`; kontrola SQLite zwróciła `integrity_check = ok`.
 - Ostatni pomiar bazy w audycie 2026-10-17: `character_snapshots` 8, `market_snapshots` 4727, `price_history` 5674, `processed_milestones` 102. Zakres `price_history`: 2026-10-14T11:37:58.915719 do 2026-10-17T10:30:02.567253+00:00.
 - Kopie bazy w `.deploy-backups` zachowano; nie scalano ani nie usuwano ich w ramach tych prac.
 - Fragmenty logów sprawdzone w audycie nie ujawniły badanych wzorców błędów, ale nie potwierdza to sukcesu każdego przebiegu crona.
@@ -39,7 +39,7 @@ Wartości baz danych są migawkami z konkretnego czasu, nie bieżącym monitorin
 
 ## Plik stanu skanera
 
-Aktywny skaner wskazuje `/home/ubuntu/my_project/scanner_state.json`. Osobny `/home/ubuntu/scanner_state.json` miał inną zawartość i nie znaleziono aktywnego odwołania do jego ścieżki w przeszukanych skryptach/konfiguracji. Pochodzenie pliku pozostało nieustalone.
+Aktywny skaner wskazuje `[ścieżka serwera pominięta]`. Osobny `[ścieżka serwera pominięta]` miał inną zawartość i nie znaleziono aktywnego odwołania do jego ścieżki w przeszukanych skryptach/konfiguracji. Pochodzenie pliku pozostało nieustalone.
 
 Właściciel podjął jawnie decyzję o usunięciu zewnętrznego pliku. Przed usunięciem potwierdzono oczekiwaną sumę SHA-256, a po poleceniu `rm` kontrola zwróciła `OK: PLIK USUNIETY`. Aktywny plik stanu w katalogu projektu pozostawiono bez zmian.
 

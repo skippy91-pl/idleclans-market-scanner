@@ -2,7 +2,7 @@
 
 **Rodzaj:** audyt zdalny tylko do odczytu. Nie wdrażano kodu, nie modyfikowano bazy, stanu ani crona.
 **Workflow:** [GitHub Actions #40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053)
-**Commit sprawdzony na `main`:** `711e364ce03c5e9c5a2a94cc073b75b0189156ef`.
+**Commit sprawdzony na `main`:** `[historyczny SHA pominięty]`.
 
 ## Wynik ogólny
 
@@ -26,9 +26,9 @@ W logu pojawiło się również ostrzeżenie, że `webfactory/ssh-agent@v0.9.0` 
 
 | Plik na VPS | SHA-256 | Porównanie | Składnia |
 |---|---|---|---|
-| `market_scanner.py` | `53707124c5ab26a06c31837e7b48946266a6aacaa9120004e8802cc957fc448f` | MATCH | OK |
-| `analyze_market_trends.py` | `d76986836c988335cf6bdc531e2ed7d86a68529ece37ecbc282b2400411dae69` | MATCH | OK |
-| `market_trend_analyzer.py` | `d76986836c988335cf6bdc531e2ed7d86a68529ece37ecbc282b2400411dae69` | MATCH | OK |
+| `market_scanner.py` | `[historyczny skrót SHA-256 pominięty]` | MATCH | OK |
+| `analyze_market_trends.py` | `[historyczny skrót SHA-256 pominięty]` | MATCH | OK |
+| `market_trend_analyzer.py` | `[historyczny skrót SHA-256 pominięty]` | MATCH | OK |
 
 Audyt struktury źródła oznaczył wszystkie trzy porównania jako `IDENTICAL`. Oba pliki analizatora mają ten sam hash; kopia wskazywana przez cron jest zgodna z `analyze_market_trends.py` w repozytorium.
 
@@ -41,14 +41,14 @@ Audyt struktury źródła oznaczył wszystkie trzy porównania jako `IDENTICAL`.
 
 ## Pliki stanu
 
-- Aktywny `/home/ubuntu/my_project/scanner_state.json`: istnieje, 309 bajtów, tryb `0664`, SHA-256 `5e8bdbfef3b7157857911cfff7013ecfc4332ba5decb1f035437094e9d58aaf1`.
-- `/home/ubuntu/scanner_state.json`: nie istnieje.
+- Aktywny `[ścieżka serwera pominięta]`: istnieje, 309 bajtów, tryb `0664`, SHA-256: `[historyczny skrót pliku pominięty]`.
+- `[ścieżka serwera pominięta]`: nie istnieje.
 - Audyt nie odczytywał i nie ujawniał treści pliku stanu.
 - Tryb `0664` oznacza zapis dla grupy; należy potwierdzić, czy to zamierzone. Nie zmieniano uprawnień.
 
 ## Aktywna baza i kopie zapasowe
 
-Aktywna baza `/home/ubuntu/my_project/market_history.db` ma 3 612 672 bajty i przechodzi `integrity_check = ok`. Audyt odczytał schemat i liczbę rekordów, bez modyfikacji danych.
+Aktywna baza `[ścieżka serwera pominięta]` ma 3 612 672 bajty i przechodzi `integrity_check = ok`. Audyt odczytał schemat i liczbę rekordów, bez modyfikacji danych.
 
 | Tabela | Rekordy | Znaczenie dla dalszych prac |
 |---|---:|---|
@@ -110,7 +110,7 @@ Audyt zakończył się bez zmian w produkcji. Wynik potwierdza zgodność aktual
 
 - Plik: idleclans-history-export-an34_tmu.zip.
 - Rozmiar: 944 602 bajty; liczba członków ZIP: 3; suma rozmiarów po rozpakowaniu: 3 805 771 bajtów.
-- SHA-256 archiwum: e768b7e47384eaaa6878e16ef4eb5366549f411f28bda096cc6190c39911c382.
+- SHA-256 archiwum: [historyczny skrót SHA-256 pominięty].
 - Kontrola CRC ZIP: OK. Manifest wewnątrz eksportu deklaruje źródło o nazwie market_history.db, tryb SQLite tylko do odczytu z PRAGMA query_only=ON, integralność bazy jako OK oraz czas eksportu 2026-10-25T22:41:51.044785+00:00. To potwierdza metadane zapisane w samym eksporcie, ale nie jest niezależnym dowodem jego pochodzenia.
 
 | Członek archiwum | Rekordy / zakres | Pola i braki |

@@ -1,0 +1,84 @@
+# AGENTS.md — kontrakt operacyjny agenta
+
+Ten plik definiuje obowiązkowy sposób pracy każdej sesji AI w repozytorium. Nie zastępuje przeglądu kodu, CI ani jawnych decyzji operatora.
+
+## 1. Protokół startu sesji
+
+Przed analizą zadania, edycją plików lub proponowaniem zmian agent musi wykonać kolejno:
+
+1. Przeczytać ten plik: `AGENTS.md`.
+2. Przeczytać `STATUS_PROJEKTU.md`. To jedyne źródło prawdy o bieżącym stanie, decyzjach i metrykach.
+3. Przeczytać `PLAN_REALIZACJI.md`. To mapa dalszego rozwoju, a nie drugi rejestr statusu.
+4. Zweryfikować lokalny stan repozytorium: bieżący branch, `HEAD`, czystość working tree i zmiany nieprzekazane do commita.
+5. Zweryfikować aktualny SHA `main` bezpośrednio w GitHub oraz listę wszystkich otwartych PR-ów. Sprawdzić, czy inna gałąź lub PR nie realizuje już tego samego zadania.
+6. Dopiero po tych kontrolach określić bazę pracy, zakres zmian i sposób weryfikacji. Nie zakładać, że zapamiętany SHA, status lokalnego checkoutu lub opis w Issue jest aktualny.
+
+W tym projekcie lokalny sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt aktualnego stanu GitHub wykonuj przez dostępne narzędzia GitHub/connector. Nie próbuj obchodzić ograniczenia przez lokalne klienty sieciowe. Jeżeli nie da się potwierdzić aktualnego `main` lub otwartych PR-ów, wstrzymaj zmiany wymagające tej wiedzy i jawnie opisz blokadę.
+
+## 2. Niezmienniki projektu
+
+### Market Scanner i Trend Analyzer
+
+- `market_scanner.py` oraz `analyze_market_trends.py` są w trybie utrzymaniowym.
+- Zabronione jest zmienianie produkcyjnego rankingu, filtrów wpływających na ranking lub progu marży `8%` bez wyraźnej, odrębnej decyzji operatora.
+- Wynik 7-dniowego pilotażu market-depth to **NO-GO** dla zmian produkcyjnych. Nie wyciągaj z tego wyniku zgody na kolejny pilot ani na zmianę progów.
+
+### Kontrakt głębokości rynku
+
+Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_trends.py`:
+
+- błąd transportu, niepowodzenie HTTP, błąd JSON lub nieprawidłowy kształt odpowiedzi oznacza brak wiarygodnych danych: funkcja zwraca `None`, a prezentacja wyniku używa `n/d`;
+- prawidłowa odpowiedź z pustymi listami ofert oznacza prawidłowo pustą księgę i zwraca metryki równe `0`;
+- nigdy nie zamieniaj błędu pobrania lub błędnej odpowiedzi na zera. Zero i brak danych mają różne znaczenie biznesowe.
+
+### Bezpieczeństwo danych i środowiska
+
+- Nie commituj surowych danych runtime: plików `*.db`, logów, snapshotów, zrzutów API ani wygenerowanych artefaktów runtime.
+- Nie commituj sekretów, wartości tokenów, webhooków, adresów IP, nazw kont serwerowych ani wewnętrznych ścieżek serwera/VPS.
+- Pliki środowiskowe i konfiguracja produkcyjna nie są materiałem do publikacji. W dokumentacji wolno wymieniać nazwy zmiennych, nigdy ich wartości.
+- Nie modyfikuj `.github/workflows/ci-deploy.yml`, reguł wdrożenia ani konfiguracji deployu bez jawnego polecenia operatora.
+- Nie uruchamiaj wdrożenia, ręcznego `workflow_dispatch`, testu SSH ani połączenia z VPS bez jawnego polecenia operatora. Sam merge PR-a nie jest zgodą na wdrożenie.
+- Nie wykonuj operacji na produkcyjnych bazach, plikach stanu, harmonogramach ani webhookach. Testy muszą używać atrap, fixture'ów lub zasobów tymczasowych.
+
+## 3. Wymagania jakościowe
+
+- Wersja lintera w CI jest przypięta do `ruff==0.17.5`.
+- Aktywny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`. Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
+- Pełny zestaw regresyjny to `214` testów `unittest`. Zmiany wymagają uruchomienia pełnego zestawu w CI.
+- CI publikuje informacyjny wynik `ruff format --check .` w GitHub Step Summary. To baseline, nie blokująca bramka i nie polecenie do automatycznego przepisywania plików.
+- CI publikuje informacyjny raport branch coverage z `coverage run --branch` i `coverage report -m` w GitHub Step Summary. Nie traktuj samego raportu informacyjnego jako bramki blokującej.
+- Baseline dokumentacyjny na dzień 2026-11-13: coverage `78%`; zgodność z Ruff Format `30/65` plików. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
+- Lokalny sandbox nie ma dostępu do sieci/DNS. Lokalna weryfikacja zależności zewnętrznych jest ograniczona; instalację i weryfikację zależności oraz pełne bramki wykonuje GitHub Actions CI.
+
+Podstawowe komendy:
+
+```bash
+python -m unittest discover -s tests -v
+ruff check --output-format=github .
+ruff format --check .
+coverage run --branch -m unittest discover -s tests -v
+coverage report -m
+python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
+```
+
+Nie uruchamiaj `ruff format` bez `--check` jako części niezwiązanego zadania. Nie maskuj błędów regresji jako błędów środowiska.
+
+## 4. Zasady zmian i dokumentacji
+
+- Preferuj małe, tematyczne branche i Pull Requesty.
+- Przed commitem sprawdź diff i listę zmienionych plików. W zadaniach dokumentacyjnych PR ma zawierać wyłącznie pliki Markdown.
+- Nie zmieniaj kodu, testów ani workflowu, gdy zadanie dotyczy dokumentacji.
+- Nie kopiuj statusu projektu do README, planu ani dokumentów technicznych. `STATUS_PROJEKTU.md` jest jedynym źródłem prawdy o stanie.
+- `PLAN_REALIZACJI.md` opisuje kierunki i niezależne zadania. Dokumenty w `docs/` mają być raportami, specyfikacjami lub instrukcjami, bez konkurencyjnych checkpointów statusu.
+- Każdy link względny do pliku Markdown musi wskazywać istniejący plik. Sprawdź linki po każdej konsolidacji.
+- W raporcie końcowym podaj bazowy i końcowy SHA, listę zmienionych plików, zakres weryfikacji oraz wynik CI. Nie deklaruj sukcesu, którego nie potwierdza GitHub Actions.
+
+## 5. Hierarchia dokumentów
+
+1. `AGENTS.md` — stały kontrakt operacyjny agenta.
+2. `STATUS_PROJEKTU.md` — bieżący i jedyny autorytatywny status.
+3. `PLAN_REALIZACJI.md` — mapa dalszego rozwoju.
+4. `README.md` — krótki opis architektury, modułów, nazw zmiennych środowiskowych i komend.
+5. `docs/` — szczegółowe specyfikacje, instrukcje i raporty źródłowe.
+
+W razie konfliktu starszy dokument historyczny nie nadpisuje decyzji zapisanej w `STATUS_PROJEKTU.md` ani niezmienników z tego kontraktu.
