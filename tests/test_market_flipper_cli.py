@@ -49,7 +49,7 @@ class MarketFlipperCliTests(unittest.TestCase):
 
     def test_cli_runs_as_a_script_without_package_name_collision(self):
         result = subprocess.run(
-            [sys.executable, str(CLI_PATH), "--help"],
+            [sys.executable, str(CLI_PATH), "scan", "--help"],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -266,7 +266,7 @@ class MarketFlipperCliTests(unittest.TestCase):
             with patch("builtins.print") as printed:
                 result = cli.main(["journal", "init"])
         self.assertEqual(result, 0)
-        init.assert_called_once_with(cli.DEFAULT_DB_PATH)
+        init.assert_called_once_with(str(cli.DEFAULT_DB_PATH))
         printed.assert_called_once()
 
     def test_journal_add_offer_passes_manual_offer_fields(self):
@@ -312,7 +312,7 @@ class MarketFlipperCliTests(unittest.TestCase):
             with patch.object(cli, "write_json") as write:
                 result = cli.main(["journal", "report"])
         self.assertEqual(result, 0)
-        report.assert_called_once_with(cli.DEFAULT_DB_PATH)
+        report.assert_called_once_with(str(cli.DEFAULT_DB_PATH))
         write.assert_called_once_with(summary, None)
 
     def test_journal_runtime_or_sqlite_error_returns_two(self):
