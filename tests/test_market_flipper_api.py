@@ -625,7 +625,7 @@ class MarketApiSnapshotTests(unittest.TestCase):
             ),
             make_response(
                 {
-                    "4": {"tradeVolume": 0},
+                    "4": {"tradeVolume": 1},
                     "5": {"tradeVolume": 0},
                     "6": {"tradeVolume": 100},
                 }
