@@ -135,6 +135,122 @@ class MarketFlipperCoreTests(unittest.TestCase):
         self.assertEqual(row["opportunity_status"], "incomplete_book")
         self.assertIsNone(row["net_profit_per_unit"])
 
+    def _priority_row(
+        self,
+        bid: int,
+        ask: int,
+        *,
+        tax: float = 1,
+        ticks: int = 1,
+        quantity: int = 1000,
+    ):
+        depth = {
+            "depth_status": "ok",
+            "sell_levels": [{"price": float(ask), "quantity": float(quantity)}],
+            "buy_levels": [{"price": float(bid), "quantity": float(quantity)}],
+        }
+        return analyze_order_book(
+            item_id=99,
+            name="Priority test item",
+            depth=depth,
+            sell_tax_percentage=tax,
+            quantities=(quantity,),
+            undercut_ticks=ticks,
+        )["quantity_scenarios"][str(quantity)]["priority_passive"]
+
+    def test_priority_passive_wide_spread_prices_capital_and_taxed_profit(self):
+        row = self._priority_row(100, 169)
+        self.assertTrue(row["viable"])
+        self.assertTrue(row["profitable"])
+        self.assertEqual(row["priority_buy_price"], 101)
+        self.assertEqual(row["priority_sell_price"], 168)
+        self.assertEqual(row["required_capital"], 101000)
+        self.assertEqual(row["gross_revenue"], 168000)
+        self.assertEqual(row["net_revenue_after_tax"], 166320)
+        self.assertEqual(row["net_profit"], 65320)
+        self.assertAlmostEqual(row["net_roi_pct"], 64.67326732673267)
+        self.assertIsNone(row["reason"])
+
+        depth = {
+            "depth_status": "ok",
+            "sell_levels": [{"price": 169.0, "quantity": 1000.0}],
+            "buy_levels": [{"price": 100.0, "quantity": 1000.0}],
+        }
+        top1 = analyze_order_book(
+            item_id=99,
+            name="Priority test item",
+            depth=depth,
+            sell_tax_percentage=1,
+            quantities=(1000,),
+        )["reference_prices"]
+        self.assertEqual(top1["best_bid_price"], 100)
+        self.assertEqual(top1["best_ask_price"], 169)
+        self.assertEqual(top1["passive_buy_limit_price"], 100)
+        self.assertEqual(top1["passive_sell_limit_price"], 169)
+        self.assertAlmostEqual(top1["passive_net_profit_per_unit_after_tax"], 67.31)
+
+    def test_priority_passive_rejects_equal_or_crossed_spread(self):
+        for ask in (101, 102):
+            with self.subTest(ask=ask):
+                row = self._priority_row(100, ask)
+                self.assertFalse(row["viable"])
+                self.assertFalse(row["profitable"])
+                self.assertEqual(row["reason"], "spread_too_narrow")
+                self.assertIsNone(row["required_capital"])
+                self.assertIsNone(row["net_profit"])
+                self.assertEqual(row["priority_buy_price"], 101)
+                self.assertEqual(row["priority_sell_price"], ask - 1)
+
+    def test_priority_passive_rejects_tiny_spread_and_unprofitable_after_tax(self):
+        narrow = self._priority_row(4, 6)
+        self.assertFalse(narrow["viable"])
+        self.assertEqual(narrow["reason"], "spread_too_narrow")
+
+        taxed = self._priority_row(4, 7, tax=20, quantity=100)
+        self.assertTrue(taxed["viable"])
+        self.assertFalse(taxed["profitable"])
+        self.assertEqual(taxed["priority_buy_price"], 5)
+        self.assertEqual(taxed["priority_sell_price"], 6)
+        self.assertEqual(taxed["required_capital"], 500)
+        self.assertEqual(taxed["gross_revenue"], 600)
+        self.assertEqual(taxed["net_profit"], -20)
+        self.assertEqual(taxed["net_roi_pct"], -4)
+        self.assertEqual(taxed["reason"], "non_positive_after_tax")
+
+    def test_priority_passive_can_be_disabled_and_rejects_invalid_ticks(self):
+        disabled = self._priority_row(100, 169, ticks=0)
+        self.assertFalse(disabled["viable"])
+        self.assertEqual(disabled["reason"], "disabled")
+        self.assertIsNone(disabled["net_profit"])
+        self.assertIsNone(disabled["net_roi_pct"])
+
+        for ticks in (-1, 1.5, True):
+            with self.subTest(ticks=ticks):
+                with self.assertRaisesRegex(ValueError, "undercut_ticks"):
+                    self._priority_row(100, 169, ticks=ticks)
+
+    def test_priority_passive_requires_both_sides_of_the_book(self):
+        for sells, buys in (
+            ([{"price": 169.0, "quantity": 1000.0}], []),
+            ([], [{"price": 100.0, "quantity": 1000.0}]),
+        ):
+            with self.subTest(sells=bool(sells), buys=bool(buys)):
+                depth = {
+                    "depth_status": "partial",
+                    "sell_levels": sells,
+                    "buy_levels": buys,
+                }
+                row = analyze_order_book(
+                    item_id=99,
+                    name="Partial item",
+                    depth=depth,
+                    sell_tax_percentage=1,
+                    quantities=(1000,),
+                )["quantity_scenarios"]["1000"]["priority_passive"]
+                self.assertFalse(row["viable"])
+                self.assertEqual(row["reason"], "incomplete_book")
+                self.assertIsNone(row["net_profit"])
+
 
 class MarketFlipperApiTests(unittest.TestCase):
     def test_scan_uses_only_get_endpoints_with_bounded_depth_requests(self):
