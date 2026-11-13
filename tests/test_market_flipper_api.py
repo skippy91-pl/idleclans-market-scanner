@@ -1,8 +1,8 @@
 """Boundary and failure-path tests for Market Flipper API and core logic."""
 
-from decimal import Decimal
 import math
 import unittest
+from decimal import Decimal
 from unittest.mock import Mock, patch
 
 import requests
