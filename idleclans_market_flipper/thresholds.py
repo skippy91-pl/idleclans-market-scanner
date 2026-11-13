@@ -5,6 +5,7 @@ import csv
 import json
 import math
 import statistics
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -22,6 +23,19 @@ def _finite(value: Any) -> float | None:
 def _median(values: Iterable[float]) -> float | None:
     clean = [v for v in values if _finite(v) is not None]
     return statistics.median(clean) if clean else None
+
+
+def _parse_utc_timestamp(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    offset = parsed.utcoffset()
+    if parsed.tzinfo is None or offset is None or offset.total_seconds() != 0:
+        return None
+    return parsed
 
 
 def load_snapshot(path: str | Path) -> dict[str, Any]:
@@ -188,17 +202,54 @@ def analyze_snapshots(
 
     observations: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
+    snapshot_metadata: list[dict[str, Any]] = []
     for index, snap in enumerate(snapshots, start=1):
         payload = snap["payload"]
         captured = payload["captured_at_utc"]
         settings = payload.get("settings")
         tax = _finite(settings.get("sell_tax_percentage")) if isinstance(settings, dict) else None
+        tax_request_started_at = settings.get("sell_tax_request_started_at_utc") if isinstance(settings, dict) else None
+        tax_fetched_at = settings.get("sell_tax_fetched_at_utc") if isinstance(settings, dict) else None
+        tax_request_started = _parse_utc_timestamp(tax_request_started_at)
+        tax_fetched = _parse_utc_timestamp(tax_fetched_at)
+        tax_source = settings.get("sell_tax_source_endpoint") if isinstance(settings, dict) else None
+        tax_source_field = settings.get("sell_tax_source_field") if isinstance(settings, dict) else None
+        snapshot_metadata.append({
+            "path": snap.get("path"),
+            "captured_at_utc": captured,
+            "sell_tax_percentage": tax,
+            "sell_tax_request_started_at_utc": tax_request_started_at,
+            "sell_tax_fetched_at_utc": tax_fetched_at,
+            "sell_tax_source_endpoint": tax_source,
+            "sell_tax_source_field": tax_source_field,
+        })
         if tax is None or not 0 <= tax <= 100:
             errors.append({"snapshot": index, "error": "invalid_or_missing_sell_tax"})
+            continue
+        if (
+            tax_request_started is None
+            or tax_fetched is None
+            or tax_fetched < tax_request_started
+        ):
+            errors.append({"snapshot": index, "error": "invalid_or_missing_sell_tax_timestamp"})
+            continue
+        if (
+            tax_source != "/api/Configuration/market-settings"
+            or tax_source_field != "sellTaxPercentage"
+        ):
+            errors.append({"snapshot": index, "error": "invalid_or_missing_sell_tax_source"})
             continue
         for row in payload["candidates"]:
             if not isinstance(row, dict) or isinstance(row.get("item_id"), bool) or not isinstance(row.get("item_id"), int):
                 errors.append({"snapshot": index, "error": "invalid_candidate_row"})
+                continue
+            candidate_tax = _finite(row.get("sell_tax_percentage"))
+            if candidate_tax is None or not math.isclose(candidate_tax, tax, rel_tol=0.0, abs_tol=1e-9):
+                errors.append({
+                    "snapshot": index,
+                    "error": "candidate_sell_tax_mismatch",
+                    "item_id": row["item_id"],
+                })
                 continue
             for quantity in quantities:
                 passive = _passive_metrics(row, quantity, tax)
@@ -213,6 +264,9 @@ def analyze_snapshots(
                     observations.append({
                         "snapshot_index": index,
                         "captured_at_utc": captured,
+                        "sell_tax_percentage": tax,
+                        "sell_tax_request_started_at_utc": tax_request_started_at,
+                        "sell_tax_fetched_at_utc": tax_fetched_at,
                         "source": snap.get("path"),
                         "item_id": row["item_id"],
                         "name": str(row.get("name") or f"Item #{row['item_id']}"),
@@ -311,7 +365,7 @@ def analyze_snapshots(
     return {
         "schema_version": 2,
         "snapshot_count": len(snapshots),
-        "snapshots": [{"path": s.get("path"), "captured_at_utc": s["payload"]["captured_at_utc"]} for s in snapshots],
+        "snapshots": snapshot_metadata,
         "thresholds_pct": list(thresholds),
         "quantities": list(quantities),
         "summaries": summaries,
@@ -395,7 +449,7 @@ def write_reports(report: dict[str, Any], output_prefix: str | Path) -> tuple[Pa
     md_path.write_text(render_markdown(report), encoding="utf-8")
     # CSV contains every observation, not only Top 10 ranking entries.
     rows = report.get("observations", [])
-    fields = ["snapshot_index", "captured_at_utc", "item_id", "name", "threshold_pct", "quantity", "passive_roi_pct", "passive_capital", "passive_net_profit", "top_level_covers_quantity", "sweep_valid", "sweep_roi_pct", "sweep_net_profit"]
+    fields = ["snapshot_index", "captured_at_utc", "sell_tax_percentage", "sell_tax_request_started_at_utc", "sell_tax_fetched_at_utc", "item_id", "name", "threshold_pct", "quantity", "passive_roi_pct", "passive_capital", "passive_net_profit", "top_level_covers_quantity", "sweep_valid", "sweep_roi_pct", "sweep_net_profit"]
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()

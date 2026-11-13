@@ -143,6 +143,18 @@ class MarketFlipperApiTests(unittest.TestCase):
         self.assertEqual(session.get.call_count, 5)
         self.assertEqual(report["candidate_selection"]["selected_count"], 2)
         self.assertEqual([row["item_id"] for row in report["candidates"]], [42, 43])
+        self.assertEqual(report["settings"]["sell_tax_percentage"], 10.0)
+        self.assertEqual(
+            report["settings"]["sell_tax_source_endpoint"],
+            "/api/Configuration/market-settings",
+        )
+        self.assertEqual(report["settings"]["sell_tax_source_field"], "sellTaxPercentage")
+        self.assertTrue(report["settings"]["sell_tax_request_started_at_utc"])
+        self.assertTrue(report["settings"]["sell_tax_fetched_at_utc"])
+        self.assertLessEqual(
+            report["settings"]["sell_tax_request_started_at_utc"],
+            report["settings"]["sell_tax_fetched_at_utc"],
+        )
         self.assertTrue(all(call.kwargs.get("timeout") == 15 for call in session.get.call_args_list))
         self.assertIn("unverified", report["trade_volume_semantics"])
         self.assertTrue(all(call.args[0].startswith("https://query.idleclans.com/") for call in session.get.call_args_list))

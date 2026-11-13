@@ -30,6 +30,10 @@ Nie zmienia on produkcyjnego rankingu, progów, rekomendacji Discord ani konfigu
 
 Każda migawka jest osobnym odczytem rynku. Wybór do 100 przedmiotów nadal opiera się na bieżącej selekcji API Flippera według surowego `tradeVolume` malejąco. Jednostka i semantyka tej wartości pozostają niezweryfikowane. Próbka nie jest zatem reprezentatywnym losowaniem całego rynku.
 
+Podatek jest pobierany na nowo dla każdej migawki z `GET /api/Configuration/market-settings`. Odpowiedź API zawiera camelCase `sellTaxPercentage`, które kolektor normalizuje jawnie do `settings.sell_tax_percentage`. W `settings` migawki zapisywane są również `sell_tax_source_endpoint`, `sell_tax_source_field`, `sell_tax_request_started_at_utc` oraz `sell_tax_fetched_at_utc`. Każdy kandydat zawiera własne `sell_tax_percentage`; analizator wymaga zgodności tej wartości z ustawieniem migawki. Brak/niepoprawny podatek, brak znacznika czasu ze strefą czasową, nieznane źródło lub rozbieżność podatku kandydata blokują analizę tej migawki. Nie istnieje domyślna stawka 0%.
+
+Migawki zapisane przed wprowadzeniem znacznika czasu i metadanych źródła nie spełniają nowych kryteriów audytowalności. Do nowego przebiegu należy wykonać świeże skany; historyczne wyniki już opublikowane pozostają odrębnym zapisem poprzedniego eksperymentu.
+
 ## 3. Pozyskanie migawek
 
 Wykonać trzy osobne skany w odstępach 30 minut. Każdy skan musi zapisać pełny raport JSON, zawierający ceny, podatek, poziomy ofert i scenariusze ilościowe.
@@ -104,11 +108,11 @@ python tools/analyze_flipper_thresholds.py \
   --output-prefix data/flipper_threshold/results
 ```
 
-Raport zachowuje źródłowe timestampy, progi i ilości. JSON schema v2 zawiera item_aggregates (agregacja per item_id/próg/ilość) i sweep_summaries (kompletność, dodatni/zerowy/ujemny PnL, mediany i zakresy), a rankingi Top 10 są deduplikowane po item_id. CSV nadal eksportuje szczegółowe obserwacje. Analizator nie wykonuje żądań sieciowych, nie otwiera SQLite i nie wysyła webhooków.
+Raport zachowuje źródłowe timestampy, progi i ilości. JSON schema v2 zawiera item_aggregates (agregacja per item_id/próg/ilość) i sweep_summaries (kompletność, dodatni/zerowy/ujemny PnL, mediany i zakresy), a rankingi Top 10 są deduplikowane po item_id. CSV nadal eksportuje szczegółowe obserwacje wraz z wartością podatku i timestampem jej pobrania dla każdej migawki. Analizator nie wykonuje żądań sieciowych, nie otwiera SQLite i nie wysyła webhooków.
 
 ## 6. Testy i kryteria ukończenia
 
-Testy jednostkowe muszą pokrywać obliczenia po podatku, granice progów, ilości, pokrycie top-of-book, sweep kompletny/niekompletny, brakujące dane, stabilność między migawkami oraz deterministyczne generowanie artefaktów.
+Testy jednostkowe muszą pokrywać obliczenia po podatku, walidację źródła i timestampu podatku dla każdej migawki, zgodność podatku wiersza kandydata z ustawieniami migawki, granice progów, ilości, pokrycie top-of-book, sweep kompletny/niekompletny, brakujące dane, stabilność między migawkami oraz deterministyczne generowanie artefaktów.
 
 Eksperyment jest gotowy do oceny, gdy:
 1. istnieją trzy migawki z timestampami i zachowanymi błędami;

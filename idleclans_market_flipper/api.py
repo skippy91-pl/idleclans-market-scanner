@@ -38,16 +38,27 @@ def get_json(
     path: str,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     max_attempts: int = MAX_REQUEST_ATTEMPTS,
+    timing: dict[str, str] | None = None,
 ) -> Any:
-    """GET one endpoint with bounded retries; never sends writes or credentials."""
+    """GET one endpoint with bounded retries; never sends writes or credentials.
+
+    When timing is provided, it records the full request window, including retries,
+    and the successful response receipt time in UTC.
+    """
     if max_attempts < 1:
         raise ValueError("max_attempts must be positive.")
     url = f"{base_url.rstrip('/')}/{path.lstrip('/')}"
+    request_started_at_utc = datetime.now(timezone.utc).isoformat()
     for attempt in range(1, max_attempts + 1):
         response = None
         try:
             response = session.get(url, timeout=timeout)
             response.raise_for_status()
+            if timing is not None:
+                timing.update({
+                    "request_started_at_utc": request_started_at_utc,
+                    "response_received_at_utc": datetime.now(timezone.utc).isoformat(),
+                })
             return response.json()
         except requests.RequestException as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
@@ -79,13 +90,27 @@ def capture_market_flipper_snapshot(
     if request_pause_seconds < 0:
         raise ValueError("request_pause_seconds cannot be negative.")
 
-    settings_payload = get_json(session, base_url=base_url, path="/api/Configuration/market-settings", timeout=timeout)
+    settings_timing: dict[str, str] = {}
+    settings_endpoint = "/api/Configuration/market-settings"
+    settings_payload = get_json(
+        session,
+        base_url=base_url,
+        path=settings_endpoint,
+        timeout=timeout,
+        timing=settings_timing,
+    )
     metadata_payload = get_json(session, base_url=base_url, path="/api/Items/metadata", timeout=timeout)
     summary_payload = get_json(
         session, base_url=base_url, path="/api/PlayerMarket/items/prices/summary?period=1d", timeout=timeout
     )
 
     settings = parse_market_settings(settings_payload)
+    settings.update({
+        "sell_tax_source_endpoint": settings_endpoint,
+        "sell_tax_source_field": "sellTaxPercentage",
+        "sell_tax_request_started_at_utc": settings_timing["request_started_at_utc"],
+        "sell_tax_fetched_at_utc": settings_timing["response_received_at_utc"],
+    })
     catalog = parse_catalog(metadata_payload)
     activity = parse_activity_summary(summary_payload)
 

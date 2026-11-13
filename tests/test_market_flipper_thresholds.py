@@ -29,10 +29,17 @@ def snapshot(captured, roi=10.0, bid_qty=1200, ask_qty=1200, sweep_complete=True
         "path": captured,
         "payload": {
             "captured_at_utc": captured,
-            "settings": {"sell_tax_percentage": tax},
+            "settings": {
+                "sell_tax_percentage": tax,
+                "sell_tax_source_endpoint": "/api/Configuration/market-settings",
+                "sell_tax_source_field": "sellTaxPercentage",
+                "sell_tax_request_started_at_utc": "2026-11-12T18:49:59+00:00",
+                "sell_tax_fetched_at_utc": "2026-11-12T18:50:00+00:00",
+            },
             "candidates": [{
                 "item_id": item_id,
                 "name": f"Test item {item_id}",
+                "sell_tax_percentage": tax,
                 "best_bid_price": bid,
                 "best_ask_price": ask,
                 "best_bid_quantity": bid_qty,
@@ -91,6 +98,52 @@ class ThresholdAnalysisTests(unittest.TestCase):
         data["payload"]["settings"]["sell_tax_percentage"] = None
         report = analyze_snapshots([data])
         self.assertEqual(report["errors"], [{"snapshot": 1, "error": "invalid_or_missing_sell_tax"}])
+        self.assertEqual(report["observations"], [])
+
+    def test_missing_invalid_non_utc_or_reversed_tax_timestamps_block_snapshot(self):
+        invalid_cases = (
+            ("sell_tax_request_started_at_utc", None, "2026-11-12T18:50:00Z"),
+            ("sell_tax_request_started_at_utc", "2026-11-12T18:49:59", "2026-11-12T18:50:00Z"),
+            ("sell_tax_fetched_at_utc", "2026-11-12T18:49:59Z", None),
+            ("sell_tax_fetched_at_utc", "2026-11-12T18:49:59Z", "2026-11-12T18:50:00"),
+            ("sell_tax_fetched_at_utc", "2026-11-12T18:49:59Z", "2026-11-12T19:50:00+01:00"),
+            ("sell_tax_request_started_at_utc", "2026-11-12T18:50:01Z", "2026-11-12T18:50:00Z"),
+        )
+        for field, request_started, fetched_at in invalid_cases:
+            with self.subTest(field=field, request_started=request_started, fetched_at=fetched_at):
+                data = snapshot("t1")
+                data["payload"]["settings"]["sell_tax_request_started_at_utc"] = request_started
+                data["payload"]["settings"]["sell_tax_fetched_at_utc"] = fetched_at
+                report = analyze_snapshots([data])
+                self.assertEqual(
+                    report["errors"],
+                    [{"snapshot": 1, "error": "invalid_or_missing_sell_tax_timestamp"}],
+                )
+                self.assertEqual(report["observations"], [])
+
+    def test_unexpected_tax_source_or_field_blocks_snapshot(self):
+        for key, value in (
+            ("sell_tax_source_endpoint", "/api/other"),
+            ("sell_tax_source_field", "taxPercentage"),
+        ):
+            with self.subTest(key=key):
+                data = snapshot("t1")
+                data["payload"]["settings"][key] = value
+                report = analyze_snapshots([data])
+                self.assertEqual(
+                    report["errors"],
+                    [{"snapshot": 1, "error": "invalid_or_missing_sell_tax_source"}],
+                )
+                self.assertEqual(report["observations"], [])
+
+    def test_candidate_tax_must_match_snapshot_settings(self):
+        data = snapshot("t1")
+        data["payload"]["candidates"][0]["sell_tax_percentage"] = 7.5
+        report = analyze_snapshots([data])
+        self.assertEqual(
+            report["errors"],
+            [{"snapshot": 1, "error": "candidate_sell_tax_mismatch", "item_id": 42}],
+        )
         self.assertEqual(report["observations"], [])
 
 
