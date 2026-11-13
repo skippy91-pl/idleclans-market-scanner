@@ -388,7 +388,7 @@ def analyze_order_book(
     margin_pct = None
     top_level_visible_quantity = None
 
-    if has_ask and has_bid:
+    if has_asks and has_bids:
         ask_price = Decimal(str(best_ask["price"]))
         bid_price = Decimal(str(best_bid["price"]))
         tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
