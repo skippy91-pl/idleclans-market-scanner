@@ -112,12 +112,20 @@ class ThresholdAnalysisTests(unittest.TestCase):
                 )
                 self.assertEqual(report["observations"], [])
 
-    def test_unexpected_tax_source_blocks_snapshot(self):
-        data = snapshot("t1")
-        data["payload"]["settings"]["sell_tax_source_endpoint"] = "/api/other"
-        report = analyze_snapshots([data])
-        self.assertEqual(report["errors"], [{"snapshot": 1, "error": "invalid_or_missing_sell_tax_source"}])
-        self.assertEqual(report["observations"], [])
+    def test_unexpected_tax_source_or_field_blocks_snapshot(self):
+        for key, value in (
+            ("sell_tax_source_endpoint", "/api/other"),
+            ("sell_tax_source_field", "taxPercentage"),
+        ):
+            with self.subTest(key=key):
+                data = snapshot("t1")
+                data["payload"]["settings"][key] = value
+                report = analyze_snapshots([data])
+                self.assertEqual(
+                    report["errors"],
+                    [{"snapshot": 1, "error": "invalid_or_missing_sell_tax_source"}],
+                )
+                self.assertEqual(report["observations"], [])
 
     def test_candidate_tax_must_match_snapshot_settings(self):
         data = snapshot("t1")
