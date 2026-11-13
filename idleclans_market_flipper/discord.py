@@ -142,12 +142,18 @@ def _liquidity_limited_candidates(
         return []
     limited = []
     for row in candidates:
-        if not isinstance(row, dict) or row.get("opportunity_status") != "positive_after_tax":
+        if not isinstance(row, dict):
             continue
         feasibility = _scenario_feasibility(row, quantity)
-        if feasibility is not None and (
-            feasibility.get("liquidity_status") != "sufficient_visible_liquidity"
-            or feasibility.get("is_executable_at_snapshot") is not True
+        if feasibility is None:
+            continue
+        status = feasibility.get("liquidity_status")
+        if status == "incomplete_book" or (
+            row.get("opportunity_status") == "positive_after_tax"
+            and (
+                status != "sufficient_visible_liquidity"
+                or feasibility.get("is_executable_at_snapshot") is not True
+            )
         ):
             limited.append(row)
     return limited
