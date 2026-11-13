@@ -18,7 +18,7 @@ import math
 import sys
 import time
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -108,7 +108,7 @@ def get_with_retry(
 
 
 def now_utc() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _valid_id(value: Any) -> int | None:
@@ -452,7 +452,7 @@ def main() -> int:
             if item_id not in include_item_ids:
                 include_item_ids.append(item_id)
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     output_dir = args.output_dir or Path(f"market-depth-capture-{stamp}")
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, Any] = {
@@ -574,7 +574,6 @@ def main() -> int:
                 max_depth_requests=args.max_depth_requests,
                 include_item_ids=include_item_ids,
             )
-            explicitly_included_ids = set(include_item_ids)
     
             depth_by_id: dict[int, dict[str, Any]] = {}
             for index, item_id in enumerate(selected_ids):

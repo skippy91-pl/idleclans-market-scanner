@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +22,7 @@ class MarketHistoryTrendTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.source = self.root / "history.csv"
         self.rows = []
-        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        start = datetime(2026, 1, 1, tzinfo=UTC)
         for index in range(14):
             ts = start + timedelta(weeks=index)
             self.rows.append({
@@ -57,6 +57,35 @@ class MarketHistoryTrendTests(unittest.TestCase):
         self.assertEqual(item["average_price_13w_end"], 23)
         self.assertEqual(item["positive_observed_steps"], 13)
         self.assertEqual(item["negative_observed_steps"], 0)
+        self.assertEqual(meta["timestamp_gap_days_counts"], {"7": 13})
+
+    def test_single_observation_has_no_price_steps(self):
+        self.write_csv(self.source, [self.rows[0]])
+        rows = ANALYZER.load_history(self.source)
+
+        meta, summary = ANALYZER.summarize(rows)
+
+        self.assertEqual(meta["input_rows"], 1)
+        self.assertEqual(len(summary), 1)
+        item = summary[0]
+        self.assertEqual(item["positive_observed_steps"], 0)
+        self.assertEqual(item["negative_observed_steps"], 0)
+        self.assertEqual(item["unchanged_observed_steps"], 0)
+        self.assertIsNone(item["median_abs_observed_step_change_pct"])
+
+    def test_single_global_timestamp_has_no_timestamp_gaps(self):
+        first = dict(self.rows[0])
+        second = dict(self.rows[1])
+        second["item_id"] = "2"
+        second["timestamp_utc"] = first["timestamp_utc"]
+        self.write_csv(self.source, [first, second])
+
+        meta, summary = ANALYZER.summarize(ANALYZER.load_history(self.source))
+
+        self.assertEqual(meta["input_rows"], 2)
+        self.assertEqual(meta["distinct_timestamps"], 1)
+        self.assertEqual(meta["timestamp_gap_days_counts"], {})
+        self.assertEqual(len(summary), 2)
 
     def test_does_not_interpolate_missing_trade_bucket(self):
         self.write_csv(self.source, [self.rows[0], self.rows[-1]])

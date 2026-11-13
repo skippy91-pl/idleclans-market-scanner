@@ -1,8 +1,8 @@
 import importlib.util
 import json
+import unittest
 import zipfile
 from pathlib import Path
-import unittest
 from unittest.mock import Mock, patch
 
 import requests

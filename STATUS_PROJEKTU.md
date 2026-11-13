@@ -1,32 +1,86 @@
 # Status projektu — IdleClans Market Suite
 
-**Ostatni checkpoint analityczny:** 2026-11-05 — zakończono audyt 7-dniowego pilotażu, zamrożenie kalibracji/holdoutu i offline replay. **Główny commit pilotażu na `main`:** `f6ad913a89a02fb4ad386e6b3441dd1292a48d5a`  
-**Ostatnia weryfikacja VPS:** 2026-10-27 — audyt tylko do odczytu, [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
+**Najnowszy checkpoint funkcjonalny:** 2026-11-12 — Market Flipper PR #41, commit `4b25fe7c13028fdcc3db30916b688a9599dd0c8d`; analizator i eksperyment progów ROI zakończone, wyniki udokumentowane.  
+**Najnowszy merge:** PR #41 został scalony do `main` 2026-11-12 metodą squash; commit `4b25fe7c13028fdcc3db30916b688a9599dd0c8d`. Deduplikacja powiadomień Discord Market Flipper została wdrożona na VPS przez workflow #268 (2026-11-09, deploy success).  
+**CI PR #39:** [workflow #42702783175](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/42702783175) zakończony sukcesem: 190 testów i kompilacja modułów. Joby SSH, audytu VPS i deployu pominięte.  
+**Potwierdzenie działania VPS:** 2026-11-09 — właściciel potwierdził poprawne działanie po wdrożeniu Market Flipper. Jest to potwierdzenie użytkownika, nie niezależny audyt całego VPS.  
+**Ostatni niezależny audyt read-only VPS:** 2026-10-27 — [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646); raport: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md)  
 **Repozytorium:** https://github.com/skippy91-pl/idleclans-market-scanner  
 **Domyślna gałąź:** `main`  
 **Charakter dokumentu:** bieżąca notatka przekazania pracy między sesjami. Aktualizuj ją po istotnym zakończonym etapie.
 
-## Najnowszy checkpoint — audyt i walidacja pilotażu 7 dni (2026-11-05)
+## Aktualny checkpoint: eksperyment progów ROI Market Flipper — 2026-11-12
 
-- **Wynik zbioru:** 161/161 pobranych artefaktów zweryfikowano pod względem SHA-256, rozmiaru, CRC ZIP i manifestów; 3 555 wpisów plików, zero rozbieżności. Jeden z 162 uruchomień nie miał artefaktu, ponieważ wystartował po grace period.
-- **Pokrycie:** 161 migawek w 167,19 h; 161/168 godzinowych koszyków, 7 pustych; mediana odstępu 59,4 min, maksimum 109,3 min.
-- **API i księgi:** 805/805 odpowiedzi pięciu wspólnych endpointów HTTP 200; 2 715 ksiąg ok, 35 partial.
-- **Walidacja czasowa:** zachowano prerejestrowany podział kalibracja / obserwacja / embargo / holdout. Holdout obejmuje 54 migawki wejściowe, wszystkie z pełnym 12-godzinnym oknem obserwacji.
-- **Wynik ekonomiczny:** wariant depth-aware miał 3 zyskowne wejścia q=1 na 190 wejść z późniejszą księgą wobec 1/224 dla bazowego top 5. Mediana najlepszego PnL pozostaje ujemna dla wszystkich czterech strategii.
-- **Decyzja:** NO-GO dla zmian rankingu produkcyjnego i progu 8%. Capital Velocity i premia za ryzyko pozostają niezatwierdzonymi eksperymentami offline; depth-aware również nie jest zatwierdzony do produkcji.
-- **Dokumentacja:** [raport wyników](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), [metodologia i pochodzenie](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md), [prerejestracja i wynik pilotażu](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md).
-- **Zakres bezpieczeństwa:** replay wykonano lokalnie na przekazanym eksporcie. Nie łączono się z VPS ani produkcyjną SQLite; nie zmieniano crona, stanu, alertów, sekretów, rankingu ani progu.
+- PR #41 `Add Market Flipper ROI threshold experiment` został scalony do `main` metodą squash (commit `4b25fe7c13028fdcc3db30916b688a9599dd0c8d`).
+- Pipeline po merge [#43259817895](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43259817895) zakończył się sukcesem; testy i kompilacja przeszły, a deploy został pominięty zgodnie z warunkiem ręcznego dispatchu.
+- Właściciel potwierdził wykonanie deployu VPS, stabilne działanie i przejście testów. Jest to potwierdzenie właściciela, nie niezależny audyt powdrożeniowy.
+- Eksperyment wykonano na trzech migawkach z 2026-11-12 (18:51:10, 19:21:10, 19:51:10 UTC), po 97 przedmiotów na migawkę. Analiza 3 492 obserwacji zakończyła się bez błędów strukturalnych.
+- Przetestowano ROI 5/10/15% oraz ilości 100/250/500/1 000. Dla 1 000 szt. próg 10% dał 158 kwalifikujących obserwacji, 67 ID w całym zbiorze i 41 ID spełniających warunki w każdej z trzech migawek; mediana ROI wyniosła 30,26%.
+- Wszystkie 1 164 kompletne kombinacje natychmiastowego sweepu miały ujemny PnL (mediana ROI od -18,93% do -20,81%, zależnie od ilości). To test natychmiastowego przekroczenia spreadu, nie scenariusz pasywnego fillu.
+- Wysokie ROI nie gwarantowało płynności dla zadanej ilości. Przykładowo Raw piranha (560%) nie pokrywała 1 000 szt.; Porcini (335,60%) miała 297 szt. na najlepszym ASK; Diamond amulet (77,80%) miał tylko 1 szt. na najlepszym BID.
+- Wniosek: 10% pozostaje kandydatem do dłuższej walidacji, nie progiem wdrożonym produkcyjnie. Nie zmieniono rankingu, Discorda, progów, crona, baz ani konfiguracji VPS.
+- Pełny raport wynikowy i plan: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md); metodologia i dziennik: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md).
 
-PR #33 pozostaje eksperymentalnym draftem i nie został scalony. PR #27 również pozostaje poza zakresem tej aktualizacji. Ten checkpoint nie stanowi zgody na merge ani wdrożenie.
+### Następne priorytety Market Flipper
 
+1. Ulepszyć analizator offline: rankingi unikalnych item_id, agregacja mediany/rozrzutu i pełne statystyki sweepu.
+2. Wykonać osobną 24-godzinną obserwację co 2 godziny (13 migawek, limit 100; maks. ok. 1 300 zapytań depth), sekwencyjnie i z kontrolą throttlingu.
+3. Ręcznie zweryfikować rzeczywiste fill/partial fill i PnL netto dla niewielkiej grupy kandydatów przez dziennik Market Flippera.
+4. Dopiero po dłuższych danych i obserwowanych realizacjach rozważyć osobny PR dotyczący produkcyjnych progów/rankingu. Do tego czasu produkcja pozostaje bez zmian.
 ## Cel projektu
 
-Projekt zawiera dwa niezależne moduły: Market Scanner do wyszukiwania okazji rynkowych i wysyłania alertów oraz Trend Analyzer do analizy historii, wskaźników i wykresów. Handel pozostaje ręczny.
+Projekt zawiera trzy niezależne narzędzia: Market Scanner, Trend Analyzer i Market Flipper. Handel pozostaje ręczny. Od 2026-11-09 głównym kierunkiem aktywnego rozwoju jest Market Flipper; dwa pozostałe narzędzia utrzymujemy bez rozbudowy funkcjonalnej, z wyjątkiem koniecznych poprawek jakości, bezpieczeństwa, niezawodności i zgodności.
 
-## Stan repozytorium — punkt odniesienia z 2026-10-27 (sekcja historyczna)
+## Decyzja strategiczna i wynik pilotażu — 2026-11-09
+
+- **Market Flipper jest jedynym głównym obszarem nowych funkcji.** Prace mają poprawiać jakość i wiarygodność kandydatów, ocenę płynności oraz ryzyka zamrożenia kapitału, użyteczność alertów i możliwość weryfikowania wyników na podstawie ręcznie rejestrowanych realizacji.
+- **Market Scanner i Trend Analyzer przechodzą w tryb utrzymaniowy.** Zachowujemy działanie, istniejące harmonogramy i dotychczasowe funkcje. Dopuszczalne są poprawki błędów, bezpieczeństwa, niezawodności i kompatybilności. Nowe funkcje wymagają wykazania bezpośredniej korzyści dla Market Flippera albo osobnej decyzji właściciela.
+- **Wynik siedmiodniowego pilotażu głębokości rynku jest negatywny dla jego celu:** według analizy właściciela żaden przedmiot nie przeszedł przyjętego progu rentowności/kwalifikacji. Pilot nie dostarczył kandydatów uzasadniających dalszy rozwój osobnego rankingu skanera.
+- Nie przedłużać automatycznie pilotażu, nie uruchamiać kolejnego analogicznego zbierania danych i nie obniżać progów wyłącznie po to, aby uzyskać rekomendacje. Do tematu można wrócić po sformułowaniu nowej, sprawdzalnej hipotezy, która bezpośrednio wspiera Market Flipper.
+- Nie zmieniać z tego powodu produkcyjnego progu 8%, rankingu, cronów, baz, webhooków ani konfiguracji VPS. Tryb utrzymaniowy nie oznacza wyłączenia istniejących usług.
+- Szczegóły wyniku: [docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md). Wcześniejsza propozycja analiz mikrostrukturalnych pozostaje materiałem referencyjnym, a nie aktywnym backlogiem: [docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
+
+## Szczegółowy wynik pilotażu market-depth — 2026-11-05
+
+- Zweryfikowano 161/161 artefaktów, 3 555 wpisów manifestów bez rozbieżności i 161 migawek pokrywających 167,19 h; wystąpiło 7 pustych godzinowych koszyków, a maksymalna luka wyniosła 109,3 min.
+- Prerejestrowany podział kalibracja / embargo / holdout został zachowany; wszystkie 54 wejścia holdout miały pełne 12-godzinne okna obserwacji.
+- Wyniki nie uzasadniają zmiany rankingu ani progu 8%. Wariant depth-aware miał 3 zyskowne wejścia q=1 na 190 z późniejszą księgą wobec 1/224 dla baseline, lecz mediana najlepszego obserwowanego PnL pozostawała ujemna. Capital Velocity i risk-premium nie wykazały zyskownych pełnych wyjść w holdoucie.
+- **Decyzja: NO-GO dla zmian produkcyjnych.** Ranking i próg 8% pozostają bez zmian. Eksperymenty pozostają poza produkcją; nie wznowić automatycznie osobnego pilotażu.
+- Dokumenty: [raport końcowy](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), [metodologia i pochodzenie](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md), [dokument/prerejestracja pilotażu](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md).
+
+## Aktualny checkpoint: Market Flipper — 2026-11-09
+
+- PR #37 `Simplify Market Flipper Discord recommendations` został scalony do `main` metodą squash. Commit: `5282d95d73b2b94e9fcc7d87a8beb4b8f5074574`.
+- CI dla PR #37: [workflow #42693378320](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/42693378320) zakończył się sukcesem: 177 testów przeszło, a kompilacja modułów Pythona zakończyła się poprawnie.
+- Właściciel potwierdził poprawne działanie po wdrożeniu na VPS 2026-11-09. Nie odnotowano w tej notatce numeru osobnego workflow deployu ani niezależnego audytu powdrożeniowego tego modułu.
+- Discord wysyła maksymalnie 5 rekomendacji dla scenariusza 1 000 sztuk. Pozycje muszą mieć dodatni potencjał netto po podatku oraz co najmniej 1 000 sztuk widocznych na najlepszym poziomie BUY i SELL.
+- Każda pozycja pokazuje nazwę i ID, ilość/cenę kupna (najlepszy bid), wymagany kapitał, cenę sprzedaży (najlepszy ask) oraz szacowany zysk netto dla 1 000 sztuk po podatku sprzedawcy. Ranking rekomendacji jest sortowany malejąco według potencjalnego zysku netto na sztukę.
+- Wysyłka Discord nadal wymaga jawnej flagi `--discord` i używa istniejącego `DISCORD_WEBHOOK_URL` z `.env`. Domyślnie nie wysyła powiadomień.
+- Wskazany zysk zakłada pasywny zakup po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Widoczna ilość nie gwarantuje fillu, kolejka FIFO ani ETA nie są estymowane. Moduł nie wykonuje transakcji w grze.
+- Moduł korzysta z własnego pakietu `idleclans_market_flipper` oraz oddzielnej lokalnej bazy dziennika `~/.idleclans-market-flipper/market_flipper.db`. Nie używa produkcyjnej SQLite, `scanner_state.json` ani crona Market Scanner/Trend Analyzer.
+- Instrukcja operacyjna: [`docs/MARKET_FLIPPER_QUICKSTART.md`](docs/MARKET_FLIPPER_QUICKSTART.md). Założenia i ograniczenia: [`docs/MARKET_FLIPPER_DESIGN.md`](docs/MARKET_FLIPPER_DESIGN.md).
+
+## Merge i deploy #39 — deduplikacja alertów Discord Market Flipper
+
+- PR #39 został scalony do main 2026-11-09 metodą squash. Commit funkcjonalny: `8fea9b1a16e4e70ae76dc365f5ad49f779c3944c`.
+- Produkcyjny deploy wykonany 2026-11-09 przez [workflow #42710684711 / run #268](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/42710684711), na main SHA `6eed4e7c35b0d4d536662636bc9a462a1baf1a16`. Job „Deploy tested main to VPS” zakończył się sukcesem.
+- CI deployu: 190 testów zaliczonych, kompilacja modułów poprawna. Read-only state audit i post-deploy audit zakończone sukcesem.
+- Deployment log potwierdza kopię zapasową kodu i bazy, `PRAGMA integrity_check = ok`, instalację pakietu/skryptu Market Flipper oraz brak zmian w aktywnej bazie, scanner_state.json, cronie, .env i webhooku Discord.
+- Pierwszy przebieg crona po wdrożeniu oraz utworzenie `~/.idleclans-market-flipper/notifications.db` wymagają jeszcze potwierdzenia operacyjnego. Sama instalacja i test `--help` nie tworzą bazy stanu; utworzy ją pierwszy skan z flagą `--discord`.
+- Do Discorda trafiają wyłącznie nowe pozycje bieżącego Top 5, powroty po wypadnięciu z Top 5 oraz istotne zmiany zysku netto.
+- Zmiana jest istotna od progu 5% względem ostatniego skutecznie wysłanego alertu. Dla każdego item_id obowiązuje cooldown 120 minut.
+- Nowe/powracające zdarzenie zablokowane cooldownem pozostaje oczekujące, o ile przedmiot nadal znajduje się w Top 5. Zniknięcie pozycji samo w sobie nie generuje wiadomości.
+- Brak zdarzeń oznacza brak requestu POST do Discorda. Stan skutecznego alertu jest przesuwany dopiero po udanej odpowiedzi webhooka.
+- Trwały stan deduplikacji: `~/.idleclans-market-flipper/notifications.db`. Jest to baza oddzielna od `market_flipper.db`, produkcyjnej `market_history.db` i `scanner_state.json`.
+- Parametry CLI: `--discord-change-threshold-pct` (domyślnie 5), `--discord-cooldown-minutes` (domyślnie 120), `--discord-state-db`.
+- PR nie zmieniał crona, webhooka ani sekretów. Kod został wdrożony przez workflow #268; katalog i baza stanu powiadomień zostaną utworzone przez pierwszy przebieg Market Flipper z flagą --discord.
+
+## Historyczny stan repozytorium (odczyt 2026-10-27)
+
+
 
 - Commit funkcjonalny pilotażu na `main`: `989ce5e` — dodano ograniczony godzinny pilotaż głębokości rynku i analizator wyjść. Nowsze commity mogą zawierać wyłącznie dokumentację. Szczegóły checkpointu: [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
-- PR #23 (kontrakt API, parser comprehensive i narzędzia offline) oraz PR #24 (limity embedów Discorda) są scalone. PR #20 i #22 zamknięto bez scalania. Zakres kontraktu API z PR #22 przejęto w PR #23; synchronizacja dokumentacji/statusu z PR #20 jest teraz proponowana w PR #25.
+aktualizacja dokumentacji/statusu została scalona w PR #25; narzędzia diagnostyczne i bramka audytu read-only zostały scalone w PR #26.
 - Bazowy audyt VPS [#40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053) zaliczył 108 testów i kompilację. Uzupełniający audyt [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) zaliczył 113 testów i kompilację oraz zakończył się sukcesem w trybie tylko do odczytu. Job deployu został pominięty.
 - Job deployu, osobny SSH smoke test i osobny job audytu stanu zostały w tym przebiegu pominięte. Nie wykonywano wdrożenia w ramach audytu.
 - Audyt potwierdził zgodność SHA-256 trzech skryptów produkcyjnych z `main`, integralność aktywnej bazy i sprawdzonych kopii zapasowych oraz zachowanie harmonogramów crona. Szczegóły i ograniczenia: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
@@ -64,14 +118,14 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 - PR #16 poprawił detekcję wpisów cron i porównanie raw SHA-256.
 - PR #17 dodał bieżącą notatkę przekazania; ta aktualizacja uzupełnia ją o wyniki lokalnych testów i odczytowego audytu VPS.
 
-## Następne zadania
+## Aktualne priorytety
 
-1. **Pilne: zrotować token Uptime Kuma PUSH.** Podczas pierwszego uruchomienia diagnostyki [#40559365048](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40559365048) filtr nie zamaskował tokena w względnej ścieżce PUSH w próbce logu. Poprawiona wersja już maskuje ten format; token z pierwszego logu należy traktować jako ujawniony. Zrotować go po stronie Uptime Kuma i zaktualizować konfigurację przechowywaną na VPS. Nie odnotowano wartości tokena w repozytorium. Nie zmieniałem konfiguracji ani VPS.
-2. **Sprawdzić łączność z Uptime Kuma.** Oba logi zawierają powtarzające się timeouty przy PUSH. Sprawdzić host/port, trasę sieciową i nowy adres PUSH po rotacji. Nie uruchamiać ręcznie skanerów ani analizatora tylko w celu testu.
-3. **Dodać timestampy do logów** i ustalić format timestampów w market_snapshots.csv; wartości w price_history.csv mieszają timestampy z offsetem i bez niego.
-4. **Pełny replay nadal zablokowany.** Zweryfikowany eksport nie ma historycznej średniej 7d ani podatku, a część ceny/wolumenu jest pusta. Nie uzupełniać braków przez zgadywanie; najpierw znaleźć dopuszczony dataset z odpowiednimi polami i zdefiniować kandydujący ranking.
-5. Przed kolejnym wdrożeniem zaktualizować webfactory/ssh-agent@v0.9.0 do wersji zgodnej z Node.js 24.
-6. Zachować niezależne moduły, oddzielne harmonogramy cron i zasadę osobnej, jawnej zgody przed zmianami produkcyjnymi.
+1. **Potwierdzić pierwszy przebieg Market Flipper po wdrożeniu PR #39.** Sprawdzić log, utworzenie `~/.idleclans-market-flipper/notifications.db` i zachowanie deduplikacji po kolejnych cyklach. Nie usuwać ani nie resetować tej bazy, bo zawiera trwały stan powiadomień.
+2. **Ocenić jakość sygnałów Flippera, a nie samą liczbę alertów.** Sprawdzać, czy kandydaci utrzymują się w kolejnych skanach, czy widoczna ilość i ceny pozostają wiarygodne oraz czy ręcznie rejestrowane wyniki potwierdzają założenia.
+3. **Rozwijać tylko elementy bezpośrednio poprawiające decyzje Flippera:** jakość i świeżość danych, płynność/głębokość, konkurencję ofert, kapitał wymagany do wejścia, czas zajęcia slotu na podstawie rzeczywistych zdarzeń oraz czytelność powodów kwalifikacji/odrzucenia. Nie przedstawiać symulacji jako gwarantowanego fillu.
+Operator potwierdził rotację wszystkich tokenów PUSH na VPS i aktualizację konfiguracji środowiska; wykonanie zostało przez operatora zweryfikowane. Nie przechowywać wartości sekretów w repozytorium.
+5. **Nie wznawiać projektu mikrostrukturalnego skanera jako osobnego strumienia prac.** Ewentualne analizy mają mieć nową hipotezę, mierzalne kryterium sukcesu i uzasadnienie dla Market Flippera.
+6. Każdą zmianę produkcyjną nadal poprzedzać osobną, jawną zgodą właściciela, kopią zapasową, planem rollbacku i weryfikacją zakresu.
 
 ## Uzgodnione parametry i kwestie otwarte
 
@@ -97,9 +151,9 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 ## Dokumenty referencyjne
 
 - `README.md` — wprowadzenie i wskazówki operacyjne.
-- `STRATEGIA_NAPRAWY_2026-10-25.md` — aktualna kolejność naprawy dokumentacji, kontraktu API, replayu, rankingu i przygotowania wdrożenia.
+- `STRATEGIA_NAPRAWY_2026-10-25.md` — historyczna strategia naprawy; nie jest bieżącym backlogiem.
 - `ZASADY_PROJEKTU.md` — nadrzędne reguły bezpieczeństwa i zaakceptowane parametry.
-- `PLAN_REALIZACJI.md` — roadmapa i kryteria etapów.
+- `PLAN_REALIZACJI.md` — historyczny plan dla Market Scannera i Trend Analyzera; aktywny kierunek projektu określa sekcja „Decyzja strategiczna” powyżej.
 - `AUDYT_BAZOWY_2026-10-16.md`, `AUDYT_UZUPELNIAJACY_2026-10-17.md`, `POSTEP_PRAC_2026-10-17.md` — historyczne raporty.
 - `sources/` — referencje projektu ChatGPT, tylko do odczytu, poza dokumentacją śledzoną w repozytorium.
 
@@ -138,9 +192,9 @@ Wykonano tylko odczyty: nazwa hosta/czasu, SHA-256 skryptów, wpisy crona i meta
 
 Bazowy audyt: [workflow #40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053), 108 testów; uzupełniający audyt logów/eksportu: [workflow #40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646), 113 testów. Oba audyty i kompilacja zakończyły się sukcesem; w przebiegu uzupełniającym job deployu został pominięty. Raport zawiera wyniki zgodności plików, integralności SQLite, logów, metadanych stanu i archiwum.
 
-**Wynik uzupełniający:** próbki logów potwierdzają powtarzające się timeouty połączenia do Uptime Kuma PUSH, bez rozpoznawalnych timestampów w wierszach. ZIP eksportu jest poprawny, ale dane nie wystarczają do wiernego replayu obecnego rankingu. Pierwsza diagnostyka ujawniła token PUSH w logu GitHub Actions; rotacja tokena to pilne działanie właściciela. Szczegóły, SHA-256 archiwum i zakres dat znajdują się w [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
+**Wynik uzupełniający:** próbki logów z 2026-10-27 potwierdzały powtarzające się timeouty połączenia do Uptime Kuma PUSH, bez rozpoznawalnych timestampów w wierszach. ZIP historycznego eksportu jest poprawny, ale braki pól nie pozwalają na wierny replay obecnego rankingu. Pierwsza diagnostyka ujawniła token PUSH w logu GitHub Actions. Operator potwierdził później rotację wszystkich tokenów PUSH na VPS i aktualizację konfiguracji środowiska; wykonanie zostało zweryfikowane. Wartości sekretów nie są przechowywane w repozytorium. Szczegóły historycznego audytu: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
 
-Nie wykonywano deployu ani modyfikacji bazy, stanu, crona lub konfiguracji VPS. Uzupełniający skrypt diagnostyczny i testy są proponowane w [PR #26](https://github.com/skippy91-pl/idleclans-market-scanner/pull/26); synchronizacja dokumentacji jest proponowana w [PR #25](https://github.com/skippy91-pl/idleclans-market-scanner/pull/25).
+Nie wykonywano deployu ani modyfikacji bazy, stanu, crona lub konfiguracji VPS. Uzupełniający skrypt diagnostyczny i testy zostały scalone w [PR #26](https://github.com/skippy91-pl/idleclans-market-scanner/pull/26); synchronizacja dokumentacji została scalona w [PR #25](https://github.com/skippy91-pl/idleclans-market-scanner/pull/25).
 
 ## Checkpoint pilotażu głębokości rynku — 2026-10-27
 
@@ -158,3 +212,13 @@ Nie wykonywano deployu ani modyfikacji bazy, stanu, crona lub konfiguracji VPS. 
 - Zapisano plan kolejnego etapu: [`docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md`](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
 - `PLAN_REALIZACJI.md`, Etap 3, oraz kolejność priorytetów zostały zaktualizowane: najpierw zakończenie i kontrola danych pilotażu, następnie raport ekonomiczny offline i porównanie rankingów na identycznych snapshotach, potem walidacja poza próbą.
 - Próg produkcyjny 8%, ranking i zachowanie skanera pozostają bez zmian do czasu przeprowadzenia walidacji i uzyskania oddzielnej decyzji. Z samych godzinnych migawek nie wyciągamy wniosków o faktycznej kolejce ani fillu.
+
+
+## Aktualizacja checkpointu — eksperyment progów Market Flipper (2026-11-12)
+
+- Właściciel zatwierdził eksperyment: ROI netto 5%, 10%, 15%; ilości 100, 250, 500, 1 000; trzy migawki w odstępach 30 minut; limit 100 przedmiotów na migawkę; rankingi nominalnego zysku i ROI.
+- Specyfikacja: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md).
+- Implementacja analityki offline jest gotowa na gałęzi `experiment/market-flipper-thresholds`; obejmuje `idleclans_market_flipper/thresholds.py`, CLI `tools/analyze_flipper_thresholds.py` i testy `tests/test_market_flipper_thresholds.py`.
+- Analizator nie wykonuje żądań sieciowych, nie otwiera SQLite i nie wysyła Discorda. Nie zmienia kodu produkcyjnego skanowania ani konfiguracji VPS.
+- Migawki rynkowe nie zostały jeszcze zebrane; nie ma wyników ani rekomendacji progu. Po zakończeniu CI należy wykonać trzy osobne skany z `--limit 100 --quantities 100,250,500,1000` w odstępach 30 minut, a następnie uruchomić analizator zgodnie z planem.
+- PR #41: https://github.com/skippy91-pl/idleclans-market-scanner/pull/41. Status tej gałęzi nie oznacza merge ani wdrożenia. Wymagany jest przegląd PR; produkcyjne zmiany wymagają osobnej decyzji właściciela.

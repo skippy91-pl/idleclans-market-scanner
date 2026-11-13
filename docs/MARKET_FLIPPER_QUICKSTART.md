@@ -1,0 +1,185 @@
+# Market Flipper — instrukcja obsługi
+
+**Wersja:** 0.1.0  
+**Status:** wdrożony na VPS; poprawne działanie potwierdzone przez właściciela 2026-11-09
+
+## Co robi moduł
+
+- wykonuje wyłącznie żądania HTTP GET do publicznego API Idle Clans;
+- pobiera ustawienia rynku, katalog przedmiotów i podsumowanie aktywności 1d;
+- wybiera ograniczoną liczbę przedmiotów do pobrania szczegółowej księgi ofert;
+- oblicza spread Top 1 i potencjalny zysk pasywnego BUY po najlepszym bid oraz SELL po najlepszym ask, po podatku sprzedawcy;
+- pokazuje ilości na najlepszych poziomach i widoczną konkurencję na tej samej cenie;
+- zapisuje raport JSON, bez zapisywania surowych odpowiedzi API;
+- opcjonalnie wysyła do Discorda maksymalnie 5 prostych rekomendacji zakupu dla 1 000 sztuk po jawnej fladze `--discord`, używając istniejącego webhooka skonfigurowanego dla skanera;
+- udostępnia osobny lokalny dziennik ręcznie obserwowanych ofert i zdarzeń.
+
+Moduł nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. Nie importuje market_scanner.py, nie otwiera market_history.db i nie czyta scanner_state.json. Powiadomienia Discord są domyślnie wyłączone; po jawnym dodaniu `--discord` trafiają na ten sam webhook i do tego samego kanału co alerty dotychczasowych skryptów.
+
+## Wymagania
+
+- Python 3.10 lub nowszy;
+- zależność requests z głównego requirements.txt;
+- dostęp HTTPS do query.idleclans.com.
+
+Instalacja zależności z katalogu repozytorium:
+
+    python -m pip install -r requirements.txt
+
+## Skan rynku
+
+Domyślnie skrypt analizuje maksymalnie 20 przedmiotów wybranych po surowej wartości tradeVolume z summary 1d:
+
+    python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --output market_flipper_scan.json
+
+Przykład mniejszego odczytu:
+
+    python tools/market_flipper.py scan --limit 5 --quantities 1,3
+
+Parametr --limit ma zakres 1–100. Skan wykonuje trzy żądania bazowe i do limit dodatkowych żądań comprehensive. Między pobraniami ksiąg stosowana jest krótka przerwa. Błędy pojedynczego przedmiotu są raportowane, pozostałe poprawne pozycje mogą zostać zwrócone.
+
+Raport zawiera między innymi:
+
+- best_bid_price i best_ask_price wraz z widocznymi ilościami;
+- spread_pct — szerokość spreadu przed podatkiem;
+- net_profit_per_unit i net_margin_pct — potencjalny wynik pasywnego BUY/SELL przy cenach Top 1;
+- quantity_scenarios — potencjalny wynik dla zadanych ilości i informację, czy ilość mieści się w widocznym Top 1 po obu stronach;
+- visible_ask_levels i visible_bid_levels — wszystkie zwrócone poziomy księgi (do 10 na stronę) oraz ich widoczne sumy ilości;
+- immediate_book_sweep w każdym scenariuszu ilości — symulacja przejścia po poziomach ask przy zakupie i bid przy sprzedaży. PnL po podatku jest podawany tylko wtedy, gdy obie strony widocznej księgi pokrywają całą ilość;
+- queue_pressure — ilości widoczne na najlepszej cenie, bez twierdzenia o FIFO lub pozycji w kolejce;
+- surowe trade_volume_1d_raw.
+
+### Interpretacja i ograniczenia
+
+1. Zysk jest potencjalny: zakłada realizację obu ofert po zaobserwowanych cenach Top 1. Nie jest symulatorem prawdopodobieństwa fillu.
+2. top_level_covers_quantity oznacza jedynie, że widoczna ilość na obu najlepszych poziomach nie jest mniejsza od testowanej ilości. Nie gwarantuje realizacji i nie uwzględnia zmian rynku.
+3. Ilość na tej samej cenie jest widoczną konkurencją. Reguła pierwszeństwa ofert o tej samej cenie nie jest potwierdzona, więc aplikacja nie podaje pozycji FIFO ani ETA.
+3a. immediate_book_sweep to symulacja przecięcia księgi z jednej sekwencyjnej migawki, a nie wynik zrealizowanej transakcji. Gdy nie ma pełnej ilości po obu stronach w zwróconych poziomach, PnL pozostaje null; brakująca głębokość nie jest dopowiadana.
+4. tradeVolume jest sortowane wyłącznie jako surowa wartość selekcji kandydatów. Jednostka i agregacja nie są potwierdzone; aplikacja nie przelicza go na sztuki/godzinę ani czas realizacji.
+5. API zwraca maksymalnie 10 poziomów na stronę. To nie musi być pełna księga.
+6. Odczyty są wykonywane sekwencyjnie, a nie jako atomowa migawka.
+
+## Opcjonalna integracja z Discordem
+
+Integracja wysyła jeden prosty embed z maksymalnie 5 rekomendacjami dla **1 000 sztuk**. Każda pozycja pokazuje wyłącznie:
+- nazwę przedmiotu;
+- ile kupić i po jakiej cenie (najlepszy BUY bid);
+- wymagany kapitał;
+- po ile wystawić sprzedaż (najlepszy SELL ask);
+- szacowany zysk netto dla 1 000 sztuk po podatku sprzedawcy.
+
+Do rekomendacji trafiają wyłącznie przedmioty z dodatnim wynikiem po podatku, dla których widoczna ilość na obu najlepszych poziomach cenowych wynosi co najmniej 1 000 sztuk. Pozycje są sortowane malejąco według zysku netto na sztukę. Nie są pokazywane spread, sweep, marża ani szczegóły kolejki. Jeżeli żaden przedmiot nie spełnia warunków, embed wyjaśnia brak rekomendacji dla tej ilości.
+
+Zysk netto dla 1 000 sztuk jest liczony jako `(cena SELL × (1 − podatek sprzedawcy / 100) − cena BUY) × 1 000`. Wartość jest potencjalna i zakłada realizację obu pasywnych zleceń po pokazanych cenach. Parametr `--quantities` dotyczy scenariuszy w lokalnym raporcie JSON; nie zmienia stałej ilości 1 000 sztuk używanej w powiadomieniu Discord.
+
+### Wykrywanie zmian i ochrona przed spamem
+
+Sama flaga `--discord` nie wysyła już raportu przy każdym przebiegu. Przed wysłaniem rekomendacje są porównywane z trwałym stanem zapisanym w osobnej bazie SQLite:
+
+`~/.idleclans-market-flipper/notifications.db`
+
+Powiadomienie obejmuje wyłącznie pozycje z bieżącego Top 5 kwalifikujących się rekomendacji (dodatni zysk netto i co najmniej 1 000 szt. na obu najlepszych poziomach) i jest wysyłane tylko dla następujących zdarzeń:
+
+- **Nowa okazja** — przedmiot po raz pierwszy pojawia się w bieżącym Top 5.
+- **Powrót okazji** — przedmiot wraca do Top 5 po co najmniej jednym skanie, w którym był poza nim.
+- **Istotna zmiana** — potencjalny zysk netto na sztuce zmienia się o co najmniej 5% względem wartości z ostatniego skutecznie wysłanego powiadomienia. Zmiany cen BUY/SELL są więc sygnałem tylko wtedy, gdy powodują taką zmianę opłacalności.
+
+Obowiązuje osobny **120-minutowy cooldown dla każdego przedmiotu**. Nowa lub powracająca okazja wykryta w trakcie cooldownu pozostaje oczekująca i zostanie zgłoszona po jego wygaśnięciu, o ile nadal znajduje się w Top 5. Istotna zmiana jest oceniana ponownie przy każdym skanie względem ostatniego skutecznego alertu. Zniknięcie pozycji z Top 5 nie generuje wiadomości.
+
+Gdy nie ma nowych, powracających ani istotnie zmienionych pozycji, skrypt nie wysyła pustego embeda ani żadnego POST do Discorda. Po nieudanej wysyłce stan ostatniego skutecznego alertu nie jest przesuwany, więc zdarzenie może zostać ponowione przy następnym skanie. Po poprawnej odpowiedzi webhooka aktualizowany jest cooldown i próg odniesienia. Stan pozostaje zachowany po restarcie VPS.
+
+Domyślne parametry można nadpisać:
+
+```bash
+python tools/market_flipper.py scan --limit 20 --output market_flipper_scan.json --discord \
+  --discord-change-threshold-pct 5 --discord-cooldown-minutes 120
+```
+
+Ścieżkę bazy stanu można zmienić przez `--discord-state-db`. Nie należy usuwać tej bazy podczas normalnej pracy, ponieważ wyzerowałoby to historię deduplikacji i następny skan mógłby ponownie zgłosić wszystkie bieżące rekomendacje.
+
+To nadal scenariusz pasywny: zakłada kupno po najlepszym bidzie i późniejszą sprzedaż po najlepszym asku. Widoczna ilość nie gwarantuje realizacji ani nie określa pozycji FIFO lub czasu oczekiwania. Embed nie wysyła negatywnych kandydatów, nie pinguję ról/użytkowników i wyłącza dozwolone wzmianki Discord.
+
+Market Flipper korzysta z tej samej zmiennej `DISCORD_WEBHOOK_URL`, którą odczytują `market_scanner.py` i `analyze_market_trends.py`. CLI ładuje `.env` z katalogu repozytorium przez `python-dotenv`, tak jak dotychczasowe skrypty. Nie trzeba tworzyć nowej zmiennej ani kopiować sekretu.
+
+Linux/macOS (gdy webhook jest już zapisany w repozytoryjnym `.env`):
+
+    python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --output market_flipper_scan.json --discord
+
+PowerShell (alternatywnie, gdy zmienna jest ustawiana w bieżącej sesji):
+
+    $env:DISCORD_WEBHOOK_URL = "<adres istniejącego webhooka>"
+    python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --output market_flipper_scan.json --discord
+
+Uwaga: z flagą `--discord` Market Flipper wysyła raport do tego samego kanału Discord, co dotychczasowy skaner.
+
+Opcjonalnie ogranicz liczbę pozycji na Discordzie:
+
+    python tools/market_flipper.py scan --limit 20 --discord --discord-max-items 5
+
+Zachowanie:
+- Bez `--discord` nie jest wykonywany żaden request do Discorda i zmienna webhooka nie jest wymagana.
+- Z `--discord` brak `DISCORD_WEBHOOK_URL` zatrzymuje komendę przed rozpoczęciem skanu.
+- Najpierw zapisywany jest lokalny raport JSON, potem wysyłane jest pojedyncze powiadomienie.
+- Jeżeli wysyłka się nie powiedzie, raport lokalny pozostaje. CLI zwraca błąd i nie ponawia automatycznie POST, aby nie ryzykować duplikatów.
+- Webhook nie jest drukowany ani umieszczany w raporcie.
+- Testy używają mocków HTTP; nie wysyłają rzeczywistych wiadomości.
+
+Żądania do Idle Clans pozostają wyłącznie GET. Jedyny POST w tym przepływie jest kierowany do jawnie skonfigurowanego webhooka Discord.
+
+## Dziennik ręcznych ofert
+
+Baza domyślnie znajduje się poza repozytorium w katalogu domowym użytkownika: .idleclans-market-flipper/market_flipper.db. Można podać inną ścieżkę przez --db.
+
+Inicjalizacja:
+
+    python tools/market_flipper.py journal init
+
+Rejestracja oferty BUY:
+
+    python tools/market_flipper.py journal add-offer --offer-id buy-001 --cycle-id cycle-001 --item-id 42 --side BUY --price 100 --quantity 2
+
+Rejestracja częściowej realizacji:
+
+    python tools/market_flipper.py journal event --offer-id buy-001 --type PARTIAL_FILL --fill-quantity 1 --actual-gold-delta -100 --note "Jedna sztuka zrealizowana"
+
+Zakończenie pełnego wypełnienia pozostałej ilości:
+
+    python tools/market_flipper.py journal event --offer-id buy-001 --type COMPLETED --fill-quantity 1 --actual-gold-delta -100
+
+Anulowanie oferty z częściową realizacją:
+
+    python tools/market_flipper.py journal event --offer-id buy-001 --type CANCELLED
+
+Po wykonaniu analogicznego SELL z tym samym cycle-id raport cykli można wyświetlić tak:
+
+    python tools/market_flipper.py journal report
+
+Zdarzenia można oznaczyć czasem --event-at / --listed-at jako ISO-8601 z offsetem, np. 2026-11-09T18:30:00+01:00. Bez argumentu używany jest bieżący czas UTC.
+
+### Rozliczenia i Profit per Slot per Hour
+
+W actual_gold_delta wpisuj faktyczną zmianę salda złota:
+
+- BUY: ujemny koszt złota;
+- SELL: dodatni wpływ złota już po podatku.
+
+Kwotę tej samej zmiany wpisuj tylko raz. Można ją dodać do zdarzenia fill albo do COLLECTED, kiedy znana jest ostateczna kwota odebrana z rynku. Zdarzenia COLLECTED mogą być rejestrowane również po zamknięciu oferty.
+
+profit_per_slot_hour jest wyliczany wyłącznie wtedy, gdy:
+
+- wszystkie oferty w cyklu są zamknięte;
+- łączna ilość BUY jest równa ilości SELL i jest większa od zera;
+- każda oferta z realizacją ma wpisaną przynajmniej jedną rzeczywistą zmianę złota;
+- czas zajęcia slotów jest dodatni.
+
+Pozostałe cykle są oznaczone np. open_offers, not_round_tripped albo settlement_missing. Wartości nie są imputowane.
+
+## Testy
+
+Testy są całkowicie syntetyczne i nie wykonują żądań sieciowych:
+
+    python -m unittest tests.test_market_flipper -v
+    python -m unittest discover -s tests -v
+    python -m py_compile idleclans_market_flipper/*.py tools/market_flipper.py
+
+Nie dodawaj lokalnej bazy dziennika, raportów rynkowych ani eksportów konta do Git.

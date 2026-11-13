@@ -1,23 +1,16 @@
 # Plan realizacji projektu: IdleClans Market Suite
 
-> **Stan planu zaktualizowany 2026-11-05:** siedmiodniowy pilot market-depth został zakończony i zweryfikowany. Z 162 uruchomień harmonogramu 161 miało poprawnie zweryfikowane artefakty; 161 migawek pokryło 167,19 h, z 7 pustymi koszykami i maksymalną luką 109,3 min. Prerejestrowany podział kalibracja/embargo/holdout zachowano; 54 wejścia holdout miały kompletne 12-godzinne okna. Wyniki ekonomiczne nie uzasadniają zmiany rankingu ani progu 8%. Szczegóły: [raport pilotażu](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), [metodologia](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md), [prerejestracja](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md). Ostatni audyt VPS tylko do odczytu pozostaje z 2026-10-27; nie jest to nowy audyt produkcji. Zmiany produkcyjne nadal wymagają osobnej jawnej zgody właściciela.
+> **Punkt historyczny 2026-10-27:** wcześniejszy audyt bazowy i uzupełniający zakończyły się odpowiednio 108 i 113 testami oraz kompilacją; audyt VPS był read-only, a deploy pominięto. Planowany wtedy 24-godzinny pilot został później zastąpiony zakończonym, prerejestrowanym pilotem 7-dniowym z 2026-11-05. Wyniki: [raport](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) i [metodologia](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md). Bieżący kierunek projektu jest opisany poniżej.
 
-## Aktualizacja realizacji — 2026-11-05
+## Aktualny kierunek projektu — 2026-11-09
 
-Pilotaż 7-dniowy i jego prerejestrowana walidacja czasowa zostały wykonane. Szczegółowe wyniki: [raport](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) i [metodologia](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
+**Market Flipper jest jedynym głównym kierunkiem aktywnego rozwoju.** Market Scanner i Trend Analyzer pozostają w trybie utrzymaniowym: zachowujemy działające funkcje i harmonogramy, dopuszczając poprawki błędów, bezpieczeństwa, niezawodności i kompatybilności. Nowe funkcje w tych modułach wymagają bezpośredniego uzasadnienia korzyścią dla Flippera albo osobnej decyzji właściciela.
 
-- [x] Audyt 161 pobranych artefaktów: SHA-256, rozmiary, CRC ZIP i manifesty; 3 555 wpisów bez rozbieżności.
-- [x] Kontrola pokrycia harmonogramu i jakości API/ksiąg: 161 migawek, 7 pustych koszyków, 2 715 pełnych i 35 częściowych ksiąg.
-- [x] Zachowanie prerejestrowanego podziału kalibracja/embargo/holdout; 54 wejścia holdout miały kompletne 12-godzinne okna.
-- [x] Offline replay rankingów i porównanie wariantów, z kontrolą zgodności rekonstrukcji na wcześniejszym 24-godzinnym zbiorze.
-- [x] Raport metryk ekonomicznych, pełnych/niepełnych wejść i wyjść, szoków cen bid 1/3/5% oraz agregacji per unikalne ID.
-- [ ] Niezależna replikacja na kolejnym okresie 7–14 dni.
-- [ ] Poprawa niezawodności zbierania: ograniczyć puste koszyki i luki dłuższe niż 90 minut.
-- [ ] Ewentualna zmiana produkcyjnego rankingu, progu marży lub alertów — zablokowana do nowej walidacji i osobnej zgody właściciela.
+Szczegóły: [dokument pilotażu](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md), [raport wyników](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) i [metodologia](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
 
-**Wynik etapu:** NO-GO dla zmian produkcyjnych. Próg 8% i ranking produkcyjny pozostają bez zmian. Capital Velocity i premia za ryzyko nie uzyskały wsparcia w holdoucie; depth-aware pozostaje hipotezą do dalszych testów offline.
+Poniższe etapy i checklisty zachowują historyczny plan prac nad Market Scannerem i Trend Analyzerem. Nie są aktywnym backlogiem do realizacji, dopóki właściciel nie zatwierdzi nowej hipotezy, która bezpośrednio wspiera Market Flippera. Produkcyjny próg 8%, istniejące rankingi, cron, bazy, webhooki i konfiguracja VPS pozostają bez zmian.
 
-## Cel
+## Historyczny cel planu
 
 Rozwijać narzędzia rynku Idle Clans w jednym projekcie, tak aby skaner identyfikował opłacalne i wiarygodne okazje, a analizator trendów dostarczał kontekstu historycznego, wskaźników i wykresów. Alerty mają być krótkie i użyteczne. Handel pozostaje ręczny.
 
@@ -111,7 +104,7 @@ Na podstawie odpowiedzi właściciela:
 
 - [ ] Zdefiniować jawny wynik jakości sygnału, ale zachować zysk netto na sztuce jako punkt odniesienia bazowego rankingu.
 - [ ] Zachować istniejący próg marży 8% jako baseline; nie wprowadzać dynamicznego progu do produkcji przed walidacją.
-- [ ] Zakończyć 24-godzinny pilot głębokości rynku i sprawdzić kompletność przebiegów, manifesty, SHA-256, statusy HTTP/payload, spójność timestampów oraz pokrycie ksiąg.
+- [x] Zakończono prerejestrowany 7-dniowy pilot głębokości rynku; kontrola integralności objęła 161 artefaktów, 161 migawek i 54 wejścia holdout z pełnym 12-godzinnym oknem. Wynik: NO-GO dla zmian produkcyjnych; szczegóły w raporcie i metodologii pilotażu.
 - [ ] Utworzyć osobny raport porównawczy offline z metrykami Capital Velocity: zysk po podatku, wymagany kapitał, czas do zaobserwowanego wyjścia i efektywność kapitału w czasie. Nie traktować osiągnięcia ceny jako dowodu realizacji.
 - [ ] Rozszerzyć analizę o market impact dla ilości 1, 5, 10 i 50 wyłącznie przy wystarczającej głębokości; dla niepełnego book fill raportować brak danych/niekompletną symulację, bez ekstrapolowania.
 - [ ] Dodać scenariusze wyjścia przy spadku ceny oraz undercuttingu; jednostkę ticka stosować dopiero po potwierdzeniu jej semantyki w API.
@@ -170,13 +163,13 @@ Szczegółowe metryki, założenia, etapy i kryteria dojrzałości są opisane w
 - Zmiany w innych projektach lub usługach poza uzgodnioną integracją skanera i analizatora trendów.
 - Zmiany w działającej produkcji bez osobnego zatwierdzenia.
 
-## Kolejność priorytetów
+## Historyczna kolejność priorytetów (stan na 2026-10-27; nie jest aktywnym backlogiem)
 
-1. **Pilne:** zrotować token Uptime Kuma PUSH ujawniony w logu pierwszej diagnostyki [#40559365048](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40559365048) i zaktualizować konfigurację po stronie właściciela. Następnie sprawdzić łączność z usługą. Audyt nie zmieniał produkcyjnej konfiguracji.
+1. **Zakończone — potwierdzone przez operatora:** rotacja wszystkich tokenów Uptime Kuma PUSH na VPS oraz aktualizacja konfiguracji środowiska. Operator potwierdził wykonanie i weryfikację. Wartości sekretów nie są przechowywane w repozytorium.
 2. Sprawdzić i poprawić logowanie timeoutów PUSH. Uzupełniający audyt [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) znalazł 39 dopasowań sieciowych w logu skanera i 46 w logu analizatora; nie ma timestampów na poziomie wpisów, więc nie są to potwierdzone unikalne incydenty.
 3. Eksport ZIP jest czytelny, ale niekompletny do pełnego replayu. Udokumentować jego schemat i ograniczenia; nie dodawać eksportu ani danych runtime do repozytorium.
 4. Ustalić pochodzenie i semantykę danych przed użyciem. Rozwiązać mieszane timestampy i brak średniej 7d/podatku bez imputacji.
-5. Zakończyć 24-godzinny pilot głębokości rynku i ocenić kompletność danych oraz obserwacje wyjść; procedura: [`docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md`](docs/MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
+5. **Zakończone:** 7-dniowy pilot głębokości rynku i prerejestrowana walidacja czasowa; nie wznawiać automatycznie osobnego zbierania danych. Wniosek NO-GO i wyniki: [raport](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md).
 6. Przygotować raport ekonomiczny offline z Capital Velocity, wpływem wielkości pozycji, zmiennością, ryzykiem zapasu i ograniczeniami ceny referencyjnej; plan: [`docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md`](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
 7. Porównać ranking bazowy z wariantami eksperymentalnymi na identycznych danych, a następnie na odrębnym okresie walidacyjnym. Nie zmieniać produkcyjnego progu 8% ani rankingu na podstawie jednej próbki.
 8. Przed kolejnym wdrożeniem zaktualizować webfactory/ssh-agent do wersji zgodnej z Node.js 24.

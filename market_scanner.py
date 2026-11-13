@@ -1,10 +1,11 @@
+"""Production market scanner and Discord opportunity notifier."""
+
 import json
 import math
 import os
 import sqlite3
-import tempfile
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import requests
@@ -82,7 +83,7 @@ def init_db():
 def save_snapshot_to_db(market_data, volumes):
     """Zapisuje migawkę; brakujące ceny pozostają NULL, nie są udawane jako zero."""
     try:
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         records = []
 
         for item in market_data:
@@ -598,7 +599,7 @@ def scan_all_market_opportunities():
             ):
                 depth = fetch_market_depth_snapshot(session, item["item_id"])
                 depth_records.append({
-                    "observed_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "observed_at_utc": datetime.now(UTC).isoformat(),
                     "item_id": item["item_id"],
                     "item_name": item["name"],
                     "source_rank": source_rank,

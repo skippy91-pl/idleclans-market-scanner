@@ -9,7 +9,6 @@ import requests
 import market_scanner as scanner
 
 
-
 class ProjectPathTests(unittest.TestCase):
     def test_database_and_state_paths_are_anchored_to_script_directory(self):
         project_dir = Path(scanner.__file__).resolve().parent

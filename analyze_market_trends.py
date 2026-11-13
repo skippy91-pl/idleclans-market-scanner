@@ -1,15 +1,16 @@
-import os
 import json
-import time
 import math
+import os
 import sqlite3
-import requests
-from pathlib import Path
+import time
 from datetime import datetime
-from dotenv import load_dotenv
+from pathlib import Path
 
 # Import biblioteki graficznej z rozszerzeniem bez okna (headless backend)
 import matplotlib
+import requests
+from dotenv import load_dotenv
+
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
@@ -500,7 +501,7 @@ def get_item_catalog():
     if os.path.exists(CACHE_FILE):
         if time.time() - os.path.getmtime(CACHE_FILE) < CACHE_TTL:
             try:
-                with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                with open(CACHE_FILE, encoding="utf-8") as f:
                     return {int(k): v for k, v in json.load(f).items()}
             except Exception:
                 pass

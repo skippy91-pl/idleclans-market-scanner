@@ -1,8 +1,8 @@
 # IdleClans Market Suite
 
-Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord) oraz **Trend Analyzer** (analiza historii, wskaźniki i wykresy). Handel pozostaje ręczny.
+Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera trzy niezależnie uruchamiane moduły: **Market Scanner** (wykrywanie okazji i alerty Discord), **Trend Analyzer** (analiza historii, wskaźniki i wykresy) oraz **Market Flipper** (odczyt księgi ofert, pasywne kalkulacje BUY/SELL i ręczny dziennik ofert). Handel pozostaje ręczny.
 
-**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Audyt i walidacja 7-dniowego pilotażu z 2026-11-05: [raport wyników](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), [metodologia](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md). Ostatni audyt VPS tylko do odczytu wykonano 2026-10-27; szczegóły i ograniczenia są w [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md). Wynik audytu nie zastępuje ciągłego monitoringu VPS.
+**Bieżący status prac:** [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Market Flipper v0.1 został wdrożony na VPS; właściciel potwierdził poprawne działanie 2026-11-09. **Od 2026-11-09 jest jedynym głównym kierunkiem aktywnego rozwoju.** Market Scanner i Trend Analyzer pozostają w trybie utrzymaniowym. Siedmiodniowy pilot głębokości rynku zakończył się wynikiem **NO-GO dla zmian produkcyjnych**; próg 8% i ranking pozostają bez zmian. [Dokument pilotażu](docs/MARKET_DEPTH_PILOT_7D_2026-10-28.md), [raport wyników](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), [metodologia](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md). Ostatni niezależny audyt read-only pozostałych elementów VPS wykonano 2026-10-27; jego zakres i ograniczenia opisuje [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
 
 
 **Nadrzędne reguły projektu:** [ZASADY_PROJEKTU.md](ZASADY_PROJEKTU.md). W razie konfliktu z wcześniejszymi założeniami obowiązuje ten dokument. Zmiany wymagają PR; merge i wdrożenie pozostają pod kontrolą właściciela.
@@ -13,7 +13,7 @@ Prywatny projekt narzędzi do analizy rynku Idle Clans. Zawiera dwa niezależnie
 
 Bazowy workflow [#40555838053](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40555838053) potwierdził zgodność skryptów z main, integralność aktywnej bazy i sprawdzonych kopii oraz zachowanie crona; 108 testów zakończyło się sukcesem. Uzupełniający audyt read-only [#40560022646](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/40560022646) zaliczył 113 testów, kompilację i dodatkową inspekcję logów/eksportu; deploy został pominięty.
 
-Logi wskazują na powtarzające się timeouty przy Uptime Kuma PUSH. Pierwszy przebieg diagnostyczny ujawnił token PUSH w logu Actions, dlatego wymagana jest jego rotacja i aktualizacja konfiguracji po stronie właściciela. Zweryfikowany eksport ZIP ma poprawną integralność, ale nie zawiera historycznej średniej 7d ani podatku, a timestampy wymagają uzgodnienia; pełny replay obecnego rankingu nadal nie jest możliwy. Szczegóły: [AUDYT_ODCZYTOWY_2026-10-27.md](AUDYT_ODCZYTOWY_2026-10-27.md).
+Logi z audytu 2026-10-27 wskazywały na powtarzające się timeouty przy Uptime Kuma PUSH. Pierwsza diagnostyka ujawniła token PUSH w logu Actions; operator potwierdził później rotację wszystkich tokenów PUSH na VPS oraz aktualizację konfiguracji środowiska. Wykonanie zostało przez operatora zweryfikowane. Wartości sekretów nie są przechowywane w repozytorium. Historyczny eksport ZIP jest osobnym źródłem: ma poprawną integralność, ale nie zawiera historycznej średniej 7d ani podatku, więc nie wspiera wiernego replayu. Niezależny, prerejestrowany pilot 7-dniowy został z kolei zakończony i opisany w [raporcie](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) oraz [metodologii](docs/MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
 
 
 ## Moduły i środowisko produkcyjne
@@ -156,6 +156,22 @@ Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyj
 - Obsługiwane wejścia: CSV oraz CSV.GZ z kolumną `item_id`, plus lokalny zrzut metadanych JSON.
 - Narzędzie nie wywołuje API, nie dotyka SQLite ani produkcyjnego stanu. Do repozytorium nie dodajemy rocznego archiwum ani raportów wygenerowanych z danych zewnętrznych.
 
+
+## Market Flipper — wdrożony moduł i główny kierunek rozwoju
+
+Niezależny, wdrożony moduł eksperymentalny do analizy pasywnego spreadu i ręcznego rejestrowania ofert. Jest obecnie głównym obszarem nowych funkcji; zmiany powinny poprawiać wiarygodność rekomendacji i ocenę ekonomiki okazji, a nie tylko zwiększać zakres kodu:
+
+- Instrukcja uruchomienia i interpretacji: [docs/MARKET_FLIPPER_QUICKSTART.md](docs/MARKET_FLIPPER_QUICKSTART.md).
+- Założenia i ograniczenia: [docs/MARKET_FLIPPER_DESIGN.md](docs/MARKET_FLIPPER_DESIGN.md).
+- Skan tylko do odczytu: `python tools/market_flipper.py scan --limit 20 --quantities 1,5,10 --output market_flipper_scan.json`.
+- Rekomendacje Discord dla 1 000 sztuk: `python tools/market_flipper.py scan --limit 20 --output market_flipper_scan.json --discord`.
+- Dziennik ręcznych ofert: `python tools/market_flipper.py journal init`, `add-offer`, `event`, `report`.
+
+Powiadomienie Discord pokazuje maksymalnie 5 najlepszych kwalifikujących się pozycji: nazwę przedmiotu, ilość i cenę BUY, wymagany kapitał, cenę SELL oraz szacowany zysk netto dla 1 000 sztuk po podatku. Kandydat musi mieć dodatni potencjał po podatku i widoczną ilość co najmniej 1 000 sztuk na obu najlepszych poziomach. Wysyłka pozostaje opt-in przez `--discord` i korzysta z istniejącego `DISCORD_WEBHOOK_URL`; nie wymaga nowego sekretu.
+
+Powiadomienia są deduplikowane przez osobną bazę `~/.idleclans-market-flipper/notifications.db`: wysyłane są nowe i powracające pozycje Top 5 oraz zmiany zysku netto o co najmniej 5% względem ostatniego skutecznego alertu. Dla każdego przedmiotu obowiązuje 120-minutowy cooldown. Brak istotnych zmian oznacza brak wiadomości Discord, nie pusty raport.
+
+Moduł używa własnego pakietu `idleclans_market_flipper` i lokalnej bazy `~/.idleclans-market-flipper/market_flipper.db`. Nie importuje skanera produkcyjnego, nie otwiera jego SQLite ani stanu i nie składa, nie edytuje, nie anuluje ani nie odbiera ofert. `tradeVolume` pozostaje surową metryką o niezweryfikowanej jednostce; moduł nie wyznacza ETA ani pozycji FIFO. Zysk z Discorda jest potencjałem pasywnej strategii Top 1, a nie gwarancją realizacji.
 ## Kontrakt API i replay offline
 
 - Kontrakt konsumenta: [docs/MARKET_API_CONTRACT.md](docs/MARKET_API_CONTRACT.md)
@@ -163,3 +179,13 @@ Pliki `.env`, logi i sekrety nie są kopiowane z GitHuba. Konfiguracja produkcyj
 - Deterministyczny baseline replay na syntetycznym fixture: `python tools/replay_market_ranking.py`
 
 Replay nie pobiera danych, nie otwiera SQLite i nie wysyła webhooków. Fixture jest wyłącznie testem technicznym; nie zastępuje backtestu historycznego ani porównania starego rankingu z kandydatem nowej logiki.
+
+
+### Market Flipper — eksperyment progów ROI (zakończony 2026-11-12)
+
+- Plan i metodologia: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md).
+- Wyniki, tabele, ograniczenia i plan dalszych działań: [docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md](docs/MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md).
+- Przetestowano progi netto 5%, 10%, 15% oraz ilości 100, 250, 500 i 1 000 sztuk na trzech migawkach co ok. 30 minut (97 przedmiotów na migawkę). Analizator nie zgłosił błędów strukturalnych.
+- Wstępny wniosek: 10% jest kandydatem do dalszej walidacji; nie zatwierdzono zmiany produkcyjnej. Wszystkie 1 164 kompletne kombinacje natychmiastowego sweepu miały ujemny PnL.
+- Wyniki pokazały ograniczenia samego ROI: część rekordów z bardzo wysokim spreadem nie ma widocznej ilości dla większych zleceń. Rankingi bieżącego raportu zawierają powtórzenia item_id między migawkami i nie są rankingiem unikalnych przedmiotów.
+- Eksperyment nie zmienił produkcyjnego rankingu, progów, alertów Discord, harmonogramu, baz ani VPS. Nie commituj surowych migawkowych JSON ani wyników runtime; w repozytorium przechowujemy zagregowaną dokumentację.

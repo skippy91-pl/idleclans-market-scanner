@@ -1,25 +1,14 @@
 # Kierunek rozwoju ekonomicznego i mikrostrukturalnego skanera rynku
 
-**Status:** propozycja kierunku rozwoju po audycie ekonomicznym PR #28, nie specyfikacja zatwierdzona do produkcji.  
-**Zakres:** wyłącznie raporty i eksperymenty offline do czasu przejścia kryteriów walidacji.  
+**Status:** wstrzymana jako aktywny plan rozwoju od 2026-11-09. Siedmiodniowy pilot nie wykazał żadnego przedmiotu przekraczającego przyjęty próg rentowności/kwalifikacji.  
+**Zakres:** dokument referencyjny dla ewentualnych przyszłych analiz offline; poniższe etapy nie stanowią bieżącego backlogu ani zgody na dalsze eksperymenty.  
 **Powiązane elementy:** `market_scanner.py`, `tools/replay_market_ranking.py`, `tools/capture_market_depth_snapshot.py`, `tools/analyze_market_depth_pilot.py`, [checkpoint pilotażu](MARKET_DEPTH_PILOT_STATUS_2026-10-27.md).
 
-## Aktualizacja po pilotażu 7-dniowym — 2026-11-05
+## Aktualna decyzja — 2026-11-09
 
-Etapy A–C zostały wykonane w ograniczonym, prerejestrowanym zakresie. Wyniki szczegółowe: [raport pilotażu](MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), [metodologia](MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md) i [dokument pilotażu](MARKET_DEPTH_PILOT_7D_2026-10-28.md).
+Market Flipper jest jedynym głównym kierunkiem aktywnego rozwoju. Market Scanner i Trend Analyzer pozostają w trybie utrzymaniowym. Nie kontynuujemy osobnego programu rozwoju rankingu skanera opartego na mikrostrukturze rynku po negatywnym wyniku siedmiodniowego pilotażu: żaden przedmiot nie przekroczył przyjętego progu.
 
-- **Etap A — zbiór i jakość:** zakończony. 161/161 artefaktów zweryfikowano; 161 migawek pokryło 167,19 h. Pozostało 7 pustych godzinowych koszyków i maksymalna luka 109,3 min.
-- **Etap B — raport offline:** zakończony dla tego zbioru. Odtworzono ranking bazowy i depth-aware, wykonano metryki ekonomiczne dla ilości 1/5/10/50, analizę ryzyka i szoki cen wyjścia 1/3/5%. Kontrola zgodności z wcześniejszym 24-godzinnym replayem przeszła dla wszystkich ośmiu agregatów.
-- **Etap C — kalibracja/holdout:** zakończony dla jednego okresu. Zastosowano niezmienne granice T0, 12-godzinne embargo i 54 migawki wejściowe holdoutu z kompletnym horyzontem obserwacji.
-- **Etap D — produkcja:** niezatwierdzony. Wyniki holdoutu nie uzasadniają zmiany rankingu ani progu 8%. Capital Velocity i premia za ryzyko miały zero zyskownych pełnych wyjść w holdoucie. Depth-aware miał 3 dodatnie wejścia q=1 wobec 1 w bazowym top 5, ale mediana najlepszego wyniku netto była ujemna.
-
-### Bieżąca decyzja
-
-**NO-GO dla zmian produkcyjnych.** Zachować ranking i próg 8%. Depth-aware może być kontynuowany wyłącznie offline. Capital Velocity i premia za ryzyko nie powinny być wdrażane na podstawie obecnych wyników.
-
-### Następny krok badawczy
-
-Zebrać nowy, niezależny okres 7–14 dni z lepszą ciągłością harmonogramu, zachować podział czasowy i co najmniej 12 godzin embargo, a następnie powtórzyć ocenę zamrożonych wariantów. Nie stroić score’ów na holdoucie i nie traktować godzinnych snapshotów jako dowodu realizacji zlecenia w kolejce.
+Nie zmieniać produkcyjnego rankingu ani progu 8% na podstawie tego pilotażu. Szczegółowe wyniki: [raport 7-dniowego pilotażu](MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) i [metodologia](MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
 
 ## Główny wniosek
 
@@ -86,10 +75,10 @@ Następnie porównać alternatywne, eksperymentalne progi: stałe 8% oraz próg 
 
 ## 3. Kolejność implementacji
 
-### Etap A — zakończyć i ocenić 24-godzinny pilot
+### Etap A — historyczny pilot głębokości rynku (zakończony pilotem 7-dniowym)
 - [ ] Zweryfikować kompletność zaplanowanych przebiegów, artefaktów, manifestów, SHA-256, błędów HTTP/payload i zakresów timestampów.
 - [ ] Podać liczbę kompletnych snapshotów i poprawnych ksiąg oraz jawnie oznaczyć braki.
-- [ ] Wygenerować istniejące raporty pilotażu dla ilości 1, 5 i 10; nie przechowywać surowych artefaktów w Git.
+- [x] Zakończono audyt i raport 7-dniowego pilotażu dla zamrożonego zbioru; surowe artefakty pozostają poza Git. Wyniki nie zmieniły rankingu ani progu 8%.
 - [ ] Ustalić, czy jakość próbek uzasadnia rozszerzenie zbierania do 7–14 dni.
 
 ### Etap B — osobny PR: raport ekonomiczny offline

@@ -13,10 +13,11 @@ import json
 import sys
 import zipfile
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
-from typing import Any, Iterable
+from typing import Any
 
 from replay_market_ranking import replay_snapshot, simulate_book_fill
 
@@ -33,7 +34,7 @@ def parse_utc(value: Any) -> datetime | None:
         return None
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _read_snapshot_bytes(raw: bytes, source: str) -> tuple[dict[str, Any], str]:

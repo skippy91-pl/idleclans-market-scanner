@@ -1,6 +1,15 @@
 # Siedmiodniowy pilot głębokości rynku
 
-**Status:** zakończony; audyt zbioru i prerejestrowana walidacja czasowa wykonane 2026-11-05. Wyniki: [raport końcowy](MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md), metodologia: [pochodzenie i metodologia](MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
+**Status:** zakończony; wynik negatywny względem przyjętego celu kwalifikacji okazji. Analiza właściciela wykazała, że żaden przedmiot nie przeszedł przyjętego progu rentowności/kwalifikacji. Pilot nie dostarczył kandydata uzasadniającego rozwój osobnego rankingu Market Scannera.
+
+## Wynik końcowy — 2026-11-09
+
+- Szczegółowy audyt danych i prerejestrowanej walidacji: [raport końcowy](MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) oraz [metodologia i pochodzenie](MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md).
+- Właściciel przeanalizował wyniki siedmiodniowego pilotażu
+- Wniosek dotyczy tego konkretnego okna, zbioru obserwacji i zastosowanych kryteriów. Nie dowodzi, że każda strategia handlu na rynku Idle Clans jest z definicji nieopłacalna; oznacza, że pilot nie wykazał wystarczająco dobrych kandydatów według przyjętej metody.
+- Nie przedłużać pilotażu ani nie rozpoczynać kolejnego analogicznego zbierania danych automatycznie. Nie obniżać progu tylko po to, by wymusić pojawienie się rekomendacji.
+- Dalsze prace nad głębokością/ekonomiką rynku są wstrzymane jako osobny kierunek. Można do nich wrócić wyłącznie po sformułowaniu nowej, testowalnej hipotezy, która bezpośrednio poprawi Market Flippera.
+- Wynik nie zmienia produkcyjnego rankingu, progu 8%, alertów, crona ani konfiguracji VPS. Surowe artefakty i raporty pozostają poza repozytorium.
 
 ## Harmonogram
 
@@ -55,17 +64,4 @@ Jeśli dostępne timestampy nie pozwolą zachować powyższego rozdziału albo d
 
 Limit joba ustawiono na 10 minut. Przy maksymalnie 169 slotach teoretyczna górna granica dla samego pilota wynosi 1690 minut. Rzeczywiste zużycie powinno być niższe, ale wykorzystanie jest współdzielone z innymi workflowami repozytorium, więc po pierwszej dobie trzeba sprawdzić rzeczywisty czas pracy. Dokumentacja GitHub: [rozliczanie GitHub Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
-**Ważne:** publikacja artefaktu nie oznacza automatycznie, że próbka jest kompletna ani że analiza jest gotowa. Najpierw walidacja i replay offline, dopiero potem wnioski.
-
-
-## Wynik pilotażu — 2026-11-05
-
-- W eksporcie znaleziono 162 uruchomienia harmonogramu; 161 miało artefakt, jeden run (#188) wystartował po 20-minutowym grace period i prawidłowo pominął capture.
-- 161/161 artefaktów przeszło kontrolę SHA-256, rozmiaru, CRC ZIP oraz manifestów. Sprawdzono 3 555 wpisów plików.
-- Zarejestrowano 161 migawek w 167,19 h; 161/168 godzinowych koszyków pokrytych, 7 pustych. Mediana odstępu 59,4 min, maksimum 109,3 min.
-- Pięć wspólnych endpointów: 805/805 HTTP 200. Księgi: 2 715 ok, 35 partial.
-- Prerejestrowany podział zachowano: 72 migawki wejść kalibracyjnych, 12 migawek ogona kalibracji, 12 embargo, 54 migawki wejść holdoutu i 11 migawek końcowego ogona obserwacji.
-- Wszystkie 54 wejścia holdoutu miały pełne 12-godzinne okno obserwacji.
-- Wyniki nie uzasadniają zmiany rankingu produkcyjnego ani progu 8%. Capital Velocity i premia za ryzyko nie wykazały zyskownych pełnych wyjść w holdoucie. Depth-aware pozostaje hipotezą offline, nie zatwierdzoną strategią.
-
-Surowe artefakty i dane per ID pozostają poza repozytorium.
+**Uwaga metodologiczna:** historyczne sekcje tego dokumentu opisują wcześniej ustaloną metodę zbierania i walidacji. Nie są już aktywną checklistą do ponownego uruchomienia pilotażu. Końcowy wniosek z 2026-11-09 znajduje się w sekcji „Wynik końcowy” powyżej.

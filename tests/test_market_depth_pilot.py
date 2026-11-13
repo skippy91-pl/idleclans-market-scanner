@@ -1,17 +1,17 @@
 import sys
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from analyze_market_depth_pilot import analyze_snapshots, evaluate_candidate_trade, load_snapshots
+from analyze_market_depth_pilot import analyze_snapshots, evaluate_candidate_trade
 
 
 class MarketDepthPilotAnalysisTests(unittest.TestCase):
     def setUp(self):
-        self.entry_time = datetime(2026, 10, 27, 10, 0, tzinfo=timezone.utc)
+        self.entry_time = datetime(2026, 10, 27, 10, 0, tzinfo=UTC)
         self.entry_depth = {
             "status": "ok",
             "sell_levels": [{"price": 100, "quantity": 1}, {"price": 105, "quantity": 2}],
@@ -74,12 +74,12 @@ class MarketDepthPilotAnalysisTests(unittest.TestCase):
     def test_finds_first_profitable_observed_exit_after_tax(self):
         future = [
             (
-                datetime(2026, 10, 27, 11, 0, tzinfo=timezone.utc),
+                datetime(2026, 10, 27, 11, 0, tzinfo=UTC),
                 {"status": "ok", "buy_levels": [{"price": 102, "quantity": 3}]},
                 1.0,
             ),
             (
-                datetime(2026, 10, 27, 12, 0, tzinfo=timezone.utc),
+                datetime(2026, 10, 27, 12, 0, tzinfo=UTC),
                 {"status": "ok", "buy_levels": [{"price": 120, "quantity": 3}]},
                 1.0,
             ),
@@ -94,7 +94,7 @@ class MarketDepthPilotAnalysisTests(unittest.TestCase):
     def test_incomplete_exit_depth_does_not_claim_a_profit(self):
         future = [
             (
-                datetime(2026, 10, 27, 11, 0, tzinfo=timezone.utc),
+                datetime(2026, 10, 27, 11, 0, tzinfo=UTC),
                 {"status": "ok", "buy_levels": [{"price": 150, "quantity": 1}]},
                 1.0,
             )
@@ -114,7 +114,7 @@ class MarketDepthPilotAnalysisTests(unittest.TestCase):
     def test_short_collection_window_is_censored_not_a_failed_exit(self):
         future = [
             (
-                datetime(2026, 10, 27, 11, 0, tzinfo=timezone.utc),
+                datetime(2026, 10, 27, 11, 0, tzinfo=UTC),
                 {"status": "ok", "buy_levels": [{"price": 90, "quantity": 3}]},
                 1.0,
             )
