@@ -23,6 +23,14 @@ W tym projekcie lokalny sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt 
 - Zabronione jest zmienianie produkcyjnego rankingu, filtrów wpływających na ranking lub progu marży `8%` bez wyraźnej, odrębnej decyzji operatora.
 - Wynik 7-dniowego pilotażu market-depth to **NO-GO** dla zmian produkcyjnych. Nie wyciągaj z tego wyniku zgody na kolejny pilot ani na zmianę progów.
 
+### Kontrakt modułu Market Flipper
+
+- `idleclans_market_flipper/api.py` pozostaje klientem GET-only. Nie dodawaj mutujących operacji rynku ani automatycznego handlu.
+- `core.py` oddziela pasywny potencjał referencyjny Top 1 (`reference_prices`) od oceny widocznej głębokości i marketable sweepu (`execution_feasibility`). Status widocznej płynności nie jest prognozą fillu, FIFO, ETA ani realizacją.
+- PnL sweepu pozostaje nieznany, gdy widoczna głębokość nie pokrywa pełnej ilości po obu stronach. Nie imputuj brakujących poziomów ani wartości.
+- `discord.py` nie może traktować ograniczonych lub niekompletnych ksiąg jako rekomendacji realizacji; zachowuj zgodność ze starszym schematem raportu.
+- `journal.py` zapisuje ręczne zdarzenia i rzeczywiste zmiany złota, a nie symulowane fille. Zmiany modelu i stanu powiadomień wymagają deterministycznych testów offline.
+
 ### Kontrakt głębokości rynku
 
 Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_trends.py`:
@@ -44,10 +52,10 @@ Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_tren
 
 - Wersja lintera w CI jest przypięta do `ruff==0.17.5`.
 - Aktywny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`. Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
-- Pełny zestaw regresyjny to `214` testów `unittest`. Zmiany wymagają uruchomienia pełnego zestawu w CI.
+- Pełny zestaw regresyjny to `250` testów `unittest` (stan potwierdzony przez CI #324 po PR #51). Zmiany wymagają uruchomienia pełnego zestawu w CI.
 - CI publikuje informacyjny wynik `ruff format --check .` w GitHub Step Summary. To baseline, nie blokująca bramka i nie polecenie do automatycznego przepisywania plików.
 - CI publikuje informacyjny raport branch coverage z `coverage run --branch` i `coverage report -m` w GitHub Step Summary. Nie traktuj samego raportu informacyjnego jako bramki blokującej.
-- Baseline dokumentacyjny na dzień 2026-11-13: coverage `78%`; zgodność z Ruff Format `30/65` plików. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
+- Baseline jakości po PR #51 (2026-11-13): `core.py` ma 100% branch coverage (88 gałęzi, 0 częściowo pokrytych); `api.py` ma 98% Cover, a `discord.py` 90% Cover według Coverage.py (kolumna łączy instrukcje i gałęzie); cały pakiet Market Flipper ma 80% Cover. `ruff check` przechodzi, a 33 pliki w repozytorium nadal wymagają formatowania według informacyjnego `ruff format --check .`. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
 - Lokalny sandbox nie ma dostępu do sieci/DNS. Lokalna weryfikacja zależności zewnętrznych jest ograniczona; instalację i weryfikację zależności oraz pełne bramki wykonuje GitHub Actions CI.
 
 Podstawowe komendy:

@@ -5,7 +5,7 @@
 Przed rozpoczęciem pracy przeczytaj dokumenty w kolejności:
 
 1. [AGENTS.md](AGENTS.md) — obowiązkowy kontrakt operacyjny.
-2. [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md) — jedyne źródło prawdy o bieżącym stanie.
+2. [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md) — jedyne źródło prawdy o bieżącym stanie i metrykach.
 3. [PLAN_REALIZACJI.md](PLAN_REALIZACJI.md) — mapa dalszego rozwoju.
 
 ## Architektura
@@ -14,10 +14,24 @@ Repozytorium zawiera trzy niezależnie uruchamiane obszary funkcjonalne:
 
 - `market_scanner.py` — utrzymaniowy skaner rynku. Oblicza i filtruje kandydatów okazji oraz obsługuje alerty. Nie wykonuje transakcji.
 - `analyze_market_trends.py` — utrzymaniowy analizator historii cen i trendów, w tym obliczenia oraz raportowanie danych historycznych.
-- `idleclans_market_flipper/` — niezależny moduł Market Flipper: analiza księgi BUY/SELL, potencjalnej rentowności i płynności oraz ręczny dziennik ofert. Nie składa ani nie edytuje ofert.
-- `tools/` — narzędzia CLI do skanowania Flippera, analizy offline, replayu, inspekcji kontraktu API, zbierania danych testowych i diagnostyki. Poszczególne narzędzia opisano w dokumentach [Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md), [kontraktu API](docs/MARKET_API_CONTRACT.md) i analiz offline.
+- `idleclans_market_flipper/` — niezależny, analityczny moduł Market Flipper. Nie składa, nie edytuje, nie anuluje ani nie odbiera ofert.
 
-Handel pozostaje ręczny. Market Scanner i Trend Analyzer są utrzymywane bez zmian rankingu produkcyjnego; bieżące decyzje opisuje [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
+### Moduł `idleclans_market_flipper`
+
+- `api.py` — klient GET-only do odczytu ustawień rynku, katalogu, aktywności i głębokości ofert.
+- `core.py` — czyste parsery i obliczenia: potencjał pasywny Top 1 (`reference_prices`), wielopoziomowy marketable sweep oraz ocena widocznej wykonalności dla każdej zadanej ilości (`execution_feasibility`). Nie szacuje prawdopodobieństwa fillu ani ETA.
+- `discord.py` — opcjonalne rekomendacje i ostrzeżenia o ograniczonej/niekompletnej widocznej płynności. Dla nowych raportów wymaga dodatniego potencjału pasywnego i wystarczającej widocznej głębokości.
+- `notification_state.py` — trwały stan deduplikacji i rate limitingu rekomendacji: nowe, powracające i istotnie zmienione okazje oraz cooldown.
+- `journal.py` — niezależny lokalny dziennik SQLite ręcznie zaobserwowanych ofert, zdarzeń fill i rzeczywistych zmian salda złota.
+- `thresholds.py` — analiza offline zapisanych migawek i eksperymentów progów ROI.
+
+### Narzędzia CLI
+
+- `tools/market_flipper.py` — skan rynku oraz komendy lokalnego dziennika ręcznych ofert.
+- `tools/analyze_flipper_thresholds.py` — offline'owa analiza zapisanych snapshotów; nie wykonuje żądań sieciowych ani operacji na bazie danych.
+- Pozostałe narzędzia w `tools/` obsługują między innymi replay, inspekcję kontraktu API, zbieranie fixture'ów i diagnostykę. Szczegóły znajdują się w dokumentach [Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md), [kontraktu API](docs/MARKET_API_CONTRACT.md) i analiz offline.
+
+Handel pozostaje ręczny. Market Scanner i Trend Analyzer są utrzymywane bez zmian rankingu produkcyjnego; obowiązujące decyzje opisuje [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Widoczna księga w Market Flipperze jest pojedynczą obserwacją, a nie gwarancją realizacji.
 
 ## Nazwy zmiennych środowiskowych
 
@@ -32,6 +46,8 @@ Poniżej wyłącznie nazwy rozpoznawane przez moduły aplikacji. README celowo n
 - `MEGA_FLIP_MARGIN_PCT`
 
 ## Testy i lint
+
+Pełny zestaw regresyjny obejmuje obecnie **250 testów `unittest`**. Ostatni pełny przebieg CI po zmianach Market Flippera zakończył się powodzeniem w [GitHub Actions #324](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43477217316). Aktualne metryki modułów i ograniczenia baseline Ruff znajdują się w [statusie projektu](STATUS_PROJEKTU.md).
 
 ```bash
 python -m unittest discover -s tests -v
