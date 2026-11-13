@@ -10,7 +10,7 @@ import math
 import statistics
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 REQUIRED = {"item_id", "timestamp_utc", "average_price", "trade_volume"}
@@ -25,7 +25,7 @@ def parse_timestamp(value):
         raise ValueError(f"Niepoprawny timestamp_utc: {value!r}") from exc
     if parsed.tzinfo is None:
         raise ValueError(f"timestamp_utc musi zawierać strefę czasową: {value!r}")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def number(value, field):

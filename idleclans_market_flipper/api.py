@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import requests
@@ -54,7 +54,7 @@ def get_json(
     if max_attempts < 1:
         raise ValueError("max_attempts must be positive.")
     url = f"{base_url.rstrip('/')}/{path.lstrip('/')}"
-    request_started_at_utc = datetime.now(timezone.utc).isoformat()
+    request_started_at_utc = datetime.now(UTC).isoformat()
     for attempt in range(1, max_attempts + 1):
         response = None
         try:
@@ -63,7 +63,7 @@ def get_json(
             if timing is not None:
                 timing.update({
                     "request_started_at_utc": request_started_at_utc,
-                    "response_received_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "response_received_at_utc": datetime.now(UTC).isoformat(),
                 })
             return response.json()
         except requests.RequestException as exc:
@@ -132,7 +132,7 @@ def capture_market_flipper_snapshot(
     )
     selected_ids = candidate_ids[:limit]
 
-    captured_at = datetime.now(timezone.utc).isoformat()
+    captured_at = datetime.now(UTC).isoformat()
     candidates: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     for index, item_id in enumerate(selected_ids):
