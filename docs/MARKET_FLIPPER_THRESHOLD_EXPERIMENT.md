@@ -78,7 +78,7 @@ Nie imputować brakujących poziomów. Nie traktować sweep jako strategii pasyw
 
 Dla każdego progu i ilości raportować liczbę kwalifikujących się przedmiotów, medianę ROI, medianę i maksimum nominalnego potencjalnego zysku, medianę wymaganego kapitału oraz dane o pokryciu ilości. Oddzielnie tworzyć rankingi Top 10 według nominalnego zysku i ROI.
 
-Statystyki obejmują wyłącznie poprawne, kompletne obserwacje. Brak danych nie jest zerem. Wartości z różnych migawek są obserwacjami, a nie unikalnymi przedmiotami; raport rozróżnia liczbę obserwacji i liczbę unikalnych ID.
+Statystyki obejmują wyłącznie poprawne, kompletne obserwacje. Brak danych nie jest zerem. Wartości z różnych migawek są obserwacjami, a nie unikalnymi przedmiotami; raport rozróżnia liczbę obserwacji i liczbę unikalnych ID. Rankingi Top 10 są jednak agregowane i deduplikowane po item_id: każdy przedmiot występuje w rankingu maksymalnie raz, a sortowanie wykorzystuje medianę z kwalifikujących się migawek. Agregat per item_id/próg/ilość pokazuje obecność, kwalifikacje oraz medianę/minimum/maksimum ROI.
 
 ### 4.4 Stabilność
 
@@ -104,7 +104,7 @@ python tools/analyze_flipper_thresholds.py \
   --output-prefix data/flipper_threshold/results
 ```
 
-Raport zachowuje źródłowe timestampy, progi i ilości. Analizator nie wykonuje żądań sieciowych, nie otwiera SQLite i nie wysyła webhooków.
+Raport zachowuje źródłowe timestampy, progi i ilości. JSON schema v2 zawiera item_aggregates (agregacja per item_id/próg/ilość) i sweep_summaries (kompletność, dodatni/zerowy/ujemny PnL, mediany i zakresy), a rankingi Top 10 są deduplikowane po item_id. CSV nadal eksportuje szczegółowe obserwacje. Analizator nie wykonuje żądań sieciowych, nie otwiera SQLite i nie wysyła webhooków.
 
 ## 6. Testy i kryteria ukończenia
 
