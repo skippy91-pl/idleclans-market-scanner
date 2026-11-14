@@ -221,14 +221,9 @@ def _liquidity_warning(
     }
 
 
-def build_discord_payload(
-    report: dict[str, Any],
-    *,
-    max_items: int = DEFAULT_MAX_ITEMS,
-    quantity: int = DEFAULT_RECOMMENDATION_QUANTITY,
-    undercut_ticks: int = 1,
-) -> dict[str, Any]:
-    """Build passive-buy recommendations and explicitly label liquidity constraints."""
+def _validate_discord_payload_options(
+    max_items: int, quantity: int, undercut_ticks: int
+) -> None:
     if (
         isinstance(max_items, bool)
         or not isinstance(max_items, int)
@@ -244,23 +239,106 @@ def build_discord_payload(
     ):
         raise ValueError("undercut_ticks must be a non-negative integer.")
 
-    eligible = eligible_candidates(report, quantity=quantity)
-    selected = eligible[:max_items]
-    limited = _liquidity_limited_candidates(report, quantity=quantity)
-    captured_at = report.get("captured_at_utc")
 
-    candidate_rows = report.get("candidates", [])
-    has_execution_assessment = isinstance(candidate_rows, list) and any(
-        isinstance(row, dict) and _scenario_feasibility(row, quantity) is not None
-        for row in candidate_rows
+def _priority_passive_note(
+    row: dict[str, Any], quantity: int, undercut_ticks: int
+) -> str | None:
+    if undercut_ticks <= 0:
+        return None
+    priority = _scenario_priority_passive(row, quantity)
+    if priority is None or priority.get("undercut_ticks") != undercut_ticks:
+        return None
+    if priority.get("viable") is True:
+        priority_profit = _number(priority.get("net_profit"))
+        if priority_profit is not None and priority_profit > 0:
+            return (
+                f"Priorytet ±{undercut_ticks}: "
+                f"KUP po **{_fmt_gold(priority.get('priority_buy_price'))}** "
+                f"(kapitał **{_fmt_gold(priority.get('required_capital'))}**) "
+                f"→ SPRZEDAJ po **{_fmt_gold(priority.get('priority_sell_price'))}** "
+                f"| Zysk netto: **+{_fmt_gold(priority_profit)}**"
+            )
+        return f"Priorytet ±{undercut_ticks}: brak zysku po podatku"
+    return {
+        "spread_too_narrow": f"Priorytet ±{undercut_ticks}: brak miejsca w spreadzie",
+        "incomplete_book": f"Priorytet ±{undercut_ticks}: brak pełnej księgi",
+    }.get(priority.get("reason"))
+
+
+def _candidate_discord_field(
+    row: dict[str, Any], quantity: int, undercut_ticks: int
+) -> dict[str, Any]:
+    item_id = row.get("item_id")
+    name = str(row.get("name") or f"Item #{item_id}")
+    bid = Decimal(str(row["best_bid_price"]))
+    ask = Decimal(str(row["best_ask_price"]))
+    net_per_unit = Decimal(str(row["net_profit_per_unit"]))
+    buy_total = bid * quantity
+    expected_profit = net_per_unit * quantity
+    value = (
+        f"🟢 **KUP:** {quantity:,} szt. po **{_fmt_gold(bid)}**\n"
+        f"   Kapitał: **{_fmt_gold(buy_total)}**\n"
+        f"🔵 **SPRZEDAJ:** {quantity:,} szt. po **{_fmt_gold(ask)}**\n"
+        f"💰 **SZACOWANY ZYSK NETTO:** **+{_fmt_gold(expected_profit)}**"
+    ).replace(",", " ")
+    priority_note = _priority_passive_note(row, quantity, undercut_ticks)
+    if priority_note is not None:
+        value += f"\n{priority_note}"
+    feasibility = _scenario_feasibility(row, quantity)
+    if feasibility is not None:
+        value += (
+            "\n\n**Widoczny sweep (nie pasywny fill):** "
+            f"wejście {_render_fill_estimate(feasibility.get('entry_fill_estimate'), quantity)}; "
+            f"wyjście {_render_fill_estimate(feasibility.get('exit_fill_estimate'), quantity)}."
+        )
+    reason_prefix = {
+        "new": "🆕 ",
+        "return": "↩️ ",
+        "changed": "📈 ",
+    }.get(str(row.get("notification_reason") or ""), "")
+    return {
+        "name": f"{reason_prefix}{name[:175]} (#{item_id})",
+        "value": value,
+        "inline": False,
+    }
+
+
+def _discord_footer(report: dict[str, Any]) -> str:
+    rows = report.get("candidates", [])
+    has_execution_assessment = isinstance(rows, list) and any(
+        isinstance(row, dict) and _scenario_feasibility(row, 1) is not None
+        for row in rows
     )
-    footer_text = "Zysk potencjalny, nie gwarancja realizacji ofert."
     if has_execution_assessment:
-        footer_text = (
+        return (
             "Widoczna głębokość to pojedyncza migawka, nie gwarancja realizacji ofert. "
             "Sweep nie jest zrealizowaną transakcją; FIFO i ETA pozostają nieznane."
         )
+    return "Zysk potencjalny, nie gwarancja realizacji ofert."
 
+
+def _capture_timestamp(captured_at: Any) -> str | None:
+    if not isinstance(captured_at, str):
+        return None
+    try:
+        parsed_time = datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed_time.isoformat() if parsed_time.tzinfo is not None else None
+
+
+def build_discord_payload(
+    report: dict[str, Any],
+    *,
+    max_items: int = DEFAULT_MAX_ITEMS,
+    quantity: int = DEFAULT_RECOMMENDATION_QUANTITY,
+    undercut_ticks: int = 1,
+) -> dict[str, Any]:
+    """Build passive-buy recommendations and explicitly label liquidity constraints."""
+    _validate_discord_payload_options(max_items, quantity, undercut_ticks)
+    eligible = eligible_candidates(report, quantity=quantity)
+    selected = eligible[:max_items]
+    limited = _liquidity_limited_candidates(report, quantity=quantity)
     embed: dict[str, Any] = {
         "title": "Market Flipper | Rekomendacje zakupowe",
         "description": (
@@ -269,67 +347,12 @@ def build_discord_payload(
         ).replace(",", " "),
         "color": 0x2D8A62 if selected else 0x777777,
         "fields": [],
-        "footer": {"text": footer_text},
+        "footer": {"text": _discord_footer(report)},
     }
-
     for row in selected:
-        item_id = row.get("item_id")
-        name = str(row.get("name") or f"Item #{item_id}")
-        bid = Decimal(str(row["best_bid_price"]))
-        ask = Decimal(str(row["best_ask_price"]))
-        net_per_unit = Decimal(str(row["net_profit_per_unit"]))
-        buy_total = bid * quantity
-        expected_profit = net_per_unit * quantity
-
-        value = (
-            f"🟢 **KUP:** {quantity:,} szt. po **{_fmt_gold(bid)}**\n"
-            f"   Kapitał: **{_fmt_gold(buy_total)}**\n"
-            f"🔵 **SPRZEDAJ:** {quantity:,} szt. po **{_fmt_gold(ask)}**\n"
-            f"💰 **SZACOWANY ZYSK NETTO:** **+{_fmt_gold(expected_profit)}**"
-        ).replace(",", " ")
-        priority = _scenario_priority_passive(row, quantity)
-        if (
-            undercut_ticks > 0
-            and priority is not None
-            and priority.get("undercut_ticks") == undercut_ticks
-        ):
-            if priority.get("viable") is True:
-                priority_profit = _number(priority.get("net_profit"))
-                if priority_profit is not None and priority_profit > 0:
-                    value += (
-                        f"\nPriorytet ±{undercut_ticks}: "
-                        f"KUP po **{_fmt_gold(priority.get('priority_buy_price'))}** "
-                        f"(kapitał **{_fmt_gold(priority.get('required_capital'))}**) "
-                        f"→ SPRZEDAJ po **{_fmt_gold(priority.get('priority_sell_price'))}** "
-                        f"| Zysk netto: **+{_fmt_gold(priority_profit)}**"
-                    )
-                else:
-                    value += f"\nPriorytet ±{undercut_ticks}: brak zysku po podatku"
-            elif priority.get("reason") == "spread_too_narrow":
-                value += f"\nPriorytet ±{undercut_ticks}: brak miejsca w spreadzie"
-            elif priority.get("reason") == "incomplete_book":
-                value += f"\nPriorytet ±{undercut_ticks}: brak pełnej księgi"
-
-        feasibility = _scenario_feasibility(row, quantity)
-        if feasibility is not None:
-            value += (
-                "\n\n**Widoczny sweep (nie pasywny fill):** "
-                f"wejście {_render_fill_estimate(feasibility.get('entry_fill_estimate'), quantity)}; "
-                f"wyjście {_render_fill_estimate(feasibility.get('exit_fill_estimate'), quantity)}."
-            )
-        reason_prefix = {
-            "new": "🆕 ",
-            "return": "↩️ ",
-            "changed": "📈 ",
-        }.get(str(row.get("notification_reason") or ""), "")
         embed["fields"].append(
-            {
-                "name": f"{reason_prefix}{name[:175]} (#{item_id})",
-                "value": value,
-                "inline": False,
-            }
+            _candidate_discord_field(row, quantity, undercut_ticks)
         )
-
     if not selected:
         embed["fields"].append(
             {
@@ -341,19 +364,12 @@ def build_discord_payload(
                 "inline": False,
             }
         )
-
     warning = _liquidity_warning(limited, quantity=quantity, max_items=max_items)
     if warning is not None:
         embed["fields"].append(warning)
-
-    if isinstance(captured_at, str):
-        try:
-            parsed_time = datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
-            if parsed_time.tzinfo is not None:
-                embed["timestamp"] = parsed_time.isoformat()
-        except ValueError:
-            pass
-
+    timestamp = _capture_timestamp(report.get("captured_at_utc"))
+    if timestamp is not None:
+        embed["timestamp"] = timestamp
     return {
         "username": "Market Flipper",
         "allowed_mentions": {"parse": []},
