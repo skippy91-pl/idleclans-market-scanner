@@ -22,6 +22,8 @@
 
 PR #49 uporządkował hierarchię dokumentów i protokół pracy agenta. PR #50 zwiększył pokrycie testami parserów i analizy księgi. PR #51 dodał ocenę wielopoziomowej głębokości i natychmiastowego sweepu. PR #52 zsynchronizował dokumentację po PR #51, PR #53 wdrożył stan powiadomień per przedmiot/ilość oraz analizę progów świadomą widocznej płynności, a PR #54 domknął przepływ ilości rekomendacji przez CLI, migawkę, stan i payload Discord. PR #55 dodał priorytetowe pozycjonowanie pasywne `Undercut ±tick`: `priority_passive` wycenia BUY po `best_bid + undercut_ticks` i SELL po `best_ask - undercut_ticks`, zachowując Top 1 jako bazę. PR #55 został scalony squash. PR #56 zsynchronizował dokumentację po PR #55 i został scalony squash na `c125430104cf1d81cdcfbc11f04d6ee3d0282af6`, który stanowi ostatni audytowany stan kodu.
 
+Etap 1 Crafting Arbitrage jest przygotowany na gałęzi `feat/crafting-recipes-model` jako niezależny fundament danych, bez kalkulatora cen, księgi ofert ani CLI. Katalog `data/crafting_recipes.json` zawiera 10 podstawowych receptur tartacznych od `Spruce plank` do `Magical plank`; moduł `crafting_recipes.py` zapewnia niemutowalne modele, walidację grafu i rozwijanie zapotrzebowania z zaokrąglaniem partii pośrednich. Test `tests/test_holdout_guard.py` skanuje aktywny pakiet i blokuje odwołania do ścieżek `holdout`; PR oczekuje na pełne bramki CI i nie jest scalony.
+
 ## Niezmienne decyzje produkcyjne
 
 - `market_scanner.py` i `analyze_market_trends.py` pozostają w trybie utrzymaniowym.

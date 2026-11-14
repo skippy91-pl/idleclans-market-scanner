@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "source": "idle_clans_planks_baseline",
+  "recipes": [
+    {
+      "recipe_id": "spruce_plank",
+      "output_name": "Spruce plank",
+      "output_qty": 1,
+      "craft_time_seconds": 9.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Spruce log", "qty": 1}]
+    },
+    {
+      "recipe_id": "pine_plank",
+      "output_name": "Pine plank",
+      "output_qty": 1,
+      "craft_time_seconds": 9.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Pine log", "qty": 1}]
+    },
+    {
+      "recipe_id": "oak_plank",
+      "output_name": "Oak plank",
+      "output_qty": 1,
+      "craft_time_seconds": 9.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Oak log", "qty": 1}]
+    },
+    {
+      "recipe_id": "maple_plank",
+      "output_name": "Maple plank",
+      "output_qty": 1,
+      "craft_time_seconds": 9.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Maple log", "qty": 1}]
+    },
+    {
+      "recipe_id": "teak_plank",
+      "output_name": "Teak plank",
+      "output_qty": 1,
+      "craft_time_seconds": 9.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Teak log", "qty": 1}]
+    },
+    {
+      "recipe_id": "chestnut_plank",
+      "output_name": "Chestnut plank",
+      "output_qty": 1,
+      "craft_time_seconds": 9.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Chestnut log", "qty": 1}]
+    },
+    {
+      "recipe_id": "mahogany_plank",
+      "output_name": "Mahogany plank",
+      "output_qty": 1,
+      "craft_time_seconds": 9.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Mahogany log", "qty": 1}]
+    },
+    {
+      "recipe_id": "yew_plank",
+      "output_name": "Yew plank",
+      "output_qty": 1,
+      "craft_time_seconds": 9.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Yew log", "qty": 1}]
+    },
+    {
+      "recipe_id": "redwood_plank",
+      "output_name": "Redwood plank",
+      "output_qty": 1,
+      "craft_time_seconds": 12.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Redwood log", "qty": 1}]
+    },
+    {
+      "recipe_id": "magical_plank",
+      "output_name": "Magical plank",
+      "output_qty": 1,
+      "craft_time_seconds": 15.0,
+      "crafting_fee": 0,
+      "save_rate": 0.0,
+      "inputs": [{"name": "Magical log", "qty": 1}]
+    }
+  ]
+}

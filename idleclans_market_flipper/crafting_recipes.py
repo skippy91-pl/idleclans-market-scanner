@@ -1,0 +1,189 @@
+"""Immutable crafting recipe data and dependency-graph utilities."""
+
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+
+@dataclass(frozen=True)
+class RecipeIngredient:
+    """One named input and the quantity consumed by a single craft."""
+
+    name: str
+    qty: int
+
+
+@dataclass(frozen=True)
+class CraftingRecipe:
+    """One crafting operation and the items it consumes and produces."""
+
+    recipe_id: str
+    output_name: str
+    craft_time_seconds: float
+    inputs: tuple[RecipeIngredient, ...]
+    output_qty: int = 1
+    crafting_fee: int = 0
+    save_rate: float = 0.0
+
+
+def _text(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _positive_int(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{field} must be a positive integer")
+    return value
+
+
+def _nonnegative_int(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{field} must be a non-negative integer")
+    return value
+
+
+def _finite_float(value: Any, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{field} must be a finite number")
+    return float(value)
+
+
+def _positive_float(value: Any, field: str) -> float:
+    number = _finite_float(value, field)
+    if number <= 0:
+        raise ValueError(f"{field} must be greater than zero")
+    return number
+
+
+def _save_rate(value: Any) -> float:
+    rate = _finite_float(value, "save_rate")
+    if not 0.0 <= rate < 1.0:
+        raise ValueError("save_rate must be in the range [0.0, 1.0)")
+    return rate
+
+
+def _parse_ingredient(raw: Any) -> RecipeIngredient:
+    if not isinstance(raw, dict):
+        raise ValueError("each ingredient must be an object")
+    return RecipeIngredient(_text(raw.get("name"), "ingredient name"), _positive_int(raw.get("qty"), "ingredient qty"))
+
+
+def _parse_recipe(raw: Any) -> CraftingRecipe:
+    if not isinstance(raw, dict) or not isinstance(raw.get("inputs"), list):
+        raise ValueError("each recipe must be an object with an inputs list")
+    return CraftingRecipe(
+        recipe_id=_text(raw.get("recipe_id"), "recipe_id"),
+        output_name=_text(raw.get("output_name"), "output_name"),
+        craft_time_seconds=_positive_float(raw.get("craft_time_seconds"), "craft_time_seconds"),
+        inputs=tuple(_parse_ingredient(item) for item in raw["inputs"]),
+        output_qty=_positive_int(raw.get("output_qty", 1), "output_qty"),
+        crafting_fee=_nonnegative_int(raw.get("crafting_fee", 0), "crafting_fee"),
+        save_rate=_save_rate(raw.get("save_rate", 0.0)),
+    )
+
+
+def load_recipes(path: Path) -> list[CraftingRecipe]:
+    """Load, parse, and validate a version-one recipe catalogue."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot load recipe catalogue: {path}") from exc
+    if not isinstance(document, dict):
+        raise ValueError("recipe catalogue must be an object")
+    version = document.get("schema_version")
+    if isinstance(version, bool) or version != 1:
+        raise ValueError("recipe catalogue must use schema_version 1")
+    if not isinstance(document.get("source"), str) or not document["source"].strip():
+        raise ValueError("recipe catalogue source must be a non-empty string")
+    if not isinstance(document.get("recipes"), list):
+        raise ValueError("recipe catalogue recipes must be a list")
+    recipes = [_parse_recipe(item) for item in document["recipes"]]
+    validate_recipe_graph(recipes)
+    return recipes
+
+
+def _validate_recipe(recipe: CraftingRecipe) -> None:
+    _text(recipe.recipe_id, "recipe_id")
+    _text(recipe.output_name, "output_name")
+    _positive_int(recipe.output_qty, "output_qty")
+    _positive_float(recipe.craft_time_seconds, "craft_time_seconds")
+    _nonnegative_int(recipe.crafting_fee, "crafting_fee")
+    _save_rate(recipe.save_rate)
+    for ingredient in recipe.inputs:
+        _text(ingredient.name, "ingredient name")
+        _positive_int(ingredient.qty, "ingredient qty")
+
+
+def _visit_recipe(
+    recipe: CraftingRecipe,
+    by_output: Mapping[str, CraftingRecipe],
+    active: set[str],
+    complete: set[str],
+) -> None:
+    if recipe.recipe_id in active:
+        raise ValueError(f"recipe dependency cycle at {recipe.recipe_id}")
+    if recipe.recipe_id in complete:
+        return
+    active.add(recipe.recipe_id)
+    for ingredient in recipe.inputs:
+        child = by_output.get(ingredient.name)
+        if child is not None:
+            _visit_recipe(child, by_output, active, complete)
+    active.remove(recipe.recipe_id)
+    complete.add(recipe.recipe_id)
+
+
+def validate_recipe_graph(recipes: Sequence[CraftingRecipe]) -> dict[str, CraftingRecipe]:
+    """Validate recipes and reject ambiguous outputs, invalid values, and cycles."""
+    by_id: dict[str, CraftingRecipe] = {}
+    by_output: dict[str, CraftingRecipe] = {}
+    for recipe in recipes:
+        _validate_recipe(recipe)
+        if recipe.recipe_id in by_id or recipe.output_name in by_output:
+            raise ValueError("recipe_id and output_name values must be unique")
+        by_id[recipe.recipe_id] = recipe
+        by_output[recipe.output_name] = recipe
+    active: set[str] = set()
+    complete: set[str] = set()
+    for recipe in by_id.values():
+        _visit_recipe(recipe, by_output, active, complete)
+    return by_id
+
+
+def _expand_inputs(
+    recipe: CraftingRecipe,
+    crafts: int,
+    by_output: Mapping[str, CraftingRecipe],
+    totals: dict[str, int],
+    expand_intermediates: bool,
+) -> None:
+    for ingredient in recipe.inputs:
+        quantity = ingredient.qty * crafts
+        intermediate = by_output.get(ingredient.name) if expand_intermediates else None
+        if intermediate is None:
+            totals[ingredient.name] = totals.get(ingredient.name, 0) + quantity
+        else:
+            required_crafts = math.ceil(quantity / intermediate.output_qty)
+            _expand_inputs(intermediate, required_crafts, by_output, totals, expand_intermediates)
+
+
+def expand_recipe_inputs(
+    recipe_id: str,
+    recipes_by_id: Mapping[str, CraftingRecipe],
+    target_crafts: int = 1,
+    expand_intermediates: bool = True,
+) -> dict[str, int]:
+    """Return raw ingredient requirements for the requested number of crafts."""
+    if isinstance(target_crafts, bool) or not isinstance(target_crafts, int) or target_crafts <= 0:
+        raise ValueError("target_crafts must be a positive integer")
+    validated = validate_recipe_graph(tuple(recipes_by_id.values()))
+    if recipe_id not in validated:
+        raise ValueError(f"unknown recipe_id: {recipe_id}")
+    by_output = {recipe.output_name: recipe for recipe in validated.values()}
+    totals: dict[str, int] = {}
+    _expand_inputs(validated[recipe_id], target_crafts, by_output, totals, expand_intermediates)
+    return totals
