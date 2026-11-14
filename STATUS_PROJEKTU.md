@@ -1,7 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
-**Stan na:** 2026-11-13  
-**Bieżący `main`:** `f991f3af01ca857dcbbd6ab58a12d83106b97cfc`  
+**Stan na:** 2026-11-14  
+**Bieżący `main`:** `a91ae6d7b622e86704476b4ba1368b78b16e2556`  
 **Źródło prawdy:** wyłącznie ten dokument. Starsze checkpointy w Issues, planach i raportach historycznych nie opisują bieżącego stanu.
 
 ## Bieżący stan repozytorium i ostatnie kamienie milowe
@@ -17,8 +17,9 @@
 | [#52](https://github.com/skippy91-pl/idleclans-market-scanner/pull/52) | Synchronizacja dokumentacji po PR #51 | Scalony squash | `257e6597da0e74e627c46078be214a1bbb315cd1` |
 | [#53](https://github.com/skippy91-pl/idleclans-market-scanner/pull/53) | Status płynności w powiadomieniach i analiza progów | Scalony squash | `2b1b41495dcc4172f185fa015944cc729a3e07f9` |
 | [#54](https://github.com/skippy91-pl/idleclans-market-scanner/pull/54) | Domknięcie przepływu CLI Market Flipper i ilości powiadomień Discord | Scalony squash | `f991f3af01ca857dcbbd6ab58a12d83106b97cfc` |
+| [#55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55) | Priorytetowe pozycjonowanie pasywne Market Flipper (Undercut ±tick) | Scalony squash | `a91ae6d7b622e86704476b4ba1368b78b16e2556` |
 
-PR #49 uporządkował hierarchię dokumentów i protokół pracy agenta. PR #50 zwiększył pokrycie testami parserów i analizy księgi. PR #51 dodał ocenę wielopoziomowej głębokości i natychmiastowego sweepu. PR #52 zsynchronizował dokumentację po PR #51, PR #53 wdrożył stan powiadomień per przedmiot/ilość oraz analizę progów świadomą widocznej płynności, a PR #54 domknął przepływ ilości rekomendacji przez CLI, migawkę, stan i payload Discord. Aktualny `main` wskazuje na squash commit PR #54.
+PR #49 uporządkował hierarchię dokumentów i protokół pracy agenta. PR #50 zwiększył pokrycie testami parserów i analizy księgi. PR #51 dodał ocenę wielopoziomowej głębokości i natychmiastowego sweepu. PR #52 zsynchronizował dokumentację po PR #51, PR #53 wdrożył stan powiadomień per przedmiot/ilość oraz analizę progów świadomą widocznej płynności, a PR #54 domknął przepływ ilości rekomendacji przez CLI, migawkę, stan i payload Discord. PR #55 dodał priorytetowe pozycjonowanie pasywne `Undercut ±tick`: `priority_passive` wycenia BUY po `best_bid + undercut_ticks` i SELL po `best_ask - undercut_ticks`, zachowując Top 1 jako bazę. PR #55 został scalony squash; bieżący `main` wskazuje na commit `a91ae6d7b622e86704476b4ba1368b78b16e2556`.
 
 ## Niezmienne decyzje produkcyjne
 
@@ -53,24 +54,20 @@ Kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_trends.py`, u
 
 ## Jakość i CI
 
-Ostatnia pełna weryfikacja aktualnego `main`: [GitHub Actions CI #339](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43490386137), commit `f991f3af01ca857dcbbd6ab58a12d83106b97cfc`, wynik **success**. Workflow wykonał Ruff, 296 testów `unittest`, raport branch coverage i kompilację; joby SSH, audytu VPS oraz deployu zostały pominięte. PR #54 raportował `tools/market_flipper.py` na poziomie 98% Cover (134 instrukcje, 36 gałęzi; 1 niepokryta instrukcja i 3 częściowo pokryte gałęzie).
+Weryfikacja zmian PR #55: [GitHub Actions CI #348](https://github.com/skippy91-pl/idleclans-market-scanner/actions), HEAD gałęzi PR przed scaleniem, wynik **success**. Pełny zestaw regresyjny wykonał **307 testów** `unittest`; `ruff check` i kompilacja przeszły. Metryki Coverage.py: `core.py` — 100% branch coverage (216 instrukcji, 96 gałęzi, bez niepokrytych i częściowo pokrytych gałęzi); `discord.py` — 91% Cover (184 instrukcje, 84 gałęzie); `tools/market_flipper.py` — 98% Cover (143 instrukcje, 38 gałęzi). Kolumna Cover łączy pokrycie instrukcji i gałęzi; tylko metryka `core.py` jest tu raportowana jako branch coverage.
 
-Weryfikacja gałęzi [Draft PR #55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55): [GitHub Actions CI #347](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43513711354), HEAD `76ee4881aa57d865df8316e7ca47ffaff69b3b59`, wynik **success**. Wykonano 307 testów `unittest`; `ruff check` i kompilacja przeszły. Branch coverage `core.py`: 100% (216 instrukcji, 96 gałęzi, brak niepokrytych/ częściowo pokrytych gałęzi). Coverage.py `Cover`: `discord.py` 91% (184 instrukcje, 84 gałęzie) oraz `tools/market_flipper.py` 98% (143 instrukcje, 38 gałęzi). Globalny, informacyjny `ruff format --check .` zgłosił 25 historycznie nieformatowanych plików, ale żaden z siedmiu zmienionych plików Python w PR #55 nie znajduje się na tej liście. Joby SSH, audytu i deployu zostały pominięte.
+Squash commit PR #55 na `main` to `a91ae6d7b622e86704476b4ba1368b78b16e2556`. GitHub Actions CI #349 został uruchomiony zdarzeniem `push` dla tego commita. Dostępny odczyt connectora nie udostępniał końcowego statusu tego przebiegu, dlatego nie deklarujemy go jako `success`. Warunek joba deploy wymaga jawnego `workflow_dispatch` z potwierdzeniem produkcyjnego wdrożenia; zwykły `push` nie uruchamia deployu. Nie wykonano ręcznego deployu ani połączenia z VPS.
 
 | Metryka / moduł | Wynik | Interpretacja |
 |---|---:|---|
-| Testy regresyjne | 296 | Pełny zestaw `unittest`, CI #339 success |
-| `core.py` | 100% branch coverage | 88 gałęzi, 0 częściowo pokrytych gałęzi |
-| `api.py` | 98% Cover | Coverage.py łączy pokrycie instrukcji i gałęzi; 22 gałęzie, 1 częściowo pokryta |
-| `discord.py` | 90% Cover | Baseline CI #334; Coverage.py łączy pokrycie instrukcji i gałęzi; 68 gałęzi, 12 częściowo pokrytych |
-| `notification_state.py` | 97% Cover | 166 instrukcji, 72 gałęzie; 4 częściowo pokryte miejsca gałęziowe |
-| `thresholds.py` | 100% Cover | 256 instrukcji, 88 gałęzi; brak niepokrytych instrukcji i gałęzi |
-| `tools/market_flipper.py` | 98% Cover | CI PR #54: 134 instrukcje, 36 gałęzi; 1 niepokryta instrukcja i 3 częściowo pokryte gałęzie |
-| Pakiet Market Flipper | 82% Cover | Łączny wynik raportu Coverage.py po PR #53 |
+| Testy regresyjne | **307** | Pełny zestaw `unittest`, CI #348 success |
+| `core.py` | 100% branch coverage | 216 instrukcji, 96 gałęzi; 0 niepokrytych i częściowo pokrytych gałęzi |
+| `discord.py` | 91% Cover | 184 instrukcje, 84 gałęzie; Coverage.py łączy instrukcje i gałęzie |
+| `tools/market_flipper.py` | 98% Cover | 143 instrukcje, 38 gałęzi; Coverage.py łączy instrukcje i gałęzie |
 | Ruff | `ruff==0.17.5`, `E/F/I/B/UP` | `ruff check` przechodzi |
-| Ruff Format | 29 plików do formatowania | Raport repozytoryjny jest informacyjny i nieblokujący; pliki Python zmienione w PR #53 są sformatowane |
+| Ruff Format | 25 plików do formatowania | Globalny raport `ruff format --check .` jest informacyjny i nieblokujący; nie wykonuj masowego formatowania |
 
-Wartości `98%` dla `api.py` i `90%` dla `discord.py` pochodzą z kolumny `Cover` Coverage.py, która łączy instrukcje i gałęzie. Nie są one deklarowane jako samodzielne procenty branch coverage. W całym repozytorium pozostały 33 wcześniej niesformatowane pliki; nie należy wykonywać masowego formatowania w ramach niezwiązanego zadania.
+Raport `ruff format --check .` wskazuje 25 historycznie nieformatowanych plików. Jest to baseline informacyjny, a nie blokująca bramka CI. Nie należy wykonywać masowego formatowania w ramach niezwiązanego zadania.
 
 Sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt GitHub i CI odbywa się przez dostępne narzędzia GitHub. Weryfikację zależności, lintera, testów i kompilacji zapewnia GitHub Actions.
 
@@ -84,8 +81,7 @@ Sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt GitHub i CI odbywa się 
 
 Przed rozpoczęciem każdego zadania agent ponownie wykonuje protokół z [AGENTS.md](AGENTS.md).
 
-1. **Market Flipper — priorytetowe pozycjonowanie pasywne:** [Draft PR #55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55) na gałęzi `feat/market-flipper-undercut-pricing`; implementacja i 11 nowych testów, CI #347 success (307 testów) oraz wymagane metryki pokrycia potwierdzone. PR pozostaje Draft i nie jest scalony; oczekuje na przegląd.
-2. **Market Flipper — walidacja ręcznych realizacji:** porównać prognozy z rzeczywistymi zdarzeniami z `journal.py`, wykorzystując wyłącznie ręcznie przekazane fille i rzeczywiste zmiany złota. Dopiero odpowiednia próbka może uzasadnić metryki rotacji slotów i kapitału.
-3. **Crafting Arbitrage V3/V3.1 — badania offline:** zbudować deterministyczny model kosztu receptury, dostępności składników i wyceny wyjścia, a następnie przeprowadzić walidację wrażliwości na tych samych fixture'ach. Bez automatycznego handlu.
+1. **Market Flipper — walidacja ręcznych realizacji:** porównać potencjał Top 1 i wariant priorytetowy `priority_passive` z rzeczywistymi zdarzeniami z `journal.py`, wykorzystując wyłącznie ręcznie przekazane fille i rzeczywiste zmiany złota. Nie wyciągać wniosków o FIFO, ETA ani fill probability z pojedynczej migawki.
+2. **Crafting Arbitrage V3/V3.1 — badania offline:** zbudować deterministyczny model kosztu receptury, dostępności składników i wyceny wyjścia, a następnie przeprowadzić walidację wrażliwości na tych samych fixture'ach. Bez automatycznego handlu.
 
-Nie uruchamiać kolejnego pilotażu market-depth ani nie zmieniać rankingu skanera/progu 8% bez nowej hipotezy i jawnej decyzji operatora.
+Niezmienne decyzje produkcyjne pozostają bez zmian: **NO-GO** dla modyfikacji rankingu produkcyjnego i progu marży `8%` oraz dla wznowienia pilotażu market-depth bez nowej hipotezy i jawnej decyzji operatora. Handel Market Flipperem pozostaje ręczny.
