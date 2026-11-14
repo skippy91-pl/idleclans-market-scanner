@@ -28,7 +28,6 @@ LIQUIDITY_STATUSES = {
     "incomplete_book",
 }
 LEGACY_LIQUIDITY_STATUS = "legacy_top1"
-STATE_TABLE = "recommendation_state_v2"
 
 
 def _validate_options(
@@ -216,11 +215,11 @@ def prepare_notification_candidates(
     try:
         with connection:
             previous_rows = connection.execute(
-                f"""
+                """
                 SELECT item_id, active, last_notified_at,
                        last_notified_net_profit_per_unit, pending_reason,
                        liquidity_status
-                FROM {STATE_TABLE}
+                FROM recommendation_state_v2
                 WHERE quantity = ?
                 """,
                 (quantity,),
@@ -237,8 +236,8 @@ def prepare_notification_candidates(
             }
 
             connection.execute(
-                f"""
-                UPDATE {STATE_TABLE}
+                """
+                UPDATE recommendation_state_v2
                 SET active = 0, pending_reason = NULL
                 WHERE quantity = ?
                 """,
@@ -247,8 +246,8 @@ def prepare_notification_candidates(
 
             for item_id, status in liquidity_states.items():
                 connection.execute(
-                    f"""
-                    INSERT INTO {STATE_TABLE} (
+                    """
+                    INSERT INTO recommendation_state_v2 (
                         item_id, quantity, active, liquidity_status
                     ) VALUES (?, ?, 0, ?)
                     ON CONFLICT(item_id, quantity) DO UPDATE SET
@@ -316,8 +315,8 @@ def prepare_notification_candidates(
                     pending_reason = reason
 
                 connection.execute(
-                    f"""
-                    INSERT INTO {STATE_TABLE} (
+                    """
+                    INSERT INTO recommendation_state_v2 (
                         item_id, quantity, active, last_notified_at,
                         last_notified_net_profit_per_unit, pending_reason,
                         liquidity_status
@@ -399,8 +398,8 @@ def mark_notifications_sent(
                                 break
                 status = _liquidity_status(row, quantity)
                 connection.execute(
-                    f"""
-                    INSERT INTO {STATE_TABLE} (
+                    """
+                    INSERT INTO recommendation_state_v2 (
                         item_id, quantity, active, last_notified_at,
                         last_notified_net_profit_per_unit, pending_reason,
                         liquidity_status

@@ -310,13 +310,9 @@ def _execution_feasibility(
     exit_complete = sell_sweep["complete_for_requested_quantity"]
     limiting_sides: list[str] = []
 
-    if not has_asks:
+    if not has_asks or not entry_complete:
         limiting_sides.append("entry")
-    elif not entry_complete:
-        limiting_sides.append("entry")
-    if not has_bids:
-        limiting_sides.append("exit")
-    elif not exit_complete:
+    if not has_bids or not exit_complete:
         limiting_sides.append("exit")
 
     if not has_asks or not has_bids:

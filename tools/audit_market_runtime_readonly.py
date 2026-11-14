@@ -7,6 +7,7 @@ network, or prints raw market records. Output is bounded and redacted.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import gzip
 import hashlib
@@ -318,13 +319,11 @@ def inspect_csv_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str, 
     except Exception as exc:
         result["status"] = f"read_error:{type(exc).__name__}"
     finally:
-        try:
+        with contextlib.suppress(Exception):
             if text_stream:
                 text_stream.close()
             elif raw:
                 raw.close()
-        except Exception:
-            pass
     return result
 
 
@@ -346,7 +345,7 @@ def inspect_json_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str,
         while stack and records < MAX_ROWS:
             node = stack.pop()
             if isinstance(node, dict):
-                keys.update(normalize_header(k) for k in node.keys())
+                keys.update(normalize_header(k) for k in node)
                 if any(
                     normalize_header(k)
                     in {normalize_header(a) for a in FIELD_ALIASES["item_id"]}
@@ -500,7 +499,7 @@ def inspect_archive(
                                 {
                                     "root_keys": sorted(
                                         normalize_header(k)
-                                        for k in manifest_data.keys()
+                                        for k in manifest_data
                                     )[:100]
                                 }
                                 if isinstance(manifest_data, dict)

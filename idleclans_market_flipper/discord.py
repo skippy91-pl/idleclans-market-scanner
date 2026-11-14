@@ -288,9 +288,12 @@ def build_discord_payload(
             f"💰 **SZACOWANY ZYSK NETTO:** **+{_fmt_gold(expected_profit)}**"
         ).replace(",", " ")
         priority = _scenario_priority_passive(row, quantity)
-        if undercut_ticks > 0 and priority is not None:
-            if priority.get("undercut_ticks") == undercut_ticks:
-                if priority.get("viable") is True:
+        if (
+            undercut_ticks > 0
+            and priority is not None
+            and priority.get("undercut_ticks") == undercut_ticks
+        ):
+            if priority.get("viable") is True:
                     priority_profit = _number(priority.get("net_profit"))
                     if priority_profit is not None and priority_profit > 0:
                         value += (

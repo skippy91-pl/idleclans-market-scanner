@@ -10,6 +10,7 @@ files are preserved; named CSV files and a reproducibility report are written to
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import gzip
 import hashlib
@@ -160,10 +161,8 @@ def enrich_csv(
                     rows += 1
             os.replace(temp_name, output_path)
         except Exception:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(temp_name)
-            except OSError:
-                pass
             raise
 
     return {
@@ -217,7 +216,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         catalog, metadata_sha256, metadata_records = load_catalog(args.metadata)
         args.output_dir.mkdir(parents=True, exist_ok=True)
         output_paths = [args.output_dir / output_name_for(path) for path in args.input]
-        if len(set(path.resolve() for path in output_paths)) != len(output_paths):
+        if len({path.resolve() for path in output_paths}) != len(output_paths):
             raise ValueError(
                 "Nazwy plików wyjściowych kolidują; podaj pliki wejściowe o różnych nazwach."
             )
