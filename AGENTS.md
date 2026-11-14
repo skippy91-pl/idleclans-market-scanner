@@ -52,7 +52,8 @@ Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_tren
 ## 3. Wymagania jakościowe
 
 - Wersja lintera w CI jest przypięta do `ruff==0.17.5`.
-- Aktywny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`. Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
+- Globalny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`; aktywny kod `idleclans_market_flipper/` i `tools/` podlega dodatkowo `S/SIM/C4`, a `tests/` `SIM/C4` (bez `S101`). Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
+- CI statycznie sprawdza aktywne moduły poleceniem `mypy --ignore-missing-imports idleclans_market_flipper tools` oraz wykrywa martwy kod przez `vulture idleclans_market_flipper tools --min-confidence 80`. Świadome punkty wejścia i dynamiczne użycia należy obsługiwać przez precyzyjną whitelistę, a nie usuwać używany kod.
 - Pełny zestaw regresyjny obejmuje `307` testów `unittest` na gałęzi z wariantem Undercut. Zmiany wymagają uruchomienia pełnego zestawu w CI.
 - CI publikuje informacyjny wynik `ruff format --check .` w GitHub Step Summary. To baseline, nie blokująca bramka i nie polecenie do automatycznego przepisywania plików.
 - CI publikuje informacyjny raport branch coverage z `coverage run --branch` i `coverage report -m` w GitHub Step Summary. Nie traktuj samego raportu informacyjnego jako bramki blokującej.
@@ -64,6 +65,10 @@ Podstawowe komendy:
 ```bash
 python -m unittest discover -s tests -v
 ruff check --output-format=github .
+ruff check --extend-select S,SIM,C4 idleclans_market_flipper tools
+ruff check --extend-select SIM,C4 tests
+mypy --ignore-missing-imports idleclans_market_flipper tools
+vulture idleclans_market_flipper tools --min-confidence 80
 ruff format --check .
 coverage run --branch -m unittest discover -s tests -v
 coverage report -m

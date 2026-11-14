@@ -66,11 +66,14 @@ PR #56 został scalony squash na `main` jako `c125430104cf1d81cdcfbc11f04d6ee3d0
 | `discord.py` | 91% Cover | 184 instrukcje, 84 gałęzie; Coverage.py łączy instrukcje i gałęzie |
 | `tools/market_flipper.py` | 98% Cover | 143 instrukcje, 38 gałęzi; Coverage.py łączy instrukcje i gałęzie |
 | Ruff | `ruff==0.17.5`, `E/F/I/B/UP` | `ruff check` przechodzi |
+| Ruff — aktywny kod | `S/SIM/C4` w `idleclans_market_flipper/` i `tools/`; `SIM/C4` w `tests/` | Dodatkowe kontrole bezpieczeństwa i uproszczeń |
+| mypy | `--ignore-missing-imports idleclans_market_flipper tools` | Statyczna kontrola typów aktywnych modułów |
+| vulture | `idleclans_market_flipper tools --min-confidence 80` | Kontrola potencjalnie martwego kodu; świadome wyjątki przez whitelistę |
 | Ruff Format | 25 plików do formatowania | Globalny raport `ruff format --check .` jest informacyjny i nieblokujący; nie wykonuj masowego formatowania |
 
 Raport `ruff format --check .` wskazuje 25 historycznie nieformatowanych plików. Jest to baseline informacyjny, a nie blokująca bramka CI. Nie należy wykonywać masowego formatowania w ramach niezwiązanego zadania.
 
-Sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt GitHub i CI odbywa się przez dostępne narzędzia GitHub. Weryfikację zależności, lintera, testów i kompilacji zapewnia GitHub Actions.
+CI instaluje narzędzia deweloperskie niezależnie od `requirements.txt`: `ruff==0.17.5`, `coverage`, `mypy` i `vulture`. Poza globalnym `ruff check` aktywne katalogi przechodzą rozszerzone reguły `S/SIM/C4` (kod) oraz `SIM/C4` (testy); `mypy` i `vulture` obejmują `idleclans_market_flipper/` oraz `tools/`. Lokalny sandbox nie ma dostępu do sieci ani DNS; pełne bramki wykonuje GitHub Actions.
 
 ## Dokumenty źródłowe pilotażu
 
