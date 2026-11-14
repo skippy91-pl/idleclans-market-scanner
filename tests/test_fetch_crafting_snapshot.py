@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,8 +13,7 @@ from unittest.mock import patch
 
 from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
 from idleclans_market_flipper.crafting_recipes import load_recipes
-from tools import crafting_arbitrage
-from tools import fetch_crafting_snapshot
+from tools import crafting_arbitrage, fetch_crafting_snapshot
 
 
 ROOT = Path(__file__).resolve().parents[1]
