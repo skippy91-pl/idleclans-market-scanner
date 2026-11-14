@@ -47,7 +47,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
         path.write_text(json.dumps(document), encoding="utf-8")
         return path
 
-    def test_loads_verified_35_recipe_catalogue(self):
+    def test_loads_verified_36_recipe_catalogue(self):
         catalogue_path = ROOT / "data" / "crafting_recipes.json"
         document = json.loads(catalogue_path.read_text(encoding="utf-8"))
         recipes = load_recipes(catalogue_path)
@@ -71,9 +71,19 @@ class CraftingRecipeModelTests(unittest.TestCase):
             "Potion of pure power", "Potion of ancient knowledge",
         }
         self.assertEqual(document["schema_version"], 1)
-        self.assertEqual(document["source"], "idle_clans_35_recipes_v1")
-        self.assertEqual(len(recipes), 35)
+        self.assertEqual(document["source"], "idle_clans_36_recipes_v1")
+        self.assertEqual(len(recipes), 36)
         self.assertEqual(outputs[:10], plank_names)
+        ignis = next(recipe for recipe in recipes if recipe.recipe_id == "ignis_heartwood")
+        self.assertEqual(ignis.output_name, "Ignis heartwood")
+        self.assertEqual(ignis.output_qty, 1)
+        self.assertEqual(ignis.craft_time_seconds, 131.25)
+        self.assertEqual(ignis.crafting_fee, 0)
+        self.assertEqual(ignis.save_rate, 0.0)
+        self.assertEqual(
+            [(ingredient.name, ingredient.qty) for ingredient in ignis.inputs],
+            [("Ignis log", 1)],
+        )
         self.assertEqual({name for name in outputs if name.endswith("bar")}, bar_names)
         self.assertEqual(
             {name for name in outputs if name in leather_names}, leather_names
@@ -81,7 +91,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
         self.assertEqual(
             {name for name in outputs if name in potion_names}, potion_names
         )
-        self.assertEqual(len({recipe.recipe_id for recipe in recipes}), 35)
+        self.assertEqual(len({recipe.recipe_id for recipe in recipes}), 36)
         self.assertEqual(len(set(outputs)), 35)
         self.assertTrue(all(recipe.output_qty > 0 for recipe in recipes))
         self.assertTrue(all(recipe.craft_time_seconds > 0 for recipe in recipes))
@@ -307,7 +317,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unique"):
             validate_recipe_graph([recipes[0], replace(recipes[1], output_name=recipes[0].output_name)])
 
-    def test_entire_35_recipe_catalogue_runs_through_evaluate_recipes(self):
+    def test_entire_36_recipe_catalogue_runs_through_evaluate_recipes(self):
         recipes = load_recipes(ROOT / "data" / "crafting_recipes.json")
         outputs = {recipe.output_name for recipe in recipes}
         items = outputs | {
@@ -321,7 +331,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
                 "buy_levels": [{"price": bid, "quantity": 1_000_000_000.0}],
             }
         results = evaluate_recipes(recipes, books)
-        self.assertEqual(len(results), 35)
+        self.assertEqual(len(results), 36)
         self.assertEqual({result.recipe_id for result in results}, {r.recipe_id for r in recipes})
         self.assertTrue(all(result.instant.feasible for result in results))
 
