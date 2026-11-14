@@ -5,6 +5,7 @@ This tool deliberately performs no API requests and calls no production side
 effects. The committed fixture is synthetic and is only a technical smoke test,
 not a historical profitability backtest.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -22,7 +23,10 @@ if str(PROJECT_DIR) not in sys.path:
 
 import market_scanner as scanner  # noqa: E402
 
-DEFAULT_FIXTURE = PROJECT_DIR / "tests" / "fixtures" / "replay" / "synthetic_market_snapshot.json"
+DEFAULT_FIXTURE = (
+    PROJECT_DIR / "tests" / "fixtures" / "replay" / "synthetic_market_snapshot.json"
+)
+
 
 def build_limitations(source_type: str, has_market_depth: bool) -> list[str]:
     """Describe the actual fixture provenance and available order-book evidence."""
@@ -62,7 +66,9 @@ def build_limitations(source_type: str, has_market_depth: bool) -> list[str]:
     return limitations
 
 
-def _rejection_reason(item: dict[str, Any], policy: dict[str, Any], tax_pct: Any) -> str | None:
+def _rejection_reason(
+    item: dict[str, Any], policy: dict[str, Any], tax_pct: Any
+) -> str | None:
     """Explain which current calculate_opportunity filter rejected a row."""
     buy = item.get("lowestSellPrice")
     avg_24h = item.get("dailyAveragePrice")
@@ -91,7 +97,6 @@ def _rejection_reason(item: dict[str, Any], policy: dict[str, Any], tax_pct: Any
     return None
 
 
-
 DEFAULT_EXECUTION_QUANTITIES = (1, 5, 10)
 DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS = 30.0
 
@@ -107,6 +112,7 @@ def _finite_positive(value: Any) -> bool:
 
 def _parse_utc(value: Any):
     from datetime import UTC, datetime
+
     if not isinstance(value, str) or not value.strip():
         return None
     try:
@@ -162,7 +168,9 @@ def validate_snapshot_timing(
     else:
         missing_core = required_core - set(core)
         if missing_core:
-            errors.append("missing_core_endpoint_timestamp:" + ",".join(sorted(missing_core)))
+            errors.append(
+                "missing_core_endpoint_timestamp:" + ",".join(sorted(missing_core))
+            )
         for name, value in core.items():
             parsed = _parse_utc(value)
             if parsed is None:
@@ -194,13 +202,15 @@ def validate_snapshot_timing(
         errors.append("snapshot_temporal_skew_exceeded")
 
     from datetime import UTC, datetime
+
     now = datetime.now(UTC)
     # Fresh depth must not hide old core price inputs. A live-use age gate is
     # based on the oldest required observation in the capture, not the newest.
     oldest_observation = min(timestamps) if timestamps else None
     wall_clock_age = (
         (now - oldest_observation).total_seconds()
-        if oldest_observation is not None else None
+        if oldest_observation is not None
+        else None
     )
     if any(observed > now for observed in timestamps):
         errors.append("snapshot_timestamp_in_future")
@@ -220,7 +230,9 @@ def validate_snapshot_timing(
         "passed": not errors,
         "max_allowed_skew_seconds": max_skew_seconds,
         "max_data_age_seconds": max_data_age_seconds,
-        "wall_clock_age_seconds": round(wall_clock_age, 6) if wall_clock_age is not None else None,
+        "wall_clock_age_seconds": round(wall_clock_age, 6)
+        if wall_clock_age is not None
+        else None,
         "absolute_age_check_enabled": max_data_age_seconds is not None,
         "wall_clock_age_status": age_status,
         "observed_span_seconds": round(span, 6) if span is not None else None,
@@ -239,7 +251,11 @@ def simulate_book_fill(
     """Simulate a buy against asks or a sell into bids using captured levels only."""
     if side not in {"buy", "sell"}:
         raise ValueError("side must be 'buy' or 'sell'")
-    if isinstance(requested_quantity, bool) or not isinstance(requested_quantity, int) or requested_quantity < 1:
+    if (
+        isinstance(requested_quantity, bool)
+        or not isinstance(requested_quantity, int)
+        or requested_quantity < 1
+    ):
         raise ValueError("requested_quantity must be a positive integer")
     if not isinstance(levels, list):
         raise ValueError("order-book levels must be a list")
@@ -265,11 +281,13 @@ def simulate_book_fill(
         gross_value += take * level["price"]
         filled += take
         remaining -= take
-        fills.append({
-            "price": level["price"],
-            "quantity": take,
-            "gross_value": take * level["price"],
-        })
+        fills.append(
+            {
+                "price": level["price"],
+                "quantity": take,
+                "gross_value": take * level["price"],
+            }
+        )
         if remaining <= 1e-9:
             remaining = 0.0
             break
@@ -302,7 +320,11 @@ def simulate_round_trip(
     )
     net_exit = exit_["gross_value"] * (1.0 - tax_pct / 100.0)
     profit = net_exit - entry["gross_value"] if complete else None
-    margin = profit / entry["gross_value"] * 100.0 if complete and entry["gross_value"] > 0 else None
+    margin = (
+        profit / entry["gross_value"] * 100.0
+        if complete and entry["gross_value"] > 0
+        else None
+    )
     return {
         "requested_quantity": quantity,
         "entry": entry,
@@ -354,13 +376,19 @@ def _evaluate_depth_candidate(
         "avg_7d": avg_7d,
         "volume_24h": volume,
         "book_status": depth.get("status") if isinstance(depth, dict) else "missing",
-        "request_started_utc": depth.get("request_started_utc") if isinstance(depth, dict) else None,
-        "response_received_utc": depth.get("response_received_utc") if isinstance(depth, dict) else None,
+        "request_started_utc": depth.get("request_started_utc")
+        if isinstance(depth, dict)
+        else None,
+        "response_received_utc": depth.get("response_received_utc")
+        if isinstance(depth, dict)
+        else None,
         "legacy_lowest_sell_price": legacy_ask,
         "execution_simulations": [],
         "execution_data_validated": False,
         "execution_screen_rejection_reason": "invalid_or_incomplete_market_depth",
-        "timing_validation_passed": timing_validation.get("passed", True) if timing_validation else True,
+        "timing_validation_passed": timing_validation.get("passed", True)
+        if timing_validation
+        else True,
     }
 
     if timing_validation and not timing_validation.get("passed", False):
@@ -370,13 +398,10 @@ def _evaluate_depth_candidate(
         result["rejection_reason"] = "invalid_or_incomplete_market_depth"
         return result
     depth_item_id = depth.get("item_id")
-    if (
-        depth_item_id is not None
-        and (
-            isinstance(depth_item_id, bool)
-            or not isinstance(depth_item_id, int)
-            or depth_item_id != item_id
-        )
+    if depth_item_id is not None and (
+        isinstance(depth_item_id, bool)
+        or not isinstance(depth_item_id, int)
+        or depth_item_id != item_id
     ):
         result["rejection_reason"] = "market_depth_item_id_mismatch"
         return result
@@ -397,15 +422,25 @@ def _evaluate_depth_candidate(
         first_ask = min(sell_levels, key=lambda level: float(level["price"]))
         first_bid = max(buy_levels, key=lambda level: float(level["price"]))
         if not (
-            math.isclose(float(ask), float(first_ask["price"]), rel_tol=1e-9, abs_tol=1e-9)
-            and math.isclose(float(ask_qty), float(first_ask["quantity"]), rel_tol=1e-9, abs_tol=1e-9)
-            and math.isclose(float(bid), float(first_bid["price"]), rel_tol=1e-9, abs_tol=1e-9)
-            and math.isclose(float(bid_qty), float(first_bid["quantity"]), rel_tol=1e-9, abs_tol=1e-9)
+            math.isclose(
+                float(ask), float(first_ask["price"]), rel_tol=1e-9, abs_tol=1e-9
+            )
+            and math.isclose(
+                float(ask_qty), float(first_ask["quantity"]), rel_tol=1e-9, abs_tol=1e-9
+            )
+            and math.isclose(
+                float(bid), float(first_bid["price"]), rel_tol=1e-9, abs_tol=1e-9
+            )
+            and math.isclose(
+                float(bid_qty), float(first_bid["quantity"]), rel_tol=1e-9, abs_tol=1e-9
+            )
         ):
             raise ValueError("top_of_book_mismatch")
         result["execution_simulations"] = simulations
         result["execution_data_validated"] = True
-        if not scanner.is_nonnegative_number(volume) or float(volume) < float(policy["min_daily_volume"]):
+        if not scanner.is_nonnegative_number(volume) or float(volume) < float(
+            policy["min_daily_volume"]
+        ):
             result["execution_screen_rejection_reason"] = "volume_below_minimum"
         elif float(ask) < float(policy["min_buy_price"]):
             result["execution_screen_rejection_reason"] = "buy_price_below_minimum"
@@ -418,7 +453,9 @@ def _evaluate_depth_candidate(
     if not all(_finite_positive(x) for x in (avg_24h, avg_7d)):
         result["rejection_reason"] = "missing_or_invalid_average"
         return result
-    if not scanner.is_nonnegative_number(volume) or float(volume) < float(policy["min_daily_volume"]):
+    if not scanner.is_nonnegative_number(volume) or float(volume) < float(
+        policy["min_daily_volume"]
+    ):
         result["rejection_reason"] = "volume_below_minimum"
         return result
     if float(ask) < float(policy["min_buy_price"]):
@@ -439,16 +476,18 @@ def _evaluate_depth_candidate(
     if _finite_positive(legacy_ask):
         ask_mismatch_pct = (float(ask) - float(legacy_ask)) / float(legacy_ask) * 100.0
 
-    result.update({
-        "conservative_exit_reference": exit_reference,
-        "conservative_exit_after_tax": net_exit_reference,
-        "conservative_profit_per_item": conservative_profit,
-        "conservative_margin_pct": conservative_margin,
-        "immediate_exit_profit_per_item": immediate_profit,
-        "immediate_exit_margin_pct": immediate_margin,
-        "best_bid_ask_spread_pct": spread_pct,
-        "book_ask_vs_latest_price_pct": ask_mismatch_pct,
-    })
+    result.update(
+        {
+            "conservative_exit_reference": exit_reference,
+            "conservative_exit_after_tax": net_exit_reference,
+            "conservative_profit_per_item": conservative_profit,
+            "conservative_margin_pct": conservative_margin,
+            "immediate_exit_profit_per_item": immediate_profit,
+            "immediate_exit_margin_pct": immediate_margin,
+            "best_bid_ask_spread_pct": spread_pct,
+            "book_ask_vs_latest_price_pct": ask_mismatch_pct,
+        }
+    )
     if conservative_margin < float(policy["min_profit_margin_pct"]):
         result["rejection_reason"] = "conservative_margin_below_minimum"
     else:
@@ -508,44 +547,60 @@ def build_depth_aware_candidate_ranking(
     ):
         old_rank = item["legacy_rank"]
         new_item = eligible_by_id.get(item["item_id"])
-        comparisons.append({
-            "item_id": item["item_id"],
-            "name": item["name"],
-            "legacy_rank": old_rank,
-            "candidate_rank": new_item["candidate_rank"] if new_item else None,
-            "rank_change": (
-                old_rank - new_item["candidate_rank"]
-                if old_rank is not None and new_item is not None
-                else None
-            ),
-            "legacy_profit_per_item": (
-                baseline_by_id[ item["item_id"] ]["item"].get("profit_raw",
-                    baseline_by_id[item["item_id"]]["item"].get("profit"))
-                if item["item_id"] in baseline_by_id else None
-            ),
-            "legacy_margin_pct": (
-                baseline_by_id[item["item_id"]]["item"].get("margin_pct")
-                if item["item_id"] in baseline_by_id else None
-            ),
-            "conservative_profit_per_item": item.get("conservative_profit_per_item"),
-            "conservative_margin_pct": item.get("conservative_margin_pct"),
-            "immediate_exit_profit_per_item": item.get("immediate_exit_profit_per_item"),
-            "immediate_exit_margin_pct": item.get("immediate_exit_margin_pct"),
-            "best_bid_price": item.get("best_bid_price"),
-            "best_bid_quantity": item.get("best_bid_quantity"),
-            "best_ask_price": item.get("best_ask_price"),
-            "best_ask_quantity": item.get("best_ask_quantity"),
-            "best_bid_ask_spread_pct": item.get("best_bid_ask_spread_pct"),
-            "book_ask_vs_latest_price_pct": item.get("book_ask_vs_latest_price_pct"),
-            "execution_simulations": item.get("execution_simulations", []),
-            "execution_screen_rejection_reason": item.get("execution_screen_rejection_reason"),
-            "decision": "eligible" if new_item else item["rejection_reason"],
-        })
+        comparisons.append(
+            {
+                "item_id": item["item_id"],
+                "name": item["name"],
+                "legacy_rank": old_rank,
+                "candidate_rank": new_item["candidate_rank"] if new_item else None,
+                "rank_change": (
+                    old_rank - new_item["candidate_rank"]
+                    if old_rank is not None and new_item is not None
+                    else None
+                ),
+                "legacy_profit_per_item": (
+                    baseline_by_id[item["item_id"]]["item"].get(
+                        "profit_raw",
+                        baseline_by_id[item["item_id"]]["item"].get("profit"),
+                    )
+                    if item["item_id"] in baseline_by_id
+                    else None
+                ),
+                "legacy_margin_pct": (
+                    baseline_by_id[item["item_id"]]["item"].get("margin_pct")
+                    if item["item_id"] in baseline_by_id
+                    else None
+                ),
+                "conservative_profit_per_item": item.get(
+                    "conservative_profit_per_item"
+                ),
+                "conservative_margin_pct": item.get("conservative_margin_pct"),
+                "immediate_exit_profit_per_item": item.get(
+                    "immediate_exit_profit_per_item"
+                ),
+                "immediate_exit_margin_pct": item.get("immediate_exit_margin_pct"),
+                "best_bid_price": item.get("best_bid_price"),
+                "best_bid_quantity": item.get("best_bid_quantity"),
+                "best_ask_price": item.get("best_ask_price"),
+                "best_ask_quantity": item.get("best_ask_quantity"),
+                "best_bid_ask_spread_pct": item.get("best_bid_ask_spread_pct"),
+                "book_ask_vs_latest_price_pct": item.get(
+                    "book_ask_vs_latest_price_pct"
+                ),
+                "execution_simulations": item.get("execution_simulations", []),
+                "execution_screen_rejection_reason": item.get(
+                    "execution_screen_rejection_reason"
+                ),
+                "decision": "eligible" if new_item else item["rejection_reason"],
+            }
+        )
 
     has_depth = bool(evaluated)
     if not has_depth:
         status = "blocked_no_candidate"
-        status_reason = "No captured market-depth rows are available for a fair comparison."
+        status_reason = (
+            "No captured market-depth rows are available for a fair comparison."
+        )
     elif eligible:
         status = "exploratory_candidate_available"
         status_reason = (
@@ -563,43 +618,55 @@ def build_depth_aware_candidate_ranking(
     execution_rows = []
     for item in evaluated:
         simulation = next(
-            (entry for entry in item.get("execution_simulations", [])
-             if entry["requested_quantity"] == execution_quantity),
+            (
+                entry
+                for entry in item.get("execution_simulations", [])
+                if entry["requested_quantity"] == execution_quantity
+            ),
             None,
         )
         if simulation is None:
             continue
-        execution_rows.append({
-            "item_id": item["item_id"],
-            "name": item["name"],
-            "legacy_rank": item["legacy_rank"],
-            "quantity": execution_quantity,
-            "fully_filled": simulation["round_trip_fully_filled_in_captured_depth"],
-            "entry_cost_for_requested_quantity": (
-                simulation["entry"]["gross_value"]
-                if simulation["entry"]["fully_filled_in_captured_depth"] else None
-            ),
-            "entry_captured_gross_cost": simulation["entry"]["gross_value"],
-            "entry_filled_quantity": simulation["entry"]["filled_quantity"],
-            "entry_remaining_quantity": simulation["entry"]["remaining_quantity"],
-            "exit_filled_quantity": simulation["exit"]["filled_quantity"],
-            "exit_remaining_quantity": simulation["exit"]["remaining_quantity"],
-            "exit_captured_gross_proceeds": simulation["exit"]["gross_value"],
-            "exit_gross_value": simulation["exit"]["gross_value"] if simulation["round_trip_fully_filled_in_captured_depth"] else None,
-            "exit_net_after_tax": simulation["exit_net_after_tax"],
-            "profit_after_tax": simulation["profit_after_tax"],
-            "margin_pct_after_tax": simulation["margin_pct_after_tax"],
-            "passes_minimum_margin": (
-                simulation["margin_pct_after_tax"] is not None
-                and simulation["margin_pct_after_tax"] >= float(policy["min_profit_margin_pct"])
-            ),
-            "book_status": item["book_status"],
-            "execution_data_validated": item.get("execution_data_validated", False),
-            "execution_screen_rejection_reason": item.get("execution_screen_rejection_reason"),
-            "future_reference_rejection_reason": item.get("rejection_reason"),
-        })
+        execution_rows.append(
+            {
+                "item_id": item["item_id"],
+                "name": item["name"],
+                "legacy_rank": item["legacy_rank"],
+                "quantity": execution_quantity,
+                "fully_filled": simulation["round_trip_fully_filled_in_captured_depth"],
+                "entry_cost_for_requested_quantity": (
+                    simulation["entry"]["gross_value"]
+                    if simulation["entry"]["fully_filled_in_captured_depth"]
+                    else None
+                ),
+                "entry_captured_gross_cost": simulation["entry"]["gross_value"],
+                "entry_filled_quantity": simulation["entry"]["filled_quantity"],
+                "entry_remaining_quantity": simulation["entry"]["remaining_quantity"],
+                "exit_filled_quantity": simulation["exit"]["filled_quantity"],
+                "exit_remaining_quantity": simulation["exit"]["remaining_quantity"],
+                "exit_captured_gross_proceeds": simulation["exit"]["gross_value"],
+                "exit_gross_value": simulation["exit"]["gross_value"]
+                if simulation["round_trip_fully_filled_in_captured_depth"]
+                else None,
+                "exit_net_after_tax": simulation["exit_net_after_tax"],
+                "profit_after_tax": simulation["profit_after_tax"],
+                "margin_pct_after_tax": simulation["margin_pct_after_tax"],
+                "passes_minimum_margin": (
+                    simulation["margin_pct_after_tax"] is not None
+                    and simulation["margin_pct_after_tax"]
+                    >= float(policy["min_profit_margin_pct"])
+                ),
+                "book_status": item["book_status"],
+                "execution_data_validated": item.get("execution_data_validated", False),
+                "execution_screen_rejection_reason": item.get(
+                    "execution_screen_rejection_reason"
+                ),
+                "future_reference_rejection_reason": item.get("rejection_reason"),
+            }
+        )
     executable_now = [
-        item for item in execution_rows
+        item
+        for item in execution_rows
         if item["execution_data_validated"]
         and item["execution_screen_rejection_reason"] is None
         and item["fully_filled"]
@@ -629,7 +696,9 @@ def build_depth_aware_candidate_ranking(
         "rejected_items": rejected,
         "ranking_comparison": comparisons,
         "execution_screen": {
-            "status": "executable_candidates_available" if executable_now else "no_candidate_passed_immediate_execution_margin",
+            "status": "executable_candidates_available"
+            if executable_now
+            else "no_candidate_passed_immediate_execution_margin",
             "requested_quantity": execution_quantity,
             "minimum_margin_pct": policy["min_profit_margin_pct"],
             "eligible_count": len(executable_now),
@@ -664,6 +733,7 @@ def build_depth_aware_candidate_ranking(
         ],
     }
 
+
 def replay_snapshot(
     payload: dict[str, Any],
     fixture_sha256: str,
@@ -686,7 +756,9 @@ def replay_snapshot(
     if not _finite_positive(max_snapshot_skew_seconds):
         raise ValueError("max_snapshot_skew_seconds must be a positive finite number.")
     if max_data_age_seconds is not None and not _finite_positive(max_data_age_seconds):
-        raise ValueError("max_data_age_seconds must be None or a positive finite number.")
+        raise ValueError(
+            "max_data_age_seconds must be None or a positive finite number."
+        )
     if not quantity_targets or any(
         isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1
         for quantity in quantity_targets
@@ -703,12 +775,20 @@ def replay_snapshot(
     if not isinstance(policy, dict) or not isinstance(rows, list):
         raise ValueError("Fixture must contain policy object and items array.")
     required_policy = (
-        "min_profit_margin_pct", "min_buy_price", "min_daily_volume",
-        "anti_pump_multiplier", "mega_flip_margin_pct", "top_n",
+        "min_profit_margin_pct",
+        "min_buy_price",
+        "min_daily_volume",
+        "anti_pump_multiplier",
+        "mega_flip_margin_pct",
+        "top_n",
     )
     if not all(key in policy for key in required_policy):
         raise ValueError("Fixture policy is missing required keys.")
-    if isinstance(policy["top_n"], bool) or not isinstance(policy["top_n"], int) or policy["top_n"] < 1:
+    if (
+        isinstance(policy["top_n"], bool)
+        or not isinstance(policy["top_n"], int)
+        or policy["top_n"] < 1
+    ):
         raise ValueError("policy.top_n must be a positive integer.")
 
     seen_ids: set[int] = set()
@@ -721,15 +801,19 @@ def replay_snapshot(
             raise ValueError("Every fixture item must be an object.")
         item_id = row.get("itemId")
         if isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 0:
-            raise ValueError("Every fixture item must have a non-negative integer itemId.")
+            raise ValueError(
+                "Every fixture item must have a non-negative integer itemId."
+            )
         if item_id in seen_ids:
             raise ValueError(f"Duplicate itemId in fixture: {item_id}")
         seen_ids.add(item_id)
-        market_data.append({
-            "itemId": item_id,
-            "lowestSellPrice": row.get("lowestSellPrice"),
-            "dailyAveragePrice": row.get("dailyAveragePrice"),
-        })
+        market_data.append(
+            {
+                "itemId": item_id,
+                "lowestSellPrice": row.get("lowestSellPrice"),
+                "dailyAveragePrice": row.get("dailyAveragePrice"),
+            }
+        )
         catalog[item_id] = {"name": str(row.get("name") or f"Item #{item_id}")}
         volumes[item_id] = row.get("tradeVolume", 0)
         if "averagePrice7d" in row:
@@ -755,15 +839,23 @@ def replay_snapshot(
         for price_row in market_data:
             item_id = price_row["itemId"]
             opportunity = scanner.calculate_opportunity(
-                price_row, item_id=item_id, catalog=catalog, volumes=volumes,
-                averages_7d=averages_7d, tax_pct=float(tax_pct),
+                price_row,
+                item_id=item_id,
+                catalog=catalog,
+                volumes=volumes,
+                averages_7d=averages_7d,
+                tax_pct=float(tax_pct),
             )
             if opportunity is None:
-                rejected.append({
-                    "item_id": item_id,
-                    "reason": _rejection_reason(original_by_id[item_id], policy, tax_pct)
-                    or "rejected_by_current_calculator",
-                })
+                rejected.append(
+                    {
+                        "item_id": item_id,
+                        "reason": _rejection_reason(
+                            original_by_id[item_id], policy, tax_pct
+                        )
+                        or "rejected_by_current_calculator",
+                    }
+                )
             else:
                 ranked.append(opportunity)
 
@@ -800,7 +892,10 @@ def replay_snapshot(
         max_data_age_seconds=max_data_age_seconds,
     )
     depth_aware = build_depth_aware_candidate_ranking(
-        rows, policy, float(tax_pct), ranked,
+        rows,
+        policy,
+        float(tax_pct),
+        ranked,
         quantity_targets=quantity_targets,
         timing_validation=(
             timing_validation
@@ -825,7 +920,7 @@ def replay_snapshot(
             "rejection_reason_counts": dict(sorted(reason_counts.items())),
             "rejected_items": rejected,
             "ranked_items": [present(item) for item in ranked],
-            "alert_top_n": [present(item) for item in ranked[:policy["top_n"]]],
+            "alert_top_n": [present(item) for item in ranked[: policy["top_n"]]],
         },
         "snapshot_timing_validation": timing_validation,
         "depth_aware_candidate": depth_aware,
@@ -835,10 +930,19 @@ def replay_snapshot(
             "baseline_eligible_count": len(ranked),
             "candidate_eligible_count": depth_aware["eligible_count"],
             "captured_items_evaluated": depth_aware["items_evaluated"],
-            "candidate_ranked_item_ids": [item["item_id"] for item in depth_aware["ranked_items"]],
-            "immediate_execution_screen_status": depth_aware["execution_screen"]["status"],
-            "immediate_execution_eligible_count": depth_aware["execution_screen"]["eligible_count"],
-            "immediate_execution_ranked_item_ids": [item["item_id"] for item in depth_aware["execution_screen"]["ranked_items"]],
+            "candidate_ranked_item_ids": [
+                item["item_id"] for item in depth_aware["ranked_items"]
+            ],
+            "immediate_execution_screen_status": depth_aware["execution_screen"][
+                "status"
+            ],
+            "immediate_execution_eligible_count": depth_aware["execution_screen"][
+                "eligible_count"
+            ],
+            "immediate_execution_ranked_item_ids": [
+                item["item_id"]
+                for item in depth_aware["execution_screen"]["ranked_items"]
+            ],
         },
         "limitations": build_limitations(
             source_type,
@@ -853,23 +957,34 @@ def replay_snapshot(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, default=DEFAULT_FIXTURE, help="Frozen JSON fixture")
-    parser.add_argument("--output", type=Path, default=None, help="Optional path for the JSON report")
     parser.add_argument(
-        "--quantities", default="1,5,10",
+        "--input", type=Path, default=DEFAULT_FIXTURE, help="Frozen JSON fixture"
+    )
+    parser.add_argument(
+        "--output", type=Path, default=None, help="Optional path for the JSON report"
+    )
+    parser.add_argument(
+        "--quantities",
+        default="1,5,10",
         help="Comma-separated positive quantities for book-level execution simulations (default: 1,5,10)",
     )
     parser.add_argument(
-        "--max-snapshot-skew-seconds", type=float, default=DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS,
+        "--max-snapshot-skew-seconds",
+        type=float,
+        default=DEFAULT_MAX_SNAPSHOT_SKEW_SECONDS,
         help="Reject captured-API depth candidates when the full input timestamp span exceeds this value (default: 30)",
     )
     parser.add_argument(
-        "--max-data-age-seconds", type=float, default=None,
+        "--max-data-age-seconds",
+        type=float,
+        default=None,
         help="Optional wall-clock age limit for captured-API snapshots; omitted for historical offline replay",
     )
     args = parser.parse_args()
     try:
-        quantity_targets = tuple(int(part.strip()) for part in args.quantities.split(",") if part.strip())
+        quantity_targets = tuple(
+            int(part.strip()) for part in args.quantities.split(",") if part.strip()
+        )
     except ValueError:
         parser.error("--quantities must be comma-separated positive integers")
     if not quantity_targets or any(quantity < 1 for quantity in quantity_targets):
@@ -878,7 +993,9 @@ def main() -> int:
         parser.error("--quantities must not contain duplicates")
     if not _finite_positive(args.max_snapshot_skew_seconds):
         parser.error("--max-snapshot-skew-seconds must be positive")
-    if args.max_data_age_seconds is not None and not _finite_positive(args.max_data_age_seconds):
+    if args.max_data_age_seconds is not None and not _finite_positive(
+        args.max_data_age_seconds
+    ):
         parser.error("--max-data-age-seconds must be positive")
     try:
         raw = args.input.read_bytes()

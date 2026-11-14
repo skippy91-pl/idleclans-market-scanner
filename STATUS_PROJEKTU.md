@@ -1,7 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
 **Stan na:** 2026-11-14  
-**Bieżący `main`:** `a91ae6d7b622e86704476b4ba1368b78b16e2556`  
+**Ostatni audytowany stan kodu:** `c125430104cf1d81cdcfbc11f04d6ee3d0282af6`  
 **Źródło prawdy:** wyłącznie ten dokument. Starsze checkpointy w Issues, planach i raportach historycznych nie opisują bieżącego stanu.
 
 ## Bieżący stan repozytorium i ostatnie kamienie milowe
@@ -18,8 +18,9 @@
 | [#53](https://github.com/skippy91-pl/idleclans-market-scanner/pull/53) | Status płynności w powiadomieniach i analiza progów | Scalony squash | `2b1b41495dcc4172f185fa015944cc729a3e07f9` |
 | [#54](https://github.com/skippy91-pl/idleclans-market-scanner/pull/54) | Domknięcie przepływu CLI Market Flipper i ilości powiadomień Discord | Scalony squash | `f991f3af01ca857dcbbd6ab58a12d83106b97cfc` |
 | [#55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55) | Priorytetowe pozycjonowanie pasywne Market Flipper (Undercut ±tick) | Scalony squash | `a91ae6d7b622e86704476b4ba1368b78b16e2556` |
+| [#56](https://github.com/skippy91-pl/idleclans-market-scanner/pull/56) | Synchronizacja dokumentacji po PR #55 | Scalony squash | `c125430104cf1d81cdcfbc11f04d6ee3d0282af6` |
 
-PR #49 uporządkował hierarchię dokumentów i protokół pracy agenta. PR #50 zwiększył pokrycie testami parserów i analizy księgi. PR #51 dodał ocenę wielopoziomowej głębokości i natychmiastowego sweepu. PR #52 zsynchronizował dokumentację po PR #51, PR #53 wdrożył stan powiadomień per przedmiot/ilość oraz analizę progów świadomą widocznej płynności, a PR #54 domknął przepływ ilości rekomendacji przez CLI, migawkę, stan i payload Discord. PR #55 dodał priorytetowe pozycjonowanie pasywne `Undercut ±tick`: `priority_passive` wycenia BUY po `best_bid + undercut_ticks` i SELL po `best_ask - undercut_ticks`, zachowując Top 1 jako bazę. PR #55 został scalony squash; bieżący `main` wskazuje na commit `a91ae6d7b622e86704476b4ba1368b78b16e2556`.
+PR #49 uporządkował hierarchię dokumentów i protokół pracy agenta. PR #50 zwiększył pokrycie testami parserów i analizy księgi. PR #51 dodał ocenę wielopoziomowej głębokości i natychmiastowego sweepu. PR #52 zsynchronizował dokumentację po PR #51, PR #53 wdrożył stan powiadomień per przedmiot/ilość oraz analizę progów świadomą widocznej płynności, a PR #54 domknął przepływ ilości rekomendacji przez CLI, migawkę, stan i payload Discord. PR #55 dodał priorytetowe pozycjonowanie pasywne `Undercut ±tick`: `priority_passive` wycenia BUY po `best_bid + undercut_ticks` i SELL po `best_ask - undercut_ticks`, zachowując Top 1 jako bazę. PR #55 został scalony squash. PR #56 zsynchronizował dokumentację po PR #55 i został scalony squash na `c125430104cf1d81cdcfbc11f04d6ee3d0282af6`, który stanowi ostatni audytowany stan kodu.
 
 ## Niezmienne decyzje produkcyjne
 
@@ -56,11 +57,11 @@ Kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_trends.py`, u
 
 Weryfikacja zmian PR #55: [GitHub Actions CI #348](https://github.com/skippy91-pl/idleclans-market-scanner/actions), HEAD gałęzi PR przed scaleniem, wynik **success**. Pełny zestaw regresyjny wykonał **307 testów** `unittest`; `ruff check` i kompilacja przeszły. Metryki Coverage.py: `core.py` — 100% branch coverage (216 instrukcji, 96 gałęzi, bez niepokrytych i częściowo pokrytych gałęzi); `discord.py` — 91% Cover (184 instrukcje, 84 gałęzie); `tools/market_flipper.py` — 98% Cover (143 instrukcje, 38 gałęzi). Kolumna Cover łączy pokrycie instrukcji i gałęzi; tylko metryka `core.py` jest tu raportowana jako branch coverage.
 
-Squash commit PR #55 na `main` to `a91ae6d7b622e86704476b4ba1368b78b16e2556`. GitHub Actions CI #349 został uruchomiony zdarzeniem `push` dla tego commita. Dostępny odczyt connectora nie udostępniał końcowego statusu tego przebiegu, dlatego nie deklarujemy go jako `success`. Warunek joba deploy wymaga jawnego `workflow_dispatch` z potwierdzeniem produkcyjnego wdrożenia; zwykły `push` nie uruchamia deployu. Nie wykonano ręcznego deployu ani połączenia z VPS.
+PR #56 został scalony squash na `main` jako `c125430104cf1d81cdcfbc11f04d6ee3d0282af6`. GitHub Actions [run #352](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43590110586) został uruchomiony zdarzeniem `workflow_dispatch` dla tego SHA i zakończył się wynikiem **success**. Job `Lint, tests and syntax` wykonał 307 testów `unittest`, `ruff check` i kompilację modułów. Job `Deploy tested main to VPS` zakończył się **success**. Udane były również `Read-only scanner state audit` oraz `Read-only post-deploy and historical-data audit`. `Safe SSH connectivity test` został pominięty (`skipped`); nie był warunkiem udanego deployu. Run #352 jest źródłem potwierdzenia wdrożenia na VPS z 2026-11-14.
 
 | Metryka / moduł | Wynik | Interpretacja |
 |---|---:|---|
-| Testy regresyjne | **307** | Pełny zestaw `unittest`, CI #348 success |
+| Testy regresyjne | **307** | Pełny zestaw `unittest`, CI #352 success |
 | `core.py` | 100% branch coverage | 216 instrukcji, 96 gałęzi; 0 niepokrytych i częściowo pokrytych gałęzi |
 | `discord.py` | 91% Cover | 184 instrukcje, 84 gałęzie; Coverage.py łączy instrukcje i gałęzie |
 | `tools/market_flipper.py` | 98% Cover | 143 instrukcje, 38 gałęzi; Coverage.py łączy instrukcje i gałęzie |

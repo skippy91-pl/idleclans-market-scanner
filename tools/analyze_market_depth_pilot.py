@@ -3,6 +3,7 @@
 
 This is a retrospective simulation of sampled books, not proof of execution between captures.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -51,19 +52,27 @@ def _read_snapshot_bytes(raw: bytes, source: str) -> tuple[dict[str, Any], str]:
     return payload, hashlib.sha256(raw).hexdigest()
 
 
-def _snapshots_from_zip_bytes(raw: bytes, source: str) -> list[tuple[dict[str, Any], str]]:
+def _snapshots_from_zip_bytes(
+    raw: bytes, source: str
+) -> list[tuple[dict[str, Any], str]]:
     result: list[tuple[dict[str, Any], str]] = []
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             names = [name for name in archive.namelist() if not name.endswith("/")]
-            snapshots = [name for name in names if Path(name).name == "market_snapshot.json"]
+            snapshots = [
+                name for name in names if Path(name).name == "market_snapshot.json"
+            ]
             if snapshots:
                 for name in snapshots:
-                    result.append(_read_snapshot_bytes(archive.read(name), f"{source}:{name}"))
+                    result.append(
+                        _read_snapshot_bytes(archive.read(name), f"{source}:{name}")
+                    )
                 return result
             nested_zips = [name for name in names if name.lower().endswith(".zip")]
             for name in nested_zips:
-                result.extend(_snapshots_from_zip_bytes(archive.read(name), f"{source}:{name}"))
+                result.extend(
+                    _snapshots_from_zip_bytes(archive.read(name), f"{source}:{name}")
+                )
     except zipfile.BadZipFile as exc:
         raise ValueError(f"{source}: invalid ZIP archive") from exc
     return result
@@ -165,14 +174,18 @@ def evaluate_candidate_trade(
     result["entry_gross_value"] = entry_cost
     any_valid_book = False
     any_full_exit = False
-    for observed_at, depth, tax_pct in sorted(future_observations, key=lambda item: item[0]):
+    for observed_at, depth, tax_pct in sorted(
+        future_observations, key=lambda item: item[0]
+    ):
         if observed_at <= entry_time or observed_at > entry_time + EXIT_HORIZON:
             continue
         if depth.get("status") != "ok":
             continue
         result["future_depth_observation_count"] += 1
         try:
-            exit_fill = simulate_book_fill(depth.get("buy_levels"), quantity, side="sell")
+            exit_fill = simulate_book_fill(
+                depth.get("buy_levels"), quantity, side="sell"
+            )
         except (ValueError, TypeError, KeyError, OverflowError):
             continue
         any_valid_book = True
@@ -184,16 +197,23 @@ def evaluate_candidate_trade(
         net_exit = gross_exit * (1.0 - float(tax_pct) / 100.0)
         profit = net_exit - entry_cost
         if profit > 1e-9:
-            result.update({
-                "exit_status": "profitable_exit_observed_within_12h",
-                "exit_observation_utc": observed_at.isoformat().replace("+00:00", "Z"),
-                "exit_gross_value": gross_exit,
-                "exit_net_after_tax": net_exit,
-                "exit_tax_pct": float(tax_pct),
-                "profit_after_tax": profit,
-                "margin_pct_after_tax": profit / entry_cost * 100.0 if entry_cost > 0 else None,
-                "observed_holding_hours": (observed_at - entry_time).total_seconds() / 3600.0,
-            })
+            result.update(
+                {
+                    "exit_status": "profitable_exit_observed_within_12h",
+                    "exit_observation_utc": observed_at.isoformat().replace(
+                        "+00:00", "Z"
+                    ),
+                    "exit_gross_value": gross_exit,
+                    "exit_net_after_tax": net_exit,
+                    "exit_tax_pct": float(tax_pct),
+                    "profit_after_tax": profit,
+                    "margin_pct_after_tax": profit / entry_cost * 100.0
+                    if entry_cost > 0
+                    else None,
+                    "observed_holding_hours": (observed_at - entry_time).total_seconds()
+                    / 3600.0,
+                }
+            )
             return result
 
     if not observation_window_complete:
@@ -216,7 +236,9 @@ def analyze_snapshots(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if not snapshot_pairs:
         raise ValueError("no valid snapshots were found")
-    if not quantities or any(isinstance(q, bool) or not isinstance(q, int) or q < 1 for q in quantities):
+    if not quantities or any(
+        isinstance(q, bool) or not isinstance(q, int) or q < 1 for q in quantities
+    ):
         raise ValueError("quantities must be positive integers")
     if len(set(quantities)) != len(quantities):
         raise ValueError("quantities must not contain duplicates")
@@ -228,30 +250,51 @@ def analyze_snapshots(
         try:
             source_type = payload.get("metadata", {}).get("source_type")
             if source_type not in {"captured_api", "api_capture", "live_api"}:
-                raise ValueError(f"unsupported source_type for live pilot analysis: {source_type!r}")
-            report = replay_snapshot(payload, digest, max_data_age_seconds=None, quantity_targets=quantities)
+                raise ValueError(
+                    f"unsupported source_type for live pilot analysis: {source_type!r}"
+                )
+            report = replay_snapshot(
+                payload, digest, max_data_age_seconds=None, quantity_targets=quantities
+            )
             timing_ok = bool(report.get("snapshot_timing_validation", {}).get("passed"))
-            ranked_items = report.get("depth_aware_candidate", {}).get("ranked_items", [])
-            ranked_by_id = {
-                item["item_id"]: item.get("candidate_rank")
-                for item in ranked_items if isinstance(item.get("item_id"), int)
-            } if timing_ok else {}
-            prepared.append({
-                "payload": payload,
-                "digest": digest,
-                "reference_time": ref_time,
-                "timing_ok": timing_ok,
-                "ranked_ids": set(ranked_by_id),
-                "ranked_by_id": ranked_by_id,
-                "ranking_comparison": report.get("depth_aware_candidate", {}).get("ranking_comparison", []) if timing_ok else [],
-                "rows_by_id": _item_rows(payload),
-                "tax_pct": float(payload.get("tax_pct", 0.0)),
-            })
+            ranked_items = report.get("depth_aware_candidate", {}).get(
+                "ranked_items", []
+            )
+            ranked_by_id = (
+                {
+                    item["item_id"]: item.get("candidate_rank")
+                    for item in ranked_items
+                    if isinstance(item.get("item_id"), int)
+                }
+                if timing_ok
+                else {}
+            )
+            prepared.append(
+                {
+                    "payload": payload,
+                    "digest": digest,
+                    "reference_time": ref_time,
+                    "timing_ok": timing_ok,
+                    "ranked_ids": set(ranked_by_id),
+                    "ranked_by_id": ranked_by_id,
+                    "ranking_comparison": report.get("depth_aware_candidate", {}).get(
+                        "ranking_comparison", []
+                    )
+                    if timing_ok
+                    else [],
+                    "rows_by_id": _item_rows(payload),
+                    "tax_pct": float(payload.get("tax_pct", 0.0)),
+                }
+            )
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
-            errors.append({
-                "reference_time_utc": str(payload.get("metadata", {}).get("reference_time_utc")),
-                "error": f"{type(exc).__name__}: {exc}",
-            })
+            errors.append(
+                {
+                    "reference_time_utc": str(
+                        payload.get("metadata", {}).get("reference_time_utc")
+                    ),
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            )
 
     prepared.sort(key=lambda item: item["reference_time"])
     if not prepared:
@@ -282,20 +325,30 @@ def analyze_snapshots(
             observed_at = parse_utc(depth.get("response_received_utc"))
             if observed_at is None:
                 continue
-            future_by_id.setdefault(item_id, []).append((observed_at, depth, snap["tax_pct"]))
+            future_by_id.setdefault(item_id, []).append(
+                (observed_at, depth, snap["tax_pct"])
+            )
 
     analysis_end_time = max(
-        (observation[0] for observations in future_by_id.values() for observation in observations),
+        (
+            observation[0]
+            for observations in future_by_id.values()
+            for observation in observations
+        ),
         default=last_time,
     )
     ranking_rows: list[dict[str, Any]] = []
     for snap in prepared:
         for comparison in snap["ranking_comparison"]:
-            ranking_rows.append({
-                **comparison,
-                "snapshot_reference_time_utc": snap["reference_time"].isoformat().replace("+00:00", "Z"),
-                "snapshot_sha256": snap["digest"],
-            })
+            ranking_rows.append(
+                {
+                    **comparison,
+                    "snapshot_reference_time_utc": snap["reference_time"]
+                    .isoformat()
+                    .replace("+00:00", "Z"),
+                    "snapshot_sha256": snap["digest"],
+                }
+            )
 
     trade_rows: list[dict[str, Any]] = []
     for snap in prepared:
@@ -308,21 +361,31 @@ def analyze_snapshots(
             depth = row.get("market_depth")
             if not isinstance(depth, dict):
                 continue
-            entry_time = parse_utc(depth.get("response_received_utc")) or snap["reference_time"]
+            entry_time = (
+                parse_utc(depth.get("response_received_utc")) or snap["reference_time"]
+            )
             observations = future_by_id.get(item_id, [])
             candidate_rank = snap["ranked_by_id"].get(item_id)
             for quantity in quantities:
                 outcome = evaluate_candidate_trade(
-                    item_id, depth, entry_time, observations, quantity,
+                    item_id,
+                    depth,
+                    entry_time,
+                    observations,
+                    quantity,
                     analysis_end_time=analysis_end_time,
                 )
-                outcome.update({
-                    "item_name": str(row.get("name") or f"Item #{item_id}"),
-                    "candidate_rank": candidate_rank,
-                    "snapshot_reference_time_utc": snap["reference_time"].isoformat().replace("+00:00", "Z"),
-                    "snapshot_sha256": snap["digest"],
-                    "entry_candidate_shortlist": "conservative_future_reference",
-                })
+                outcome.update(
+                    {
+                        "item_name": str(row.get("name") or f"Item #{item_id}"),
+                        "candidate_rank": candidate_rank,
+                        "snapshot_reference_time_utc": snap["reference_time"]
+                        .isoformat()
+                        .replace("+00:00", "Z"),
+                        "snapshot_sha256": snap["digest"],
+                        "entry_candidate_shortlist": "conservative_future_reference",
+                    }
+                )
                 trade_rows.append(outcome)
 
     quantities_summary: dict[str, Any] = {}
@@ -330,13 +393,15 @@ def analyze_snapshots(
         cohort = [row for row in trade_rows if row["quantity"] == quantity]
         statuses = Counter(row["exit_status"] for row in cohort)
         fully_entered = [row for row in cohort if row["entry_status"] == "fully_filled"]
-        matured_entries = [row for row in fully_entered if row["observation_window_complete"]]
+        matured_entries = [
+            row for row in fully_entered if row["observation_window_complete"]
+        ]
         observed_exit = [
-            row for row in matured_entries
-            if row["future_depth_observation_count"] > 0
+            row for row in matured_entries if row["future_depth_observation_count"] > 0
         ]
         profitable = [
-            row for row in matured_entries
+            row
+            for row in matured_entries
             if row["exit_status"] == "profitable_exit_observed_within_12h"
         ]
         quantities_summary[str(quantity)] = {
@@ -344,21 +409,33 @@ def analyze_snapshots(
             "fully_filled_entries": len(fully_entered),
             "matured_fully_filled_entries": len(matured_entries),
             "observation_window_censored_entries": sum(
-                row["entry_status"] == "fully_filled" and not row["observation_window_complete"]
+                row["entry_status"] == "fully_filled"
+                and not row["observation_window_complete"]
                 for row in cohort
             ),
-            "entry_depth_insufficient": sum(row["entry_status"] == "entry_depth_insufficient" for row in cohort),
+            "entry_depth_insufficient": sum(
+                row["entry_status"] == "entry_depth_insufficient" for row in cohort
+            ),
             "profitable_exit_observed_within_12h": len(profitable),
-            "observed_profitable_exit_rate_among_matured_entries_pct": round(len(profitable) / len(matured_entries) * 100.0, 4) if matured_entries else None,
+            "observed_profitable_exit_rate_among_matured_entries_pct": round(
+                len(profitable) / len(matured_entries) * 100.0, 4
+            )
+            if matured_entries
+            else None,
             "profitable_exit_rate_among_matured_entries_with_future_book_observation_pct": round(
                 len(profitable) / len(observed_exit) * 100.0, 4
-            ) if observed_exit else None,
-            "matured_fully_filled_entries_with_future_book_observation": len(observed_exit),
+            )
+            if observed_exit
+            else None,
+            "matured_fully_filled_entries_with_future_book_observation": len(
+                observed_exit
+            ),
             "exit_status_counts": dict(sorted(statuses.items())),
         }
 
     comparable_ranks = [
-        row for row in ranking_rows
+        row
+        for row in ranking_rows
         if row.get("legacy_rank") is not None
         and row.get("candidate_rank") is not None
         and row.get("rank_change") is not None
@@ -369,9 +446,15 @@ def analyze_snapshots(
         "replayable_snapshot_count": len(prepared),
         "timing_valid_snapshot_count": successful_timing_snapshots,
         "invalid_snapshot_errors": errors,
-        "first_snapshot_reference_time_utc": first_time.isoformat().replace("+00:00", "Z"),
-        "last_snapshot_reference_time_utc": last_time.isoformat().replace("+00:00", "Z"),
-        "observed_collection_span_hours": round((last_time - first_time).total_seconds() / 3600.0, 4),
+        "first_snapshot_reference_time_utc": first_time.isoformat().replace(
+            "+00:00", "Z"
+        ),
+        "last_snapshot_reference_time_utc": last_time.isoformat().replace(
+            "+00:00", "Z"
+        ),
+        "observed_collection_span_hours": round(
+            (last_time - first_time).total_seconds() / 3600.0, 4
+        ),
         "entry_cohort_cutoff_utc": entry_cutoff.isoformat().replace("+00:00", "Z"),
         "exit_horizon_hours": EXIT_HORIZON.total_seconds() / 3600.0,
         "entry_cohort_count": len({row["snapshot_sha256"] for row in trade_rows}),
@@ -380,8 +463,12 @@ def analyze_snapshots(
             "comparison_rows": len(ranking_rows),
             "snapshots_compared": len({row["snapshot_sha256"] for row in ranking_rows}),
             "items_with_both_ranks": len(comparable_ranks),
-            "promoted_in_experimental_rank": sum(row["rank_change"] > 0 for row in comparable_ranks),
-            "demoted_in_experimental_rank": sum(row["rank_change"] < 0 for row in comparable_ranks),
+            "promoted_in_experimental_rank": sum(
+                row["rank_change"] > 0 for row in comparable_ranks
+            ),
+            "demoted_in_experimental_rank": sum(
+                row["rank_change"] < 0 for row in comparable_ranks
+            ),
             "unchanged_rank": sum(row["rank_change"] == 0 for row in comparable_ranks),
             "excluded_from_experimental_shortlist": sum(
                 row.get("legacy_rank") is not None and row.get("candidate_rank") is None
@@ -393,7 +480,8 @@ def analyze_snapshots(
             ),
             "median_absolute_rank_change": (
                 median(abs(row["rank_change"]) for row in comparable_ranks)
-                if comparable_ranks else None
+                if comparable_ranks
+                else None
             ),
         },
         "quantities": quantities_summary,
@@ -418,20 +506,31 @@ def write_report(
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "market_depth_pilot_report.json").write_text(
         json.dumps(
-            {"summary": summary, "trades": trade_rows, "rank_comparisons": ranking_rows},
-            ensure_ascii=False, indent=2, sort_keys=True,
-        ) + "\n",
+            {
+                "summary": summary,
+                "trades": trade_rows,
+                "rank_comparisons": ranking_rows,
+            },
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
         encoding="utf-8",
     )
     if trade_rows:
         fieldnames = list(trade_rows[0].keys())
-        with (output_dir / "market_depth_pilot_trades.csv").open("w", newline="", encoding="utf-8") as handle:
+        with (output_dir / "market_depth_pilot_trades.csv").open(
+            "w", newline="", encoding="utf-8"
+        ) as handle:
             writer = csv.DictWriter(handle, fieldnames=fieldnames)
             writer.writeheader()
             writer.writerows(trade_rows)
     if ranking_rows:
         fieldnames = list(ranking_rows[0].keys())
-        with (output_dir / "market_depth_pilot_rank_comparison.csv").open("w", newline="", encoding="utf-8") as handle:
+        with (output_dir / "market_depth_pilot_rank_comparison.csv").open(
+            "w", newline="", encoding="utf-8"
+        ) as handle:
             writer = csv.DictWriter(handle, fieldnames=fieldnames)
             writer.writeheader()
             writer.writerows(ranking_rows)
@@ -456,7 +555,9 @@ def write_report(
         "|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for quantity, values in summary["quantities"].items():
-        rate = values["profitable_exit_rate_among_matured_entries_with_future_book_observation_pct"]
+        rate = values[
+            "profitable_exit_rate_among_matured_entries_with_future_book_observation_pct"
+        ]
         lines.append(
             f"| {quantity} | {values['candidate_entries']} | {values['fully_filled_entries']} | "
             f"{values['matured_fully_filled_entries']} | "
@@ -466,18 +567,36 @@ def write_report(
         )
     lines.extend(["", "## Interpretation limits", ""])
     lines.extend(f"- {item}" for item in summary["limitations"])
-    (output_dir / "market_depth_pilot_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (output_dir / "market_depth_pilot_report.md").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, nargs="+", required=True, help="Snapshot JSON, extracted artifact directory, or ZIP archive(s).")
-    parser.add_argument("--output-dir", type=Path, default=Path("market-depth-pilot-report"))
-    parser.add_argument("--quantities", default="1,5,10", help="Comma-separated positive quantities.")
+    parser.add_argument(
+        "--input",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="Snapshot JSON, extracted artifact directory, or ZIP archive(s).",
+    )
+    parser.add_argument(
+        "--output-dir", type=Path, default=Path("market-depth-pilot-report")
+    )
+    parser.add_argument(
+        "--quantities", default="1,5,10", help="Comma-separated positive quantities."
+    )
     args = parser.parse_args()
     try:
-        quantities = tuple(int(part.strip()) for part in args.quantities.split(",") if part.strip())
-        if not quantities or any(quantity < 1 for quantity in quantities) or len(set(quantities)) != len(quantities):
+        quantities = tuple(
+            int(part.strip()) for part in args.quantities.split(",") if part.strip()
+        )
+        if (
+            not quantities
+            or any(quantity < 1 for quantity in quantities)
+            or len(set(quantities)) != len(quantities)
+        ):
             raise ValueError("quantities must be unique positive integers")
         snapshots = load_snapshots(args.input)
         summary, trades, ranking_rows = analyze_snapshots(snapshots, quantities)

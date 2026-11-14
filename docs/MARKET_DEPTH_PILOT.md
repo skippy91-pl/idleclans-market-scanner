@@ -1,3 +1,6 @@
+> **ARCHIWUM — ZAKOŃCZONY PILOTAŻ / NIE URUCHAMIAĆ PONOWNIE**  
+> Materiał historyczny z zakończonego pilotażu market-depth. Decyzja dotycząca zmian produkcyjnych: **NO-GO**. Nie uruchamiać ponownie tego runbooka ani nie wznawiać zbierania danych na jego podstawie. Bieżący werdykt i ograniczenia opisuje [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Market-depth pilot: runbook and interpretation
 
 ## Purpose

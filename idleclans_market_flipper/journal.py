@@ -1,4 +1,5 @@
 """Local SQLite journal for manually observed Player Market offers."""
+
 from __future__ import annotations
 
 import math
@@ -24,14 +25,18 @@ def utc_timestamp(value: str | None = None) -> str:
         try:
             dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
         except (TypeError, ValueError) as exc:
-            raise ValueError("Timestamp must be ISO-8601 with a timezone, e.g. 2026-11-09T12:30:00Z.") from exc
+            raise ValueError(
+                "Timestamp must be ISO-8601 with a timezone, e.g. 2026-11-09T12:30:00Z."
+            ) from exc
         if dt.tzinfo is None or dt.utcoffset() is None:
             raise ValueError("Timestamp must include a timezone offset.")
         dt = dt.astimezone(UTC)
     return dt.isoformat().replace("+00:00", "Z")
 
 
-def _decimal(value: Any, *, field: str, positive: bool = False, nonnegative: bool = False) -> Decimal:
+def _decimal(
+    value: Any, *, field: str, positive: bool = False, nonnegative: bool = False
+) -> Decimal:
     """Parse a finite decimal and enforce optional sign constraints."""
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal, str)):
         raise ValueError(f"{field} must be numeric.")
@@ -77,7 +82,9 @@ def init_journal(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
     with _connection(path) as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
-            raise RuntimeError(f"Journal schema version {version} is newer than this application supports.")
+            raise RuntimeError(
+                f"Journal schema version {version} is newer than this application supports."
+            )
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS offers (
@@ -142,7 +149,16 @@ def create_offer(
             """INSERT INTO offers
                (offer_id, cycle_id, item_id, side, listed_at, limit_price, quantity, status, note)
                VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)""",
-            (offer_id, cycle_id, item_id, side, timestamp, float(price), float(qty), note),
+            (
+                offer_id,
+                cycle_id,
+                item_id,
+                side,
+                timestamp,
+                float(price),
+                float(qty),
+                note,
+            ),
         )
         conn.execute(
             """INSERT INTO offer_events
@@ -167,20 +183,40 @@ def append_event(
     init_journal(db_path)
     event_type = str(event_type).upper()
     if event_type not in EVENT_TYPES:
-        raise ValueError(f"event_type must be one of: {', '.join(sorted(EVENT_TYPES))}.")
+        raise ValueError(
+            f"event_type must be one of: {', '.join(sorted(EVENT_TYPES))}."
+        )
     timestamp = utc_timestamp(event_at)
-    fill_delta = _decimal(fill_quantity_delta, field="fill_quantity_delta", nonnegative=True)
-    gold_delta = None if actual_gold_delta is None else _decimal(actual_gold_delta, field="actual_gold_delta")
-    price = None if limit_price is None else _decimal(limit_price, field="limit_price", positive=True)
+    fill_delta = _decimal(
+        fill_quantity_delta, field="fill_quantity_delta", nonnegative=True
+    )
+    gold_delta = (
+        None
+        if actual_gold_delta is None
+        else _decimal(actual_gold_delta, field="actual_gold_delta")
+    )
+    price = (
+        None
+        if limit_price is None
+        else _decimal(limit_price, field="limit_price", positive=True)
+    )
     if event_type == "PRICE_CHANGED" and price is None:
         raise ValueError("PRICE_CHANGED requires limit_price.")
     if event_type == "PARTIAL_FILL" and fill_delta <= 0:
         raise ValueError("PARTIAL_FILL requires a positive fill_quantity_delta.")
-    if gold_delta is not None and event_type not in {"PARTIAL_FILL", "COMPLETED", "COLLECTED"}:
-        raise ValueError("actual_gold_delta is allowed only on fill or COLLECTED events.")
+    if gold_delta is not None and event_type not in {
+        "PARTIAL_FILL",
+        "COMPLETED",
+        "COLLECTED",
+    }:
+        raise ValueError(
+            "actual_gold_delta is allowed only on fill or COLLECTED events."
+        )
 
     with _connection(db_path) as conn:
-        offer = conn.execute("SELECT * FROM offers WHERE offer_id = ?", (offer_id,)).fetchone()
+        offer = conn.execute(
+            "SELECT * FROM offers WHERE offer_id = ?", (offer_id,)
+        ).fetchone()
         if offer is None:
             raise ValueError(f"Unknown offer_id: {offer_id}.")
         status = offer["status"]
@@ -190,26 +226,45 @@ def append_event(
             "SELECT event_at FROM offer_events WHERE offer_id = ? ORDER BY event_at DESC, event_id DESC LIMIT 1",
             (offer_id,),
         ).fetchone()
-        if timestamp < offer["listed_at"] or (latest_event and timestamp < latest_event["event_at"]):
-            raise ValueError("Offer event timestamps must not precede listing or a previously recorded event.")
+        if timestamp < offer["listed_at"] or (
+            latest_event and timestamp < latest_event["event_at"]
+        ):
+            raise ValueError(
+                "Offer event timestamps must not precede listing or a previously recorded event."
+            )
         if gold_delta is not None:
             prior_settlement = conn.execute(
                 "SELECT event_type FROM offer_events WHERE offer_id = ? AND actual_gold_delta IS NOT NULL",
                 (offer_id,),
             ).fetchall()
             if event_type == "COLLECTED" and prior_settlement:
-                raise ValueError("COLLECTED settlement cannot be combined with gold deltas already recorded on fills.")
-            if event_type in {"PARTIAL_FILL", "COMPLETED"} and any(row["event_type"] == "COLLECTED" for row in prior_settlement):
-                raise ValueError("Fill settlement cannot be added after a COLLECTED total settlement.")
+                raise ValueError(
+                    "COLLECTED settlement cannot be combined with gold deltas already recorded on fills."
+                )
+            if event_type in {"PARTIAL_FILL", "COMPLETED"} and any(
+                row["event_type"] == "COLLECTED" for row in prior_settlement
+            ):
+                raise ValueError(
+                    "Fill settlement cannot be added after a COLLECTED total settlement."
+                )
         new_filled = Decimal(str(offer["filled_quantity"])) + fill_delta
         total_qty = Decimal(str(offer["quantity"]))
         if new_filled > total_qty:
-            raise ValueError("Cumulative filled quantity cannot exceed the listed quantity.")
+            raise ValueError(
+                "Cumulative filled quantity cannot exceed the listed quantity."
+            )
         if event_type == "PARTIAL_FILL" and new_filled >= total_qty:
-            raise ValueError("Use COMPLETED when this fill reaches the full listed quantity.")
+            raise ValueError(
+                "Use COMPLETED when this fill reaches the full listed quantity."
+            )
         if event_type == "COMPLETED" and new_filled != total_qty:
-            raise ValueError("COMPLETED must account for the full listed quantity; include the final fill delta.")
-        if event_type in {"CANCELLED", "COLLECTED", "PRICE_CHANGED"} and fill_delta != 0:
+            raise ValueError(
+                "COMPLETED must account for the full listed quantity; include the final fill delta."
+            )
+        if (
+            event_type in {"CANCELLED", "COLLECTED", "PRICE_CHANGED"}
+            and fill_delta != 0
+        ):
             raise ValueError(f"{event_type} cannot change filled quantity.")
 
         current_price = float(price) if price is not None else offer["limit_price"]
@@ -232,7 +287,9 @@ def append_event(
                 offer_id,
                 event_type,
                 timestamp,
-                current_price if event_type in {"PRICE_CHANGED", "PARTIAL_FILL", "COMPLETED"} else None,
+                current_price
+                if event_type in {"PRICE_CHANGED", "PARTIAL_FILL", "COMPLETED"}
+                else None,
                 float(fill_delta),
                 float(gold_delta) if gold_delta is not None else None,
                 note,
@@ -248,8 +305,16 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
     """Summarize offer cycles using recorded fills and actual gold movements only."""
     init_journal(db_path)
     with _connection(db_path) as conn:
-        offers = [dict(row) for row in conn.execute("SELECT * FROM offers ORDER BY listed_at, offer_id")]
-        events = [dict(row) for row in conn.execute("SELECT * FROM offer_events ORDER BY event_at, event_id")]
+        offers = [
+            dict(row)
+            for row in conn.execute("SELECT * FROM offers ORDER BY listed_at, offer_id")
+        ]
+        events = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM offer_events ORDER BY event_at, event_id"
+            )
+        ]
 
     events_by_offer: dict[str, list[dict[str, Any]]] = {}
     for event in events:
@@ -260,16 +325,32 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
 
     cycles: list[dict[str, Any]] = []
     for cycle_id, cycle_offers in sorted(offers_by_cycle.items()):
-        buy_filled = sum(float(row["filled_quantity"]) for row in cycle_offers if row["side"] == "BUY")
-        sell_filled = sum(float(row["filled_quantity"]) for row in cycle_offers if row["side"] == "SELL")
+        buy_filled = sum(
+            float(row["filled_quantity"])
+            for row in cycle_offers
+            if row["side"] == "BUY"
+        )
+        sell_filled = sum(
+            float(row["filled_quantity"])
+            for row in cycle_offers
+            if row["side"] == "SELL"
+        )
         all_closed = all(row["status"] in TERMINAL_STATUSES for row in cycle_offers)
         settlement_complete = True
         gold_deltas: list[float] = []
         for offer in cycle_offers:
             offer_events = events_by_offer.get(offer["offer_id"], [])
             filled_quantity = float(offer["filled_quantity"])
-            settlement_events = [event for event in offer_events if event["actual_gold_delta"] is not None]
-            collected_events = [event for event in settlement_events if event["event_type"] == "COLLECTED"]
+            settlement_events = [
+                event
+                for event in offer_events
+                if event["actual_gold_delta"] is not None
+            ]
+            collected_events = [
+                event
+                for event in settlement_events
+                if event["event_type"] == "COLLECTED"
+            ]
             if filled_quantity <= 0:
                 offer_settled = True
             elif len(collected_events) == 1 and len(settlement_events) == 1:
@@ -281,12 +362,13 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
                     for event in settlement_events
                     if event["event_type"] in {"PARTIAL_FILL", "COMPLETED"}
                 )
-                offer_settled = (
-                    not collected_events
-                    and math.isclose(settled_fill_quantity, filled_quantity, rel_tol=1e-9, abs_tol=1e-9)
+                offer_settled = not collected_events and math.isclose(
+                    settled_fill_quantity, filled_quantity, rel_tol=1e-9, abs_tol=1e-9
                 )
             if offer_settled:
-                gold_deltas.extend(float(event["actual_gold_delta"]) for event in settlement_events)
+                gold_deltas.extend(
+                    float(event["actual_gold_delta"]) for event in settlement_events
+                )
             else:
                 settlement_complete = False
         net_profit = sum(gold_deltas) if settlement_complete else None
@@ -297,11 +379,15 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
                 end = datetime.fromisoformat(row["closed_at"].replace("Z", "+00:00"))
                 elapsed = (end - start).total_seconds() / 3600
                 if elapsed < 0:
-                    raise RuntimeError(f"Negative offer duration found for {row['offer_id']}.")
+                    raise RuntimeError(
+                        f"Negative offer duration found for {row['offer_id']}."
+                    )
                 slot_hours += elapsed
 
         same_item = len({row["item_id"] for row in cycle_offers}) == 1
-        balanced = buy_filled > 0 and math.isclose(buy_filled, sell_filled, rel_tol=1e-9, abs_tol=1e-9)
+        balanced = buy_filled > 0 and math.isclose(
+            buy_filled, sell_filled, rel_tol=1e-9, abs_tol=1e-9
+        )
         if not same_item:
             cycle_status = "mixed_items"
         elif not all_closed:
@@ -316,17 +402,19 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
         pph = None
         if cycle_status == "complete" and slot_hours > 0:
             pph = net_profit / slot_hours
-        cycles.append({
-            "cycle_id": cycle_id,
-            "item_id": cycle_offers[0]["item_id"],
-            "offer_count": len(cycle_offers),
-            "buy_filled_quantity": buy_filled,
-            "sell_filled_quantity": sell_filled,
-            "active_slot_hours": slot_hours if all_closed else None,
-            "realized_net_gold_delta": net_profit,
-            "profit_per_slot_hour": pph,
-            "status": cycle_status,
-        })
+        cycles.append(
+            {
+                "cycle_id": cycle_id,
+                "item_id": cycle_offers[0]["item_id"],
+                "offer_count": len(cycle_offers),
+                "buy_filled_quantity": buy_filled,
+                "sell_filled_quantity": sell_filled,
+                "active_slot_hours": slot_hours if all_closed else None,
+                "realized_net_gold_delta": net_profit,
+                "profit_per_slot_hour": pph,
+                "status": cycle_status,
+            }
+        )
 
     return {
         "schema_version": 1,

@@ -9,6 +9,7 @@ This script performs GET requests only. It does not write files, touch SQLite,
 load project state, or send notifications. It prints a compact shape summary,
 not the full API payload.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -53,7 +54,10 @@ def summarize_payload(value: Any) -> dict[str, Any]:
                 result["first_item"] = {
                     "type": "object",
                     "keys": list(first)[:40],
-                    "fields": {key: _scalar_summary(val) for key, val in list(first.items())[:40]},
+                    "fields": {
+                        key: _scalar_summary(val)
+                        for key, val in list(first.items())[:40]
+                    },
                 }
             else:
                 result["first_values"] = value[:5]
@@ -64,12 +68,20 @@ def summarize_payload(value: Any) -> dict[str, Any]:
         if value:
             first_key = next(iter(value))
             first_value = value[first_key]
-            result["first_entry"] = {"key": str(first_key), **_scalar_summary(first_value)}
+            result["first_entry"] = {
+                "key": str(first_key),
+                **_scalar_summary(first_value),
+            }
             if isinstance(first_value, dict):
                 result["first_entry"]["fields"] = {
-                    key: _scalar_summary(val) for key, val in list(first_value.items())[:40]
+                    key: _scalar_summary(val)
+                    for key, val in list(first_value.items())[:40]
                 }
-            elif isinstance(first_value, list) and first_value and isinstance(first_value[0], dict):
+            elif (
+                isinstance(first_value, list)
+                and first_value
+                and isinstance(first_value[0], dict)
+            ):
                 result["first_entry"]["first_item"] = {
                     "keys": list(first_value[0])[:40],
                     "fields": {
@@ -122,7 +134,9 @@ def probe_endpoint(
     try:
         response = session.get(url, timeout=timeout)
     except requests.RequestException as exc:
-        record.update({"result": "request_error", "error": f"{type(exc).__name__}: {exc}"})
+        record.update(
+            {"result": "request_error", "error": f"{type(exc).__name__}: {exc}"}
+        )
         return record, None
 
     record["http_status"] = response.status_code
@@ -130,10 +144,12 @@ def probe_endpoint(
     try:
         payload = response.json()
     except ValueError:
-        record.update({
-            "result": "not_json",
-            "body_excerpt": response.text[:240],
-        })
+        record.update(
+            {
+                "result": "not_json",
+                "body_excerpt": response.text[:240],
+            }
+        )
         return record, None
 
     record["payload_shape"] = summarize_payload(payload)
@@ -148,8 +164,18 @@ def probe_endpoint(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help="API base URL")
-    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS, help="Per-request timeout in seconds")
-    parser.add_argument("--item-id", type=int, default=None, help="Optional item ID for comprehensive depth endpoint")
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_TIMEOUT_SECONDS,
+        help="Per-request timeout in seconds",
+    )
+    parser.add_argument(
+        "--item-id",
+        type=int,
+        default=None,
+        help="Optional item ID for comprehensive depth endpoint",
+    )
     args = parser.parse_args()
 
     if args.timeout < 1:
@@ -160,7 +186,10 @@ def main() -> int:
     endpoints = [
         ("market_settings", "/api/Configuration/market-settings"),
         ("items_metadata", "/api/Items/metadata"),
-        ("prices_latest", "/api/PlayerMarket/items/prices/latest?includeAveragePrice=true"),
+        (
+            "prices_latest",
+            "/api/PlayerMarket/items/prices/latest?includeAveragePrice=true",
+        ),
         ("prices_summary_1d", "/api/PlayerMarket/items/prices/summary?period=1d"),
         ("prices_history_7d", "/api/PlayerMarket/items/prices/history?period=7d"),
     ]
@@ -169,12 +198,16 @@ def main() -> int:
     latest_payload: Any | None = None
 
     with requests.Session() as session:
-        session.headers.update({
-            "Accept": "application/json",
-            "User-Agent": "IdleClans-Market-Scanner-ReadOnly-Contract-Probe/1.0",
-        })
+        session.headers.update(
+            {
+                "Accept": "application/json",
+                "User-Agent": "IdleClans-Market-Scanner-ReadOnly-Contract-Probe/1.0",
+            }
+        )
         for name, path in endpoints:
-            record, payload = probe_endpoint(session, name, args.base_url, path, args.timeout)
+            record, payload = probe_endpoint(
+                session, name, args.base_url, path, args.timeout
+            )
             results.append(record)
             if record["result"] != "ok":
                 failed = True
@@ -183,11 +216,13 @@ def main() -> int:
 
         item_id = args.item_id or infer_item_id(latest_payload)
         if item_id is None:
-            results.append({
-                "endpoint": "prices_comprehensive",
-                "result": "skipped",
-                "reason": "No itemId found in latest-price response; pass --item-id to probe this endpoint explicitly.",
-            })
+            results.append(
+                {
+                    "endpoint": "prices_comprehensive",
+                    "result": "skipped",
+                    "reason": "No itemId found in latest-price response; pass --item-id to probe this endpoint explicitly.",
+                }
+            )
             failed = True
         else:
             record, _ = probe_endpoint(

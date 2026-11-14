@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Analyze saved Market Flipper snapshots without network or database access."""
+
 from __future__ import annotations
 
 import argparse
@@ -19,9 +20,17 @@ def _float_list(value: str) -> tuple[float, ...]:
     try:
         result = tuple(float(part.strip()) for part in value.split(",") if part.strip())
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("Expected comma-separated percentages.") from exc
-    if not result or len(set(result)) != len(result) or any(not math.isfinite(x) or x < 0 for x in result):
-        raise argparse.ArgumentTypeError("Percentages must be unique finite non-negative values.")
+        raise argparse.ArgumentTypeError(
+            "Expected comma-separated percentages."
+        ) from exc
+    if (
+        not result
+        or len(set(result)) != len(result)
+        or any(not math.isfinite(x) or x < 0 for x in result)
+    ):
+        raise argparse.ArgumentTypeError(
+            "Percentages must be unique finite non-negative values."
+        )
     return result
 
 
@@ -29,7 +38,9 @@ def _int_list(value: str) -> tuple[int, ...]:
     try:
         result = tuple(int(part.strip()) for part in value.split(",") if part.strip())
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("Expected comma-separated positive integers.") from exc
+        raise argparse.ArgumentTypeError(
+            "Expected comma-separated positive integers."
+        ) from exc
     if not result or len(set(result)) != len(result) or any(x <= 0 for x in result):
         raise argparse.ArgumentTypeError("Quantities must be unique positive integers.")
     return result
@@ -74,7 +85,10 @@ def main(argv: list[str] | None = None) -> int:
         for path in paths:
             print(f"Raport zapisany: {path}")
         if report["errors"]:
-            print(f"Ostrzeżenie: {len(report['errors'])} błędów strukturalnych; sprawdź raport JSON.", file=sys.stderr)
+            print(
+                f"Ostrzeżenie: {len(report['errors'])} błędów strukturalnych; sprawdź raport JSON.",
+                file=sys.stderr,
+            )
         return 0
     except (OSError, ValueError) as exc:
         print(f"Błąd: {type(exc).__name__}: {exc}", file=sys.stderr)

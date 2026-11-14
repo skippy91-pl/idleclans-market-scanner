@@ -9,6 +9,7 @@ Only GET requests are made. This tool does not open or write SQLite, load scanne
 state, send notifications, or place market orders. It writes a timestamped folder
 and ZIP containing the normalized snapshot, raw endpoint responses, and a manifest.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -63,7 +64,9 @@ def get_with_retry(
     """GET with bounded retries for throttling, transient server errors and network faults."""
     if max_attempts < 1:
         raise ValueError("max_attempts must be positive")
-    attempt_records = manifest.setdefault("request_attempts", {}).setdefault(request_key, [])
+    attempt_records = manifest.setdefault("request_attempts", {}).setdefault(
+        request_key, []
+    )
     last_exception: requests.RequestException | None = None
     for attempt in range(1, max_attempts + 1):
         started = now_utc()
@@ -71,13 +74,15 @@ def get_with_retry(
             response = session.get(url, timeout=timeout)
         except requests.RequestException as exc:
             received = now_utc()
-            attempt_records.append({
-                "attempt": attempt,
-                "request_started_utc": started,
-                "response_received_utc": received,
-                "http_status": None,
-                "error": f"{type(exc).__name__}: {exc}",
-            })
+            attempt_records.append(
+                {
+                    "attempt": attempt,
+                    "request_started_utc": started,
+                    "response_received_utc": received,
+                    "http_status": None,
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            )
             last_exception = exc
             if attempt >= max_attempts:
                 raise
@@ -86,17 +91,20 @@ def get_with_retry(
 
         received = now_utc()
         retryable = response.status_code in RETRYABLE_HTTP_STATUSES
-        attempt_records.append({
-            "attempt": attempt,
-            "request_started_utc": started,
-            "response_received_utc": received,
-            "http_status": response.status_code,
-            "retry_scheduled": retryable and attempt < max_attempts,
-            "retry_after_seconds": (
-                retry_delay_seconds(attempt, response)
-                if retryable and attempt < max_attempts else None
-            ),
-        })
+        attempt_records.append(
+            {
+                "attempt": attempt,
+                "request_started_utc": started,
+                "response_received_utc": received,
+                "http_status": response.status_code,
+                "retry_scheduled": retryable and attempt < max_attempts,
+                "retry_after_seconds": (
+                    retry_delay_seconds(attempt, response)
+                    if retryable and attempt < max_attempts
+                    else None
+                ),
+            }
+        )
         if retryable and attempt < max_attempts:
             time.sleep(retry_delay_seconds(attempt, response))
             continue
@@ -154,7 +162,12 @@ def write_capture_archive(
     if error:
         error_path = output_dir / "capture_errors.json"
         error_path.write_text(
-            json.dumps({"capture_status": "partial_failure", "error": error}, indent=2, ensure_ascii=False) + "\n",
+            json.dumps(
+                {"capture_status": "partial_failure", "error": error},
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
             encoding="utf-8",
         )
     (output_dir / "manifest.json").write_text(
@@ -165,7 +178,9 @@ def write_capture_archive(
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(output_dir.rglob("*")):
             if path.is_file():
-                zf.write(path, arcname=f"{output_dir.name}/{path.relative_to(output_dir)}")
+                zf.write(
+                    path, arcname=f"{output_dir.name}/{path.relative_to(output_dir)}"
+                )
     return archive
 
 
@@ -225,11 +240,13 @@ def parse_latest(payload: Any) -> list[dict[str, Any]]:
         item_id = _valid_id(row.get("itemId"))
         if item_id is None:
             continue
-        normalized.append({
-            "itemId": item_id,
-            "lowestSellPrice": row.get("lowestSellPrice"),
-            "dailyAveragePrice": row.get("dailyAveragePrice"),
-        })
+        normalized.append(
+            {
+                "itemId": item_id,
+                "lowestSellPrice": row.get("lowestSellPrice"),
+                "dailyAveragePrice": row.get("dailyAveragePrice"),
+            }
+        )
     if not normalized:
         raise RuntimeError("Latest-price endpoint contained no rows with valid itemId.")
     return normalized
@@ -238,16 +255,15 @@ def parse_latest(payload: Any) -> list[dict[str, Any]]:
 def parse_volumes(payload: Any) -> dict[int, float]:
     volumes: dict[int, float] = {}
     if isinstance(payload, dict):
-        iterator = (
-            (key, value) for key, value in payload.items()
-        )
+        iterator = ((key, value) for key, value in payload.items())
     elif isinstance(payload, list):
         iterator = (
-            (entry.get("itemId"), entry)
-            for entry in payload if isinstance(entry, dict)
+            (entry.get("itemId"), entry) for entry in payload if isinstance(entry, dict)
         )
     else:
-        raise RuntimeError("Market-summary endpoint returned an unsupported JSON shape.")
+        raise RuntimeError(
+            "Market-summary endpoint returned an unsupported JSON shape."
+        )
 
     for key, info in iterator:
         item_id = _valid_id(info.get("itemId", key)) if isinstance(info, dict) else None
@@ -273,7 +289,8 @@ def parse_7d_averages(payload: Any) -> dict[int, float]:
     elif isinstance(payload, list):
         records = [
             (_valid_id(entry.get("itemId")), entry)
-            for entry in payload if isinstance(entry, dict)
+            for entry in payload
+            if isinstance(entry, dict)
         ]
     else:
         raise RuntimeError("Price-history endpoint returned an unsupported JSON shape.")
@@ -292,7 +309,9 @@ def parse_7d_averages(payload: Any) -> dict[int, float]:
             continue
         total_volume = sum(volume for _, volume in points)
         if total_volume > 0:
-            averages[item_id] = sum(price * volume for price, volume in points) / total_volume
+            averages[item_id] = (
+                sum(price * volume for price, volume in points) / total_volume
+            )
     if not averages:
         raise RuntimeError("Price-history endpoint had no valid 7d weighted averages.")
     return averages
@@ -307,7 +326,9 @@ def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
             continue
         price = entry.get("key")
         quantity = entry.get("value")
-        if not scanner.is_positive_number(price) or not scanner.is_positive_number(quantity):
+        if not scanner.is_positive_number(price) or not scanner.is_positive_number(
+            quantity
+        ):
             continue
         levels.append({"price": float(price), "quantity": float(quantity)})
     levels.sort(key=lambda row: row["price"], reverse=(side == "buy"))
@@ -317,14 +338,19 @@ def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
 def normalize_depth_payload(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Comprehensive-depth response must be a JSON object.")
-    if "lowestSellPricesWithVolume" not in payload or "highestBuyPricesWithVolume" not in payload:
+    if (
+        "lowestSellPricesWithVolume" not in payload
+        or "highestBuyPricesWithVolume" not in payload
+    ):
         raise ValueError("Comprehensive-depth response is missing offer-level arrays.")
     sells = normalize_offer_levels(payload["lowestSellPricesWithVolume"], side="sell")
     buys = normalize_offer_levels(payload["highestBuyPricesWithVolume"], side="buy")
     raw_sells = payload["lowestSellPricesWithVolume"]
     raw_buys = payload["highestBuyPricesWithVolume"]
     if (raw_sells and not sells) or (raw_buys and not buys):
-        raise ValueError("Comprehensive-depth response has no valid levels in a non-empty side.")
+        raise ValueError(
+            "Comprehensive-depth response has no valid levels in a non-empty side."
+        )
     return {
         "status": "ok" if sells and buys else ("partial" if sells or buys else "empty"),
         "item_id": _valid_id(payload.get("itemId")),
@@ -357,8 +383,7 @@ def select_depth_item_ids(
         if item_id not in selected_ids:
             selected_ids.append(item_id)
     legacy_rank_by_id = {
-        int(item["item_id"]): rank
-        for rank, item in enumerate(opportunities, start=1)
+        int(item["item_id"]): rank for rank, item in enumerate(opportunities, start=1)
     }
     return selected_ids, legacy_rank_by_id
 
@@ -429,13 +454,20 @@ def main() -> int:
         default=20,
         help="Maximum number of legacy-ranked candidates to capture depth for; 0 means all eligible candidates.",
     )
-    parser.add_argument("--top-n", type=int, default=5, help="Top-N value recorded in the snapshot policy.")
+    parser.add_argument(
+        "--top-n",
+        type=int,
+        default=5,
+        help="Top-N value recorded in the snapshot policy.",
+    )
     parser.add_argument(
         "--include-item-ids",
         default="946,367,446,54,226",
         help="Comma-separated item IDs that must get a depth request even if no longer ranked; empty string disables these extra IDs.",
     )
-    parser.add_argument("--output-dir", type=Path, default=None, help="Optional output folder.")
+    parser.add_argument(
+        "--output-dir", type=Path, default=None, help="Optional output folder."
+    )
     args = parser.parse_args()
     if args.timeout < 1:
         parser.error("--timeout must be a positive integer")
@@ -476,10 +508,12 @@ def main() -> int:
 
     try:
         with requests.Session() as session:
-            session.headers.update({
-                "Accept": "application/json",
-                "User-Agent": "IdleClans-Market-Depth-Capture/1.0",
-            })
+            session.headers.update(
+                {
+                    "Accept": "application/json",
+                    "User-Agent": "IdleClans-Market-Depth-Capture/1.0",
+                }
+            )
             payloads = {}
             endpoint_errors = {}
             for name, path in paths.items():
@@ -494,7 +528,12 @@ def main() -> int:
                         output_dir=output_dir,
                         manifest=manifest,
                     )
-                except (requests.RequestException, RuntimeError, OSError, ValueError) as exc:
+                except (
+                    requests.RequestException,
+                    RuntimeError,
+                    OSError,
+                    ValueError,
+                ) as exc:
                     endpoint_errors[name] = f"{type(exc).__name__}: {exc}"
             if endpoint_errors:
                 manifest["endpoint_errors"] = endpoint_errors
@@ -502,17 +541,21 @@ def main() -> int:
                     "Required API endpoints failed after retries: "
                     + ", ".join(sorted(endpoint_errors))
                 )
-    
+
             settings = payloads["market_settings"]
-            if not isinstance(settings, dict) or not scanner.is_nonnegative_number(settings.get("sellTaxPercentage")):
+            if not isinstance(settings, dict) or not scanner.is_nonnegative_number(
+                settings.get("sellTaxPercentage")
+            ):
                 raise RuntimeError("Market settings has no valid sellTaxPercentage.")
             tax_pct = float(settings["sellTaxPercentage"])
             if tax_pct > 100:
                 raise RuntimeError("sellTaxPercentage must be between 0 and 100.")
-    
+
             metadata_rows = payloads["items_metadata"]
             if not isinstance(metadata_rows, list) or not metadata_rows:
-                raise RuntimeError("Items metadata endpoint returned an empty or invalid list.")
+                raise RuntimeError(
+                    "Items metadata endpoint returned an empty or invalid list."
+                )
             catalog: dict[int, dict[str, Any]] = {}
             for item in metadata_rows:
                 if isinstance(item, dict):
@@ -521,11 +564,11 @@ def main() -> int:
                         catalog[item_id] = item
             if not catalog:
                 raise RuntimeError("Items metadata has no valid integer IDs.")
-    
+
             latest_rows = parse_latest(payloads["prices_latest"])
             volumes = parse_volumes(payloads["prices_summary_1d"])
             averages_7d = parse_7d_averages(payloads["prices_history_7d"])
-    
+
             policy = {
                 "min_profit_margin_pct": float(scanner.MIN_PROFIT_MARGIN_PCT),
                 "min_buy_price": int(scanner.MIN_BUY_PRICE),
@@ -534,7 +577,7 @@ def main() -> int:
                 "mega_flip_margin_pct": float(scanner.MEGA_FLIP_MARGIN_PCT),
                 "top_n": args.top_n,
             }
-    
+
             rows_by_id: dict[int, dict[str, Any]] = {}
             opportunities: list[dict[str, Any]] = []
             for row in latest_rows:
@@ -561,7 +604,7 @@ def main() -> int:
                 )
                 if opportunity is not None:
                     opportunities.append(opportunity)
-    
+
             opportunities.sort(
                 key=lambda item: (
                     item.get("profit_raw", item["profit"]),
@@ -574,7 +617,7 @@ def main() -> int:
                 max_depth_requests=args.max_depth_requests,
                 include_item_ids=include_item_ids,
             )
-    
+
             depth_by_id: dict[int, dict[str, Any]] = {}
             for index, item_id in enumerate(selected_ids):
                 if item_id not in rows_by_id:
@@ -602,7 +645,8 @@ def main() -> int:
                     "status": depth["status"],
                     "legacy_rank": legacy_rank_by_id.get(item_id),
                     "selection_reason": (
-                        "legacy_ranked_candidate" if item_id in legacy_rank_by_id
+                        "legacy_ranked_candidate"
+                        if item_id in legacy_rank_by_id
                         else "explicitly_included_item"
                     ),
                     "request_started_utc": depth.get("request_started_utc"),
@@ -610,10 +654,10 @@ def main() -> int:
                     "http_status": depth.get("http_status"),
                     "error": depth.get("error"),
                 }
-    
+
         for item_id, depth in depth_by_id.items():
             rows_by_id[item_id]["market_depth"] = depth
-    
+
         snapshot = {
             "schema_version": 2,
             "metadata": {
@@ -638,17 +682,23 @@ def main() -> int:
                 "algorithm": "market_scanner.calculate_opportunity; sort by profit_raw DESC, volume_24h DESC",
                 "eligible_count": len(opportunities),
                 "depth_requested_count": len(selected_ids),
-                "depth_success_count": sum(1 for row in depth_by_id.values() if row.get("status") == "ok"),
+                "depth_success_count": sum(
+                    1 for row in depth_by_id.values() if row.get("status") == "ok"
+                ),
                 "max_depth_requests": args.max_depth_requests,
                 "explicitly_included_item_ids": include_item_ids,
                 "omitted_candidates": [
-                    {"item_id": item["item_id"], "name": item["name"], "legacy_rank": rank}
+                    {
+                        "item_id": item["item_id"],
+                        "name": item["name"],
+                        "legacy_rank": rank,
+                    }
                     for rank, item in enumerate(opportunities, start=1)
                     if int(item["item_id"]) not in set(selected_ids)
                 ],
             },
         }
-    
+
         snapshot_path = output_dir / "market_snapshot.json"
         snapshot_path.write_text(
             json.dumps(snapshot, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
@@ -661,15 +711,25 @@ def main() -> int:
             "bytes": snapshot_path.stat().st_size,
         }
         archive = write_capture_archive(output_dir, manifest)
-    
+
         print("\\nZakończono migawkę.")
         print(f"Kandydaci według obecnego rankingu: {len(opportunities)}")
-        print(f"Pobrane głębokości: {len(selected_ids)}; poprawne: {snapshot['candidate_selection']['depth_success_count']}")
+        print(
+            f"Pobrane głębokości: {len(selected_ids)}; poprawne: {snapshot['candidate_selection']['depth_success_count']}"
+        )
         print(f"Snapshot: {snapshot_path}")
         print(f"Archiwum do udostępnienia: {archive}")
         print(f"Rozmiar ZIP: {archive.stat().st_size:,} bajtów")
         return 0
-    except (requests.RequestException, RuntimeError, OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
+    except (
+        requests.RequestException,
+        RuntimeError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        OverflowError,
+    ) as exc:
         error = f"{type(exc).__name__}: {exc}"
         manifest["fatal_error"] = error
         manifest["capture_finished_utc"] = now_utc()
@@ -679,7 +739,10 @@ def main() -> int:
             print(f"Partial archive saved: {archive}")
         except (OSError, zipfile.BadZipFile) as archive_exc:
             print(f"Capture failed: {error}", file=sys.stderr)
-            print(f"Could not write partial archive: {type(archive_exc).__name__}: {archive_exc}", file=sys.stderr)
+            print(
+                f"Could not write partial archive: {type(archive_exc).__name__}: {archive_exc}",
+                file=sys.stderr,
+            )
         return 2
 
 
