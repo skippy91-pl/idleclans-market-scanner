@@ -59,6 +59,104 @@ def load_snapshot(path: str | Path) -> dict[str, Any]:
     return {"path": str(source), "payload": payload}
 
 
+def _top_level_coverage(
+    coverage_value: Any,
+    bid_quantity: float | None,
+    ask_quantity: float | None,
+    quantity: int,
+) -> bool | None:
+    if isinstance(coverage_value, bool):
+        return coverage_value
+    if bid_quantity is not None and ask_quantity is not None:
+        return bid_quantity >= quantity and ask_quantity >= quantity
+    return None
+
+
+def _legacy_execution_fields(top_level_coverage: bool | None) -> dict[str, Any]:
+    return {
+        "execution_feasibility_present": False,
+        "execution_liquidity_status": "legacy_top1",
+        "visible_depth_covers_quantity": top_level_coverage,
+        "entry_visible_fill_ratio": None,
+        "exit_visible_fill_ratio": None,
+        "estimated_entry_price": None,
+        "estimated_exit_price": None,
+        "execution_net_profit": None,
+    }
+
+
+def _execution_metrics(
+    scenario: Any,
+    quantity: int,
+    top_level_coverage: bool | None,
+) -> dict[str, Any]:
+    execution_present = isinstance(scenario, dict) and (
+        "execution_feasibility" in scenario
+    )
+    if not execution_present:
+        return _legacy_execution_fields(top_level_coverage)
+
+    execution = scenario.get("execution_feasibility")
+    reported_status = (
+        execution.get("liquidity_status") if isinstance(execution, dict) else None
+    )
+    liquidity_status = (
+        reported_status
+        if reported_status in EXECUTION_LIQUIDITY_STATUSES
+        else "unknown"
+    )
+    requested = (
+        execution.get("requested_quantity") if isinstance(execution, dict) else None
+    )
+    quantity_matches = requested is None or (
+        isinstance(requested, int)
+        and not isinstance(requested, bool)
+        and requested == quantity
+    )
+    visible_coverage = (
+        liquidity_status == "sufficient_visible_liquidity"
+        and isinstance(execution, dict)
+        and execution.get("visible_depth_covers_requested_quantity") is True
+        and quantity_matches
+    )
+    entry_fill = (
+        execution.get("entry_fill_estimate") if isinstance(execution, dict) else None
+    )
+    exit_fill = (
+        execution.get("exit_fill_estimate") if isinstance(execution, dict) else None
+    )
+    return {
+        "execution_feasibility_present": True,
+        "execution_liquidity_status": liquidity_status,
+        "visible_depth_covers_quantity": visible_coverage,
+        "entry_visible_fill_ratio": (
+            _finite(entry_fill.get("visible_fill_ratio"))
+            if isinstance(entry_fill, dict)
+            else None
+        ),
+        "exit_visible_fill_ratio": (
+            _finite(exit_fill.get("visible_fill_ratio"))
+            if isinstance(exit_fill, dict)
+            else None
+        ),
+        "estimated_entry_price": (
+            _finite(execution.get("estimated_entry_price"))
+            if isinstance(execution, dict)
+            else None
+        ),
+        "estimated_exit_price": (
+            _finite(execution.get("estimated_exit_price"))
+            if isinstance(execution, dict)
+            else None
+        ),
+        "execution_net_profit": (
+            _finite(execution.get("estimated_net_pnl_after_tax"))
+            if isinstance(execution, dict)
+            else None
+        ),
+    }
+
+
 def _passive_metrics(
     row: dict[str, Any], quantity: int, tax_pct: float
 ) -> dict[str, Any]:
@@ -76,94 +174,10 @@ def _passive_metrics(
     )
     bid_qty = _finite(row.get("best_bid_quantity"))
     ask_qty = _finite(row.get("best_ask_quantity"))
-    if isinstance(coverage_value, bool):
-        top_level_coverage = coverage_value
-    elif bid_qty is not None and ask_qty is not None:
-        top_level_coverage = bid_qty >= quantity and ask_qty >= quantity
-    else:
-        top_level_coverage = None
-
-    execution = (
-        scenario.get("execution_feasibility") if isinstance(scenario, dict) else None
+    top_level_coverage = _top_level_coverage(
+        coverage_value, bid_qty, ask_qty, quantity
     )
-    execution_present = isinstance(scenario, dict) and (
-        "execution_feasibility" in scenario
-    )
-    if not execution_present:
-        liquidity_status = "legacy_top1"
-        visible_coverage = top_level_coverage
-        entry_fill_ratio = None
-        exit_fill_ratio = None
-        estimated_entry_price = None
-        estimated_exit_price = None
-        execution_net_pnl = None
-    else:
-        reported_status = (
-            execution.get("liquidity_status") if isinstance(execution, dict) else None
-        )
-        liquidity_status = (
-            reported_status
-            if reported_status in EXECUTION_LIQUIDITY_STATUSES
-            else "unknown"
-        )
-        requested = (
-            execution.get("requested_quantity") if isinstance(execution, dict) else None
-        )
-        quantity_matches = requested is None or (
-            isinstance(requested, int)
-            and not isinstance(requested, bool)
-            and requested == quantity
-        )
-        visible_coverage = (
-            liquidity_status == "sufficient_visible_liquidity"
-            and isinstance(execution, dict)
-            and execution.get("visible_depth_covers_requested_quantity") is True
-            and quantity_matches
-        )
-        entry_fill = (
-            execution.get("entry_fill_estimate")
-            if isinstance(execution, dict)
-            else None
-        )
-        exit_fill = (
-            execution.get("exit_fill_estimate") if isinstance(execution, dict) else None
-        )
-        entry_fill_ratio = (
-            _finite(entry_fill.get("visible_fill_ratio"))
-            if isinstance(entry_fill, dict)
-            else None
-        )
-        exit_fill_ratio = (
-            _finite(exit_fill.get("visible_fill_ratio"))
-            if isinstance(exit_fill, dict)
-            else None
-        )
-        estimated_entry_price = (
-            _finite(execution.get("estimated_entry_price"))
-            if isinstance(execution, dict)
-            else None
-        )
-        estimated_exit_price = (
-            _finite(execution.get("estimated_exit_price"))
-            if isinstance(execution, dict)
-            else None
-        )
-        execution_net_pnl = (
-            _finite(execution.get("estimated_net_pnl_after_tax"))
-            if isinstance(execution, dict)
-            else None
-        )
-
-    execution_fields = {
-        "execution_feasibility_present": execution_present,
-        "execution_liquidity_status": liquidity_status,
-        "visible_depth_covers_quantity": visible_coverage,
-        "entry_visible_fill_ratio": entry_fill_ratio,
-        "exit_visible_fill_ratio": exit_fill_ratio,
-        "estimated_entry_price": estimated_entry_price,
-        "estimated_exit_price": estimated_exit_price,
-        "execution_net_profit": execution_net_pnl,
-    }
+    execution_fields = _execution_metrics(scenario, quantity, top_level_coverage)
     if bid is None or ask is None or per_unit is None or margin is None or bid <= 0:
         return {
             "valid": False,
@@ -171,16 +185,17 @@ def _passive_metrics(
             "top_level_covers_quantity": top_level_coverage,
             **execution_fields,
         }
-    capital = bid * quantity
     return {
         "valid": True,
         "roi_pct": margin,
-        "capital": capital,
+        "capital": bid * quantity,
         "net_profit": per_unit * quantity,
         "bid_quantity": bid_qty,
         "ask_quantity": ask_qty,
         "top_level_covers_quantity": top_level_coverage,
-        "visible_depth_covers_quantity": visible_coverage,
+        "visible_depth_covers_quantity": execution_fields[
+            "visible_depth_covers_quantity"
+        ],
         "tax_pct": tax_pct,
         "bid": bid,
         "ask": ask,
