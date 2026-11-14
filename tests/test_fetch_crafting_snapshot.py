@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RECIPES_PATH = ROOT / "data" / "crafting_recipes.json"
 
 
-def _load_module(module_name: str, source_path: pathlib.Path) -> Any:
+def _load_module(module_name: str, source_path: Path) -> Any:
     """Load a standalone project CLI by its source path."""
     spec = importlib.util.spec_from_file_location(module_name, source_path)
     if spec is None or spec.loader is None:
@@ -123,7 +123,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
     def _run_fetcher(
         self,
         session: FakeSession,
-        output_path: pathlib.Path,
+        output_path: Path,
     ) -> tuple[int, str, str]:
         stdout = io.StringIO()
         stderr = io.StringIO()
@@ -142,7 +142,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         """The mocked GET capture produces the exact books map used by V3/V3.1."""
         session = FakeSession(self.item_names)
         with tempfile.tempfile.TemporaryDirectory() as temporary:
-            output_path = pathlib.Path(temporary) / "nested" / "snapshot.json"
+            output_path = Path(temporary) / "nested" / "snapshot.json"
             status, stdout, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 0, stderr)
@@ -208,7 +208,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         missing_name = self.item_names[-1]
         session = FakeSession(self.item_names, missing_name=missing_name)
         with TemporaryDirectory() as temporary:
-            output_path = pathlib.Path(temporary) / "snapshot.json"
+            output_path = Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 2)
@@ -220,7 +220,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         duplicate_name = self.item_names[0]
         session = FakeSession(self.item_names, duplicate_name=duplicate_name)
         with TemporaryDirectory() as temporary:
-            output_path = pathlib.Path(temporary) / "snapshot.json"
+            output_path = Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 2)
