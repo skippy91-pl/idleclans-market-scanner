@@ -6,6 +6,10 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -203,6 +207,43 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertEqual(cli_status, 0)
             self.assertIn("# | Recipe | Mode | Net profit", report.getvalue())
             self.assertIn("V3.1 sensitivity scenarios", report.getvalue())
+
+    def test_fetcher_bootstraps_runtime_package_from_external_working_directory(self) -> None:
+        """The copied CLI imports its sibling package when launched outside its root."""
+        with tempfile.TemporaryDirectory() as temporary:
+            temporary_path = Path(temporary)
+            runtime_root = temporary_path / "ic_crafting_probe"
+            (runtime_root / "tools").mkdir(parents=True)
+            shutil.copytree(
+                ROOT / "idleclans_market_flipper",
+                runtime_root / "idleclans_market_flipper",
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            )
+            shutil.copy2(
+                ROOT / "tools" / "fetch_crafting_snapshot.py",
+                runtime_root / "tools" / "fetch_crafting_snapshot.py",
+            )
+            external_cwd = temporary_path / "outside"
+            external_cwd.mkdir()
+
+            environment = os.environ.copy()
+            environment.pop("PYTHONPATH", None)
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(runtime_root / "tools" / "fetch_crafting_snapshot.py"),
+                    "--help",
+                ],
+                cwd=external_cwd,
+                env=environment,
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("--output", completed.stdout)
+            self.assertNotIn("ModuleNotFoundError", completed.stderr)
 
     def test_missing_metadata_item_fails_without_writing_snapshot(self) -> None:
         missing_name = self.item_names[-1]

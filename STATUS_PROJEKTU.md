@@ -107,3 +107,5 @@ Niezmienne decyzje produkcyjne pozostają bez zmian: **NO-GO** dla modyfikacji r
 
 Gałąź `feat/crafting-snapshot-workflow` dodaje izolowany workflow `.github/workflows/crafting-snapshot-check.yml` oraz skrypt pobierający wyłącznie publiczne księgi ofert GET dla przedmiotów wymaganych przez katalog 36 receptur.
 Workflow jest uruchamiany wyłącznie ręcznie, korzysta z katalogu tymczasowego `/tmp/ic_crafting_probe` i nie odczytuje ani nie modyfikuje zasobów produkcyjnych.
+
+Uruchomienie workflow snapshotowego #43646593644 na `main` zakończyło się błędem `ModuleNotFoundError: No module named 'idleclans_market_flipper'` podczas uruchamiania skryptu fetchującego z katalogu tymczasowego. Przygotowana poprawka dodaje bootstrap katalogu runtime do `sys.path` oraz offline test uruchomienia CLI spoza katalogu roboczego repozytorium.

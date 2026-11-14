@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Capture read-only order books required by the Crafting Arbitrage recipe graph."""
 
+# ruff: noqa: E402
+
 from __future__ import annotations
 
 import argparse
@@ -14,6 +16,10 @@ from typing import Any
 
 import requests
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from idleclans_market_flipper.api import (
     DEFAULT_BASE_URL,
     MarketApiError,
@@ -22,7 +28,6 @@ from idleclans_market_flipper.api import (
 from idleclans_market_flipper.core import parse_catalog, parse_depth_payload
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 
-ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT_PATH = Path("/tmp/ic_crafting_snapshot.json")  # noqa: S108 - required operator-selected snapshot location
 DEFAULT_TIMEOUT_SECONDS = 15
 REQUEST_PAUSE_SECONDS = 0.15
