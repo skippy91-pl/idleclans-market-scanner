@@ -1,7 +1,7 @@
 """Property-based invariants for the Market Flipper analysis engine."""
 
 from decimal import Decimal
-import unittest
+from unittest import TestCase
 
 from hypothesis import given, settings, strategies as st
 
@@ -42,7 +42,7 @@ def analyze_case(
     )
 
 
-class MarketFlipperPropertyTests(unittest.TestCase):
+class MarketFlipperPropertyTests(TestCase):
     @settings(max_examples=100, deadline=None)
     @given(
         best_bid=POSITIVE_PRICE,
