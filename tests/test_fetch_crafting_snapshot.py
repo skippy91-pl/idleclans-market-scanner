@@ -16,11 +16,11 @@ from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
 from idleclans_market_flipper.crafting_recipes import load_recipes
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 RECIPES_PATH = ROOT / "data" / "crafting_recipes.json"
 
 
-def _load_module(module_name: str, source_path: pathlib.Path) -> typing.Any:
+def _load_module(module_name: str, source_path: pathlib.pathlib.Path) -> typing.typing.Any:
     """Load a standalone project CLI by its source path."""
     spec = importlib.util.spec_from_file_location(module_name, source_path)
     if spec is None or spec.loader is None:
@@ -43,13 +43,13 @@ fetch_crafting_snapshot = _load_module(
 class FakeResponse:
     """Minimal requests.Response replacement for deterministic HTTP mocks."""
 
-    def __init__(self, payload: Any) -> None:
+    def __init__(self, payload: typing.Any) -> None:
         self.payload = payload
 
     def raise_for_status(self) -> None:
         return None
 
-    def json(self) -> Any:
+    def json(self) -> typing.Any:
         return self.payload
 
 
@@ -66,7 +66,7 @@ class FakeSession:
         self.headers: dict[str, str] = {}
         self.calls: list[tuple[str, int]] = []
         self.item_ids: dict[int, str] = {}
-        metadata: list[dict[str, Any]] = []
+        metadata: list[dict[str, typing.Any]] = []
         next_id = 1
         for name in item_names:
             if name == missing_name:
@@ -84,9 +84,9 @@ class FakeSession:
 
     def __exit__(
         self,
-        exc_type: Any,
-        exc_value: Any,
-        traceback: Any,
+        exc_type: typing.Any,
+        exc_value: typing.Any,
+        traceback: typing.Any,
     ) -> bool:
         return False
 
@@ -124,7 +124,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
     def _run_fetcher(
         self,
         session: FakeSession,
-        output_path: Path,
+        output_path: pathlib.Path,
     ) -> tuple[int, str, str]:
         stdout = io.StringIO()
         stderr = io.StringIO()
@@ -143,7 +143,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         """The mocked GET capture produces the exact books map used by V3/V3.1."""
         session = FakeSession(self.item_names)
         with tempfile.TemporaryDirectory() as temporary:
-            output_path = Path(temporary) / "nested" / "snapshot.json"
+            output_path = pathlib.Path(temporary) / "nested" / "snapshot.json"
             status, stdout, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 0, stderr)
@@ -209,7 +209,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         missing_name = self.item_names[-1]
         session = FakeSession(self.item_names, missing_name=missing_name)
         with TemporaryDirectory() as temporary:
-            output_path = Path(temporary) / "snapshot.json"
+            output_path = pathlib.Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 2)
@@ -221,7 +221,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         duplicate_name = self.item_names[0]
         session = FakeSession(self.item_names, duplicate_name=duplicate_name)
         with TemporaryDirectory() as temporary:
-            output_path = Path(temporary) / "snapshot.json"
+            output_path = pathlib.Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 2)
