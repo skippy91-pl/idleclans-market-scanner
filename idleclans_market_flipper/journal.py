@@ -224,7 +224,10 @@ def _load_offer_for_event(
 
 
 def _validate_event_chronology(
-    offer: sqlite3.Row, latest_event: sqlite3.Row | None, timestamp: str
+    offer: sqlite3.Row,
+    latest_event: sqlite3.Row | None,
+    timestamp: str,
+    event_type: str,
 ) -> None:
     if timestamp < offer["listed_at"] or (
         latest_event is not None and timestamp < latest_event["event_at"]
@@ -232,7 +235,7 @@ def _validate_event_chronology(
         raise ValueError(
             "Offer event timestamps must not precede listing or a previously recorded event."
         )
-    if offer["status"] in TERMINAL_STATUSES:
+    if offer["status"] in TERMINAL_STATUSES and event_type != "COLLECTED":
         raise ValueError(f"Offer {offer['offer_id']} is already {offer['status']}.")
 
 
@@ -349,7 +352,7 @@ def append_event(
     )
     with _connection(db_path) as conn:
         offer, latest_event = _load_offer_for_event(conn, offer_id)
-        _validate_event_chronology(offer, latest_event, timestamp)
+        _validate_event_chronology(offer, latest_event, timestamp, event_type)
         _validate_settlement_compatibility(conn, offer_id, event_type, gold_delta)
         new_filled, current_price, new_status, closed_at = _updated_offer_values(
             offer, event_type, timestamp, price, fill_delta
@@ -393,7 +396,7 @@ def _offer_settlement(
         event for event in settlements if event["event_type"] == "COLLECTED"
     ]
     if filled_quantity <= 0:
-        return True, []
+        return True, [float(event["actual_gold_delta"]) for event in settlements]
     if len(collected) == 1 and len(settlements) == 1:
         return True, [float(event["actual_gold_delta"]) for event in settlements]
     settled_fill_quantity = sum(
