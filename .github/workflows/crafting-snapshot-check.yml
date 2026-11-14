@@ -1,0 +1,160 @@
+name: Crafting market snapshot check
+
+on:
+  workflow_dispatch:
+    inputs:
+      crafts:
+        description: "Number of crafts to evaluate"
+        required: true
+        default: "10"
+        type: string
+      mode:
+        description: "Crafting valuation mode"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - instant
+          - passive
+      tax_rate:
+        description: "Fractional sell tax rate (0.01 means 1%)"
+        required: true
+        default: "0.01"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crafting-snapshot-vps
+  cancel-in-progress: false
+
+jobs:
+  crafting-snapshot:
+    name: Fetch isolated crafting snapshot and rank recipes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+      CRAFTS: ${{ inputs.crafts }}
+      MODE: ${{ inputs.mode }}
+      TAX_RATE: ${{ inputs.tax_rate }}
+    steps:
+      - name: Checkout selected revision
+        uses: actions/checkout@v7
+
+      - name: Validate inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CRAFTS" =~ ^[1-9][0-9]*$ ]] || {
+            echo "crafts must be a positive integer"
+            exit 1
+          }
+          case "$MODE" in
+            both|instant|passive) ;;
+            *)
+              echo "mode must be both, instant or passive"
+              exit 1
+              ;;
+          esac
+          [[ "$TAX_RATE" =~ ^(0([.][0-9]+)?|1([.]0+)?)$ ]] || {
+            echo "tax_rate must be a decimal fraction in the range 0..1"
+            exit 1
+          }
+
+      - name: Validate VPS SSH secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$VPS_HOST" || { echo "Missing GitHub Actions secret VPS_HOST"; exit 1; }
+          test -n "$VPS_USER" || { echo "Missing GitHub Actions secret VPS_USER"; exit 1; }
+          test -n "$VPS_SSH_KEY" || { echo "Missing GitHub Actions secret VPS_SSH_KEY"; exit 1; }
+          test -n "$VPS_KNOWN_HOSTS" || { echo "Missing GitHub Actions secret VPS_KNOWN_HOSTS"; exit 1; }
+
+      - name: Configure SSH
+        uses: webfactory/ssh-agent@v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+
+      - name: Install pinned known_hosts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Transfer only the crafting runtime and run the isolated report
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          remote="$VPS_USER@$VPS_HOST"
+          probe="/tmp/ic_crafting_probe"
+          ssh_options="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
+
+          cleanup_remote() {
+            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$remote" \
+              'rm -rf /tmp/ic_crafting_probe' >/dev/null 2>&1 || true
+          }
+          trap cleanup_remote EXIT
+
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$remote" \
+            "rm -rf '$probe' && mkdir -p '$probe/idleclans_market_flipper' '$probe/tools' '$probe/data'"
+
+          rsync -az --delete --exclude='__pycache__/' --exclude='*.pyc' \
+            -e "$ssh_options" \
+            idleclans_market_flipper/ \
+            "$remote:$probe/idleclans_market_flipper/"
+
+          rsync -az -e "$ssh_options" \
+            tools/crafting_arbitrage.py tools/fetch_crafting_snapshot.py \
+            "$remote:$probe/tools/"
+
+          rsync -az -e "$ssh_options" \
+            data/crafting_recipes.json \
+            "$remote:$probe/data/"
+
+          set +e
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$remote" \
+            "bash -s -- '$CRAFTS' '$MODE' '$TAX_RATE'" 2>&1 <<'REMOTE' | tee "$RUNNER_TEMP/crafting-snapshot-report.txt"
+          set -euo pipefail
+          crafts="$1"
+          mode="$2"
+          tax_rate="$3"
+          trap 'rm -rf /tmp/ic_crafting_probe' EXIT
+          cd /tmp/ic_crafting_probe
+
+          python3 tools/fetch_crafting_snapshot.py \
+            --output /tmp/ic_crafting_probe/snapshot.json
+
+          python3 tools/crafting_arbitrage.py \
+            --recipes data/crafting_recipes.json \
+            --snapshot /tmp/ic_crafting_probe/snapshot.json \
+            --crafts "$crafts" \
+            --mode "$mode" \
+            --tax-rate "$tax_rate" \
+            --sensitivity
+          REMOTE
+          remote_status=${PIPESTATUS[0]}
+          set -e
+
+          {
+            echo "## Crafting Arbitrage live snapshot"
+            echo
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Crafts: $CRAFTS"
+            echo "- Mode: $MODE"
+            echo "- Tax rate: $TAX_RATE"
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/crafting-snapshot-report.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit "$remote_status"

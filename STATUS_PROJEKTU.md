@@ -104,3 +104,6 @@ Przed rozpoczęciem każdego zadania agent ponownie wykonuje protokół z [AGENT
 2. **Crafting Arbitrage V3/V3.1 — rozwój offline:** V3 i V3.1 wraz z CLI są przygotowane/realizowane przez PR #59 i #60. Dalsze prace pozostają offline, bez automatycznego handlu; PR #60 czeka na komplet zielonych bramek CI i jawny przegląd przed ewentualnym scaleniem.
 
 Niezmienne decyzje produkcyjne pozostają bez zmian: **NO-GO** dla modyfikacji rankingu produkcyjnego i progu marży `8%` oraz dla wznowienia pilotażu market-depth bez nowej hipotezy i jawnej decyzji operatora. Handel Market Flipperem pozostaje ręczny.
+
+Gałąź `feat/crafting-snapshot-workflow` dodaje izolowany workflow `.github/workflows/crafting-snapshot-check.yml` oraz skrypt pobierający wyłącznie publiczne księgi ofert GET dla przedmiotów wymaganych przez katalog 36 receptur.
+Workflow jest uruchamiany wyłącznie ręcznie, korzysta z katalogu tymczasowego `/tmp/ic_crafting_probe` i nie odczytuje ani nie modyfikuje zasobów produkcyjnych.
