@@ -1,0 +1,217 @@
+"""Offline tests for the live crafting snapshot fetcher."""
+
+from __future__ import annotations
+
+import json
+from contextlib import redirect_stdout, redirect_stderr
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+from unittest import TestCase
+from unittest.mock import patch
+
+from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
+from idleclans_market_flipper.crafting_recipes import load_recipes
+from tools import crafting_arbitrage
+from tools import fetch_crafting_snapshot
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RECIPES_PATH = ROOT / "data" / "crafting_recipes.json"
+
+
+class FakeResponse:
+    """Minimal requests.Response replacement for deterministic HTTP mocks."""
+
+    def __init__(self, payload: Any) -> None:
+        self.payload = payload
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> Any:
+        return self.payload
+
+
+class FakeSession:
+    """Route mocked GET requests to generated metadata and depth payloads."""
+
+    def __init__(
+        self,
+        item_names: list[str],
+        *,
+        missing_name: str | None = None,
+        duplicate_name: str | None = None,
+    ) -> None:
+        self.headers: dict[str, str] = {}
+        self.calls: list[tuple[str, int]] = []
+        self.item_ids: dict[int, str] = {}
+        metadata: list[dict[str, Any]] = []
+        next_id = 1
+        for name in item_names:
+            if name == missing_name:
+                continue
+            metadata.append({"id": next_id, "name": name})
+            self.item_ids[next_id] = name
+            next_id += 1
+        if duplicate_name is not None:
+            metadata.append({"id": next_id, "name": duplicate_name})
+            self.item_ids[next_id] = duplicate_name
+        self.metadata = metadata
+
+    def __enter__(self) -> FakeSession:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: Any,
+        exc_value: Any,
+        traceback: Any,
+    ) -> bool:
+        return False
+
+    def get(self, url: str, *, timeout: int) -> FakeResponse:
+        self.calls.append((url, timeout))
+        if url.endswith("/api/Items/metadata"):
+            return FakeResponse(self.metadata)
+
+        item_id = int(url.rsplit("/", maxsplit=1)[-1])
+        if item_id not in self.item_ids:
+            raise AssertionError(f"Unexpected market item ID: {item_id}")
+        return FakeResponse(
+            {
+                "itemId": item_id,
+                "lowestSellPricesWithVolume": [{"key": 100, "value": 10000}],
+                "highestBuyPricesWithVolume": [{"key": 140, "value": 10000}],
+            }
+        )
+
+
+class FetchCraftingSnapshotTests(TestCase):
+    """Exercise the complete snapshot-to-valuation flow without network access."""
+
+    def setUp(self) -> None:
+        self.recipes = load_recipes(RECIPES_PATH)
+        self.item_names = sorted(
+            {recipe.output_name for recipe in self.recipes}
+            | {
+                ingredient.name
+                for recipe in self.recipes
+                for ingredient in recipe.inputs
+            }
+        )
+
+    def _run_fetcher(
+        self,
+        session: FakeSession,
+        output_path: Path,
+    ) -> tuple[int, str, str]:
+        stdout = StringIO()
+        stderr = StringIO()
+        with (
+            patch.object(fetch_crafting_snapshot.requests, "Session", return_value=session),
+            patch.object(fetch_crafting_snapshot.time, "sleep"),
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            status = fetch_crafting_snapshot.main(
+                ["--recipes", str(RECIPES_PATH), "--output", str(output_path)]
+            )
+        return status, stdout.getvalue(), stderr.getvalue()
+
+    def test_snapshot_runs_through_cli_and_recipe_engine(self) -> None:
+        """The mocked GET capture produces the exact books map used by V3/V3.1."""
+        session = FakeSession(self.item_names)
+        with TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "nested" / "snapshot.json"
+            status, stdout, stderr = self._run_fetcher(session, output_path)
+
+            self.assertEqual(status, 0, stderr)
+            self.assertTrue(output_path.is_file())
+            self.assertIn("Market items captured:", stdout)
+            self.assertEqual(session.headers["User-Agent"], fetch_crafting_snapshot.USER_AGENT)
+            self.assertEqual(len(session.calls), len(self.item_names) + 1)
+            self.assertTrue(session.calls[0][0].endswith("/api/Items/metadata"))
+            self.assertTrue(
+                all("/api/PlayerMarket/items/prices/latest/comprehensive/" in url
+                    for url, _ in session.calls[1:])
+            )
+            self.assertTrue(all(timeout == 15 for _, timeout in session.calls))
+
+            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertEqual(snapshot["source"], "idleclans_public_api_get_only")
+            self.assertEqual(set(snapshot["books"]), set(self.item_names))
+            for book in snapshot["books"].values():
+                self.assertEqual(
+                    set(book),
+                    {"sell_levels", "buy_levels"},
+                )
+                self.assertEqual(
+                    set(book["sell_levels"][0]),
+                    {"price", "quantity"},
+                )
+                self.assertEqual(
+                    set(book["buy_levels"][0]),
+                    {"price", "quantity"},
+                )
+
+            books = crafting_arbitrage._load_snapshot(output_path)
+            valuations = evaluate_recipes(
+                self.recipes,
+                books,
+                target_crafts=10,
+                tax_rate=0.01,
+            )
+            self.assertEqual(len(valuations), len(self.recipes))
+
+            report = StringIO()
+            with redirect_stdout(report):
+                cli_status = crafting_arbitrage.main(
+                    [
+                        "--recipes",
+                        str(RECIPES_PATH),
+                        "--snapshot",
+                        str(output_path),
+                        "--crafts",
+                        "10",
+                        "--mode",
+                        "both",
+                        "--tax-rate",
+                        "0.01",
+                        "--sensitivity",
+                    ]
+                )
+            self.assertEqual(cli_status, 0)
+            self.assertIn("# | Recipe | Mode | Net profit", report.getvalue())
+            self.assertIn("V3.1 sensitivity scenarios", report.getvalue())
+
+    def test_missing_metadata_item_fails_without_writing_snapshot(self) -> None:
+        missing_name = self.item_names[-1]
+        session = FakeSession(self.item_names, missing_name=missing_name)
+        with TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "snapshot.json"
+            status, _, stderr = self._run_fetcher(session, output_path)
+
+            self.assertEqual(status, 2)
+            self.assertIn(missing_name, stderr)
+            self.assertFalse(output_path.exists())
+            self.assertEqual(len(session.calls), 1)
+
+    def test_ambiguous_metadata_item_name_fails_without_writing_snapshot(self) -> None:
+        duplicate_name = self.item_names[0]
+        session = FakeSession(self.item_names, duplicate_name=duplicate_name)
+        with TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "snapshot.json"
+            status, _, stderr = self._run_fetcher(session, output_path)
+
+            self.assertEqual(status, 2)
+            self.assertIn("Ambiguous market item name", stderr)
+            self.assertFalse(output_path.exists())
+            self.assertEqual(len(session.calls), 1)
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()
