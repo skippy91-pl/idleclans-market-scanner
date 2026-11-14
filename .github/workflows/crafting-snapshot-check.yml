@@ -105,7 +105,7 @@ jobs:
           trap cleanup_remote EXIT
 
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$remote" \
-            "mkdir -p '$probe/idleclans_market_flipper' '$probe/tools' '$probe/data'"
+            "rm -rf '$probe' && mkdir -p '$probe/idleclans_market_flipper' '$probe/tools' '$probe/data'"
 
           rsync -az --delete --exclude='__pycache__/' --exclude='*.pyc' \
             -e "$ssh_options" \
