@@ -16,7 +16,7 @@ Market Flipper pozostaje głównym obszarem nowych funkcji. Prace mają poprawia
 6. **Analiza progów offline — PR #53:** `thresholds.py` i CLI `tools/analyze_flipper_thresholds.py` analizują zapisane migawki, oddzielając pasywny Top 1 od sweepu, statusy płynności, fill ratio, VWAP oraz agregacje per przedmiot/ilość. CLI zapisuje JSON, Markdown i CSV bez sieci ani bazy danych. Eksperyment 5/10/15% pozostaje materiałem badawczym; próg 10% nie jest zmianą produkcyjną.
 7. **Stan powiadomień v2 — PR #53:** trwałe śledzenie `recommendation_state_v2` per `(item_id, quantity)`, migracja v1, rejestrowanie statusów widocznej płynności i cooldown uruchamiany wyłącznie po skutecznej wysyłce alertu.
 8. **Ilość rekomendacji Discord w CLI — PR #54:** `--discord-quantity` płynie bez rozjazdu przez scenariusze migawki, selekcję, stan powiadomień per `(item_id, quantity)` i payload Discord; narzędzie offline progów ma wielokrotne wejścia i trzy formaty raportu.
-9. **Priorytetowe pozycjonowanie pasywne — [Draft PR #55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55):** `priority_passive` wycenia `best_bid + ticks` i `best_ask - ticks`, odrzuca przecięcie spreadu, liczy wynik po podatku i pozostawia Top 1 jako bazę. Zmiana oczekuje na pełne CI i przegląd.
+9. **Priorytetowe pozycjonowanie pasywne — [PR #55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55):** scalony squash na `main` (`a91ae6d7b622e86704476b4ba1368b78b16e2556`). `priority_passive` wycenia `best_bid + undercut_ticks` i `best_ask - undercut_ticks`, odrzuca przecięcie spreadu, liczy wynik po podatku i pozostawia Top 1 jako bazę.
 
 ### Następne etapy
 
