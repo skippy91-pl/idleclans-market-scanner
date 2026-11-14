@@ -42,13 +42,13 @@ fetch_crafting_snapshot = _load_module(
 class FakeResponse:
     """Minimal requests.Response replacement for deterministic HTTP mocks."""
 
-    def __init__(self, payload: typing.Any) -> None:
+    def __init__(self, payload: Any) -> None:
         self.payload = payload
 
     def raise_for_status(self) -> None:
         return None
 
-    def json(self) -> typing.Any:
+    def json(self) -> Any:
         return self.payload
 
 
@@ -65,7 +65,7 @@ class FakeSession:
         self.headers: dict[str, str] = {}
         self.calls: list[tuple[str, int]] = []
         self.item_ids: dict[int, str] = {}
-        metadata: list[dict[str, typing.Any]] = []
+        metadata: list[dict[str, Any]] = []
         next_id = 1
         for name in item_names:
             if name == missing_name:
@@ -83,9 +83,9 @@ class FakeSession:
 
     def __exit__(
         self,
-        exc_type: typing.Any,
-        exc_value: typing.Any,
-        traceback: typing.Any,
+        exc_type: Any,
+        exc_value: Any,
+        traceback: Any,
     ) -> bool:
         return False
 
@@ -141,7 +141,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
     def test_snapshot_runs_through_cli_and_recipe_engine(self) -> None:
         """The mocked GET capture produces the exact books map used by V3/V3.1."""
         session = FakeSession(self.item_names)
-        with tempfile.tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             output_path = Path(temporary) / "nested" / "snapshot.json"
             status, stdout, stderr = self._run_fetcher(session, output_path)
 
@@ -207,7 +207,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
     def test_missing_metadata_item_fails_without_writing_snapshot(self) -> None:
         missing_name = self.item_names[-1]
         session = FakeSession(self.item_names, missing_name=missing_name)
-        with TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             output_path = Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
@@ -219,7 +219,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
     def test_ambiguous_metadata_item_name_fails_without_writing_snapshot(self) -> None:
         duplicate_name = self.item_names[0]
         session = FakeSession(self.item_names, duplicate_name=duplicate_name)
-        with TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             output_path = Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
