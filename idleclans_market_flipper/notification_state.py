@@ -183,6 +183,159 @@ def _timestamp(value: float | None) -> float:
     return timestamp
 
 
+def _load_previous_states(connection: sqlite3.Connection, quantity: int) -> dict[int, dict[str, Any]]:
+    rows = connection.execute(
+        """
+        SELECT item_id, active, last_notified_at,
+               last_notified_net_profit_per_unit, pending_reason,
+               liquidity_status
+        FROM recommendation_state_v2
+        WHERE quantity = ?
+        """,
+        (quantity,),
+    ).fetchall()
+    return {
+        int(row[0]): {
+            "active": bool(row[1]),
+            "last_notified_at": row[2],
+            "last_notified_net_profit_per_unit": row[3],
+            "pending_reason": row[4],
+            "liquidity_status": row[5],
+        }
+        for row in rows
+    }
+
+
+def _deactivate_quantity_states(
+    connection: sqlite3.Connection, quantity: int
+) -> None:
+    connection.execute(
+        """
+        UPDATE recommendation_state_v2
+        SET active = 0, pending_reason = NULL
+        WHERE quantity = ?
+        """,
+        (quantity,),
+    )
+
+
+def _store_liquidity_states(
+    connection: sqlite3.Connection,
+    quantity: int,
+    liquidity_states: dict[int, str],
+) -> None:
+    for item_id, status in liquidity_states.items():
+        connection.execute(
+            """
+            INSERT INTO recommendation_state_v2 (
+                item_id, quantity, active, liquidity_status
+            ) VALUES (?, ?, 0, ?)
+            ON CONFLICT(item_id, quantity) DO UPDATE SET
+                active = 0,
+                pending_reason = NULL,
+                liquidity_status = excluded.liquidity_status
+            """,
+            (item_id, quantity, status),
+        )
+
+
+def _validated_candidate_values(row: dict[str, Any]) -> tuple[int, float]:
+    try:
+        item_id = row["item_id"]
+        if isinstance(item_id, bool):
+            raise ValueError("boolean item_id")
+        item_id = int(item_id)
+        net_profit = float(row["net_profit_per_unit"])
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            "Eligible recommendation has invalid item_id or net profit."
+        ) from exc
+    if item_id <= 0 or not math.isfinite(net_profit) or net_profit <= 0:
+        raise ValueError(
+            "Eligible recommendation must have positive item_id and finite net profit."
+        )
+    return item_id, net_profit
+
+
+def _candidate_notification_reason(
+    old: dict[str, Any] | None,
+    net_profit: float,
+    change_threshold_pct: float,
+) -> str | None:
+    if old is None or old["last_notified_at"] is None:
+        return PENDING_NEW
+    if old["pending_reason"] in {PENDING_NEW, PENDING_RETURN} and old["active"]:
+        return old["pending_reason"]
+    if not old["active"]:
+        return PENDING_RETURN
+    change_pct = _profit_change_pct(
+        net_profit, old["last_notified_net_profit_per_unit"]
+    )
+    if change_pct is None:
+        return PENDING_NEW
+    if change_pct >= float(change_threshold_pct):
+        return REASON_CHANGED
+    return None
+
+
+def _persist_candidate_state(
+    connection: sqlite3.Connection,
+    row: dict[str, Any],
+    previous: dict[int, dict[str, Any]],
+    liquidity_states: dict[int, str],
+    *,
+    quantity: int,
+    timestamp: float,
+    change_threshold_pct: float,
+    cooldown_seconds: float,
+) -> dict[str, Any] | None:
+    item_id, net_profit = _validated_candidate_values(row)
+    old = previous.get(item_id)
+    reason = _candidate_notification_reason(old, net_profit, change_threshold_pct)
+    last_notified_at = old["last_notified_at"] if old else None
+    baseline = old["last_notified_net_profit_per_unit"] if old else None
+    status = liquidity_states.get(item_id, LEGACY_LIQUIDITY_STATUS)
+    cooldown_elapsed = last_notified_at is None or (
+        timestamp - float(last_notified_at) >= float(cooldown_seconds)
+    )
+    selected = None
+    pending_reason = None
+    if reason is not None and cooldown_elapsed:
+        selected = {
+            **row,
+            "notification_reason": reason,
+            "_notification_quantity": quantity,
+        }
+        pending_reason = (
+            reason if reason in {PENDING_NEW, PENDING_RETURN} else None
+        )
+    elif reason in {PENDING_NEW, PENDING_RETURN}:
+        pending_reason = reason
+
+    connection.execute(
+        """
+        INSERT INTO recommendation_state_v2 (
+            item_id, quantity, active, last_notified_at,
+            last_notified_net_profit_per_unit, pending_reason,
+            liquidity_status
+        ) VALUES (?, ?, 1, ?, ?, ?, ?)
+        ON CONFLICT(item_id, quantity) DO UPDATE SET
+            active = 1,
+            pending_reason = excluded.pending_reason,
+            liquidity_status = excluded.liquidity_status
+        """,
+        (
+            item_id,
+            quantity,
+            last_notified_at,
+            baseline,
+            pending_reason,
+            status,
+        ),
+    )
+    return selected
+
+
 def prepare_notification_candidates(
     db_path: str | Path = DEFAULT_NOTIFICATION_DB_PATH,
     report: dict[str, Any] | None = None,
@@ -214,130 +367,24 @@ def prepare_notification_candidates(
     selected: list[dict[str, Any]] = []
     try:
         with connection:
-            previous_rows = connection.execute(
-                """
-                SELECT item_id, active, last_notified_at,
-                       last_notified_net_profit_per_unit, pending_reason,
-                       liquidity_status
-                FROM recommendation_state_v2
-                WHERE quantity = ?
-                """,
-                (quantity,),
-            ).fetchall()
-            previous = {
-                int(row[0]): {
-                    "active": bool(row[1]),
-                    "last_notified_at": row[2],
-                    "last_notified_net_profit_per_unit": row[3],
-                    "pending_reason": row[4],
-                    "liquidity_status": row[5],
-                }
-                for row in previous_rows
-            }
-
-            connection.execute(
-                """
-                UPDATE recommendation_state_v2
-                SET active = 0, pending_reason = NULL
-                WHERE quantity = ?
-                """,
-                (quantity,),
-            )
-
-            for item_id, status in liquidity_states.items():
-                connection.execute(
-                    """
-                    INSERT INTO recommendation_state_v2 (
-                        item_id, quantity, active, liquidity_status
-                    ) VALUES (?, ?, 0, ?)
-                    ON CONFLICT(item_id, quantity) DO UPDATE SET
-                        active = 0,
-                        pending_reason = NULL,
-                        liquidity_status = excluded.liquidity_status
-                    """,
-                    (item_id, quantity, status),
-                )
-
+            previous = _load_previous_states(connection, quantity)
+            _deactivate_quantity_states(connection, quantity)
+            _store_liquidity_states(connection, quantity, liquidity_states)
             for row in current:
-                try:
-                    item_id = row["item_id"]
-                    if isinstance(item_id, bool):
-                        raise ValueError("boolean item_id")
-                    item_id = int(item_id)
-                    net_profit = float(row["net_profit_per_unit"])
-                except (KeyError, TypeError, ValueError, OverflowError) as exc:
-                    raise ValueError(
-                        "Eligible recommendation has invalid item_id or net profit."
-                    ) from exc
-                if item_id <= 0 or not math.isfinite(net_profit) or net_profit <= 0:
-                    raise ValueError(
-                        "Eligible recommendation must have positive item_id and finite net profit."
-                    )
-
-                old = previous.get(item_id)
-                reason: str | None = None
-                pending_reason: str | None = None
-                last_notified_at = old["last_notified_at"] if old else None
-                baseline = old["last_notified_net_profit_per_unit"] if old else None
-                status = liquidity_states.get(item_id, LEGACY_LIQUIDITY_STATUS)
-
-                if old is None or last_notified_at is None:
-                    reason = PENDING_NEW
-                elif (
-                    old["pending_reason"] in {PENDING_NEW, PENDING_RETURN}
-                    and old["active"]
-                ):
-                    reason = old["pending_reason"]
-                elif not old["active"]:
-                    reason = PENDING_RETURN
-                else:
-                    change_pct = _profit_change_pct(net_profit, baseline)
-                    if change_pct is None:
-                        reason = PENDING_NEW
-                    elif change_pct >= float(change_threshold_pct):
-                        reason = REASON_CHANGED
-
-                cooldown_elapsed = last_notified_at is None or timestamp - float(
-                    last_notified_at
-                ) >= float(cooldown_seconds)
-                if reason is not None and cooldown_elapsed:
-                    selected.append(
-                        {
-                            **row,
-                            "notification_reason": reason,
-                            "_notification_quantity": quantity,
-                        }
-                    )
-                    pending_reason = (
-                        reason if reason in {PENDING_NEW, PENDING_RETURN} else None
-                    )
-                elif reason in {PENDING_NEW, PENDING_RETURN}:
-                    pending_reason = reason
-
-                connection.execute(
-                    """
-                    INSERT INTO recommendation_state_v2 (
-                        item_id, quantity, active, last_notified_at,
-                        last_notified_net_profit_per_unit, pending_reason,
-                        liquidity_status
-                    ) VALUES (?, ?, 1, ?, ?, ?, ?)
-                    ON CONFLICT(item_id, quantity) DO UPDATE SET
-                        active = 1,
-                        pending_reason = excluded.pending_reason,
-                        liquidity_status = excluded.liquidity_status
-                    """,
-                    (
-                        item_id,
-                        quantity,
-                        last_notified_at,
-                        baseline,
-                        pending_reason,
-                        status,
-                    ),
+                candidate = _persist_candidate_state(
+                    connection,
+                    row,
+                    previous,
+                    liquidity_states,
+                    quantity=quantity,
+                    timestamp=timestamp,
+                    change_threshold_pct=change_threshold_pct,
+                    cooldown_seconds=cooldown_seconds,
                 )
+                if candidate is not None:
+                    selected.append(candidate)
     finally:
         connection.close()
-
     return selected
 
 
