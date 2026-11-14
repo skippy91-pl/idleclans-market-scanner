@@ -6,21 +6,20 @@ import contextlib
 import importlib.util
 import io
 import json
-import pathlib
 import tempfile
-import typing
 import unittest
-import unittest.mock
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
 from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
 from idleclans_market_flipper.crafting_recipes import load_recipes
 
-
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
 RECIPES_PATH = ROOT / "data" / "crafting_recipes.json"
 
 
-def _load_module(module_name: str, source_path: pathlib.Path) -> typing.Any:
+def _load_module(module_name: str, source_path: pathlib.Path) -> Any:
     """Load a standalone project CLI by its source path."""
     spec = importlib.util.spec_from_file_location(module_name, source_path)
     if spec is None or spec.loader is None:
@@ -129,7 +128,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         stdout = io.StringIO()
         stderr = io.StringIO()
         with (
-            unittest.mock.patch.object(fetch_crafting_snapshot.requests, "Session", return_value=session),
+            patch.object(fetch_crafting_snapshot.requests, "Session", return_value=session),
             patch.object(fetch_crafting_snapshot.time, "sleep"),
             contextlib.redirect_stdout(stdout),
             contextlib.redirect_stderr(stderr),
@@ -142,7 +141,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
     def test_snapshot_runs_through_cli_and_recipe_engine(self) -> None:
         """The mocked GET capture produces the exact books map used by V3/V3.1."""
         session = FakeSession(self.item_names)
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.tempfile.TemporaryDirectory() as temporary:
             output_path = pathlib.Path(temporary) / "nested" / "snapshot.json"
             status, stdout, stderr = self._run_fetcher(session, output_path)
 
@@ -185,7 +184,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertEqual(len(valuations), len(self.recipes))
 
             report = io.StringIO()
-            with redirect_stdout(report):
+            with contextlib.redirect_stdout(report):
                 cli_status = crafting_arbitrage.main(
                     [
                         "--recipes",
