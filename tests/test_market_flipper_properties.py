@@ -1,7 +1,7 @@
 """Property-based invariants for the Market Flipper analysis engine."""
 
-import unittest
 from decimal import Decimal
+import unittest
 
 from hypothesis import given, settings, strategies as st
 
