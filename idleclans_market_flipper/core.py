@@ -44,7 +44,7 @@ def parse_market_settings(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Market settings response must be a JSON object.")
     tax = payload.get("sellTaxPercentage")
-    if not nonnegative_number(tax) or float(tax) > 100:
+    if tax is None or not nonnegative_number(tax) or float(tax) > 100:
         raise ValueError(
             "Market settings must contain sellTaxPercentage in range 0..100."
         )
@@ -103,7 +103,7 @@ def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
             continue
         item_id = valid_item_id(row.get("itemId", key))
         volume = row.get("tradeVolume")
-        if item_id is None or not nonnegative_number(volume):
+        if item_id is None or volume is None or not nonnegative_number(volume):
             continue
         activity[item_id] = {
             "trade_volume_1d_raw": float(volume),
@@ -130,7 +130,12 @@ def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
             continue
         price = row.get("key")
         quantity = row.get("value")
-        if not positive_number(price) or not positive_number(quantity):
+        if (
+            price is None
+            or quantity is None
+            or not positive_number(price)
+            or not positive_number(quantity)
+        ):
             continue
         levels.append({"price": float(price), "quantity": float(quantity)})
     levels.sort(key=lambda item: item["price"], reverse=(side == "buy"))
@@ -449,7 +454,7 @@ def analyze_order_book(
     margin_pct = None
     top_level_visible_quantity = None
 
-    if has_asks and has_bids:
+    if best_ask is not None and best_bid is not None:
         ask_price = Decimal(str(best_ask["price"]))
         bid_price = Decimal(str(best_bid["price"]))
         tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")

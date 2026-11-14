@@ -400,7 +400,7 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
             cycle_status = "complete"
 
         pph = None
-        if cycle_status == "complete" and slot_hours > 0:
+        if cycle_status == "complete" and net_profit is not None and slot_hours > 0:
             pph = net_profit / slot_hours
         cycles.append(
             {

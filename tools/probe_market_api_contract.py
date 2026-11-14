@@ -113,6 +113,8 @@ def infer_item_id(payload: Any) -> int | None:
         if not isinstance(candidate, dict):
             continue
         raw_id = candidate.get("itemId")
+        if raw_id is None:
+            continue
         try:
             item_id = int(raw_id)
         except (TypeError, ValueError):

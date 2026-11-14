@@ -205,7 +205,7 @@ def _liquidity_warning(
         label = {
             "liquidity_limited": "niewystarczająca głębokość",
             "incomplete_book": "niekompletna księga",
-        }.get(status, "brak wiarygodnej oceny")
+        }.get(str(status) if status is not None else "", "brak wiarygodnej oceny")
         entry = _render_fill_estimate(feasibility.get("entry_fill_estimate"), quantity)
         exit_fill = _render_fill_estimate(
             feasibility.get("exit_fill_estimate"), quantity
@@ -321,7 +321,7 @@ def build_discord_payload(
             "new": "🆕 ",
             "return": "↩️ ",
             "changed": "📈 ",
-        }.get(row.get("notification_reason"), "")
+        }.get(str(row.get("notification_reason") or ""), "")
         embed["fields"].append(
             {
                 "name": f"{reason_prefix}{name[:175]} (#{item_id})",

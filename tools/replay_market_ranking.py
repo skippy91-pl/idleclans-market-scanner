@@ -72,21 +72,21 @@ def _rejection_reason(
     """Explain which current calculate_opportunity filter rejected a row."""
     buy = item.get("lowestSellPrice")
     avg_24h = item.get("dailyAveragePrice")
-    if not scanner.is_positive_number(buy):
+    if buy is None or not scanner.is_positive_number(buy):
         return "missing_or_invalid_lowest_sell_price"
-    if not scanner.is_positive_number(avg_24h):
+    if avg_24h is None or not scanner.is_positive_number(avg_24h):
         return "missing_or_invalid_daily_average_price"
     volume = item.get("tradeVolume", 0)
-    if not scanner.is_nonnegative_number(volume):
+    if volume is None or not scanner.is_nonnegative_number(volume):
         return "invalid_daily_volume"
     if float(volume) < float(policy["min_daily_volume"]):
         return "volume_below_minimum"
     if float(buy) < float(policy["min_buy_price"]):
         return "buy_price_below_minimum"
-    if not scanner.is_nonnegative_number(tax_pct) or float(tax_pct) > 100:
+    if tax_pct is None or not scanner.is_nonnegative_number(tax_pct) or float(tax_pct) > 100:
         return "invalid_tax_percentage"
     avg_7d = item.get("averagePrice7d")
-    if not scanner.is_positive_number(avg_7d):
+    if avg_7d is None or not scanner.is_positive_number(avg_7d):
         return "missing_or_invalid_7d_average"
     if float(avg_24h) > float(avg_7d) * float(policy["anti_pump_multiplier"]):
         return "anti_pump_filter"
@@ -391,10 +391,10 @@ def _evaluate_depth_candidate(
         else True,
     }
 
-    if timing_validation and not timing_validation.get("passed", False):
+    if timing_validation is not None and not timing_validation.get("passed", False):
         result["rejection_reason"] = "snapshot_temporal_validation_failed"
         return result
-    if result["book_status"] != "ok":
+    if not isinstance(depth, dict) or result["book_status"] != "ok":
         result["rejection_reason"] = "invalid_or_incomplete_market_depth"
         return result
     depth_item_id = depth.get("item_id")
@@ -405,7 +405,13 @@ def _evaluate_depth_candidate(
     ):
         result["rejection_reason"] = "market_depth_item_id_mismatch"
         return result
-    if not all(_finite_positive(x) for x in (ask, ask_qty, bid, bid_qty)):
+    if (
+        not all(_finite_positive(x) for x in (ask, ask_qty, bid, bid_qty))
+        or ask is None
+        or ask_qty is None
+        or bid is None
+        or bid_qty is None
+    ):
         result["rejection_reason"] = "invalid_or_incomplete_top_of_book"
         return result
     try:
@@ -450,11 +456,17 @@ def _evaluate_depth_candidate(
         result["rejection_reason"] = "invalid_order_book_levels"
         result["data_validation_error"] = str(exc)
         return result
-    if not all(_finite_positive(x) for x in (avg_24h, avg_7d)):
+    if (
+        not all(_finite_positive(x) for x in (avg_24h, avg_7d))
+        or avg_24h is None
+        or avg_7d is None
+    ):
         result["rejection_reason"] = "missing_or_invalid_average"
         return result
-    if not scanner.is_nonnegative_number(volume) or float(volume) < float(
-        policy["min_daily_volume"]
+    if (
+        volume is None
+        or not scanner.is_nonnegative_number(volume)
+        or float(volume) < float(policy["min_daily_volume"])
     ):
         result["rejection_reason"] = "volume_below_minimum"
         return result
@@ -505,7 +517,7 @@ def build_depth_aware_candidate_ranking(
     timing_validation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build an exploratory depth-aware shortlist without changing production logic."""
-    baseline_by_id = {
+    baseline_by_id: dict[int, dict[str, Any]] = {
         item["item_id"]: {"rank": rank, "item": item}
         for rank, item in enumerate(baseline_ranked, start=1)
     }
@@ -768,7 +780,7 @@ def replay_snapshot(
         raise ValueError("quantity_targets must not contain duplicates.")
 
     tax_pct = payload.get("tax_pct")
-    if not scanner.is_nonnegative_number(tax_pct) or float(tax_pct) > 100:
+    if tax_pct is None or not scanner.is_nonnegative_number(tax_pct) or float(tax_pct) > 100:
         raise ValueError("Fixture tax_pct must be a finite number between 0 and 100.")
     policy = payload.get("policy")
     rows = payload.get("items")

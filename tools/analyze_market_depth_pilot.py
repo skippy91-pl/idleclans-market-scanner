@@ -104,7 +104,12 @@ def load_snapshots(inputs: Iterable[Path]) -> list[tuple[dict[str, Any], str]]:
     for payload, digest in loaded:
         unique.setdefault(digest, (payload, digest))
     result = list(unique.values())
-    result.sort(key=lambda pair: parse_utc(pair[0]["metadata"]["reference_time_utc"]))
+    result.sort(
+        key=lambda pair: (
+            parse_utc(pair[0]["metadata"]["reference_time_utc"]) is None,
+            parse_utc(pair[0]["metadata"]["reference_time_utc"]) or datetime.min,
+        )
+    )
     return result
 
 
@@ -233,7 +238,7 @@ def evaluate_candidate_trade(
 def analyze_snapshots(
     snapshot_pairs: list[tuple[dict[str, Any], str]],
     quantities: tuple[int, ...] = DEFAULT_QUANTITIES,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     if not snapshot_pairs:
         raise ValueError("no valid snapshots were found")
     if not quantities or any(

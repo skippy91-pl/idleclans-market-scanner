@@ -43,12 +43,13 @@ def retry_delay_seconds(attempt: int, response: Any | None = None) -> float:
     """Bounded exponential backoff, preferring a numeric Retry-After header."""
     if response is not None:
         raw = getattr(response, "headers", {}).get("Retry-After")
-        try:
-            delay = float(raw)
-            if math.isfinite(delay) and delay >= 0:
-                return min(delay, MAX_RETRY_AFTER_SECONDS)
-        except (TypeError, ValueError, OverflowError):
-            pass
+        if raw is not None:
+            try:
+                delay = float(raw)
+                if math.isfinite(delay) and delay >= 0:
+                    return min(delay, MAX_RETRY_AFTER_SECONDS)
+            except (TypeError, ValueError, OverflowError):
+                pass
     return min(0.5 * (2 ** max(0, attempt - 1)), 4.0)
 
 
@@ -270,7 +271,7 @@ def parse_volumes(payload: Any) -> dict[int, float]:
         if item_id is None or not isinstance(info, dict):
             continue
         volume = info.get("tradeVolume")
-        if scanner.is_nonnegative_number(volume):
+        if volume is not None and scanner.is_nonnegative_number(volume):
             volumes[item_id] = float(volume)
     if not volumes:
         raise RuntimeError("Market-summary endpoint had no valid tradeVolume values.")
@@ -280,7 +281,7 @@ def parse_volumes(payload: Any) -> dict[int, float]:
 def parse_7d_averages(payload: Any) -> dict[int, float]:
     grouped: dict[int, list[tuple[float, float]]] = {}
     if isinstance(payload, dict):
-        records = []
+        records: list[tuple[int | None, Any]] = []
         for key, entries in payload.items():
             item_id = _valid_id(key)
             if item_id is None or not isinstance(entries, list):
@@ -300,7 +301,12 @@ def parse_7d_averages(payload: Any) -> dict[int, float]:
             continue
         price = entry.get("averagePrice")
         volume = entry.get("tradeVolume")
-        if scanner.is_positive_number(price) and scanner.is_positive_number(volume):
+        if (
+            price is not None
+            and volume is not None
+            and scanner.is_positive_number(price)
+            and scanner.is_positive_number(volume)
+        ):
             grouped.setdefault(item_id, []).append((float(price), float(volume)))
 
     averages: dict[int, float] = {}
@@ -326,8 +332,11 @@ def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
             continue
         price = entry.get("key")
         quantity = entry.get("value")
-        if not scanner.is_positive_number(price) or not scanner.is_positive_number(
-            quantity
+        if (
+            price is None
+            or quantity is None
+            or not scanner.is_positive_number(price)
+            or not scanner.is_positive_number(quantity)
         ):
             continue
         levels.append({"price": float(price), "quantity": float(quantity)})
@@ -658,7 +667,7 @@ def main() -> int:
         for item_id, depth in depth_by_id.items():
             rows_by_id[item_id]["market_depth"] = depth
 
-        snapshot = {
+        snapshot: dict[str, Any] = {
             "schema_version": 2,
             "metadata": {
                 "name": output_dir.name,

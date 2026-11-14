@@ -256,7 +256,7 @@ def inspect_csv_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str, 
         headers = list(reader.fieldnames or [])
         present = available_fields(headers)
         row_count = complete_rows = 0
-        field_nonempty = Counter()
+        field_nonempty: Counter[str] = Counter()
         item_ids: set[str] = set()
         timestamps: list[datetime] = []
         normalized_headers = {normalize_header(h): h for h in headers}
@@ -495,7 +495,7 @@ def inspect_archive(
                                         member, encoding="utf-8-sig", errors="replace"
                                     )
                                 )
-                            safe_manifest = (
+                            safe_manifest: dict[str, Any] = (
                                 {
                                     "root_keys": sorted(
                                         normalize_header(k)
@@ -506,28 +506,28 @@ def inspect_archive(
                                 else {"root_type": type(manifest_data).__name__}
                             )
                             if isinstance(manifest_data, dict):
-                                for key in (
+                                for scalar_key in (
                                     "access_mode",
                                     "integrity_check",
                                     "exported_at_utc",
                                     "row_count",
                                 ):
-                                    value = manifest_data.get(key)
+                                    scalar_value = manifest_data.get(scalar_key)
                                     if (
-                                        isinstance(value, (str, int, float, bool))
-                                        or value is None
+                                        isinstance(scalar_value, (str, int, float, bool))
+                                        or scalar_value is None
                                     ):
-                                        safe_manifest[key] = value
+                                        safe_manifest[scalar_key] = scalar_value
                                 source_db = manifest_data.get("source_database")
                                 if isinstance(source_db, str):
                                     safe_manifest["source_database_basename"] = Path(
                                         source_db
                                     ).name
-                                for table_name in ("price_history", "market_snapshots"):
-                                    table = manifest_data.get(table_name)
-                                    if isinstance(table, dict):
-                                        selected = {
-                                            k: table.get(k)
+                                for manifest_table_name in ("price_history", "market_snapshots"):
+                                    manifest_table_data = manifest_data.get(manifest_table_name)
+                                    if isinstance(manifest_table_data, dict):
+                                        selected_table_summary = {
+                                            k: manifest_table_data.get(k)
                                             for k in (
                                                 "row_count",
                                                 "min",
@@ -536,9 +536,9 @@ def inspect_archive(
                                                 "sha256",
                                                 "columns",
                                             )
-                                            if k in table
+                                            if k in manifest_table_data
                                         }
-                                        safe_manifest[table_name] = selected
+                                        safe_manifest[manifest_table_name] = selected_table_summary
                                 result["manifest_summary"] = safe_manifest
                         except Exception as exc:
                             result["manifest_summary"] = {
