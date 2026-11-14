@@ -109,3 +109,7 @@ Gałąź `feat/crafting-snapshot-workflow` dodaje izolowany workflow `.github/wo
 Workflow jest uruchamiany wyłącznie ręcznie, korzysta z katalogu tymczasowego `/tmp/ic_crafting_probe` i nie odczytuje ani nie modyfikuje zasobów produkcyjnych.
 
 Uruchomienie workflow snapshotowego #43646593644 na `main` zakończyło się błędem `ModuleNotFoundError: No module named 'idleclans_market_flipper'` podczas uruchamiania skryptu fetchującego z katalogu tymczasowego. Przygotowana poprawka dodaje bootstrap katalogu runtime do `sys.path` oraz offline test uruchomienia CLI spoza katalogu roboczego repozytorium.
+
+
+Weryfikacja Idle Clans Wiki potwierdziła, że `Basilisk scale` (#832), `Basilisk scale coat` (#834), `Ignis log` (#912), `Ignis heartwood` (#913), `Otherworldly ore` (#926) i `Otherworldly bar` (#927) mają `Tradeable: Yes`; katalog zachowuje wszystkie 36 receptur, a `Ignis heartwood` wymaga trzech `Ignis log`.
+Gałąź `fix/crafting-item-ids-and-metadata` dodaje opcjonalne numeryczne identyfikatory do receptur, poprawia nazwę wejścia `Normal log` oraz pozwala fetcherowi ostrzegać i pomijać brakujące lub niedostępne księgi, zachowując migawkę pozostałych przedmiotów.
