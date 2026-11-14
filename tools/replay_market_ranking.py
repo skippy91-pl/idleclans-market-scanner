@@ -265,7 +265,12 @@ def simulate_book_fill(
         if not isinstance(level, dict):
             raise ValueError(f"invalid_level:{index}:not_object")
         price, quantity = level.get("price"), level.get("quantity")
-        if not _finite_positive(price) or not _finite_positive(quantity):
+        if (
+            price is None
+            or quantity is None
+            or not _finite_positive(price)
+            or not _finite_positive(quantity)
+        ):
             raise ValueError(f"invalid_level:{index}:price_or_quantity")
         parsed_levels.append({"price": float(price), "quantity": float(quantity)})
     parsed_levels.sort(key=lambda level: level["price"], reverse=(side == "sell"))
@@ -485,7 +490,7 @@ def _evaluate_depth_candidate(
     immediate_margin = immediate_profit / float(ask) * 100.0
     spread_pct = (float(ask) - float(bid)) / float(ask) * 100.0
     ask_mismatch_pct = None
-    if _finite_positive(legacy_ask):
+    if legacy_ask is not None and _finite_positive(legacy_ask):
         ask_mismatch_pct = (float(ask) - float(legacy_ask)) / float(legacy_ask) * 100.0
 
     result.update(
