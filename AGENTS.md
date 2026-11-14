@@ -53,10 +53,10 @@ Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_tren
 
 - Wersja lintera w CI jest przypięta do `ruff==0.17.5`.
 - Aktywny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`. Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
-- Pełny zestaw regresyjny obejmuje `307` testów `unittest` na gałęzi z wariantem Undercut (`296` po PR #54 plus `11` nowych testów wariantu priorytetowego). Zmiany wymagają uruchomienia pełnego zestawu w CI.
+- Pełny zestaw regresyjny obejmuje `307` testów `unittest` na gałęzi z wariantem Undercut. Zmiany wymagają uruchomienia pełnego zestawu w CI.
 - CI publikuje informacyjny wynik `ruff format --check .` w GitHub Step Summary. To baseline, nie blokująca bramka i nie polecenie do automatycznego przepisywania plików.
 - CI publikuje informacyjny raport branch coverage z `coverage run --branch` i `coverage report -m` w GitHub Step Summary. Nie traktuj samego raportu informacyjnego jako bramki blokującej.
-- Baseline jakości po PR #53 (2026-11-13): `core.py` ma 100% branch coverage (88 gałęzi, 0 częściowo pokrytych); `api.py` ma 98% Cover, `discord.py` 90% Cover, `notification_state.py` 97% Cover, a `thresholds.py` 100% Cover według Coverage.py (kolumna Cover łączy instrukcje i gałęzie); cały pakiet Market Flipper ma 82% Cover. `ruff check` przechodzi, a 29 plików w repozytorium nadal wymaga formatowania według informacyjnego `ruff format --check .`; cztery pliki Python zmienione w PR #53 są sformatowane. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
+- Baseline jakości po PR #55 (2026-11-13): `core.py` ma 100% branch coverage (216 instrukcji, 96 gałęzi, 0 niepokrytych ani częściowo pokrytych gałęzi); `discord.py` ma 91% Cover (184 instrukcje, 84 gałęzie), a `tools/market_flipper.py` 98% Cover (143 instrukcje, 38 gałęzi) według Coverage.py (kolumna Cover łączy pokrycie instrukcji i gałęzi). Pełny zestaw regresyjny liczy 307 testów `unittest`, w tym 11 testów wariantu priorytetowego dodanych w PR #55. `ruff check` przechodzi; informacyjny `ruff format --check .` wskazuje 25 historycznie nieformatowanych plików w repozytorium. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
 - Lokalny sandbox nie ma dostępu do sieci/DNS. Lokalna weryfikacja zależności zewnętrznych jest ograniczona; instalację i weryfikację zależności oraz pełne bramki wykonuje GitHub Actions CI.
 
 Podstawowe komendy:

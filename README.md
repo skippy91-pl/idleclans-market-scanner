@@ -47,7 +47,7 @@ Poniżej wyłącznie nazwy rozpoznawane przez moduły aplikacji. README celowo n
 
 ## Testy i lint
 
-Pełny zestaw regresyjny obejmuje obecnie **273 testy `unittest`**. Ostatni pełny przebieg na aktualnym `main` zakończył się powodzeniem w [GitHub Actions #335](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43487590406). Aktualne metryki modułów i ograniczenia baseline Ruff znajdują się w [statusie projektu](STATUS_PROJEKTU.md).
+Pełny zestaw regresyjny obejmuje obecnie **307 testów `unittest`**. Weryfikacja wariantu Undercut w CI #348 zakończyła się powodzeniem; metryki pokrycia i aktualny informacyjny baseline Ruff Format znajdują się w [statusie projektu](STATUS_PROJEKTU.md).
 
 ```bash
 python -m unittest discover -s tests -v
