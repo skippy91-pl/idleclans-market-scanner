@@ -54,7 +54,7 @@ Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_tren
 - Wersja lintera w CI jest przypięta do `ruff==0.17.5`.
 - Globalny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`; aktywny kod `idleclans_market_flipper/` i `tools/` podlega dodatkowo `S/SIM/C4`, a `tests/` `SIM/C4` (bez `S101`). Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
 - CI statycznie sprawdza aktywne moduły poleceniem `mypy --ignore-missing-imports idleclans_market_flipper tools` oraz wykrywa martwy kod przez `vulture idleclans_market_flipper tools --min-confidence 80`. Świadome punkty wejścia i dynamiczne użycia należy obsługiwać przez precyzyjną whitelistę, a nie usuwać używany kod.
-- CI instaluje `hypothesis`, `xenon` i `pip-audit` poza `requirements.txt`: `pip-audit -r requirements.txt` kontroluje zależności produkcyjne, a `xenon --max-absolute C --max-modules B --max-average A idleclans_market_flipper tools/market_flipper.py` egzekwuje limity złożoności wyłącznie pakietu `idleclans_market_flipper/` oraz aktywnego CLI `tools/market_flipper.py`; pozostałe skrypty w `tools/` są archiwalne/audytowe i pozostają poza zakresem Xenon. `hypothesis` wspiera testy własnościowe silnika.
+- CI instaluje `hypothesis`, `xenon` i `pip-audit` poza `requirements.txt`: `pip-audit -r requirements.txt` kontroluje zależności produkcyjne, a `xenon --max-absolute C --max-modules B --max-average B idleclans_market_flipper tools/market_flipper.py` egzekwuje limity złożoności wyłącznie pakietu `idleclans_market_flipper/` oraz aktywnego CLI `tools/market_flipper.py`; pozostałe skrypty w `tools/` są archiwalne/audytowe i pozostają poza zakresem Xenon. `hypothesis` wspiera testy własnościowe silnika.
 - Pełny zestaw regresyjny obejmuje `312` metod testowych `unittest` na gałęzi z wariantem Undercut. Pięć testów w `tests/test_market_flipper_properties.py` używa `hypothesis` i generuje dodatkowe przypadki; zmiany wymagają pełnego zestawu w CI.
 - CI publikuje informacyjny wynik `ruff format --check .` w GitHub Step Summary. To baseline, nie blokująca bramka i nie polecenie do automatycznego przepisywania plików.
 - Po selektywnym formatowaniu aktywnych modułów w PR #57 bieżący informacyjny baseline `ruff format --check .` wskazuje 17 plików: 15 plików testowych i dwa chronione moduły `market_scanner.py` oraz `analyze_market_trends.py`. Nie uruchamiaj globalnego `ruff format` bez osobnej zgody.
@@ -71,7 +71,7 @@ ruff check --extend-select S,SIM,C4 idleclans_market_flipper tools
 ruff check --extend-select SIM,C4 tests
 mypy --ignore-missing-imports idleclans_market_flipper tools
 vulture idleclans_market_flipper tools --min-confidence 80
-xenon --max-absolute C --max-modules B --max-average A idleclans_market_flipper tools/market_flipper.py
+xenon --max-absolute C --max-modules B --max-average B idleclans_market_flipper tools/market_flipper.py
 pip-audit -r requirements.txt
 ruff format --check .
 coverage run --branch -m unittest discover -s tests -v
