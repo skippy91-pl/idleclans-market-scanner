@@ -1,7 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
 **Stan na:** 2026-11-14  
-**Ostatni audytowany stan kodu na `main`:** `c10f7bd6640288221b89bc78b38bac2d3b22ab81`  
+**Ostatni audytowany stan kodu na `main`:** `cec4251a7e64f2610f65f3fa16d18f63a970b5e4`  
 **Źródło prawdy:** wyłącznie ten dokument. Starsze checkpointy w Issues, planach i raportach historycznych nie opisują bieżącego stanu.
 
 ## Bieżący stan repozytorium i ostatnie kamienie milowe
@@ -20,12 +20,16 @@
 | [#55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55) | Priorytetowe pozycjonowanie pasywne Market Flipper (Undercut ±tick) | Scalony squash | `a91ae6d7b622e86704476b4ba1368b78b16e2556` |
 | [#56](https://github.com/skippy91-pl/idleclans-market-scanner/pull/56) | Synchronizacja dokumentacji po PR #55 | Scalony squash | `c125430104cf1d81cdcfbc11f04d6ee3d0282af6` |
 | [#58](https://github.com/skippy91-pl/idleclans-market-scanner/pull/58) | Fundament danych i walidacja grafu receptur Crafting Arbitrage | Scalony squash | `c10f7bd6640288221b89bc78b38bac2d3b22ab81` |
+| [#59](https://github.com/skippy91-pl/idleclans-market-scanner/pull/59) | Silnik deterministycznej wyceny Crafting Arbitrage V3 | Scalony squash | `cec4251a7e64f2610f65f3fa16d18f63a970b5e4` |
+| [#60](https://github.com/skippy91-pl/idleclans-market-scanner/pull/60) | Analiza wrażliwości V3.1 i offline CLI Crafting Arbitrage | Otwarty, CI weryfikuje 9 bramek | — |
 
 PR #49 uporządkował hierarchię dokumentów i protokół pracy agenta. PR #50 zwiększył pokrycie testami parserów i analizy księgi. PR #51 dodał ocenę wielopoziomowej głębokości i natychmiastowego sweepu. PR #52 zsynchronizował dokumentację po PR #51, PR #53 wdrożył stan powiadomień per przedmiot/ilość oraz analizę progów świadomą widocznej płynności, a PR #54 domknął przepływ ilości rekomendacji przez CLI, migawkę, stan i payload Discord. PR #55 dodał priorytetowe pozycjonowanie pasywne `Undercut ±tick`: `priority_passive` wycenia BUY po `best_bid + undercut_ticks` i SELL po `best_ask - undercut_ticks`, zachowując Top 1 jako bazę. PR #55 został scalony squash. PR #56 zsynchronizował dokumentację po PR #55 i został scalony squash na `c125430104cf1d81cdcfbc11f04d6ee3d0282af6`, który stanowi ostatni audytowany stan kodu.
 
 Etap 1 Crafting Arbitrage został scalony w PR #58 na `main` jako `c10f7bd6640288221b89bc78b38bac2d3b22ab81`. Katalog `data/crafting_recipes.json` zawiera 10 podstawowych receptur tartacznych od `Spruce plank` do `Magical plank`; moduł `crafting_recipes.py` zapewnia niemutowalne modele, walidację grafu i rozwijanie zapotrzebowania z zaokrąglaniem partii pośrednich. Test `tests/test_holdout_guard.py` skanuje aktywny pakiet i blokuje odwołania do ścieżek `holdout`.
 
-Etap 2 Crafting Arbitrage V3 został zaimplementowany na gałęzi `feat/crafting-arbitrage-v3` jako deterministyczny silnik wyceny receptur na zamrożonych księgach ofert, wykorzystujący `crafting_recipes.py` do rozwijania zależności składników. Wariant `instant` wykonuje wielopoziomowy zakup ASK i sprzedaż BID z uwzględnieniem opłaty craftingu oraz 1-procentowego podatku liczonego dziesiętnie bez dodatkowego zaokrąglania, a wariant `passive` wycenia BUY po `top_bid + undercut_ticks` i SELL po `top_ask - undercut_ticks`, odrzucając brakujące księgi lub zbyt wąski spread. Wynik obejmuje maksymalną wykonalną partię, wąskie gardło, `net_profit`, `roi_pct` i `gp_per_hour`, a testy `unittest` oraz trzy niezmienniki Hypothesis sprawdzają sweep, płynność i determinizm; analiza wrażliwości V3.1 i CLI pozostają poza zakresem.
+Etap 2 Crafting Arbitrage V3 został scalony squash w PR #59 na `main` jako `cec4251a7e64f2610f65f3fa16d18f63a970b5e4`. Silnik wycenia zamrożone księgi ofert w wariantach `instant` i `passive`, uwzględnia koszty craftingu, podatek, wielopoziomowy sweep ASK/BID, maksymalną wykonalną partię, wąskie gardło, `net_profit`, `roi_pct` i `gp_per_hour`. Testy obejmują sweep, płynność i determinizm; analiza V3.1 i CLI została domknięta w bieżącym PR #60.
+
+Etap 3 Crafting Arbitrage V3.1 + CLI jest realizowany w PR #60 na gałęzi `feat/crafting-arbitrage-v3-1-cli`. Moduł `crafting_sensitivity.py` udostępnia pięć deterministycznych scenariuszy, skaluje ASK składników i BID/ASK produktu na kopii migawki oraz uznaje recepturę za odporną wyłącznie przy pełnej wykonalności i dodatnim zysku netto we wszystkich scenariuszach. Offline CLI `tools/crafting_arbitrage.py` obsługuje tryby `instant`, `passive` i `both`, raport tabelaryczny, pięć scenariuszy V3.1 oraz JSON. Testy obejmują pięć scenariuszy, nadpisanie podatku, niezmienność migawki, testy integracyjne CLI i dwa niezmienniki Hypothesis. Lokalny branch-coverage `crafting_sensitivity.py` wynosi 100%; status 9 bramek CI jest śledzony w PR #60. PR pozostaje otwarty i nie jest scalony.
 
 ## Niezmienne decyzje produkcyjne
 
@@ -95,6 +99,6 @@ CI instaluje narzędzia deweloperskie niezależnie od `requirements.txt`: `ruff=
 Przed rozpoczęciem każdego zadania agent ponownie wykonuje protokół z [AGENTS.md](AGENTS.md).
 
 1. **Market Flipper — walidacja ręcznych realizacji:** porównać potencjał Top 1 i wariant priorytetowy `priority_passive` z rzeczywistymi zdarzeniami z `journal.py`, wykorzystując wyłącznie ręcznie przekazane fille i rzeczywiste zmiany złota. Nie wyciągać wniosków o FIFO, ETA ani fill probability z pojedynczej migawki.
-2. **Crafting Arbitrage V3/V3.1 — badania offline:** zbudować deterministyczny model kosztu receptury, dostępności składników i wyceny wyjścia, a następnie przeprowadzić walidację wrażliwości na tych samych fixture'ach. Bez automatycznego handlu.
+2. **Crafting Arbitrage V3/V3.1 — rozwój offline:** V3 i V3.1 wraz z CLI są przygotowane/realizowane przez PR #59 i #60. Dalsze prace pozostają offline, bez automatycznego handlu; PR #60 czeka na komplet zielonych bramek CI i jawny przegląd przed ewentualnym scaleniem.
 
 Niezmienne decyzje produkcyjne pozostają bez zmian: **NO-GO** dla modyfikacji rankingu produkcyjnego i progu marży `8%` oraz dla wznowienia pilotażu market-depth bez nowej hipotezy i jawnej decyzji operatora. Handel Market Flipperem pozostaje ręczny.
