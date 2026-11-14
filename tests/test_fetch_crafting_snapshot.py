@@ -306,7 +306,12 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             }
             self.assertIn(832, requested_ids)
             self.assertIn(834, requested_ids)
-            self.assertIn(self.item_ids_by_name["Pine log"], requested_ids)
+            pine_log_id = next(
+                item_id
+                for item_id, name in session.item_ids.items()
+                if name == "Pine log"
+            )
+            self.assertIn(pine_log_id, requested_ids)
 
     def test_missing_metadata_item_warns_and_fetches_remaining_books(self) -> None:
         missing_name = next(
