@@ -37,3 +37,13 @@ Thumbs.db
 coverage.xml
 htmlcov/
 .coverage
+
+# Dodatkowe lokalne artefakty runtime i cache narzędzi
+*.db
+*.db-*
+*.sqlite*
+.ruff_cache/
+market-depth-capture-*/
+market-depth-capture-*.zip
+market-depth-pilot-report/
+reports/flipper_thresholds.*

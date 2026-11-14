@@ -47,7 +47,7 @@ Poniżej wyłącznie nazwy rozpoznawane przez moduły aplikacji. README celowo n
 
 ## Testy i lint
 
-Pełny zestaw regresyjny obejmuje obecnie **307 testów `unittest`**. Weryfikacja wariantu Undercut w CI #348 zakończyła się powodzeniem; metryki pokrycia i aktualny informacyjny baseline Ruff Format znajdują się w [statusie projektu](STATUS_PROJEKTU.md).
+Pełny zestaw regresyjny obejmuje **307 testów `unittest`**. [GitHub Actions CI #352](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43590110586) dla `main` zakończył się powodzeniem; szczegóły metryk i informacyjnego baseline Ruff Format znajdują się w [statusie projektu](STATUS_PROJEKTU.md).
 
 ```bash
 python -m unittest discover -s tests -v

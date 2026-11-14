@@ -1,7 +1,7 @@
 # Market Flipper — instrukcja obsługi
 
 **Wersja:** 0.1.0  
-**Status:** wdrożony na VPS; poprawne działanie potwierdzone przez właściciela 2026-11-09
+**Status:** wdrożenie na VPS zakończone powodzeniem w [GitHub Actions run #352](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43590110586); job deploy oraz oba audyty tylko do odczytu zakończyły się sukcesem 2026-11-14
 
 ## Co robi moduł
 

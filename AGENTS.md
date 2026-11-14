@@ -52,10 +52,13 @@ Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_tren
 ## 3. Wymagania jakościowe
 
 - Wersja lintera w CI jest przypięta do `ruff==0.17.5`.
-- Aktywny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`. Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
-- Pełny zestaw regresyjny obejmuje `307` testów `unittest` na gałęzi z wariantem Undercut. Zmiany wymagają uruchomienia pełnego zestawu w CI.
+- Globalny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`; aktywny kod `idleclans_market_flipper/` i `tools/` podlega dodatkowo `S/SIM/C4`, a `tests/` `SIM/C4` (bez `S101`). Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
+- CI statycznie sprawdza aktywne moduły poleceniem `mypy --ignore-missing-imports idleclans_market_flipper tools` oraz wykrywa martwy kod przez `vulture idleclans_market_flipper tools --min-confidence 80`. Świadome punkty wejścia i dynamiczne użycia należy obsługiwać przez precyzyjną whitelistę, a nie usuwać używany kod.
+- CI instaluje `hypothesis`, `xenon` i `pip-audit` poza `requirements.txt`: `pip-audit -r requirements.txt` kontroluje zależności produkcyjne, a `xenon --max-absolute C --max-modules B --max-average B idleclans_market_flipper tools/market_flipper.py` egzekwuje limity złożoności wyłącznie pakietu `idleclans_market_flipper/` oraz aktywnego CLI `tools/market_flipper.py`; pozostałe skrypty w `tools/` są archiwalne/audytowe i pozostają poza zakresem Xenon. `hypothesis` wspiera testy własnościowe silnika.
+- Pełny zestaw regresyjny obejmuje `312` metod testowych `unittest` na gałęzi z wariantem Undercut. Pięć testów w `tests/test_market_flipper_properties.py` używa `hypothesis` i generuje dodatkowe przypadki; zmiany wymagają pełnego zestawu w CI.
 - CI publikuje informacyjny wynik `ruff format --check .` w GitHub Step Summary. To baseline, nie blokująca bramka i nie polecenie do automatycznego przepisywania plików.
-- CI publikuje informacyjny raport branch coverage z `coverage run --branch` i `coverage report -m` w GitHub Step Summary. Nie traktuj samego raportu informacyjnego jako bramki blokującej.
+- Po selektywnym formatowaniu aktywnych modułów w PR #57 bieżący informacyjny baseline `ruff format --check .` wskazuje 17 plików: 15 plików testowych i dwa chronione moduły `market_scanner.py` oraz `analyze_market_trends.py`. Nie uruchamiaj globalnego `ruff format` bez osobnej zgody.
+- CI mierzy branch coverage poleceniem `coverage run --branch -m unittest discover -s tests -v` i egzekwuje twardy próg `coverage report --include="idleclans_market_flipper/*" --fail-under=90`. Pakiet `idleclans_market_flipper/` musi osiągnąć co najmniej 90% pokrycia.
 - Baseline jakości po PR #55 (2026-11-13): `core.py` ma 100% branch coverage (216 instrukcji, 96 gałęzi, 0 niepokrytych ani częściowo pokrytych gałęzi); `discord.py` ma 91% Cover (184 instrukcje, 84 gałęzie), a `tools/market_flipper.py` 98% Cover (143 instrukcje, 38 gałęzi) według Coverage.py (kolumna Cover łączy pokrycie instrukcji i gałęzi). Pełny zestaw regresyjny liczy 307 testów `unittest`, w tym 11 testów wariantu priorytetowego dodanych w PR #55. `ruff check` przechodzi; informacyjny `ruff format --check .` wskazuje 25 historycznie nieformatowanych plików w repozytorium. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
 - Lokalny sandbox nie ma dostępu do sieci/DNS. Lokalna weryfikacja zależności zewnętrznych jest ograniczona; instalację i weryfikację zależności oraz pełne bramki wykonuje GitHub Actions CI.
 
@@ -64,9 +67,15 @@ Podstawowe komendy:
 ```bash
 python -m unittest discover -s tests -v
 ruff check --output-format=github .
+ruff check --extend-select S,SIM,C4 idleclans_market_flipper tools
+ruff check --extend-select SIM,C4 tests
+mypy --ignore-missing-imports idleclans_market_flipper tools
+vulture idleclans_market_flipper tools --min-confidence 80
+xenon --max-absolute C --max-modules B --max-average B idleclans_market_flipper tools/market_flipper.py
+pip-audit -r requirements.txt
 ruff format --check .
 coverage run --branch -m unittest discover -s tests -v
-coverage report -m
+coverage report --include="idleclans_market_flipper/*" --fail-under=90
 python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
 ```
 

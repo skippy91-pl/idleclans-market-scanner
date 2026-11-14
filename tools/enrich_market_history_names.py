@@ -6,9 +6,11 @@ archive metadata separately, then pass that file with --metadata. Input CSV/CSV.
 files are preserved; named CSV files and a reproducibility report are written to
 --output-dir.
 """
+
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import gzip
 import hashlib
@@ -90,7 +92,9 @@ def output_name_for(input_path: Path) -> str:
     return f"{name}_named.csv"
 
 
-def enrich_csv(input_path: Path, output_path: Path, catalog: dict[str, str]) -> dict[str, Any]:
+def enrich_csv(
+    input_path: Path, output_path: Path, catalog: dict[str, str]
+) -> dict[str, Any]:
     if not input_path.is_file():
         raise ValueError(f"Nie znaleziono pliku wejściowego: {input_path}")
 
@@ -119,33 +123,46 @@ def enrich_csv(input_path: Path, output_path: Path, catalog: dict[str, str]) -> 
 
         try:
             with open(temp_name, "w", encoding="utf-8-sig", newline="") as target:
-                writer = csv.DictWriter(target, fieldnames=output_fields, extrasaction="ignore")
+                writer = csv.DictWriter(
+                    target, fieldnames=output_fields, extrasaction="ignore"
+                )
                 writer.writeheader()
                 for row in reader:
                     if None in row:
-                        raise ValueError(f"{input_path}: wiersz {rows + 2} ma nadmiarowe kolumny.")
+                        raise ValueError(
+                            f"{input_path}: wiersz {rows + 2} ma nadmiarowe kolumny."
+                        )
                     normalized_id = normalize_item_id(row.get("item_id"))
                     if normalized_id is not None:
                         unique_ids.add(normalized_id)
-                    name = catalog.get(normalized_id) if normalized_id is not None else None
+                    name = (
+                        catalog.get(normalized_id)
+                        if normalized_id is not None
+                        else None
+                    )
                     if not name:
                         rows_with_fallback_name += 1
                         if normalized_id is not None:
                             unmatched_ids.add(normalized_id)
-                        name = f"Item #{normalized_id}" if normalized_id is not None else "Unknown item"
+                        name = (
+                            f"Item #{normalized_id}"
+                            if normalized_id is not None
+                            else "Unknown item"
+                        )
                     clean_row = {
                         field: row.get(field, "")
-                        for field in original_fields if field != "item_name"
+                        for field in original_fields
+                        if field != "item_name"
                     }
                     clean_row["item_name"] = name
-                    writer.writerow({field: clean_row.get(field, "") for field in output_fields})
+                    writer.writerow(
+                        {field: clean_row.get(field, "") for field in output_fields}
+                    )
                     rows += 1
             os.replace(temp_name, output_path)
         except Exception:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(temp_name)
-            except OSError:
-                pass
             raise
 
     return {
@@ -165,14 +182,29 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Offline: wzbogaca raporty CSV historii rynku o nazwy z lokalnych metadanych."
     )
-    parser.add_argument("--metadata", required=True, type=Path, help="Lokalny JSON z listą rekordów id/name.")
     parser.add_argument(
-        "--input", required=True, action="append", type=Path,
+        "--metadata",
+        required=True,
+        type=Path,
+        help="Lokalny JSON z listą rekordów id/name.",
+    )
+    parser.add_argument(
+        "--input",
+        required=True,
+        action="append",
+        type=Path,
         help="CSV lub CSV.GZ do wzbogacenia; podaj argument wielokrotnie dla kolejnych plików.",
     )
-    parser.add_argument("--output-dir", required=True, type=Path, help="Katalog na wygenerowane raporty.")
     parser.add_argument(
-        "--report", type=Path, default=None,
+        "--output-dir",
+        required=True,
+        type=Path,
+        help="Katalog na wygenerowane raporty.",
+    )
+    parser.add_argument(
+        "--report",
+        type=Path,
+        default=None,
         help="Ścieżka raportu JSON (domyślnie item_metadata_enrichment_report.json w output-dir).",
     )
     return parser
@@ -184,8 +216,10 @@ def main(argv: Iterable[str] | None = None) -> int:
         catalog, metadata_sha256, metadata_records = load_catalog(args.metadata)
         args.output_dir.mkdir(parents=True, exist_ok=True)
         output_paths = [args.output_dir / output_name_for(path) for path in args.input]
-        if len(set(path.resolve() for path in output_paths)) != len(output_paths):
-            raise ValueError("Nazwy plików wyjściowych kolidują; podaj pliki wejściowe o różnych nazwach.")
+        if len({path.resolve() for path in output_paths}) != len(output_paths):
+            raise ValueError(
+                "Nazwy plików wyjściowych kolidują; podaj pliki wejściowe o różnych nazwach."
+            )
 
         results = []
         for input_path, output_path in zip(args.input, output_paths, strict=True):
@@ -196,7 +230,9 @@ def main(argv: Iterable[str] | None = None) -> int:
                 f"{result['rows_with_fallback_name']} wierszy bez nazwy w katalogu"
             )
 
-        report_path = args.report or (args.output_dir / "item_metadata_enrichment_report.json")
+        report_path = args.report or (
+            args.output_dir / "item_metadata_enrichment_report.json"
+        )
         report = {
             "metadata_file": str(args.metadata),
             "metadata_sha256": metadata_sha256,
@@ -206,7 +242,9 @@ def main(argv: Iterable[str] | None = None) -> int:
             "generated_files": results,
         }
         report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        report_path.write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
         print(f"Raport: {report_path}")
         return 0
     except (OSError, ValueError, csv.Error, json.JSONDecodeError) as exc:

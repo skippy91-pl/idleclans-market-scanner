@@ -39,17 +39,19 @@ class AnalyzeFlipperThresholdsCliTests(unittest.TestCase):
         snapshots = [{"path": "one.json", "payload": {}}, {"path": "two.json", "payload": {}}]
         report = {"errors": []}
         paths = (Path("report.json"), Path("report.md"), Path("report.csv"))
-        with patch.object(cli, "load_snapshot", side_effect=snapshots) as load:
-            with patch.object(cli, "analyze_snapshots", return_value=report) as analyze:
-                with patch.object(cli, "write_reports", return_value=paths) as write:
-                    with patch("sys.stdout", new_callable=io.StringIO) as stdout:
-                        result = cli.main([
-                            "--input", "one.json",
-                            "--input", "two.json",
-                            "--thresholds", "5,10",
-                            "--quantities", "100,250",
-                            "--output-prefix", "reports/flipper",
-                        ])
+        with (
+            patch.object(cli, "load_snapshot", side_effect=snapshots) as load,
+            patch.object(cli, "analyze_snapshots", return_value=report) as analyze,
+            patch.object(cli, "write_reports", return_value=paths) as write,
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+        ):
+            result = cli.main([
+                "--input", "one.json",
+                "--input", "two.json",
+                "--thresholds", "5,10",
+                "--quantities", "100,250",
+                "--output-prefix", "reports/flipper",
+            ])
         self.assertEqual(result, 0)
         self.assertEqual(load.call_count, 2)
         analyze.assert_called_once_with(snapshots, (5.0, 10.0), (100, 250))
@@ -59,35 +61,41 @@ class AnalyzeFlipperThresholdsCliTests(unittest.TestCase):
 
     def test_structural_errors_are_reported_as_warning_without_failing_analysis(self):
         report = {"errors": [{"snapshot": 2, "error": "invalid_candidate_row"}]}
-        with patch.object(cli, "load_snapshot", return_value={"payload": {}}):
-            with patch.object(cli, "analyze_snapshots", return_value=report):
-                with patch.object(cli, "write_reports", return_value=()) :
-                    with patch("sys.stderr", new_callable=io.StringIO) as stderr:
-                        result = cli.main([
-                            "--input", "snapshot.json",
-                            "--output-prefix", "reports/flipper",
-                        ])
+        with (
+            patch.object(cli, "load_snapshot", return_value={"payload": {}}),
+            patch.object(cli, "analyze_snapshots", return_value=report),
+            patch.object(cli, "write_reports", return_value=()),
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            result = cli.main([
+                "--input", "snapshot.json",
+                "--output-prefix", "reports/flipper",
+            ])
         self.assertEqual(result, 0)
         self.assertIn("1 błędów strukturalnych", stderr.getvalue())
 
     def test_input_read_error_returns_two(self):
-        with patch.object(cli, "load_snapshot", side_effect=ValueError("bad snapshot")):
-            with patch("sys.stderr", new_callable=io.StringIO) as stderr:
-                result = cli.main([
-                    "--input", "broken.json",
-                    "--output-prefix", "reports/flipper",
-                ])
+        with (
+            patch.object(cli, "load_snapshot", side_effect=ValueError("bad snapshot")),
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            result = cli.main([
+                "--input", "broken.json",
+                "--output-prefix", "reports/flipper",
+            ])
         self.assertEqual(result, 2)
         self.assertIn("Błąd: ValueError", stderr.getvalue())
 
     def test_analysis_or_report_write_error_returns_two(self):
-        with patch.object(cli, "load_snapshot", return_value={"payload": {}}):
-            with patch.object(cli, "analyze_snapshots", side_effect=ValueError("invalid options")):
-                with patch("sys.stderr", new_callable=io.StringIO) as stderr:
-                    result = cli.main([
-                        "--input", "snapshot.json",
-                        "--output-prefix", "reports/flipper",
-                    ])
+        with (
+            patch.object(cli, "load_snapshot", return_value={"payload": {}}),
+            patch.object(cli, "analyze_snapshots", side_effect=ValueError("invalid options")),
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            result = cli.main([
+                "--input", "snapshot.json",
+                "--output-prefix", "reports/flipper",
+            ])
         self.assertEqual(result, 2)
         self.assertIn("invalid options", stderr.getvalue())
 

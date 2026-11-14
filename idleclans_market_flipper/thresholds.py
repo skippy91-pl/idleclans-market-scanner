@@ -59,6 +59,104 @@ def load_snapshot(path: str | Path) -> dict[str, Any]:
     return {"path": str(source), "payload": payload}
 
 
+def _top_level_coverage(
+    coverage_value: Any,
+    bid_quantity: float | None,
+    ask_quantity: float | None,
+    quantity: int,
+) -> bool | None:
+    if isinstance(coverage_value, bool):
+        return coverage_value
+    if bid_quantity is not None and ask_quantity is not None:
+        return bid_quantity >= quantity and ask_quantity >= quantity
+    return None
+
+
+def _legacy_execution_fields(top_level_coverage: bool | None) -> dict[str, Any]:
+    return {
+        "execution_feasibility_present": False,
+        "execution_liquidity_status": "legacy_top1",
+        "visible_depth_covers_quantity": top_level_coverage,
+        "entry_visible_fill_ratio": None,
+        "exit_visible_fill_ratio": None,
+        "estimated_entry_price": None,
+        "estimated_exit_price": None,
+        "execution_net_profit": None,
+    }
+
+
+def _execution_metrics(
+    scenario: Any,
+    quantity: int,
+    top_level_coverage: bool | None,
+) -> dict[str, Any]:
+    execution_present = isinstance(scenario, dict) and (
+        "execution_feasibility" in scenario
+    )
+    if not execution_present:
+        return _legacy_execution_fields(top_level_coverage)
+
+    execution = scenario.get("execution_feasibility")
+    reported_status = (
+        execution.get("liquidity_status") if isinstance(execution, dict) else None
+    )
+    liquidity_status = (
+        reported_status
+        if reported_status in EXECUTION_LIQUIDITY_STATUSES
+        else "unknown"
+    )
+    requested = (
+        execution.get("requested_quantity") if isinstance(execution, dict) else None
+    )
+    quantity_matches = requested is None or (
+        isinstance(requested, int)
+        and not isinstance(requested, bool)
+        and requested == quantity
+    )
+    visible_coverage = (
+        liquidity_status == "sufficient_visible_liquidity"
+        and isinstance(execution, dict)
+        and execution.get("visible_depth_covers_requested_quantity") is True
+        and quantity_matches
+    )
+    entry_fill = (
+        execution.get("entry_fill_estimate") if isinstance(execution, dict) else None
+    )
+    exit_fill = (
+        execution.get("exit_fill_estimate") if isinstance(execution, dict) else None
+    )
+    return {
+        "execution_feasibility_present": True,
+        "execution_liquidity_status": liquidity_status,
+        "visible_depth_covers_quantity": visible_coverage,
+        "entry_visible_fill_ratio": (
+            _finite(entry_fill.get("visible_fill_ratio"))
+            if isinstance(entry_fill, dict)
+            else None
+        ),
+        "exit_visible_fill_ratio": (
+            _finite(exit_fill.get("visible_fill_ratio"))
+            if isinstance(exit_fill, dict)
+            else None
+        ),
+        "estimated_entry_price": (
+            _finite(execution.get("estimated_entry_price"))
+            if isinstance(execution, dict)
+            else None
+        ),
+        "estimated_exit_price": (
+            _finite(execution.get("estimated_exit_price"))
+            if isinstance(execution, dict)
+            else None
+        ),
+        "execution_net_profit": (
+            _finite(execution.get("estimated_net_pnl_after_tax"))
+            if isinstance(execution, dict)
+            else None
+        ),
+    }
+
+
 def _passive_metrics(
     row: dict[str, Any], quantity: int, tax_pct: float
 ) -> dict[str, Any]:
@@ -76,94 +174,10 @@ def _passive_metrics(
     )
     bid_qty = _finite(row.get("best_bid_quantity"))
     ask_qty = _finite(row.get("best_ask_quantity"))
-    if isinstance(coverage_value, bool):
-        top_level_coverage = coverage_value
-    elif bid_qty is not None and ask_qty is not None:
-        top_level_coverage = bid_qty >= quantity and ask_qty >= quantity
-    else:
-        top_level_coverage = None
-
-    execution = (
-        scenario.get("execution_feasibility") if isinstance(scenario, dict) else None
+    top_level_coverage = _top_level_coverage(
+        coverage_value, bid_qty, ask_qty, quantity
     )
-    execution_present = isinstance(scenario, dict) and (
-        "execution_feasibility" in scenario
-    )
-    if not execution_present:
-        liquidity_status = "legacy_top1"
-        visible_coverage = top_level_coverage
-        entry_fill_ratio = None
-        exit_fill_ratio = None
-        estimated_entry_price = None
-        estimated_exit_price = None
-        execution_net_pnl = None
-    else:
-        reported_status = (
-            execution.get("liquidity_status") if isinstance(execution, dict) else None
-        )
-        liquidity_status = (
-            reported_status
-            if reported_status in EXECUTION_LIQUIDITY_STATUSES
-            else "unknown"
-        )
-        requested = (
-            execution.get("requested_quantity") if isinstance(execution, dict) else None
-        )
-        quantity_matches = requested is None or (
-            isinstance(requested, int)
-            and not isinstance(requested, bool)
-            and requested == quantity
-        )
-        visible_coverage = (
-            liquidity_status == "sufficient_visible_liquidity"
-            and isinstance(execution, dict)
-            and execution.get("visible_depth_covers_requested_quantity") is True
-            and quantity_matches
-        )
-        entry_fill = (
-            execution.get("entry_fill_estimate")
-            if isinstance(execution, dict)
-            else None
-        )
-        exit_fill = (
-            execution.get("exit_fill_estimate") if isinstance(execution, dict) else None
-        )
-        entry_fill_ratio = (
-            _finite(entry_fill.get("visible_fill_ratio"))
-            if isinstance(entry_fill, dict)
-            else None
-        )
-        exit_fill_ratio = (
-            _finite(exit_fill.get("visible_fill_ratio"))
-            if isinstance(exit_fill, dict)
-            else None
-        )
-        estimated_entry_price = (
-            _finite(execution.get("estimated_entry_price"))
-            if isinstance(execution, dict)
-            else None
-        )
-        estimated_exit_price = (
-            _finite(execution.get("estimated_exit_price"))
-            if isinstance(execution, dict)
-            else None
-        )
-        execution_net_pnl = (
-            _finite(execution.get("estimated_net_pnl_after_tax"))
-            if isinstance(execution, dict)
-            else None
-        )
-
-    execution_fields = {
-        "execution_feasibility_present": execution_present,
-        "execution_liquidity_status": liquidity_status,
-        "visible_depth_covers_quantity": visible_coverage,
-        "entry_visible_fill_ratio": entry_fill_ratio,
-        "exit_visible_fill_ratio": exit_fill_ratio,
-        "estimated_entry_price": estimated_entry_price,
-        "estimated_exit_price": estimated_exit_price,
-        "execution_net_profit": execution_net_pnl,
-    }
+    execution_fields = _execution_metrics(scenario, quantity, top_level_coverage)
     if bid is None or ask is None or per_unit is None or margin is None or bid <= 0:
         return {
             "valid": False,
@@ -171,16 +185,17 @@ def _passive_metrics(
             "top_level_covers_quantity": top_level_coverage,
             **execution_fields,
         }
-    capital = bid * quantity
     return {
         "valid": True,
         "roi_pct": margin,
-        "capital": capital,
+        "capital": bid * quantity,
         "net_profit": per_unit * quantity,
         "bid_quantity": bid_qty,
         "ask_quantity": ask_qty,
         "top_level_covers_quantity": top_level_coverage,
-        "visible_depth_covers_quantity": visible_coverage,
+        "visible_depth_covers_quantity": execution_fields[
+            "visible_depth_covers_quantity"
+        ],
         "tax_pct": tax_pct,
         "bid": bid,
         "ask": ask,
@@ -338,12 +353,11 @@ def _build_sweep_summaries(
     return result
 
 
-def analyze_snapshots(
+def _validate_analysis_options(
     snapshots: list[dict[str, Any]],
-    thresholds: tuple[float, ...] = DEFAULT_THRESHOLDS,
-    quantities: tuple[int, ...] = DEFAULT_QUANTITIES,
-) -> dict[str, Any]:
-    """Analyze snapshots while keeping passive offers separate from taker sweeps."""
+    thresholds: tuple[float, ...],
+    quantities: tuple[int, ...],
+) -> None:
     if not snapshots:
         raise ValueError("At least one snapshot is required.")
     if not thresholds or any(_finite(x) is None or x < 0 for x in thresholds):
@@ -357,197 +371,216 @@ def analyze_snapshots(
     if len(set(quantities)) != len(quantities):
         raise ValueError("Quantities must be unique.")
 
+
+def _snapshot_context(
+    snap: dict[str, Any],
+) -> tuple[dict[str, Any], float | None, str | None]:
+    payload = snap["payload"]
+    settings = payload.get("settings")
+    tax = (
+        _finite(settings.get("sell_tax_percentage"))
+        if isinstance(settings, dict)
+        else None
+    )
+    request_started_at = (
+        settings.get("sell_tax_request_started_at_utc")
+        if isinstance(settings, dict)
+        else None
+    )
+    fetched_at = (
+        settings.get("sell_tax_fetched_at_utc")
+        if isinstance(settings, dict)
+        else None
+    )
+    request_started = _parse_utc_timestamp(request_started_at)
+    fetched = _parse_utc_timestamp(fetched_at)
+    source = (
+        settings.get("sell_tax_source_endpoint")
+        if isinstance(settings, dict)
+        else None
+    )
+    source_field = (
+        settings.get("sell_tax_source_field")
+        if isinstance(settings, dict)
+        else None
+    )
+    metadata = {
+        "path": snap.get("path"),
+        "captured_at_utc": payload["captured_at_utc"],
+        "sell_tax_percentage": tax,
+        "sell_tax_request_started_at_utc": request_started_at,
+        "sell_tax_fetched_at_utc": fetched_at,
+        "sell_tax_source_endpoint": source,
+        "sell_tax_source_field": source_field,
+    }
+    if tax is None or not 0 <= tax <= 100:
+        return metadata, tax, "invalid_or_missing_sell_tax"
+    if request_started is None or fetched is None or fetched < request_started:
+        return metadata, tax, "invalid_or_missing_sell_tax_timestamp"
+    if (
+        source != "/api/Configuration/market-settings"
+        or source_field != "sellTaxPercentage"
+    ):
+        return metadata, tax, "invalid_or_missing_sell_tax_source"
+    return metadata, tax, None
+
+
+def _candidate_identity_error(row: Any, tax: float) -> dict[str, Any] | None:
+    if (
+        not isinstance(row, dict)
+        or isinstance(row.get("item_id"), bool)
+        or not isinstance(row.get("item_id"), int)
+    ):
+        return {"error": "invalid_candidate_row"}
+    candidate_tax = _finite(row.get("sell_tax_percentage"))
+    if candidate_tax is None or not math.isclose(
+        candidate_tax, tax, rel_tol=0.0, abs_tol=1e-9
+    ):
+        return {
+            "error": "candidate_sell_tax_mismatch",
+            "item_id": row["item_id"],
+        }
+    return None
+
+
+def _candidate_observation(
+    *,
+    snapshot_index: int,
+    snap: dict[str, Any],
+    row: dict[str, Any],
+    tax: float,
+    request_started_at: Any,
+    fetched_at: Any,
+    quantity: int,
+    threshold: float,
+) -> dict[str, Any]:
+    passive = _passive_metrics(row, quantity, tax)
+    sweep = _sweep_metrics(row, quantity, tax)
+    qualifies = (
+        passive.get("valid") is True
+        and passive.get("roi_pct") is not None
+        and passive["roi_pct"] >= threshold
+        and passive.get("visible_depth_covers_quantity") is True
+    )
+    return {
+        "snapshot_index": snapshot_index,
+        "captured_at_utc": snap["payload"]["captured_at_utc"],
+        "sell_tax_percentage": tax,
+        "sell_tax_request_started_at_utc": request_started_at,
+        "sell_tax_fetched_at_utc": fetched_at,
+        "source": snap.get("path"),
+        "item_id": row["item_id"],
+        "name": str(row.get("name") or f"Item #{row['item_id']}"),
+        "threshold_pct": threshold,
+        "quantity": quantity,
+        "passive_valid": passive.get("valid", False),
+        "passive_qualifies": bool(qualifies),
+        "passive_roi_pct": passive.get("roi_pct"),
+        "passive_capital": passive.get("capital"),
+        "passive_net_profit": passive.get("net_profit"),
+        "top_level_covers_quantity": passive.get("top_level_covers_quantity"),
+        "execution_feasibility_present": passive.get("execution_feasibility_present"),
+        "execution_liquidity_status": passive.get("execution_liquidity_status"),
+        "visible_depth_covers_quantity": passive.get("visible_depth_covers_quantity"),
+        "entry_visible_fill_ratio": passive.get("entry_visible_fill_ratio"),
+        "exit_visible_fill_ratio": passive.get("exit_visible_fill_ratio"),
+        "estimated_entry_price": passive.get("estimated_entry_price"),
+        "estimated_exit_price": passive.get("estimated_exit_price"),
+        "execution_net_profit": passive.get("execution_net_profit"),
+        "best_bid_quantity": passive.get("bid_quantity"),
+        "best_ask_quantity": passive.get("ask_quantity"),
+        "best_bid_price": passive.get("bid"),
+        "best_ask_price": passive.get("ask"),
+        "sweep_valid": sweep.get("valid", False),
+        "sweep_roi_pct": sweep.get("roi_pct"),
+        "sweep_capital": sweep.get("capital"),
+        "sweep_net_profit": sweep.get("net_profit"),
+    }
+
+
+def _collect_snapshot_observations(
+    *,
+    snapshot_index: int,
+    snap: dict[str, Any],
+    tax: float,
+    thresholds: tuple[float, ...],
+    quantities: tuple[int, ...],
+    request_started_at: Any,
+    fetched_at: Any,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     observations: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
-    snapshot_metadata: list[dict[str, Any]] = []
-    for index, snap in enumerate(snapshots, start=1):
-        payload = snap["payload"]
-        captured = payload["captured_at_utc"]
-        settings = payload.get("settings")
-        tax = (
-            _finite(settings.get("sell_tax_percentage"))
-            if isinstance(settings, dict)
-            else None
-        )
-        tax_request_started_at = (
-            settings.get("sell_tax_request_started_at_utc")
-            if isinstance(settings, dict)
-            else None
-        )
-        tax_fetched_at = (
-            settings.get("sell_tax_fetched_at_utc")
-            if isinstance(settings, dict)
-            else None
-        )
-        tax_request_started = _parse_utc_timestamp(tax_request_started_at)
-        tax_fetched = _parse_utc_timestamp(tax_fetched_at)
-        tax_source = (
-            settings.get("sell_tax_source_endpoint")
-            if isinstance(settings, dict)
-            else None
-        )
-        tax_source_field = (
-            settings.get("sell_tax_source_field")
-            if isinstance(settings, dict)
-            else None
-        )
-        snapshot_metadata.append(
-            {
-                "path": snap.get("path"),
-                "captured_at_utc": captured,
-                "sell_tax_percentage": tax,
-                "sell_tax_request_started_at_utc": tax_request_started_at,
-                "sell_tax_fetched_at_utc": tax_fetched_at,
-                "sell_tax_source_endpoint": tax_source,
-                "sell_tax_source_field": tax_source_field,
-            }
-        )
-        if tax is None or not 0 <= tax <= 100:
-            errors.append({"snapshot": index, "error": "invalid_or_missing_sell_tax"})
+    for row in snap["payload"]["candidates"]:
+        identity_error = _candidate_identity_error(row, tax)
+        if identity_error is not None:
+            errors.append({"snapshot": snapshot_index, **identity_error})
             continue
-        if (
-            tax_request_started is None
-            or tax_fetched is None
-            or tax_fetched < tax_request_started
-        ):
-            errors.append(
-                {"snapshot": index, "error": "invalid_or_missing_sell_tax_timestamp"}
-            )
-            continue
-        if (
-            tax_source != "/api/Configuration/market-settings"
-            or tax_source_field != "sellTaxPercentage"
-        ):
-            errors.append(
-                {"snapshot": index, "error": "invalid_or_missing_sell_tax_source"}
-            )
-            continue
-        for row in payload["candidates"]:
-            if (
-                not isinstance(row, dict)
-                or isinstance(row.get("item_id"), bool)
-                or not isinstance(row.get("item_id"), int)
-            ):
-                errors.append({"snapshot": index, "error": "invalid_candidate_row"})
-                continue
-            candidate_tax = _finite(row.get("sell_tax_percentage"))
-            if candidate_tax is None or not math.isclose(
-                candidate_tax, tax, rel_tol=0.0, abs_tol=1e-9
-            ):
-                errors.append(
-                    {
-                        "snapshot": index,
-                        "error": "candidate_sell_tax_mismatch",
-                        "item_id": row["item_id"],
-                    }
+        for quantity in quantities:
+            for threshold in thresholds:
+                observations.append(
+                    _candidate_observation(
+                        snapshot_index=snapshot_index,
+                        snap=snap,
+                        row=row,
+                        tax=tax,
+                        request_started_at=request_started_at,
+                        fetched_at=fetched_at,
+                        quantity=quantity,
+                        threshold=threshold,
+                    )
                 )
-                continue
-            for quantity in quantities:
-                passive = _passive_metrics(row, quantity, tax)
-                sweep = _sweep_metrics(row, quantity, tax)
-                for threshold in thresholds:
-                    qualifies = (
-                        passive.get("valid") is True
-                        and passive.get("roi_pct") is not None
-                        and passive["roi_pct"] >= threshold
-                        and passive.get("visible_depth_covers_quantity") is True
-                    )
-                    observations.append(
-                        {
-                            "snapshot_index": index,
-                            "captured_at_utc": captured,
-                            "sell_tax_percentage": tax,
-                            "sell_tax_request_started_at_utc": tax_request_started_at,
-                            "sell_tax_fetched_at_utc": tax_fetched_at,
-                            "source": snap.get("path"),
-                            "item_id": row["item_id"],
-                            "name": str(row.get("name") or f"Item #{row['item_id']}"),
-                            "threshold_pct": threshold,
-                            "quantity": quantity,
-                            "passive_valid": passive.get("valid", False),
-                            "passive_qualifies": bool(qualifies),
-                            "passive_roi_pct": passive.get("roi_pct"),
-                            "passive_capital": passive.get("capital"),
-                            "passive_net_profit": passive.get("net_profit"),
-                            "top_level_covers_quantity": passive.get(
-                                "top_level_covers_quantity"
-                            ),
-                            "execution_feasibility_present": passive.get(
-                                "execution_feasibility_present"
-                            ),
-                            "execution_liquidity_status": passive.get(
-                                "execution_liquidity_status"
-                            ),
-                            "visible_depth_covers_quantity": passive.get(
-                                "visible_depth_covers_quantity"
-                            ),
-                            "entry_visible_fill_ratio": passive.get(
-                                "entry_visible_fill_ratio"
-                            ),
-                            "exit_visible_fill_ratio": passive.get(
-                                "exit_visible_fill_ratio"
-                            ),
-                            "estimated_entry_price": passive.get(
-                                "estimated_entry_price"
-                            ),
-                            "estimated_exit_price": passive.get("estimated_exit_price"),
-                            "execution_net_profit": passive.get("execution_net_profit"),
-                            "best_bid_quantity": passive.get("bid_quantity"),
-                            "best_ask_quantity": passive.get("ask_quantity"),
-                            "best_bid_price": passive.get("bid"),
-                            "best_ask_price": passive.get("ask"),
-                            "sweep_valid": sweep.get("valid", False),
-                            "sweep_roi_pct": sweep.get("roi_pct"),
-                            "sweep_capital": sweep.get("capital"),
-                            "sweep_net_profit": sweep.get("net_profit"),
-                        }
-                    )
+    return observations, errors
 
-    item_aggregates = _build_item_aggregates(observations, len(snapshots))
-    sweep_summaries = _build_sweep_summaries(observations, quantities)
-    sweep_by_quantity = {row["quantity"]: row for row in sweep_summaries}
 
+def _threshold_summaries(
+    observations: list[dict[str, Any]],
+    item_aggregates: list[dict[str, Any]],
+    sweep_by_quantity: dict[int, dict[str, Any]],
+    thresholds: tuple[float, ...],
+    quantities: tuple[int, ...],
+) -> list[dict[str, Any]]:
     summaries = []
     for threshold in thresholds:
         for quantity in quantities:
             rows = [
-                r
-                for r in observations
-                if r["threshold_pct"] == threshold and r["quantity"] == quantity
+                row
+                for row in observations
+                if row["threshold_pct"] == threshold and row["quantity"] == quantity
             ]
-            eligible = [r for r in rows if r["passive_qualifies"]]
+            eligible = [row for row in rows if row["passive_qualifies"]]
             grouped = [
-                r
-                for r in item_aggregates
-                if r["threshold_pct"] == threshold and r["quantity"] == quantity
+                row
+                for row in item_aggregates
+                if row["threshold_pct"] == threshold and row["quantity"] == quantity
             ]
             summaries.append(
                 {
                     "threshold_pct": threshold,
                     "quantity": quantity,
                     "candidate_observations": len(eligible),
-                    "unique_items": len({r["item_id"] for r in eligible}),
+                    "unique_items": len({row["item_id"] for row in eligible}),
                     "items_qualified_in_all_snapshots": sum(
-                        1 for r in grouped if r["qualified_in_all_snapshots"]
+                        1 for row in grouped if row["qualified_in_all_snapshots"]
                     ),
                     "median_passive_roi_pct": _numeric_summary(
-                        r["passive_roi_pct"] for r in eligible
+                        row["passive_roi_pct"] for row in eligible
                     )["median"],
                     "median_passive_net_profit": _numeric_summary(
-                        r["passive_net_profit"] for r in eligible
+                        row["passive_net_profit"] for row in eligible
                     )["median"],
                     "max_passive_net_profit": _numeric_summary(
-                        r["passive_net_profit"] for r in eligible
+                        row["passive_net_profit"] for row in eligible
                     )["max"],
                     "median_required_capital": _numeric_summary(
-                        r["passive_capital"] for r in eligible
+                        row["passive_capital"] for row in eligible
                     )["median"],
                     "sweep_complete_observations": sweep_by_quantity[quantity][
                         "complete_observations"
                     ],
                     "execution_status_counts": {
                         status: sum(
-                            row["execution_liquidity_status"] == status for row in rows
+                            row["execution_liquidity_status"] == status
+                            for row in rows
                         )
                         for status in (
                             "sufficient_visible_liquidity",
@@ -559,7 +592,14 @@ def analyze_snapshots(
                     },
                 }
             )
+    return summaries
 
+
+def _threshold_rankings(
+    item_aggregates: list[dict[str, Any]],
+    thresholds: tuple[float, ...],
+    quantities: tuple[int, ...],
+) -> dict[str, Any]:
     rankings: dict[str, Any] = {}
     for threshold in thresholds:
         for quantity in quantities:
@@ -594,12 +634,19 @@ def analyze_snapshots(
                 reverse=True,
             )[:10]
             rankings[key] = {"by_nominal_profit": by_profit, "by_roi": by_roi}
+    return rankings
 
-    base_threshold, base_quantity = thresholds[0], quantities[0]
+
+def _stability_rows(
+    observations: list[dict[str, Any]],
+    threshold: float,
+    quantity: int,
+    snapshot_count: int,
+) -> list[dict[str, Any]]:
     base_rows = [
-        r
-        for r in observations
-        if r["threshold_pct"] == base_threshold and r["quantity"] == base_quantity
+        row
+        for row in observations
+        if row["threshold_pct"] == threshold and row["quantity"] == quantity
     ]
     by_item: dict[int, list[dict[str, Any]]] = {}
     for row in base_rows:
@@ -607,26 +654,74 @@ def analyze_snapshots(
     stability = []
     for item_id, rows in sorted(by_item.items()):
         valid = [
-            r for r in rows if r["passive_valid"] and r["passive_roi_pct"] is not None
+            row
+            for row in rows
+            if row["passive_valid"] and row["passive_roi_pct"] is not None
         ]
-        stats = _numeric_summary(r["passive_roi_pct"] for r in valid)
-        qualifying = [r for r in rows if r["passive_qualifies"]]
+        stats = _numeric_summary(row["passive_roi_pct"] for row in valid)
+        qualifying = [row for row in rows if row["passive_qualifies"]]
         stability.append(
             {
                 "item_id": item_id,
                 "name": rows[0]["name"],
-                "observed_snapshots": len({r["snapshot_index"] for r in rows}),
-                "possible_snapshots": len(snapshots),
-                "qualifying_snapshots": len({r["snapshot_index"] for r in qualifying}),
+                "observed_snapshots": len({row["snapshot_index"] for row in rows}),
+                "possible_snapshots": snapshot_count,
+                "qualifying_snapshots": len(
+                    {row["snapshot_index"] for row in qualifying}
+                ),
                 "median_roi_pct": stats["median"],
                 "min_roi_pct": stats["min"],
                 "max_roi_pct": stats["max"],
                 "roi_values_by_snapshot": {
-                    str(r["snapshot_index"]): r["passive_roi_pct"] for r in valid
+                    str(row["snapshot_index"]): row["passive_roi_pct"]
+                    for row in valid
                 },
             }
         )
+    return stability
 
+
+def analyze_snapshots(
+    snapshots: list[dict[str, Any]],
+    thresholds: tuple[float, ...] = DEFAULT_THRESHOLDS,
+    quantities: tuple[int, ...] = DEFAULT_QUANTITIES,
+) -> dict[str, Any]:
+    """Analyze snapshots while keeping passive offers separate from taker sweeps."""
+    _validate_analysis_options(snapshots, thresholds, quantities)
+    observations: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    snapshot_metadata: list[dict[str, Any]] = []
+    for index, snap in enumerate(snapshots, start=1):
+        metadata, tax, error = _snapshot_context(snap)
+        snapshot_metadata.append(metadata)
+        if error is not None:
+            errors.append({"snapshot": index, "error": error})
+            continue
+        if tax is None:
+            errors.append({"snapshot": index, "error": "invalid_or_missing_sell_tax"})
+            continue
+        snapshot_observations, snapshot_errors = _collect_snapshot_observations(
+            snapshot_index=index,
+            snap=snap,
+            tax=tax,
+            thresholds=thresholds,
+            quantities=quantities,
+            request_started_at=metadata["sell_tax_request_started_at_utc"],
+            fetched_at=metadata["sell_tax_fetched_at_utc"],
+        )
+        observations.extend(snapshot_observations)
+        errors.extend(snapshot_errors)
+
+    item_aggregates = _build_item_aggregates(observations, len(snapshots))
+    sweep_summaries = _build_sweep_summaries(observations, quantities)
+    sweep_by_quantity = {row["quantity"]: row for row in sweep_summaries}
+    summaries = _threshold_summaries(
+        observations, item_aggregates, sweep_by_quantity, thresholds, quantities
+    )
+    rankings = _threshold_rankings(item_aggregates, thresholds, quantities)
+    stability = _stability_rows(
+        observations, thresholds[0], quantities[0], len(snapshots)
+    )
     return {
         "schema_version": 2,
         "snapshot_count": len(snapshots),

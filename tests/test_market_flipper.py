@@ -252,9 +252,11 @@ class MarketFlipperCoreTests(unittest.TestCase):
         self.assertIsNone(disabled["net_roi_pct"])
 
         for ticks in (-1, 1.5, True):
-            with self.subTest(ticks=ticks):
-                with self.assertRaisesRegex(ValueError, "undercut_ticks"):
-                    self._priority_row(100, 169, ticks=ticks)
+            with (
+                self.subTest(ticks=ticks),
+                self.assertRaisesRegex(ValueError, "undercut_ticks"),
+            ):
+                self._priority_row(100, 169, ticks=ticks)
 
     def test_priority_passive_requires_both_sides_of_the_book(self):
         for sells, buys in (

@@ -218,9 +218,11 @@ class OfflineMarketReplayTests(unittest.TestCase):
             {"price": 10, "quantity": float("nan")},
             {"price": 10, "quantity": 0},
         ):
-            with self.subTest(level=level):
-                with self.assertRaises(ValueError):
-                    replay.simulate_book_fill([level], 1, side="buy")
+            with (
+                self.subTest(level=level),
+                self.assertRaises(ValueError),
+            ):
+                replay.simulate_book_fill([level], 1, side="buy")
 
     def test_captured_api_timestamp_skew_rejects_depth_candidates(self):
         payload = json.loads(json.dumps(self.fixture))

@@ -47,9 +47,21 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          python -m pip install "ruff==0.17.5" coverage
+          python -m pip install "ruff==0.17.5" coverage mypy vulture hypothesis xenon pip-audit
+      - name: Audit production dependency vulnerabilities
+        run: pip-audit -r requirements.txt
       - name: Run Ruff static analysis
         run: ruff check --output-format=github .
+      - name: Run Ruff security and simplification checks
+        run: |
+          ruff check --extend-select S,SIM,C4 idleclans_market_flipper tools
+          ruff check --extend-select SIM,C4 tests
+      - name: Check active module types
+        run: mypy --ignore-missing-imports idleclans_market_flipper tools
+      - name: Check active module for dead code
+        run: vulture idleclans_market_flipper tools --min-confidence 80
+      - name: Check active module cyclomatic complexity
+        run: xenon --max-absolute C --max-modules B --max-average B idleclans_market_flipper tools/market_flipper.py
       - name: Measure Ruff formatting baseline (informational)
         continue-on-error: true
         run: |
@@ -70,26 +82,10 @@ jobs:
           exit "$format_status"
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
-      - name: Measure branch coverage baseline (informational)
-        continue-on-error: true
+      - name: Enforce Market Flipper package coverage
         run: |
-          set +e
           coverage run --branch -m unittest discover -s tests -v
-          test_status=$?
-          coverage report -m > "$RUNNER_TEMP/coverage-report.txt" 2>&1
-          report_status=$?
-          set -e
-
-          echo "### Branch coverage baseline (coverage.py)" >> "$GITHUB_STEP_SUMMARY"
-          echo '~~~text' >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/coverage-report.txt" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo '~~~' >> "$GITHUB_STEP_SUMMARY"
-
-          if [ "$test_status" -ne 0 ]; then
-            echo "Coverage test execution exited with status $test_status." >&2
-            exit "$test_status"
-          fi
-          exit "$report_status"
+          coverage report --include="idleclans_market_flipper/*" --fail-under=90
       - name: Compile production modules
         run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
 

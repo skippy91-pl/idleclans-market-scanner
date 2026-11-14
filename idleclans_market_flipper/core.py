@@ -44,7 +44,7 @@ def parse_market_settings(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Market settings response must be a JSON object.")
     tax = payload.get("sellTaxPercentage")
-    if not nonnegative_number(tax) or float(tax) > 100:
+    if tax is None or not nonnegative_number(tax) or float(tax) > 100:
         raise ValueError(
             "Market settings must contain sellTaxPercentage in range 0..100."
         )
@@ -103,7 +103,7 @@ def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
             continue
         item_id = valid_item_id(row.get("itemId", key))
         volume = row.get("tradeVolume")
-        if item_id is None or not nonnegative_number(volume):
+        if item_id is None or volume is None or not nonnegative_number(volume):
             continue
         activity[item_id] = {
             "trade_volume_1d_raw": float(volume),
@@ -130,7 +130,12 @@ def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
             continue
         price = row.get("key")
         quantity = row.get("value")
-        if not positive_number(price) or not positive_number(quantity):
+        if (
+            price is None
+            or quantity is None
+            or not positive_number(price)
+            or not positive_number(quantity)
+        ):
             continue
         levels.append({"price": float(price), "quantity": float(quantity)})
     levels.sort(key=lambda item: item["price"], reverse=(side == "buy"))
@@ -310,13 +315,9 @@ def _execution_feasibility(
     exit_complete = sell_sweep["complete_for_requested_quantity"]
     limiting_sides: list[str] = []
 
-    if not has_asks:
+    if not has_asks or not entry_complete:
         limiting_sides.append("entry")
-    elif not entry_complete:
-        limiting_sides.append("entry")
-    if not has_bids:
-        limiting_sides.append("exit")
-    elif not exit_complete:
+    if not has_bids or not exit_complete:
         limiting_sides.append("exit")
 
     if not has_asks or not has_bids:
@@ -373,17 +374,11 @@ def _execution_feasibility(
     }
 
 
-def analyze_order_book(
-    *,
-    item_id: int,
-    name: str,
-    depth: dict[str, Any],
+def _validate_analysis_inputs(
     sell_tax_percentage: float,
-    activity: dict[str, Any] | None = None,
-    quantities: tuple[int, ...] = (1, 5, 10),
-    undercut_ticks: int = 1,
-) -> dict[str, Any]:
-    """Compute passive Top 1 and priority quotes with visible-book estimates."""
+    quantities: tuple[int, ...],
+    undercut_ticks: int,
+) -> None:
     if (
         isinstance(undercut_ticks, bool)
         or not isinstance(undercut_ticks, int)
@@ -397,22 +392,47 @@ def analyze_order_book(
     ):
         raise ValueError("quantities must contain positive integers.")
 
-    sells = depth["sell_levels"]
-    buys = depth["buy_levels"]
-    best_ask = sells[0] if sells else None
-    best_bid = buys[0] if buys else None
-    has_asks = bool(best_ask)
-    has_bids = bool(best_bid)
 
-    result: dict[str, Any] = {
+def _level_value(level: dict[str, float] | None, key: str) -> float | None:
+    return level[key] if level is not None else None
+
+
+def _initial_reference_prices(
+    best_bid: dict[str, float] | None,
+    best_ask: dict[str, float] | None,
+) -> dict[str, float | None]:
+    return {
+        "best_bid_price": _level_value(best_bid, "price"),
+        "best_ask_price": _level_value(best_ask, "price"),
+        "raw_spread_absolute": None,
+        "raw_spread_pct": None,
+        "passive_buy_limit_price": _level_value(best_bid, "price"),
+        "passive_sell_limit_price": _level_value(best_ask, "price"),
+        "passive_net_profit_per_unit_after_tax": None,
+        "passive_net_margin_pct_after_tax": None,
+    }
+
+
+def _initial_order_book_result(
+    *,
+    item_id: int,
+    name: str,
+    depth: dict[str, Any],
+    activity: dict[str, Any] | None,
+    sells: list[dict[str, float]],
+    buys: list[dict[str, float]],
+    best_bid: dict[str, float] | None,
+    best_ask: dict[str, float] | None,
+) -> dict[str, Any]:
+    return {
         "item_id": item_id,
         "name": name,
         "depth_status": depth["depth_status"],
-        "best_ask_price": best_ask["price"] if best_ask else None,
-        "best_ask_quantity": best_ask["quantity"] if best_ask else None,
-        "best_bid_price": best_bid["price"] if best_bid else None,
-        "best_bid_quantity": best_bid["quantity"] if best_bid else None,
-        "sell_tax_percentage": float(sell_tax_percentage),
+        "best_ask_price": _level_value(best_ask, "price"),
+        "best_ask_quantity": _level_value(best_ask, "quantity"),
+        "best_bid_price": _level_value(best_bid, "price"),
+        "best_bid_quantity": _level_value(best_bid, "quantity"),
+        "sell_tax_percentage": float(depth.get("sell_tax_percentage", 0) or 0),
         "trade_volume_1d_raw": (activity or {}).get("trade_volume_1d_raw"),
         "trade_volume_unit": "unverified",
         "last_trade_timestamp": (activity or {}).get("last_trade_timestamp"),
@@ -422,65 +442,34 @@ def analyze_order_book(
         "visible_bid_depth_quantity_returned": sum(level["quantity"] for level in buys),
         "visible_ask_levels": sells,
         "visible_bid_levels": buys,
-        "reference_prices": {
-            "best_bid_price": best_bid["price"] if best_bid else None,
-            "best_ask_price": best_ask["price"] if best_ask else None,
-            "raw_spread_absolute": None,
-            "raw_spread_pct": None,
-            "passive_buy_limit_price": best_bid["price"] if best_bid else None,
-            "passive_sell_limit_price": best_ask["price"] if best_ask else None,
-            "passive_net_profit_per_unit_after_tax": None,
-            "passive_net_margin_pct_after_tax": None,
-        },
+        "reference_prices": _initial_reference_prices(best_bid, best_ask),
         "queue_pressure": {
             "buy_same_price_visible_quantity": _quantity_at_price(
-                buys, best_bid["price"] if best_bid else None
+                buys, _level_value(best_bid, "price")
             ),
             "sell_same_price_visible_quantity": _quantity_at_price(
-                sells, best_ask["price"] if best_ask else None
+                sells, _level_value(best_ask, "price")
             ),
-            "buy_better_price_quantity_at_best_bid": 0.0 if best_bid else None,
-            "sell_better_price_quantity_at_best_ask": 0.0 if best_ask else None,
+            "buy_better_price_quantity_at_best_bid": (
+                0.0 if best_bid is not None else None
+            ),
+            "sell_better_price_quantity_at_best_ask": (
+                0.0 if best_ask is not None else None
+            ),
             "same_price_priority": "unknown",
             "eta_estimate": None,
         },
         "quantity_scenarios": {},
     }
 
-    opportunity_status = "incomplete_book"
-    net_per_unit = None
-    spread_pct = None
-    margin_pct = None
-    top_level_visible_quantity = None
 
-    if has_asks and has_bids:
-        ask_price = Decimal(str(best_ask["price"]))
-        bid_price = Decimal(str(best_bid["price"]))
-        tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
-        net_per_unit = ask_price * (Decimal("1") - tax_fraction) - bid_price
-        spread_pct = (ask_price - bid_price) / bid_price * Decimal("100")
-        margin_pct = net_per_unit / bid_price * Decimal("100")
-        top_level_visible_quantity = min(best_ask["quantity"], best_bid["quantity"])
-        opportunity_status = (
-            "positive_after_tax" if net_per_unit > 0 else "non_positive_after_tax"
-        )
-        result["reference_prices"].update(
-            {
-                "raw_spread_absolute": float(ask_price - bid_price),
-                "raw_spread_pct": float(spread_pct),
-                "passive_net_profit_per_unit_after_tax": float(net_per_unit),
-                "passive_net_margin_pct_after_tax": float(margin_pct),
-            }
-        )
-        result.update(
-            {
-                "spread_pct": float(spread_pct),
-                "net_profit_per_unit": float(net_per_unit),
-                "net_margin_pct": float(margin_pct),
-                "top_level_visible_quantity_both_sides": top_level_visible_quantity,
-            }
-        )
-    else:
+def _apply_reference_price_metrics(
+    result: dict[str, Any],
+    best_bid: dict[str, float] | None,
+    best_ask: dict[str, float] | None,
+    sell_tax_percentage: float,
+) -> tuple[str, Decimal | None, float | None]:
+    if best_ask is None or best_bid is None:
         result.update(
             {
                 "spread_pct": None,
@@ -488,69 +477,177 @@ def analyze_order_book(
                 "net_margin_pct": None,
             }
         )
+        return "incomplete_book", None, None
 
-    result["opportunity_status"] = opportunity_status
+    ask_price = Decimal(str(best_ask["price"]))
+    bid_price = Decimal(str(best_bid["price"]))
+    tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
+    net_per_unit = ask_price * (Decimal("1") - tax_fraction) - bid_price
+    spread_pct = (ask_price - bid_price) / bid_price * Decimal("100")
+    margin_pct = net_per_unit / bid_price * Decimal("100")
+    top_level_quantity = min(best_ask["quantity"], best_bid["quantity"])
+    status = "positive_after_tax" if net_per_unit > 0 else "non_positive_after_tax"
+    result["reference_prices"].update(
+        {
+            "raw_spread_absolute": float(ask_price - bid_price),
+            "raw_spread_pct": float(spread_pct),
+            "passive_net_profit_per_unit_after_tax": float(net_per_unit),
+            "passive_net_margin_pct_after_tax": float(margin_pct),
+        }
+    )
+    result.update(
+        {
+            "spread_pct": float(spread_pct),
+            "net_profit_per_unit": float(net_per_unit),
+            "net_margin_pct": float(margin_pct),
+            "top_level_visible_quantity_both_sides": top_level_quantity,
+        }
+    )
+    return status, net_per_unit, top_level_quantity
 
-    for quantity in quantities:
-        q = Decimal(quantity)
-        buy_sweep = _sweep_levels(sells, quantity)
-        sell_sweep = _sweep_levels(buys, quantity)
-        sweep_complete = (
-            buy_sweep["complete_for_requested_quantity"]
-            and sell_sweep["complete_for_requested_quantity"]
-        )
-        sweep_net_pnl = None
-        if sweep_complete:
-            net_sale = Decimal(str(sell_sweep["gross_value_for_visible_fill"])) * (
-                Decimal("1") - Decimal(str(sell_tax_percentage)) / Decimal("100")
-            )
-            sweep_net_pnl = float(
-                net_sale - Decimal(str(buy_sweep["gross_value_for_visible_fill"]))
-            )
 
-        feasibility = _execution_feasibility(
-            quantity=quantity,
-            depth_status=depth["depth_status"],
-            has_asks=has_asks,
-            has_bids=has_bids,
-            opportunity_status=opportunity_status,
-            buy_sweep=buy_sweep,
-            sell_sweep=sell_sweep,
-            sell_tax_percentage=float(sell_tax_percentage),
-        )
+def _sweep_net_profit(
+    buy_sweep: dict[str, Any],
+    sell_sweep: dict[str, Any],
+    sell_tax_percentage: float,
+) -> float | None:
+    if not (
+        buy_sweep["complete_for_requested_quantity"]
+        and sell_sweep["complete_for_requested_quantity"]
+    ):
+        return None
+    net_sale = Decimal(str(sell_sweep["gross_value_for_visible_fill"])) * (
+        Decimal("1") - Decimal(str(sell_tax_percentage)) / Decimal("100")
+    )
+    return float(
+        net_sale - Decimal(str(buy_sweep["gross_value_for_visible_fill"]))
+    )
 
-        passive_profit = float(net_per_unit * q) if net_per_unit is not None else None
-        priority_passive = _priority_passive(
+
+def _coverage_value(
+    top_level_quantity: float | None, quantity: int
+) -> bool | None:
+    return top_level_quantity >= quantity if top_level_quantity is not None else None
+
+
+def _coverage_ratio(
+    top_level_quantity: float | None, quantity: int
+) -> float | None:
+    return (
+        min(1.0, top_level_quantity / quantity)
+        if top_level_quantity is not None
+        else None
+    )
+
+
+def _analyze_quantity_scenario(
+    *,
+    quantity: int,
+    sells: list[dict[str, float]],
+    buys: list[dict[str, float]],
+    depth: dict[str, Any],
+    best_bid: dict[str, float] | None,
+    best_ask: dict[str, float] | None,
+    opportunity_status: str,
+    net_per_unit: Decimal | None,
+    top_level_quantity: float | None,
+    sell_tax_percentage: float,
+    undercut_ticks: int,
+) -> dict[str, Any]:
+    buy_sweep = _sweep_levels(sells, quantity)
+    sell_sweep = _sweep_levels(buys, quantity)
+    complete = (
+        buy_sweep["complete_for_requested_quantity"]
+        and sell_sweep["complete_for_requested_quantity"]
+    )
+    feasibility = _execution_feasibility(
+        quantity=quantity,
+        depth_status=depth["depth_status"],
+        has_asks=best_ask is not None,
+        has_bids=best_bid is not None,
+        opportunity_status=opportunity_status,
+        buy_sweep=buy_sweep,
+        sell_sweep=sell_sweep,
+        sell_tax_percentage=sell_tax_percentage,
+    )
+    return {
+        "quantity": quantity,
+        "potential_net_profit_passive_top1": (
+            float(net_per_unit * Decimal(quantity))
+            if net_per_unit is not None
+            else None
+        ),
+        "top_level_visible_quantity_both_sides": top_level_quantity,
+        "top_level_covers_quantity": _coverage_value(top_level_quantity, quantity),
+        "top_level_coverage_ratio": _coverage_ratio(top_level_quantity, quantity),
+        "immediate_book_sweep": {
+            "buy_through_asks": buy_sweep,
+            "sell_through_bids": sell_sweep,
+            "complete_for_requested_quantity": complete,
+            "potential_net_pnl_after_tax": _sweep_net_profit(
+                buy_sweep, sell_sweep, sell_tax_percentage
+            ),
+            "is_realized_trade": False,
+        },
+        "execution_feasibility": feasibility,
+        "priority_passive": _priority_passive(
             best_bid=best_bid,
             best_ask=best_ask,
             quantity=quantity,
-            sell_tax_percentage=float(sell_tax_percentage),
+            sell_tax_percentage=sell_tax_percentage,
+            undercut_ticks=undercut_ticks,
+        ),
+        "is_fill_probability": False,
+    }
+
+
+def analyze_order_book(
+    *,
+    item_id: int,
+    name: str,
+    depth: dict[str, Any],
+    sell_tax_percentage: float,
+    activity: dict[str, Any] | None = None,
+    quantities: tuple[int, ...] = (1, 5, 10),
+    undercut_ticks: int = 1,
+) -> dict[str, Any]:
+    """Compute passive Top 1 and priority quotes with visible-book estimates."""
+    _validate_analysis_inputs(sell_tax_percentage, quantities, undercut_ticks)
+    sells = depth["sell_levels"]
+    buys = depth["buy_levels"]
+    best_ask = sells[0] if sells else None
+    best_bid = buys[0] if buys else None
+    result = _initial_order_book_result(
+        item_id=item_id,
+        name=name,
+        depth=depth,
+        activity=activity,
+        sells=sells,
+        buys=buys,
+        best_bid=best_bid,
+        best_ask=best_ask,
+    )
+    result["sell_tax_percentage"] = float(sell_tax_percentage)
+    opportunity_status, net_per_unit, top_level_quantity = (
+        _apply_reference_price_metrics(
+            result, best_bid, best_ask, sell_tax_percentage
+        )
+    )
+    result["opportunity_status"] = opportunity_status
+    result["quantity_scenarios"] = {
+        str(quantity): _analyze_quantity_scenario(
+            quantity=quantity,
+            sells=sells,
+            buys=buys,
+            depth=depth,
+            best_bid=best_bid,
+            best_ask=best_ask,
+            opportunity_status=opportunity_status,
+            net_per_unit=net_per_unit,
+            top_level_quantity=top_level_quantity,
+            sell_tax_percentage=sell_tax_percentage,
             undercut_ticks=undercut_ticks,
         )
-        result["quantity_scenarios"][str(quantity)] = {
-            "quantity": quantity,
-            "potential_net_profit_passive_top1": passive_profit,
-            "top_level_visible_quantity_both_sides": top_level_visible_quantity,
-            "top_level_covers_quantity": (
-                top_level_visible_quantity >= quantity
-                if top_level_visible_quantity is not None
-                else None
-            ),
-            "top_level_coverage_ratio": (
-                min(1.0, top_level_visible_quantity / quantity)
-                if top_level_visible_quantity is not None
-                else None
-            ),
-            "immediate_book_sweep": {
-                "buy_through_asks": buy_sweep,
-                "sell_through_bids": sell_sweep,
-                "complete_for_requested_quantity": sweep_complete,
-                "potential_net_pnl_after_tax": sweep_net_pnl,
-                "is_realized_trade": False,
-            },
-            "execution_feasibility": feasibility,
-            "priority_passive": priority_passive,
-            "is_fill_probability": False,
-        }
-
+        for quantity in quantities
+    }
     return result

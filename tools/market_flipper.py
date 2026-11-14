@@ -297,6 +297,10 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     discord_report = dict(report)
                     discord_report["candidates"] = notification_candidates
+                    if webhook_url is None:
+                        raise DiscordDeliveryError(
+                            f"{DISCORD_WEBHOOK_ENV} is required when --discord is used."
+                        )
                     with requests.Session() as discord_session:
                         delivery = send_discord_report(
                             discord_session,
