@@ -303,10 +303,10 @@ def _candidate_discord_field(
     }
 
 
-def _discord_footer(report: dict[str, Any]) -> str:
+def _discord_footer(report: dict[str, Any], quantity: int) -> str:
     rows = report.get("candidates", [])
     has_execution_assessment = isinstance(rows, list) and any(
-        isinstance(row, dict) and _scenario_feasibility(row, 1) is not None
+        isinstance(row, dict) and _scenario_feasibility(row, quantity) is not None
         for row in rows
     )
     if has_execution_assessment:
@@ -347,7 +347,7 @@ def build_discord_payload(
         ).replace(",", " "),
         "color": 0x2D8A62 if selected else 0x777777,
         "fields": [],
-        "footer": {"text": _discord_footer(report)},
+        "footer": {"text": _discord_footer(report, quantity)},
     }
     for row in selected:
         embed["fields"].append(
