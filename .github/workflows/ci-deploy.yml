@@ -51,9 +51,7 @@ jobs:
       - name: Audit production dependency vulnerabilities
         run: pip-audit -r requirements.txt
       - name: Run Ruff static analysis
-        run: |
-          ruff check --select I --diff tests/test_market_flipper_properties.py || true
-          ruff check --output-format=github .
+        run: ruff check --output-format=github .
       - name: Run Ruff security and simplification checks
         run: |
           ruff check --extend-select S,SIM,C4 idleclans_market_flipper tools
