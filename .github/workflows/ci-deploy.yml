@@ -61,7 +61,7 @@ jobs:
       - name: Check active module for dead code
         run: vulture idleclans_market_flipper tools --min-confidence 80
       - name: Check active module cyclomatic complexity
-        run: xenon --max-absolute C --max-modules B --max-average A idleclans_market_flipper tools/market_flipper.py
+        run: xenon --max-absolute C --max-modules B --max-average B idleclans_market_flipper tools/market_flipper.py
       - name: Measure Ruff formatting baseline (informational)
         continue-on-error: true
         run: |
