@@ -2,22 +2,42 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import tempfile
+import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
-from unittest import TestCase
 from unittest.mock import patch
 
 from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
 from idleclans_market_flipper.crafting_recipes import load_recipes
-from tools import crafting_arbitrage, fetch_crafting_snapshot
 
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPES_PATH = ROOT / "data" / "crafting_recipes.json"
+
+
+def _load_module(module_name: str, source_path: Path) -> Any:
+    """Load a standalone project CLI by its source path."""
+    spec = importlib.util.spec_from_file_location(module_name, source_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load module from {source_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+crafting_arbitrage = _load_module(
+    "crafting_arbitrage_cli",
+    ROOT / "tools" / "crafting_arbitrage.py",
+)
+fetch_crafting_snapshot = _load_module(
+    "fetch_crafting_snapshot",
+    ROOT / "tools" / "fetch_crafting_snapshot.py",
+)
 
 
 class FakeResponse:
@@ -87,7 +107,7 @@ class FakeSession:
         )
 
 
-class FetchCraftingSnapshotTests(TestCase):
+class FetchCraftingSnapshotTests(unittest.TestCase):
     """Exercise the complete snapshot-to-valuation flow without network access."""
 
     def setUp(self) -> None:
@@ -211,6 +231,4 @@ class FetchCraftingSnapshotTests(TestCase):
 
 
 if __name__ == "__main__":
-    import unittest
-
     unittest.main()
