@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
+import pathlib
 import tempfile
+import typing
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
-from pathlib import Path
-from typing import Any
-from unittest.mock import patch
+import unittest.mock
 
 from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
 from idleclans_market_flipper.crafting_recipes import load_recipes
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RECIPES_PATH = ROOT / "data" / "crafting_recipes.json"
 
 
-def _load_module(module_name: str, source_path: Path) -> Any:
+def _load_module(module_name: str, source_path: pathlib.Path) -> typing.Any:
     """Load a standalone project CLI by its source path."""
     spec = importlib.util.spec_from_file_location(module_name, source_path)
     if spec is None or spec.loader is None:
@@ -126,13 +126,13 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         session: FakeSession,
         output_path: Path,
     ) -> tuple[int, str, str]:
-        stdout = StringIO()
-        stderr = StringIO()
+        stdout = io.StringIO()
+        stderr = io.StringIO()
         with (
-            patch.object(fetch_crafting_snapshot.requests, "Session", return_value=session),
+            unittest.mock.patch.object(fetch_crafting_snapshot.requests, "Session", return_value=session),
             patch.object(fetch_crafting_snapshot.time, "sleep"),
-            redirect_stdout(stdout),
-            redirect_stderr(stderr),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
         ):
             status = fetch_crafting_snapshot.main(
                 ["--recipes", str(RECIPES_PATH), "--output", str(output_path)]
@@ -142,7 +142,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
     def test_snapshot_runs_through_cli_and_recipe_engine(self) -> None:
         """The mocked GET capture produces the exact books map used by V3/V3.1."""
         session = FakeSession(self.item_names)
-        with TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             output_path = Path(temporary) / "nested" / "snapshot.json"
             status, stdout, stderr = self._run_fetcher(session, output_path)
 
@@ -184,7 +184,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             )
             self.assertEqual(len(valuations), len(self.recipes))
 
-            report = StringIO()
+            report = io.StringIO()
             with redirect_stdout(report):
                 cli_status = crafting_arbitrage.main(
                     [
