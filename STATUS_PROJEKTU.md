@@ -31,6 +31,8 @@ Etap 2 Crafting Arbitrage V3 został scalony squash w PR #59 na `main` jako `cec
 
 Etap 3 Crafting Arbitrage V3.1 + CLI jest realizowany w PR #60 na gałęzi `feat/crafting-arbitrage-v3-1-cli`. Moduł `crafting_sensitivity.py` udostępnia pięć deterministycznych scenariuszy, skaluje ASK składników i BID/ASK produktu na kopii migawki oraz uznaje recepturę za odporną wyłącznie przy pełnej wykonalności i dodatnim zysku netto we wszystkich scenariuszach. Offline CLI `tools/crafting_arbitrage.py` obsługuje tryby `instant`, `passive` i `both`, raport tabelaryczny, pięć scenariuszy V3.1 oraz JSON. Testy obejmują pięć scenariuszy, nadpisanie podatku, niezmienność migawki, testy integracyjne CLI i dwa niezmienniki Hypothesis. Lokalny branch-coverage `crafting_sensitivity.py` wynosi 100%; status 9 bramek CI jest śledzony w PR #60. PR pozostaje otwarty i nie jest scalony.
 
+Katalog `data/crafting_recipes.json` został rozszerzony do dokładnie 35 receptur: 10 tartacznych, 10 hutniczych, 7 z rodziny `Leather gear` i 8 mikstur `Brewing`; wszystkie pozycje mają zweryfikowane składniki, ilości i bazowe czasy z Idle Clans Wiki. Zastosowano nazwy zgodne z Wiki: `Astronomical bar`, `Otherworldly bar` i `Coal ore`, ponieważ nazwy `Astral bar`, `Infernal bar` i `Coal` nie odpowiadają tamtejszym wpisom; Wiki nie potwierdza też receptur `Basilisk leather` ani `Bowstring`. Testy katalogu sprawdzają cztery rodziny, rozwijanie wieloskładnikowych receptur, unikalność `recipe_id`/`output_name` oraz przejście całych 35 pozycji przez `evaluate_recipes(...)`.
+
 ## Niezmienne decyzje produkcyjne
 
 - `market_scanner.py` i `analyze_market_trends.py` pozostają w trybie utrzymaniowym.

@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
 from idleclans_market_flipper.crafting_recipes import (
     CraftingRecipe,
     RecipeIngredient,
@@ -46,27 +47,47 @@ class CraftingRecipeModelTests(unittest.TestCase):
         path.write_text(json.dumps(document), encoding="utf-8")
         return path
 
-    def test_loads_verified_plank_catalogue(self):
-        recipes = load_recipes(ROOT / "data" / "crafting_recipes.json")
+    def test_loads_verified_35_recipe_catalogue(self):
+        catalogue_path = ROOT / "data" / "crafting_recipes.json"
+        document = json.loads(catalogue_path.read_text(encoding="utf-8"))
+        recipes = load_recipes(catalogue_path)
+        outputs = [recipe.output_name for recipe in recipes]
+        plank_names = [
+            "Spruce plank", "Pine plank", "Oak plank", "Maple plank", "Teak plank",
+            "Chestnut plank", "Mahogany plank", "Yew plank", "Redwood plank", "Magical plank",
+        ]
+        bar_names = {
+            "Bronze bar", "Iron bar", "Silver bar", "Steel bar", "Gold bar",
+            "Platinum bar", "Meteorite bar", "Titanium bar", "Astronomical bar",
+            "Otherworldly bar",
+        }
+        leather_names = {
+            "Leather coat", "Leather trousers", "Orange coat", "Green coat",
+            "Red coat", "Black coat", "Basilisk scale coat",
+        }
+        potion_names = {
+            "Potion of swiftness", "Potion of negotiation", "Potion of forgery",
+            "Potion of great sight", "Potion of trickery", "Potion of dark magic",
+            "Potion of pure power", "Potion of ancient knowledge",
+        }
+        self.assertEqual(document["schema_version"], 1)
+        self.assertEqual(document["source"], "idle_clans_35_recipes_v1")
+        self.assertEqual(len(recipes), 35)
+        self.assertEqual(outputs[:10], plank_names)
+        self.assertEqual({name for name in outputs if name.endswith("bar")}, bar_names)
         self.assertEqual(
-            [recipe.output_name for recipe in recipes],
-            [
-                "Spruce plank",
-                "Pine plank",
-                "Oak plank",
-                "Maple plank",
-                "Teak plank",
-                "Chestnut plank",
-                "Mahogany plank",
-                "Yew plank",
-                "Redwood plank",
-                "Magical plank",
-            ],
+            {name for name in outputs if name in leather_names}, leather_names
         )
-        self.assertTrue(all(recipe.output_qty == 1 for recipe in recipes))
+        self.assertEqual(
+            {name for name in outputs if name in potion_names}, potion_names
+        )
+        self.assertEqual(len({recipe.recipe_id for recipe in recipes}), 35)
+        self.assertEqual(len(set(outputs)), 35)
+        self.assertTrue(all(recipe.output_qty > 0 for recipe in recipes))
+        self.assertTrue(all(recipe.craft_time_seconds > 0 for recipe in recipes))
         self.assertTrue(all(recipe.crafting_fee == 0 for recipe in recipes))
         self.assertTrue(all(recipe.save_rate == 0.0 for recipe in recipes))
-        self.assertEqual([r.craft_time_seconds for r in recipes[-2:]], [12.0, 15.0])
+        self.assertEqual([recipe.craft_time_seconds for recipe in recipes[:10][-2:]], [12.0, 15.0])
 
     def test_loader_applies_optional_field_defaults(self):
         document = {
@@ -253,6 +274,57 @@ class CraftingRecipeModelTests(unittest.TestCase):
         graph = validate_recipe_graph([combined, empty])
         self.assertEqual(expand_recipe_inputs("combined", graph, 2), {"Dust": 10})
         self.assertEqual(expand_recipe_inputs("empty", graph), {})
+
+
+    def test_multicomponent_expansion_and_catalogue_identity_are_valid(self):
+        recipes = load_recipes(ROOT / "data" / "crafting_recipes.json")
+        graph = validate_recipe_graph(recipes)
+        self.assertEqual(
+            expand_recipe_inputs("steel_bar", graph),
+            {"Iron ore": 2, "Coal ore": 1},
+        )
+        self.assertEqual(
+            expand_recipe_inputs("meteorite_bar", graph),
+            {"Meteorite ore": 3, "Coal ore": 6},
+        )
+        self.assertEqual(
+            expand_recipe_inputs("otherworldly_bar", graph),
+            {
+                "Otherworldly ore": 1,
+                "Astronomical ore": 2,
+                "Meteorite ore": 10000,
+                "Titanium ore": 5000,
+            },
+        )
+        self.assertEqual(
+            expand_recipe_inputs("basilisk_scale_coat", graph),
+            {"Basilisk scale": 3, "Black leather": 3},
+        )
+        self.assertEqual(len({recipe.recipe_id for recipe in recipes}), len(recipes))
+        self.assertEqual(len({recipe.output_name for recipe in recipes}), len(recipes))
+        with self.assertRaisesRegex(ValueError, "unique"):
+            validate_recipe_graph([recipes[0], replace(recipes[1], recipe_id=recipes[0].recipe_id)])
+        with self.assertRaisesRegex(ValueError, "unique"):
+            validate_recipe_graph([recipes[0], replace(recipes[1], output_name=recipes[0].output_name)])
+
+    def test_entire_35_recipe_catalogue_runs_through_evaluate_recipes(self):
+        recipes = load_recipes(ROOT / "data" / "crafting_recipes.json")
+        outputs = {recipe.output_name for recipe in recipes}
+        items = outputs | {
+            ingredient.name for recipe in recipes for ingredient in recipe.inputs
+        }
+        books = {}
+        for item in items:
+            ask, bid = (20.0, 15.0) if item in outputs else (5.0, 4.0)
+            books[item] = {
+                "sell_levels": [{"price": ask, "quantity": 1_000_000_000.0}],
+                "buy_levels": [{"price": bid, "quantity": 1_000_000_000.0}],
+            }
+        results = evaluate_recipes(recipes, books)
+        self.assertEqual(len(results), 35)
+        self.assertEqual({result.recipe_id for result in results}, {r.recipe_id for r in recipes})
+        self.assertTrue(all(result.instant.feasible for result in results))
+
 
 
 if __name__ == "__main__":
