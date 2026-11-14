@@ -139,25 +139,31 @@ class MarketSettingsAndCatalogTests(unittest.TestCase):
             {"sellTaxPercentage": math.inf},
             {"sellTaxPercentage": "10"},
         ):
-            with self.subTest(payload=payload):
-                with self.assertRaises(ValueError):
-                    parse_market_settings(payload)
+            with (
+                self.subTest(payload=payload),
+                self.assertRaises(ValueError),
+            ):
+                parse_market_settings(payload)
 
         for slot_value in (-1, True, 1.5, "3"):
-            with self.subTest(slot_value=slot_value):
-                with self.assertRaises(ValueError):
-                    parse_market_settings(
-                        {
-                            "sellTaxPercentage": 10,
-                            "maxOfferSlotsFree": slot_value,
-                        }
-                    )
+            with (
+                self.subTest(slot_value=slot_value),
+                self.assertRaises(ValueError),
+            ):
+                parse_market_settings(
+                    {
+                        "sellTaxPercentage": 10,
+                        "maxOfferSlotsFree": slot_value,
+                    }
+                )
 
     def test_catalog_rejects_empty_or_unusable_metadata(self):
         for payload in (None, {}, "items", []):
-            with self.subTest(payload=payload):
-                with self.assertRaises(ValueError):
-                    parse_catalog(payload)
+            with (
+                self.subTest(payload=payload),
+                self.assertRaises(ValueError),
+            ):
+                parse_catalog(payload)
 
         with self.assertRaises(ValueError):
             parse_catalog([None, {}, {"id": True}, {"id": "bad"}, {"id": 0}])
@@ -213,9 +219,11 @@ class ActivityAndDepthParsingTests(unittest.TestCase):
             {"3": {"tradeVolume": "5"}},
             {"4": {"itemId": None, "tradeVolume": 5}},
         ):
-            with self.subTest(payload=payload):
-                with self.assertRaises(ValueError):
-                    parse_activity_summary(payload)
+            with (
+                self.subTest(payload=payload),
+                self.assertRaises(ValueError),
+            ):
+                parse_activity_summary(payload)
 
         parsed = parse_activity_summary(
             [
@@ -255,14 +263,18 @@ class ActivityAndDepthParsingTests(unittest.TestCase):
 
     def test_offer_level_normalization_rejects_wrong_or_all_invalid_arrays(self):
         for raw in (None, {}, "offers"):
-            with self.subTest(raw=raw):
-                with self.assertRaises(ValueError):
-                    normalize_offer_levels(raw, side="sell")
+            with (
+                self.subTest(raw=raw),
+                self.assertRaises(ValueError),
+            ):
+                normalize_offer_levels(raw, side="sell")
 
         for raw in ([None], [{"key": 0, "value": 1}], [{"key": 10, "value": 0}]):
-            with self.subTest(raw=raw):
-                with self.assertRaises(ValueError):
-                    normalize_offer_levels(raw, side="buy")
+            with (
+                self.subTest(raw=raw),
+                self.assertRaises(ValueError),
+            ):
+                normalize_offer_levels(raw, side="buy")
 
     def test_depth_parser_rejects_invalid_shape_missing_sides_and_wrong_item(self):
         with self.assertRaises(ValueError):
@@ -403,26 +415,30 @@ class OrderBookEconomicsTests(unittest.TestCase):
     def test_order_book_rejects_invalid_tax_and_quantity_scenarios(self):
         depth = parse_depth_payload(make_depth(), expected_item_id=1)
         for tax in (-1, 100.01, True, math.nan, math.inf):
-            with self.subTest(tax=tax):
-                with self.assertRaises(ValueError):
-                    analyze_order_book(
-                        item_id=1,
-                        name="Invalid tax",
-                        depth=depth,
-                        sell_tax_percentage=tax,
-                        quantities=(1,),
-                    )
+            with (
+                self.subTest(tax=tax),
+                self.assertRaises(ValueError),
+            ):
+                analyze_order_book(
+                    item_id=1,
+                    name="Invalid tax",
+                    depth=depth,
+                    sell_tax_percentage=tax,
+                    quantities=(1,),
+                )
 
         for quantities in ((), (0,), (-1,), (True,), (1.5,)):
-            with self.subTest(quantities=quantities):
-                with self.assertRaises(ValueError):
-                    analyze_order_book(
-                        item_id=1,
-                        name="Invalid quantity",
-                        depth=depth,
-                        sell_tax_percentage=10,
-                        quantities=quantities,
-                    )
+            with (
+                self.subTest(quantities=quantities),
+                self.assertRaises(ValueError),
+            ):
+                analyze_order_book(
+                    item_id=1,
+                    name="Invalid quantity",
+                    depth=depth,
+                    sell_tax_percentage=10,
+                    quantities=quantities,
+                )
 
 
 class MarketApiRetryTests(unittest.TestCase):
@@ -506,14 +522,16 @@ class MarketApiRetryTests(unittest.TestCase):
     def test_get_json_exhausts_retryable_errors_and_does_not_retry_404(self):
         session = Mock()
         session.get.side_effect = requests.Timeout("slow")
-        with patch("idleclans_market_flipper.api.time.sleep") as sleep:
-            with self.assertRaisesRegex(MarketApiError, "Timeout"):
-                get_json(
-                    session,
-                    base_url="https://example.invalid",
-                    path="/slow",
-                    max_attempts=2,
-                )
+        with (
+            patch("idleclans_market_flipper.api.time.sleep") as sleep,
+            self.assertRaisesRegex(MarketApiError, "Timeout"),
+        ):
+            get_json(
+                session,
+                base_url="https://example.invalid",
+                path="/slow",
+                max_attempts=2,
+            )
         self.assertEqual(session.get.call_count, 2)
         self.assertEqual(sleep.call_count, 1)
 
@@ -568,9 +586,11 @@ class MarketApiSnapshotTests(unittest.TestCase):
     def test_snapshot_rejects_invalid_limits_and_negative_pause(self):
         session = Mock()
         for limit in (0, 101, True, 1.5):
-            with self.subTest(limit=limit):
-                with self.assertRaises(ValueError):
-                    capture_market_flipper_snapshot(session, limit=limit)
+            with (
+                self.subTest(limit=limit),
+                self.assertRaises(ValueError),
+            ):
+                capture_market_flipper_snapshot(session, limit=limit)
 
         with self.assertRaises(ValueError):
             capture_market_flipper_snapshot(

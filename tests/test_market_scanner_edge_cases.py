@@ -44,8 +44,8 @@ class ScannerEdgeCaseTests(unittest.TestCase):
         with patch.object(scanner.requests, "Session", return_value=self.session), \
              patch.object(scanner, "get_market_tax", return_value=10), \
              patch.object(scanner, "get_all_items_catalog", return_value={}), \
-             patch.object(scanner, "get_market_volumes", return_value={i: 20 for i in item_ids}), \
-             patch.object(scanner, "get_7d_price_averages", return_value={i: 120 for i in item_ids}), \
+             patch.object(scanner, "get_market_volumes", return_value=dict.fromkeys(item_ids, 20)), \
+             patch.object(scanner, "get_7d_price_averages", return_value=dict.fromkeys(item_ids, 120)), \
              patch.object(scanner, "init_db"), \
              patch.object(scanner, "save_snapshot_to_db", side_effect=snapshot_writer), \
              patch.object(scanner, "calculate_opportunity", side_effect=calculated), \

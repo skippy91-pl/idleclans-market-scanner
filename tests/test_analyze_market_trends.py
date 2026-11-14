@@ -181,9 +181,11 @@ class AnalyzerApiFailureIsolationTests(unittest.TestCase):
         invalid_json_response.json.side_effect = ValueError("invalid JSON")
 
         for response in (http_response, invalid_json_response):
-            with self.subTest(response=response):
-                with patch.object(trend.requests, "get", return_value=response):
-                    self.assertIsNone(trend.get_market_tax())
+            with (
+                self.subTest(response=response),
+                patch.object(trend.requests, "get", return_value=response),
+            ):
+                self.assertIsNone(trend.get_market_tax())
 
     def test_catalog_network_failure_returns_empty_without_writing_cache(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -219,9 +221,11 @@ class AnalyzerWorkingDirectoryTests(unittest.TestCase):
             original_cwd = Path.cwd()
             try:
                 os.chdir(other_dir)
-                with patch.object(trend, "CACHE_FILE", cache_path):
-                    with patch.object(trend.time, "time", return_value=cache_path.stat().st_mtime + 1):
-                        self.assertEqual(trend.get_item_catalog(), {42: "Test Item"})
+                with (
+                    patch.object(trend, "CACHE_FILE", cache_path),
+                    patch.object(trend.time, "time", return_value=cache_path.stat().st_mtime + 1),
+                ):
+                    self.assertEqual(trend.get_item_catalog(), {42: "Test Item"})
             finally:
                 os.chdir(original_cwd)
 

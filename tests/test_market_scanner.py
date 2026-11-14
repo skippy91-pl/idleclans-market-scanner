@@ -125,39 +125,49 @@ class MarketApiFailureTests(unittest.TestCase):
         return response
 
     def test_market_tax_propagates_network_failure(self):
-        with requests.Session() as session:
-            with patch.object(session, "get", side_effect=requests.ConnectionError("offline")):
-                with self.assertRaises(requests.ConnectionError):
-                    scanner.get_market_tax(session)
+        with (
+            requests.Session() as session,
+            patch.object(session, "get", side_effect=requests.ConnectionError("offline")),
+            self.assertRaises(requests.ConnectionError),
+        ):
+            scanner.get_market_tax(session)
 
     def test_market_tax_rejects_invalid_json(self):
         response = self.response(json_error=ValueError("invalid JSON"))
-        with requests.Session() as session:
-            with patch.object(session, "get", return_value=response):
-                with self.assertRaises(ValueError):
-                    scanner.get_market_tax(session)
+        with (
+            requests.Session() as session,
+            patch.object(session, "get", return_value=response),
+            self.assertRaises(ValueError),
+        ):
+            scanner.get_market_tax(session)
 
     def test_catalog_rejects_non_list_and_empty_responses(self):
         for payload in ({"items": []}, []):
-            with self.subTest(payload=payload):
-                with requests.Session() as session:
-                    with patch.object(session, "get", return_value=self.response(payload)):
-                        with self.assertRaises(RuntimeError):
-                            scanner.get_all_items_catalog(session)
+            with (
+                self.subTest(payload=payload),
+                requests.Session() as session,
+                patch.object(session, "get", return_value=self.response(payload)),
+                self.assertRaises(RuntimeError),
+            ):
+                scanner.get_all_items_catalog(session)
 
     def test_catalog_rejects_list_without_valid_ids(self):
-        with requests.Session() as session:
-            with patch.object(session, "get", return_value=self.response([{"id": "bad"}])):
-                with self.assertRaises(RuntimeError):
-                    scanner.get_all_items_catalog(session)
+        with (
+            requests.Session() as session,
+            patch.object(session, "get", return_value=self.response([{"id": "bad"}])),
+            self.assertRaises(RuntimeError),
+        ):
+            scanner.get_all_items_catalog(session)
 
     def test_volumes_rejects_unknown_format_and_empty_valid_data(self):
         for payload in ("unexpected", {}):
-            with self.subTest(payload=payload):
-                with requests.Session() as session:
-                    with patch.object(session, "get", return_value=self.response(payload)):
-                        with self.assertRaises(RuntimeError):
-                            scanner.get_market_volumes(session)
+            with (
+                self.subTest(payload=payload),
+                requests.Session() as session,
+                patch.object(session, "get", return_value=self.response(payload)),
+                self.assertRaises(RuntimeError),
+            ):
+                scanner.get_market_volumes(session)
 
     def test_history_rejects_unknown_format_and_insufficient_points(self):
         cases = (
@@ -165,11 +175,13 @@ class MarketApiFailureTests(unittest.TestCase):
             {"42": [{"averagePrice": 100, "tradeVolume": 1}]},
         )
         for payload in cases:
-            with self.subTest(payload=payload):
-                with requests.Session() as session:
-                    with patch.object(session, "get", return_value=self.response(payload)):
-                        with self.assertRaises(RuntimeError):
-                            scanner.get_7d_price_averages(session)
+            with (
+                self.subTest(payload=payload),
+                requests.Session() as session,
+                patch.object(session, "get", return_value=self.response(payload)),
+                self.assertRaises(RuntimeError),
+            ):
+                scanner.get_7d_price_averages(session)
 
 
 class StatePathIsolationTests(unittest.TestCase):

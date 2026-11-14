@@ -43,16 +43,18 @@ class MarketDepthCaptureTests(unittest.TestCase):
         session = Mock()
         session.get.side_effect = requests.Timeout("temporary timeout")
         manifest = {}
-        with patch.object(capture.time, "sleep"):
-            with self.assertRaises(requests.Timeout):
-                capture.get_with_retry(
-                    session,
-                    url="https://example.invalid/market",
-                    timeout=1,
-                    manifest=manifest,
-                    request_key="history",
-                    max_attempts=2,
-                )
+        with (
+            patch.object(capture.time, "sleep"),
+            self.assertRaises(requests.Timeout),
+        ):
+            capture.get_with_retry(
+                session,
+                url="https://example.invalid/market",
+                timeout=1,
+                manifest=manifest,
+                request_key="history",
+                max_attempts=2,
+            )
         self.assertEqual(len(manifest["request_attempts"]["history"]), 2)
         self.assertTrue(
             all(item["http_status"] is None for item in manifest["request_attempts"]["history"])
