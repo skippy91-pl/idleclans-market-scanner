@@ -9,7 +9,8 @@
       "craft_time_seconds": 9,
       "crafting_fee": 0,
       "save_rate": 0.0,
-      "inputs": [{"name": "Spruce log", "qty": 1}]
+      "output_item_id": 20,
+      "inputs": [{"name": "Normal log", "qty": 1}]
     },
     {
       "recipe_id": "pine_plank",
@@ -99,7 +100,8 @@
       "craft_time_seconds": 131.25,
       "crafting_fee": 0,
       "save_rate": 0.0,
-      "inputs": [{"name": "Ignis log", "qty": 1}]
+      "output_item_id": 913,
+      "inputs": [{"name": "Ignis log", "qty": 3, "item_id": 912}]
     },
     {
       "recipe_id": "bronze_bar",
@@ -189,7 +191,8 @@
       "craft_time_seconds": 60,
       "crafting_fee": 0,
       "save_rate": 0.0,
-      "inputs": [{"name": "Otherworldly ore", "qty": 1}, {"name": "Astronomical ore", "qty": 2}, {"name": "Meteorite ore", "qty": 10000}, {"name": "Titanium ore", "qty": 5000}]
+      "output_item_id": 927,
+      "inputs": [{"name": "Otherworldly ore", "qty": 1, "item_id": 926}, {"name": "Astronomical ore", "qty": 2}, {"name": "Meteorite ore", "qty": 10000}, {"name": "Titanium ore", "qty": 5000}]
     },
     {
       "recipe_id": "leather_coat",
@@ -252,7 +255,8 @@
       "craft_time_seconds": 7.5,
       "crafting_fee": 0,
       "save_rate": 0.0,
-      "inputs": [{"name": "Basilisk scale", "qty": 3}, {"name": "Black coat", "qty": 1}]
+      "output_item_id": 834,
+      "inputs": [{"name": "Basilisk scale", "qty": 3, "item_id": 832}, {"name": "Black coat", "qty": 1}]
     },
     {
       "recipe_id": "potion_of_swiftness",

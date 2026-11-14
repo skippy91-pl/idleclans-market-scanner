@@ -9,6 +9,7 @@ import argparse
 import json
 import sys
 import time
+import unicodedata
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -52,34 +53,63 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _required_item_names(recipes: Sequence[CraftingRecipe]) -> list[str]:
-    """Return all unique recipe outputs and inputs in stable order."""
-    names = {recipe.output_name for recipe in recipes}
-    names.update(ingredient.name for recipe in recipes for ingredient in recipe.inputs)
-    return sorted(names)
+def _required_item_refs(
+    recipes: Sequence[CraftingRecipe],
+) -> dict[str, int | None]:
+    """Return required names and their optional, authoritative game item IDs."""
+    refs: dict[str, int | None] = {}
+
+    def add(name: str, item_id: int | None) -> None:
+        previous = refs.get(name)
+        if name in refs and previous is not None and item_id is not None:
+            if previous != item_id:
+                raise ValueError(f"Conflicting recipe item IDs for {name}")
+        elif name not in refs or previous is None:
+            refs[name] = item_id
+
+    for recipe in recipes:
+        add(recipe.output_name, recipe.output_item_id)
+        for ingredient in recipe.inputs:
+            add(ingredient.name, ingredient.item_id)
+    return refs
+
+
+def _normalize_item_name(name: str) -> str:
+    """Normalize API labels for a conservative, case-insensitive name fallback."""
+    normalized = unicodedata.normalize("NFKC", name).casefold()
+    return " ".join(normalized.replace("_", " ").split())
 
 
 def _resolve_item_ids(
     catalog: dict[int, dict[str, Any]],
-    required_names: Sequence[str],
-) -> dict[str, int]:
-    """Resolve every required item name and reject ambiguous or missing names."""
-    required = set(required_names)
-    ids_by_name: dict[str, int] = {}
+    recipes: Sequence[CraftingRecipe],
+) -> tuple[dict[str, int], list[str]]:
+    """Resolve by explicit numeric ID first, then normalized tradable API name."""
+    names_by_key: dict[str, list[int]] = {}
     for item_id, item in catalog.items():
-        name = item.get("name")
-        if not isinstance(name, str) or name not in required:
+        if item.get("tradeable") is False:
             continue
-        if name in ids_by_name:
-            raise ValueError(f"Ambiguous market item name: {name}")
-        ids_by_name[name] = item_id
+        name = item.get("name")
+        if isinstance(name, str):
+            key = _normalize_item_name(name)
+            names_by_key.setdefault(key, []).append(item_id)
 
-    missing = sorted(required - ids_by_name.keys())
-    if missing:
-        raise ValueError(
-            "Items missing from public API metadata: " + ", ".join(missing)
-        )
-    return ids_by_name
+    ids_by_name: dict[str, int] = {}
+    unresolved: list[str] = []
+    for name, explicit_item_id in _required_item_refs(recipes).items():
+        if explicit_item_id is not None:
+            explicit_item = catalog.get(explicit_item_id)
+            if explicit_item is not None and explicit_item.get("tradeable") is not False:
+                ids_by_name[name] = explicit_item_id
+                continue
+
+        candidates = names_by_key.get(_normalize_item_name(name), [])
+        if len(candidates) == 1:
+            ids_by_name[name] = candidates[0]
+        else:
+            unresolved.append(name)
+
+    return ids_by_name, sorted(unresolved)
 
 
 def _fetch_books(
@@ -87,25 +117,30 @@ def _fetch_books(
     item_ids: dict[str, int],
     *,
     base_url: str,
-) -> dict[str, dict[str, list[dict[str, float]]]]:
-    """Fetch each required item's normalized ASK and BID levels with GET only."""
+) -> tuple[dict[str, dict[str, list[dict[str, float]]]], list[str]]:
+    """Fetch each available book independently, retaining successful results."""
     books: dict[str, dict[str, list[dict[str, float]]]] = {}
+    failed: list[str] = []
     for index, name in enumerate(sorted(item_ids)):
         if index:
             time.sleep(REQUEST_PAUSE_SECONDS)
         item_id = item_ids[name]
-        payload = get_json(
-            session,
-            base_url=base_url,
-            path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
-            timeout=DEFAULT_TIMEOUT_SECONDS,
-        )
-        depth = parse_depth_payload(payload, expected_item_id=item_id)
+        try:
+            payload = get_json(
+                session,
+                base_url=base_url,
+                path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+            )
+            depth = parse_depth_payload(payload, expected_item_id=item_id)
+        except (MarketApiError, TypeError, ValueError):
+            failed.append(name)
+            continue
         books[name] = {
             "sell_levels": depth["sell_levels"],
             "buy_levels": depth["buy_levels"],
         }
-    return books
+    return books, failed
 
 
 def capture_snapshot(
@@ -115,7 +150,6 @@ def capture_snapshot(
     base_url: str = DEFAULT_BASE_URL,
 ) -> dict[str, Any]:
     """Capture all order books needed by the recipe catalogue."""
-    required_names = _required_item_names(recipes)
     metadata = get_json(
         session,
         base_url=base_url,
@@ -123,8 +157,25 @@ def capture_snapshot(
         timeout=DEFAULT_TIMEOUT_SECONDS,
     )
     catalog = parse_catalog(metadata)
-    item_ids = _resolve_item_ids(catalog, required_names)
-    books = _fetch_books(session, item_ids, base_url=base_url)
+    item_ids, missing = _resolve_item_ids(catalog, recipes)
+    if missing:
+        print(
+            "warning: skipping items missing from public API metadata: "
+            + ", ".join(missing),
+            file=sys.stderr,
+        )
+    if not item_ids:
+        raise ValueError("No recipe items are available in public API market metadata.")
+
+    books, failed = _fetch_books(session, item_ids, base_url=base_url)
+    if failed:
+        print(
+            "warning: skipping items whose market books could not be fetched: "
+            + ", ".join(failed),
+            file=sys.stderr,
+        )
+    if not books:
+        raise ValueError("No market order books could be fetched for recipe items.")
     return {
         "captured_at_utc": datetime.now(UTC).isoformat(),
         "source": "idleclans_public_api_get_only",

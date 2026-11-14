@@ -65,21 +65,45 @@ class FakeSession:
         *,
         missing_name: str | None = None,
         duplicate_name: str | None = None,
+        item_ids_by_name: dict[str, int] | None = None,
+        metadata_name_overrides: dict[str, str] | None = None,
+        invalid_book_names: set[str] | None = None,
     ) -> None:
         self.headers: dict[str, str] = {}
         self.calls: list[tuple[str, int]] = []
         self.item_ids: dict[int, str] = {}
+        self.invalid_book_names = invalid_book_names or set()
+        explicit_ids = item_ids_by_name or {}
+        name_overrides = metadata_name_overrides or {}
         metadata: list[dict[str, Any]] = []
-        next_id = 1
+        used_ids: set[int] = set()
+        next_id = 10000
         for name in item_names:
             if name == missing_name:
                 continue
-            metadata.append({"id": next_id, "name": name})
-            self.item_ids[next_id] = name
-            next_id += 1
+            item_id = explicit_ids.get(name)
+            if item_id is None:
+                while next_id in used_ids:
+                    next_id += 1
+                item_id = next_id
+                next_id += 1
+            if item_id in used_ids:
+                raise AssertionError(f"Duplicate fixture item ID: {item_id}")
+            used_ids.add(item_id)
+            metadata.append(
+                {
+                    "id": item_id,
+                    "name": name_overrides.get(name, name),
+                    "tradeable": True,
+                }
+            )
+            self.item_ids[item_id] = name
         if duplicate_name is not None:
-            metadata.append({"id": next_id, "name": duplicate_name})
-            self.item_ids[next_id] = duplicate_name
+            duplicate_id = max(used_ids, default=10000) + 1
+            metadata.append(
+                {"id": duplicate_id, "name": duplicate_name, "tradeable": True}
+            )
+            self.item_ids[duplicate_id] = duplicate_name
         self.metadata = metadata
 
     def __enter__(self) -> FakeSession:
@@ -101,6 +125,8 @@ class FakeSession:
         item_id = int(url.rsplit("/", maxsplit=1)[-1])
         if item_id not in self.item_ids:
             raise AssertionError(f"Unexpected market item ID: {item_id}")
+        if self.item_ids[item_id] in self.invalid_book_names:
+            return FakeResponse({"itemId": item_id})
         return FakeResponse(
             {
                 "itemId": item_id,
@@ -123,6 +149,13 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
                 for ingredient in recipe.inputs
             }
         )
+        self.item_ids_by_name: dict[str, int] = {}
+        for recipe in self.recipes:
+            if recipe.output_item_id is not None:
+                self.item_ids_by_name[recipe.output_name] = recipe.output_item_id
+            for ingredient in recipe.inputs:
+                if ingredient.item_id is not None:
+                    self.item_ids_by_name[ingredient.name] = ingredient.item_id
 
     def _run_fetcher(
         self,
@@ -144,7 +177,10 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
 
     def test_snapshot_runs_through_cli_and_recipe_engine(self) -> None:
         """The mocked GET capture produces the exact books map used by V3/V3.1."""
-        session = FakeSession(self.item_names)
+        session = FakeSession(
+            self.item_names,
+            item_ids_by_name=self.item_ids_by_name,
+        )
         with tempfile.TemporaryDirectory() as temporary:
             output_path = Path(temporary) / "nested" / "snapshot.json"
             status, stdout, stderr = self._run_fetcher(session, output_path)
@@ -245,29 +281,117 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertIn("--output", completed.stdout)
             self.assertNotIn("ModuleNotFoundError", completed.stderr)
 
-    def test_missing_metadata_item_fails_without_writing_snapshot(self) -> None:
-        missing_name = self.item_names[-1]
-        session = FakeSession(self.item_names, missing_name=missing_name)
+    def test_item_ids_take_precedence_over_normalized_metadata_names(self) -> None:
+        session = FakeSession(
+            self.item_names,
+            item_ids_by_name=self.item_ids_by_name,
+            metadata_name_overrides={
+                "Basilisk scale": "API Basilisk Scale",
+                "Basilisk scale coat": "API Basilisk Scale Coat",
+                "Pine log": "  PINE   LOG  ",
+            },
+        )
         with tempfile.TemporaryDirectory() as temporary:
             output_path = Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
-            self.assertEqual(status, 2)
+            self.assertEqual(status, 0, stderr)
+            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertIn("Basilisk scale", snapshot["books"])
+            self.assertIn("Basilisk scale coat", snapshot["books"])
+            self.assertIn("Pine log", snapshot["books"])
+            requested_ids = {
+                int(url.rsplit("/", maxsplit=1)[-1])
+                for url, _ in session.calls[1:]
+            }
+            self.assertIn(832, requested_ids)
+            self.assertIn(834, requested_ids)
+            pine_log_id = next(
+                item_id
+                for item_id, name in session.item_ids.items()
+                if name == "Pine log"
+            )
+            self.assertIn(pine_log_id, requested_ids)
+
+    def test_missing_metadata_item_warns_and_fetches_remaining_books(self) -> None:
+        missing_name = next(
+            name for name in self.item_names if name not in self.item_ids_by_name
+        )
+        session = FakeSession(
+            self.item_names,
+            missing_name=missing_name,
+            item_ids_by_name=self.item_ids_by_name,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "snapshot.json"
+            status, _, stderr = self._run_fetcher(session, output_path)
+
+            self.assertEqual(status, 0, stderr)
+            self.assertIn(
+                "warning: skipping items missing from public API metadata: ",
+                stderr,
+            )
             self.assertIn(missing_name, stderr)
-            self.assertFalse(output_path.exists())
-            self.assertEqual(len(session.calls), 1)
+            self.assertTrue(output_path.exists())
+            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertNotIn(missing_name, snapshot["books"])
+            self.assertEqual(len(snapshot["books"]), len(self.item_names) - 1)
+            self.assertEqual(len(session.calls), len(self.item_names))
 
-    def test_ambiguous_metadata_item_name_fails_without_writing_snapshot(self) -> None:
-        duplicate_name = self.item_names[0]
-        session = FakeSession(self.item_names, duplicate_name=duplicate_name)
+    def test_ambiguous_metadata_name_is_skipped_without_blocking_other_books(self) -> None:
+        duplicate_name = next(
+            name for name in self.item_names if name not in self.item_ids_by_name
+        )
+        session = FakeSession(
+            self.item_names,
+            duplicate_name=duplicate_name,
+            item_ids_by_name=self.item_ids_by_name,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "snapshot.json"
+            status, _, stderr = self._run_fetcher(session, output_path)
+
+            self.assertEqual(status, 0, stderr)
+            self.assertIn(duplicate_name, stderr)
+            self.assertTrue(output_path.exists())
+            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertNotIn(duplicate_name, snapshot["books"])
+
+    def test_failed_book_is_skipped_when_other_books_are_available(self) -> None:
+        failed_name = next(
+            name for name in self.item_names if name not in self.item_ids_by_name
+        )
+        session = FakeSession(
+            self.item_names,
+            item_ids_by_name=self.item_ids_by_name,
+            invalid_book_names={failed_name},
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "snapshot.json"
+            status, _, stderr = self._run_fetcher(session, output_path)
+
+            self.assertEqual(status, 0, stderr)
+            self.assertIn(
+                "warning: skipping items whose market books could not be fetched:",
+                stderr,
+            )
+            self.assertIn(failed_name, stderr)
+            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertNotIn(failed_name, snapshot["books"])
+
+    def test_fetcher_fails_only_when_no_market_books_can_be_fetched(self) -> None:
+        session = FakeSession(
+            self.item_names,
+            item_ids_by_name=self.item_ids_by_name,
+            invalid_book_names=set(self.item_names),
+        )
         with tempfile.TemporaryDirectory() as temporary:
             output_path = Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 2)
-            self.assertIn("Ambiguous market item name", stderr)
+            self.assertIn("No market order books could be fetched", stderr)
             self.assertFalse(output_path.exists())
-            self.assertEqual(len(session.calls), 1)
 
 
 if __name__ == "__main__":

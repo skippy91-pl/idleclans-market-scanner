@@ -14,6 +14,7 @@ class RecipeIngredient:
 
     name: str
     qty: int
+    item_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class CraftingRecipe:
     output_qty: int = 1
     crafting_fee: int = 0
     save_rate: float = 0.0
+    output_item_id: int | None = None
 
 
 def _text(value: Any, field: str) -> str:
@@ -39,6 +41,10 @@ def _positive_int(value: Any, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{field} must be a positive integer")
     return value
+
+
+def _optional_positive_int(value: Any, field: str) -> int | None:
+    return None if value is None else _positive_int(value, field)
 
 
 def _nonnegative_int(value: Any, field: str) -> int:
@@ -70,7 +76,11 @@ def _save_rate(value: Any) -> float:
 def _parse_ingredient(raw: Any) -> RecipeIngredient:
     if not isinstance(raw, dict):
         raise ValueError("each ingredient must be an object")
-    return RecipeIngredient(_text(raw.get("name"), "ingredient name"), _positive_int(raw.get("qty"), "ingredient qty"))
+    return RecipeIngredient(
+        name=_text(raw.get("name"), "ingredient name"),
+        qty=_positive_int(raw.get("qty"), "ingredient qty"),
+        item_id=_optional_positive_int(raw.get("item_id"), "ingredient item_id"),
+    )
 
 
 def _parse_recipe(raw: Any) -> CraftingRecipe:
@@ -84,6 +94,7 @@ def _parse_recipe(raw: Any) -> CraftingRecipe:
         output_qty=_positive_int(raw.get("output_qty", 1), "output_qty"),
         crafting_fee=_nonnegative_int(raw.get("crafting_fee", 0), "crafting_fee"),
         save_rate=_save_rate(raw.get("save_rate", 0.0)),
+        output_item_id=_optional_positive_int(raw.get("output_item_id"), "output_item_id"),
     )
 
 
@@ -114,9 +125,13 @@ def _validate_recipe(recipe: CraftingRecipe) -> None:
     _positive_float(recipe.craft_time_seconds, "craft_time_seconds")
     _nonnegative_int(recipe.crafting_fee, "crafting_fee")
     _save_rate(recipe.save_rate)
+    if recipe.output_item_id is not None:
+        _positive_int(recipe.output_item_id, "output_item_id")
     for ingredient in recipe.inputs:
         _text(ingredient.name, "ingredient name")
         _positive_int(ingredient.qty, "ingredient qty")
+        if ingredient.item_id is not None:
+            _positive_int(ingredient.item_id, "ingredient item_id")
 
 
 def _visit_recipe(
