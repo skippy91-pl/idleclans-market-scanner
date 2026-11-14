@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from math import isfinite
-from typing import Literal, TypeAlias
+from typing import Literal
 
 from idleclans_market_flipper.crafting_recipes import (
     CraftingRecipe,
@@ -12,10 +12,10 @@ from idleclans_market_flipper.crafting_recipes import (
     validate_recipe_graph,
 )
 
-PriceLevel: TypeAlias = tuple[Decimal, Decimal]
-OrderBook: TypeAlias = Mapping[str, Sequence[Mapping[str, float]]]
-OrderBooks: TypeAlias = Mapping[str, OrderBook]
-VariantMode: TypeAlias = Literal["instant", "passive"]
+type PriceLevel = tuple[Decimal, Decimal]
+type OrderBook = Mapping[str, Sequence[Mapping[str, float]]]
+type OrderBooks = Mapping[str, OrderBook]
+type VariantMode = Literal["instant", "passive"]
 
 
 @dataclass(frozen=True)
