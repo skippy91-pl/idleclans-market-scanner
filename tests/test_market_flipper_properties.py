@@ -1,7 +1,7 @@
 """Property-based invariants for the Market Flipper analysis engine."""
 
-from decimal import Decimal
-from unittest import TestCase
+import decimal
+import unittest
 
 from hypothesis import given, settings, strategies as st
 
@@ -11,7 +11,7 @@ from idleclans_market_flipper.core import analyze_order_book
 POSITIVE_PRICE = st.integers(min_value=1, max_value=1_000_000)
 POSITIVE_QUANTITY = st.integers(min_value=1, max_value=10_000)
 TAX_RATE = st.decimals(
-    min_value=Decimal("0"),
+    min_value=decimal.Decimal("0"),
     max_value=Decimal("0.5"),
     places=3,
     allow_nan=False,
@@ -23,7 +23,7 @@ def analyze_case(
     best_bid: int,
     best_ask: int,
     quantity: int,
-    tax_rate: Decimal,
+    tax_rate: decimal.Decimal,
     undercut_ticks: int = 1,
 ) -> dict:
     """Run the public engine with a complete one-level order book."""
@@ -42,7 +42,7 @@ def analyze_case(
     )
 
 
-class MarketFlipperPropertyTests(TestCase):
+class MarketFlipperPropertyTests(unittest.TestCase):
     @settings(max_examples=100, deadline=None)
     @given(
         best_bid=POSITIVE_PRICE,
