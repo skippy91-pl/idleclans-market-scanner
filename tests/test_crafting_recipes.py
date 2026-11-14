@@ -95,9 +95,8 @@ class CraftingRecipeModelTests(unittest.TestCase):
             [],
         ]
         for document in cases:
-            with self.subTest(document=document):
-                with self.assertRaises(ValueError):
-                    load_recipes(self.write_catalogue(document))
+            with self.subTest(document=document), self.assertRaises(ValueError):
+                load_recipes(self.write_catalogue(document))
 
     def test_loader_rejects_malformed_recipe_and_ingredient_shapes(self):
         base = {"schema_version": 1, "source": "unit-test", "recipes": []}
@@ -124,9 +123,8 @@ class CraftingRecipeModelTests(unittest.TestCase):
             },
         ]
         for row in rows:
-            with self.subTest(row=row):
-                with self.assertRaises(ValueError):
-                    load_recipes(self.write_catalogue({**base, "recipes": [row]}))
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                load_recipes(self.write_catalogue({**base, "recipes": [row]}))
 
     def test_loader_rejects_bad_numeric_fields(self):
         base = {
@@ -155,9 +153,8 @@ class CraftingRecipeModelTests(unittest.TestCase):
         ]
         for override in overrides:
             row = {**base["recipes"][0], **override}
-            with self.subTest(override=override):
-                with self.assertRaises(ValueError):
-                    load_recipes(self.write_catalogue({**base, "recipes": [row]}))
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                load_recipes(self.write_catalogue({**base, "recipes": [row]}))
 
     def test_loader_reports_missing_and_invalid_json_files(self):
         with tempfile.TemporaryDirectory() as folder:
