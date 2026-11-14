@@ -1,0 +1,324 @@
+"""Deterministic and property-based tests for crafting arbitrage valuations."""
+
+import copy
+import decimal
+import unittest
+from typing import Any
+
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from idleclans_market_flipper.crafting_arbitrage import (
+    evaluate_recipe,
+    evaluate_recipes,
+)
+from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
+
+
+def make_recipe(
+    recipe_id: str = "sample",
+    output_name: str = "Finished item",
+    inputs: tuple[RecipeIngredient, ...] = (RecipeIngredient("Raw item", 1),),
+    output_qty: int = 1,
+    craft_time_seconds: float = 1.0,
+    crafting_fee: int = 0,
+) -> CraftingRecipe:
+    return CraftingRecipe(
+        recipe_id, output_name, craft_time_seconds, inputs, output_qty, crafting_fee
+    )
+
+
+def make_book(
+    asks: list[tuple[float, float]], bids: list[tuple[float, float]]
+) -> dict[str, list[dict[str, float]]]:
+    return {
+        "sell_levels": [
+            {"price": price, "quantity": quantity} for price, quantity in asks
+        ],
+        "buy_levels": [
+            {"price": price, "quantity": quantity} for price, quantity in bids
+        ],
+    }
+
+
+class CraftingArbitrageTests(unittest.TestCase):
+    def test_instant_sweeps_single_and_multiple_levels_for_larger_batches(self):
+        recipe = make_recipe(craft_time_seconds=2, crafting_fee=1)
+        books = {
+            "Raw item": make_book([(8, 1), (10, 3)], [(6, 10)]),
+            "Finished item": make_book([(31, 10)], [(30, 2), (27, 2)]),
+        }
+        one = evaluate_recipe("sample", {"sample": recipe}, books, 1)
+        four = evaluate_recipe("sample", {"sample": recipe}, books, 4)
+        self.assertTrue(one.instant.feasible)
+        self.assertTrue(four.instant.feasible)
+        self.assertEqual(one.instant.ingredient_cost, 8.0)
+        self.assertEqual(one.instant.gross_revenue, 30.0)
+        self.assertEqual(four.instant.ingredient_cost, 38.0)
+        self.assertEqual(four.instant.average_buy_price, 9.5)
+        self.assertGreater(four.instant.ingredient_cost / 4, one.instant.ingredient_cost)
+        self.assertEqual(four.instant.gross_revenue, 114.0)
+
+    def test_multilevel_inputs_and_output_use_all_visible_levels(self):
+        recipe = make_recipe(
+            inputs=(RecipeIngredient("Ore", 2),), output_qty=2
+        )
+        books = {
+            "Ore": make_book([(3, 2), (5, 2)], [(2, 10)]),
+            "Finished item": make_book([(22, 10)], [(20, 2), (18, 2)]),
+        }
+        result = evaluate_recipe("sample", {"sample": recipe}, books, 2)
+        self.assertEqual(result.instant.ingredient_cost, 16.0)
+        self.assertEqual(result.instant.gross_revenue, 76.0)
+        self.assertTrue(result.feasible)
+
+    def test_bottleneck_reports_input_and_maximum_producible_crafts(self):
+        recipe = make_recipe(
+            inputs=(RecipeIngredient("Oak log", 2), RecipeIngredient("Resin", 1))
+        )
+        books = {
+            "Oak log": make_book([(4, 6)], [(3, 10)]),
+            "Resin": make_book([(2, 20)], [(1, 10)]),
+            "Finished item": make_book([(100, 20)], [(90, 4)]),
+        }
+        result = evaluate_recipe("sample", {"sample": recipe}, books, 5)
+        self.assertEqual(result.max_producible_crafts, 3)
+        self.assertEqual(result.bottleneck_item, "Oak log")
+        self.assertFalse(result.instant.feasible)
+        self.assertIn("Oak log", result.reason or "")
+
+    def test_output_bid_liquidity_can_be_the_bottleneck(self):
+        recipe = make_recipe()
+        books = {
+            "Raw item": make_book([(2, 10)], [(1, 10)]),
+            "Finished item": make_book([(20, 10)], [(18, 2)]),
+        }
+        result = evaluate_recipe("sample", {"sample": recipe}, books, 4)
+        self.assertEqual(result.max_producible_crafts, 2)
+        self.assertEqual(result.bottleneck_item, "Finished item")
+
+    def test_missing_book_and_zero_liquidity_are_infeasible_without_exception(self):
+        recipe = make_recipe()
+        missing = evaluate_recipe("sample", {"sample": recipe}, {}, 2)
+        zero_books: Any = {
+            "Raw item": {
+                "sell_levels": [
+                    {"price": True, "quantity": 1},
+                    {"price": "invalid", "quantity": 1},
+                    {"price": 5, "quantity": 0},
+                ],
+                "buy_levels": [],
+            },
+            "Finished item": make_book([], [(10, 0)]),
+        }
+        zero = evaluate_recipe("sample", {"sample": recipe}, zero_books, 2)
+        self.assertFalse(missing.feasible)
+        self.assertFalse(zero.feasible)
+        self.assertEqual(missing.max_producible_crafts, 0)
+        self.assertEqual(zero.max_producible_crafts, 0)
+        self.assertIsNone(missing.net_profit)
+        self.assertIsNone(zero.net_profit)
+
+    def test_passive_plus_minus_one_is_profitable_for_wide_spreads(self):
+        recipe = make_recipe(crafting_fee=1)
+        books = {
+            "Raw item": make_book([(20, 20)], [(10, 20)]),
+            "Finished item": make_book([(50, 20)], [(30, 20)]),
+        }
+        result = evaluate_recipe(
+            "sample", {"sample": recipe}, books, 1, undercut_ticks=1
+        )
+        self.assertTrue(result.passive.feasible)
+        self.assertEqual(result.passive.average_buy_price, 11.0)
+        self.assertEqual(result.passive.sale_price, 49.0)
+        self.assertAlmostEqual(result.passive.net_profit or 0, 36.51)
+
+    def test_passive_rejects_spread_crossing_for_component_or_output(self):
+        recipe = make_recipe()
+        input_cross = {
+            "Raw item": make_book([(10, 10)], [(9, 10)]),
+            "Finished item": make_book([(50, 10)], [(30, 10)]),
+        }
+        output_cross = {
+            "Raw item": make_book([(20, 10)], [(10, 10)]),
+            "Finished item": make_book([(31, 10)], [(30, 10)]),
+        }
+        first = evaluate_recipe("sample", {"sample": recipe}, input_cross, 1)
+        second = evaluate_recipe("sample", {"sample": recipe}, output_cross, 1)
+        self.assertFalse(first.passive.feasible)
+        self.assertIn("spread_too_narrow:Raw item", first.passive.reason or "")
+        self.assertFalse(second.passive.feasible)
+        self.assertIn(
+            "spread_too_narrow:Finished item", second.passive.reason or ""
+        )
+
+    def test_passive_rejects_missing_side(self):
+        recipe = make_recipe()
+        books = {
+            "Raw item": make_book([], [(10, 10)]),
+            "Finished item": make_book([(50, 10)], [(30, 10)]),
+        }
+        result = evaluate_recipe("sample", {"sample": recipe}, books)
+        self.assertFalse(result.passive.feasible)
+        self.assertIn("missing_book:Raw item", result.passive.reason or "")
+
+    def test_gp_per_hour_uses_recipe_time_and_requested_crafts(self):
+        recipe = make_recipe(
+            inputs=(RecipeIngredient("Raw item", 2),),
+            craft_time_seconds=12,
+            crafting_fee=2,
+            output_qty=2,
+        )
+        books = {
+            "Raw item": make_book([(5, 6)], [(4, 10)]),
+            "Finished item": make_book([(20, 10)], [(15, 6)]),
+        }
+        result = evaluate_recipe("sample", {"sample": recipe}, books, 3)
+        self.assertAlmostEqual(result.net_profit or 0, 53.1)
+        self.assertAlmostEqual(result.gp_per_hour or 0, 5310.0)
+        self.assertAlmostEqual(result.roi_pct or 0, 147.5)
+
+    def test_intermediate_expansion_changes_purchased_item_and_cost(self):
+        board = make_recipe(
+            "board", "Wood board", (RecipeIngredient("Oak log", 2),), output_qty=2
+        )
+        final = make_recipe(
+            "final", "Wooden tool", (RecipeIngredient("Wood board", 3),)
+        )
+        graph = {"board": board, "final": final}
+        books = {
+            "Oak log": make_book([(2, 20)], [(1, 20)]),
+            "Wood board": make_book([(5, 10)], [(4, 10)]),
+            "Wooden tool": make_book([(30, 10)], [(25, 10)]),
+        }
+        expanded = evaluate_recipe(
+            "final", graph, books, 2, expand_intermediates=True
+        )
+        direct = evaluate_recipe(
+            "final", graph, books, 2, expand_intermediates=False
+        )
+        self.assertEqual(expanded.instant.ingredient_cost, 12.0)
+        self.assertEqual(direct.instant.ingredient_cost, 30.0)
+        self.assertIsNone(expanded.bottleneck_item)
+        self.assertIsNone(direct.bottleneck_item)
+
+    def test_recipe_ranking_is_deterministic_and_gp_hour_first(self):
+        faster = make_recipe("fast", "Fast item", craft_time_seconds=1)
+        slower = make_recipe("slow", "Slow item", craft_time_seconds=10)
+        books = {
+            "Raw item": make_book([(1, 10)], [(1, 10)]),
+            "Fast item": make_book([(20, 10)], [(15, 10)]),
+            "Slow item": make_book([(20, 10)], [(15, 10)]),
+        }
+        ranked = evaluate_recipes([slower, faster], books)
+        self.assertEqual([result.recipe_id for result in ranked], ["fast", "slow"])
+        self.assertEqual(ranked, evaluate_recipes([slower, faster], books))
+
+    def test_request_validation_and_empty_catalogue(self):
+        recipe = make_recipe()
+        cases = (
+            {"target_crafts": 0},
+            {"target_crafts": True},
+            {"undercut_ticks": 0},
+            {"undercut_ticks": True},
+            {"tax_rate": 1.1},
+            {"tax_rate": True},
+        )
+        for kwargs in cases:
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                evaluate_recipe("sample", {"sample": recipe}, {}, **kwargs)
+        with self.assertRaisesRegex(ValueError, "unknown recipe_id"):
+            evaluate_recipe("missing", {"sample": recipe}, {})
+        self.assertEqual(evaluate_recipes([], {}), [])
+
+    def test_empty_recipe_can_be_feasible_without_input_capital(self):
+        recipe = make_recipe(inputs=(), crafting_fee=0)
+        books = {"Finished item": make_book([(20, 1)], [(15, 1)])}
+        result = evaluate_recipe("sample", {"sample": recipe}, books)
+        self.assertTrue(result.feasible)
+        self.assertIsNone(result.roi_pct)
+        self.assertIsNotNone(result.gp_per_hour)
+
+
+PRICE = st.integers(min_value=1, max_value=10_000)
+BATCH = st.integers(min_value=2, max_value=100)
+TAX = st.decimals(
+    min_value=decimal.Decimal("0"),
+    max_value=decimal.Decimal("1"),
+    places=3,
+    allow_nan=False,
+    allow_infinity=False,
+)
+
+
+class CraftingArbitragePropertyTests(unittest.TestCase):
+    @settings(max_examples=75, deadline=None)
+    @given(best_ask=PRICE, extra=st.integers(min_value=0, max_value=10_000), batch=BATCH)
+    def test_instant_input_cost_is_never_below_best_ask_lower_bound(
+        self, best_ask: int, extra: int, batch: int
+    ):
+        recipe = make_recipe()
+        books = {
+            "Raw item": make_book(
+                [(best_ask + extra, batch), (best_ask, 1)], [(1, 1000)]
+            ),
+            "Finished item": make_book(
+                [(20_000, batch)], [(20_000, batch)]
+            ),
+        }
+        result = evaluate_recipe("sample", {"sample": recipe}, books, batch)
+        self.assertTrue(result.instant.feasible)
+        self.assertGreaterEqual(
+            result.instant.ingredient_cost or 0, batch * best_ask
+        )
+
+    @settings(max_examples=75, deadline=None)
+    @given(best_ask=PRICE, best_bid=PRICE, batch=st.integers(1, 100), tax_rate=TAX)
+    def test_nonnegative_tax_never_increases_net_profit_above_pre_tax_bound(
+        self, best_ask: int, best_bid: int, batch: int, tax_rate: decimal.Decimal
+    ):
+        recipe = make_recipe(crafting_fee=3)
+        books = {
+            "Raw item": make_book([(best_ask, batch)], [(1, batch)]),
+            "Finished item": make_book(
+                [(best_bid + 1, batch)], [(best_bid, batch)]
+            ),
+        }
+        result = evaluate_recipe(
+            "sample", {"sample": recipe}, books, batch, tax_rate=float(tax_rate)
+        )
+        quote = result.instant
+        self.assertTrue(quote.feasible)
+        bound = (
+            (quote.gross_revenue or 0)
+            - (quote.ingredient_cost or 0)
+            - quote.crafting_fee
+        )
+        self.assertLessEqual(quote.net_profit or 0, bound + 1e-9)
+
+    @settings(max_examples=75, deadline=None)
+    @given(best_ask=PRICE, best_bid=PRICE, batch=st.integers(1, 100), tax_rate=TAX)
+    def test_identical_frozen_snapshot_produces_identical_valuation(
+        self, best_ask: int, best_bid: int, batch: int, tax_rate: decimal.Decimal
+    ):
+        recipe = make_recipe(craft_time_seconds=3, crafting_fee=2)
+        books = {
+            "Raw item": make_book([(best_ask, batch)], [(1, batch)]),
+            "Finished item": make_book(
+                [(best_bid + 1, batch)], [(best_bid, batch)]
+            ),
+        }
+        frozen_snapshot = copy.deepcopy(books)
+        first = evaluate_recipe(
+            "sample", {"sample": recipe}, frozen_snapshot, batch,
+            tax_rate=float(tax_rate),
+        )
+        second = evaluate_recipe(
+            "sample", {"sample": recipe}, frozen_snapshot, batch,
+            tax_rate=float(tax_rate),
+        )
+        self.assertEqual(first, second)
+
+
+if __name__ == "__main__":
+    unittest.main()
