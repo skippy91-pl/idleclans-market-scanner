@@ -31,6 +31,8 @@ Etap 2 Crafting Arbitrage V3 został scalony squash w PR #59 na `main` jako `cec
 
 Etap 3 Crafting Arbitrage V3.1 + CLI jest realizowany w PR #60 na gałęzi `feat/crafting-arbitrage-v3-1-cli`. Moduł `crafting_sensitivity.py` udostępnia pięć deterministycznych scenariuszy, skaluje ASK składników i BID/ASK produktu na kopii migawki oraz uznaje recepturę za odporną wyłącznie przy pełnej wykonalności i dodatnim zysku netto we wszystkich scenariuszach. Offline CLI `tools/crafting_arbitrage.py` obsługuje tryby `instant`, `passive` i `both`, raport tabelaryczny, pięć scenariuszy V3.1 oraz JSON. Testy obejmują pięć scenariuszy, nadpisanie podatku, niezmienność migawki, testy integracyjne CLI i dwa niezmienniki Hypothesis. Lokalny branch-coverage `crafting_sensitivity.py` wynosi 100%; status 9 bramek CI jest śledzony w PR #60. PR pozostaje otwarty i nie jest scalony.
 
+Katalog `data/crafting_recipes.json` został rozszerzony do dokładnie 36 receptur: 11 tartacznych, 10 hutniczych, 7 z rodziny `Leather gear` i 8 mikstur `Brewing`. Dodano `Ignis heartwood` (1 `Ignis log`, 1 wynik, 131.25 s); pole `crafting_fee` pozostaje równe 0 przy założeniu aktywnego ulepszenia `Plank bargain` na Tier 3, które redukuje koszt zadań Carpentry o 100% (bazowy koszt `Ignis heartwood` wynosi 175 gp). Źródło: [Idle Clans Wiki — Carpentry](https://idleclans.wiki/w/Carpentry); testy sprawdzają dokładną liczbę, składniki i czas receptury oraz przejście całego katalogu przez `evaluate_recipes(...)`.
+
 ## Niezmienne decyzje produkcyjne
 
 - `market_scanner.py` i `analyze_market_trends.py` pozostają w trybie utrzymaniowym.
