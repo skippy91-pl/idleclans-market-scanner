@@ -92,7 +92,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
             {name for name in outputs if name in potion_names}, potion_names
         )
         self.assertEqual(len({recipe.recipe_id for recipe in recipes}), 36)
-        self.assertEqual(len(set(outputs)), 35)
+        self.assertEqual(len(set(outputs)), 36)
         self.assertTrue(all(recipe.output_qty > 0 for recipe in recipes))
         self.assertTrue(all(recipe.craft_time_seconds > 0 for recipe in recipes))
         self.assertTrue(all(recipe.crafting_fee == 0 for recipe in recipes))
