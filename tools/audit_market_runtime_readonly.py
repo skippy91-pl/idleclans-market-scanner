@@ -498,8 +498,7 @@ def inspect_archive(
                             safe_manifest: dict[str, Any] = (
                                 {
                                     "root_keys": sorted(
-                                        normalize_header(k)
-                                        for k in manifest_data
+                                        normalize_header(k) for k in manifest_data
                                     )[:100]
                                 }
                                 if isinstance(manifest_data, dict)
@@ -514,7 +513,9 @@ def inspect_archive(
                                 ):
                                     scalar_value = manifest_data.get(scalar_key)
                                     if (
-                                        isinstance(scalar_value, (str, int, float, bool))
+                                        isinstance(
+                                            scalar_value, (str, int, float, bool)
+                                        )
                                         or scalar_value is None
                                     ):
                                         safe_manifest[scalar_key] = scalar_value
@@ -523,8 +524,13 @@ def inspect_archive(
                                     safe_manifest["source_database_basename"] = Path(
                                         source_db
                                     ).name
-                                for manifest_table_name in ("price_history", "market_snapshots"):
-                                    manifest_table_data = manifest_data.get(manifest_table_name)
+                                for manifest_table_name in (
+                                    "price_history",
+                                    "market_snapshots",
+                                ):
+                                    manifest_table_data = manifest_data.get(
+                                        manifest_table_name
+                                    )
                                     if isinstance(manifest_table_data, dict):
                                         selected_table_summary = {
                                             k: manifest_table_data.get(k)
@@ -538,7 +544,9 @@ def inspect_archive(
                                             )
                                             if k in manifest_table_data
                                         }
-                                        safe_manifest[manifest_table_name] = selected_table_summary
+                                        safe_manifest[manifest_table_name] = (
+                                            selected_table_summary
+                                        )
                                 result["manifest_summary"] = safe_manifest
                         except Exception as exc:
                             result["manifest_summary"] = {

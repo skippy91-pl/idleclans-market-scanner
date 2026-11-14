@@ -69,9 +69,9 @@ PR #56 został scalony squash na `main` jako `c125430104cf1d81cdcfbc11f04d6ee3d0
 | Ruff — aktywny kod | `S/SIM/C4` w `idleclans_market_flipper/` i `tools/`; `SIM/C4` w `tests/` | Dodatkowe kontrole bezpieczeństwa i uproszczeń |
 | mypy | `--ignore-missing-imports idleclans_market_flipper tools` | Statyczna kontrola typów aktywnych modułów |
 | vulture | `idleclans_market_flipper tools --min-confidence 80` | Kontrola potencjalnie martwego kodu; świadome wyjątki przez whitelistę |
-| Ruff Format | 25 plików do formatowania | Globalny raport `ruff format --check .` jest informacyjny i nieblokujący; nie wykonuj masowego formatowania |
+| Ruff Format | 17 plików do formatowania | Globalny raport `ruff format --check .` jest informacyjny i nieblokujący; nie wykonuj masowego formatowania |
 
-Raport `ruff format --check .` wskazuje 25 historycznie nieformatowanych plików. Jest to baseline informacyjny, a nie blokująca bramka CI. Nie należy wykonywać masowego formatowania w ramach niezwiązanego zadania.
+Raport `ruff format --check .` wskazuje 17 pozostałych historycznie nieformatowanych plików (15 testów i 2 chronione moduły). Jest to baseline informacyjny, a nie blokująca bramka CI. Nie należy wykonywać masowego formatowania w ramach niezwiązanego zadania.
 
 CI instaluje narzędzia deweloperskie niezależnie od `requirements.txt`: `ruff==0.17.5`, `coverage`, `mypy` i `vulture`. Poza globalnym `ruff check` aktywne katalogi przechodzą rozszerzone reguły `S/SIM/C4` (kod) oraz `SIM/C4` (testy); `mypy` i `vulture` obejmują `idleclans_market_flipper/` oraz `tools/`. Lokalny sandbox nie ma dostępu do sieci ani DNS; pełne bramki wykonuje GitHub Actions.
 

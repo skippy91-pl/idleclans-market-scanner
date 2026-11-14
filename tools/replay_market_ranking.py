@@ -83,7 +83,11 @@ def _rejection_reason(
         return "volume_below_minimum"
     if float(buy) < float(policy["min_buy_price"]):
         return "buy_price_below_minimum"
-    if tax_pct is None or not scanner.is_nonnegative_number(tax_pct) or float(tax_pct) > 100:
+    if (
+        tax_pct is None
+        or not scanner.is_nonnegative_number(tax_pct)
+        or float(tax_pct) > 100
+    ):
         return "invalid_tax_percentage"
     avg_7d = item.get("averagePrice7d")
     if avg_7d is None or not scanner.is_positive_number(avg_7d):
@@ -785,7 +789,11 @@ def replay_snapshot(
         raise ValueError("quantity_targets must not contain duplicates.")
 
     tax_pct = payload.get("tax_pct")
-    if tax_pct is None or not scanner.is_nonnegative_number(tax_pct) or float(tax_pct) > 100:
+    if (
+        tax_pct is None
+        or not scanner.is_nonnegative_number(tax_pct)
+        or float(tax_pct) > 100
+    ):
         raise ValueError("Fixture tax_pct must be a finite number between 0 and 100.")
     policy = payload.get("policy")
     rows = payload.get("items")
