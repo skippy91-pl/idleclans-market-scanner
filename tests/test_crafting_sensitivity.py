@@ -12,12 +12,12 @@ from pathlib import Path
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
 from idleclans_market_flipper.crafting_sensitivity import (
     SensitivityScenario,
     default_sensitivity_scenarios,
     evaluate_recipe_sensitivity,
 )
-from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
 
 ROOT = Path(__file__).resolve().parents[1]
 
