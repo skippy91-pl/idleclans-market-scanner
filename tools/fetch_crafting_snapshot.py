@@ -98,8 +98,8 @@ def _resolve_item_ids(
     unresolved: list[str] = []
     for name, explicit_item_id in _required_item_refs(recipes).items():
         if explicit_item_id is not None:
-            item = catalog.get(explicit_item_id)
-            if item is not None and item.get("tradeable") is not False:
+            explicit_item = catalog.get(explicit_item_id)
+            if explicit_item is not None and explicit_item.get("tradeable") is not False:
                 ids_by_name[name] = explicit_item_id
                 continue
 
