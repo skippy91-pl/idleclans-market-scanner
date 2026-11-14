@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 RECIPES_PATH = ROOT / "data" / "crafting_recipes.json"
 
 
-def _load_module(module_name: str, source_path: pathlib.pathlib.Path) -> typing.typing.Any:
+def _load_module(module_name: str, source_path: pathlib.Path) -> typing.Any:
     """Load a standalone project CLI by its source path."""
     spec = importlib.util.spec_from_file_location(module_name, source_path)
     if spec is None or spec.loader is None:
