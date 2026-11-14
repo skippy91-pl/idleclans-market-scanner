@@ -8,13 +8,8 @@
       "output_qty": 1,
       "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Spruce log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Spruce log", "qty": 1}]
     },
     {
       "recipe_id": "pine_plank",
@@ -22,13 +17,8 @@
       "output_qty": 1,
       "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Pine log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Pine log", "qty": 1}]
     },
     {
       "recipe_id": "oak_plank",
@@ -36,13 +26,8 @@
       "output_qty": 1,
       "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Oak log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Oak log", "qty": 1}]
     },
     {
       "recipe_id": "maple_plank",
@@ -50,13 +35,8 @@
       "output_qty": 1,
       "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Maple log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Maple log", "qty": 1}]
     },
     {
       "recipe_id": "teak_plank",
@@ -64,13 +44,8 @@
       "output_qty": 1,
       "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Teak log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Teak log", "qty": 1}]
     },
     {
       "recipe_id": "chestnut_plank",
@@ -78,13 +53,8 @@
       "output_qty": 1,
       "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Chestnut log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Chestnut log", "qty": 1}]
     },
     {
       "recipe_id": "mahogany_plank",
@@ -92,13 +62,8 @@
       "output_qty": 1,
       "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Mahogany log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Mahogany log", "qty": 1}]
     },
     {
       "recipe_id": "yew_plank",
@@ -106,13 +71,8 @@
       "output_qty": 1,
       "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Yew log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Yew log", "qty": 1}]
     },
     {
       "recipe_id": "redwood_plank",
@@ -120,13 +80,8 @@
       "output_qty": 1,
       "craft_time_seconds": 12,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Redwood log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Redwood log", "qty": 1}]
     },
     {
       "recipe_id": "magical_plank",
@@ -134,13 +89,8 @@
       "output_qty": 1,
       "craft_time_seconds": 15,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Magical log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Magical log", "qty": 1}]
     },
     {
       "recipe_id": "ignis_heartwood",
@@ -148,13 +98,8 @@
       "output_qty": 1,
       "craft_time_seconds": 131.25,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Ignis log",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Ignis log", "qty": 1}]
     },
     {
       "recipe_id": "bronze_bar",
@@ -162,17 +107,8 @@
       "output_qty": 1,
       "craft_time_seconds": 3,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Tin ore",
-          "qty": 1
-        },
-        {
-          "name": "Copper ore",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Tin ore", "qty": 1}, {"name": "Copper ore", "qty": 1}]
     },
     {
       "recipe_id": "iron_bar",
@@ -180,13 +116,8 @@
       "output_qty": 1,
       "craft_time_seconds": 5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Iron ore",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Iron ore", "qty": 1}]
     },
     {
       "recipe_id": "silver_bar",
@@ -194,13 +125,8 @@
       "output_qty": 1,
       "craft_time_seconds": 6,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Silver ore",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Silver ore", "qty": 1}]
     },
     {
       "recipe_id": "steel_bar",
@@ -208,17 +134,8 @@
       "output_qty": 1,
       "craft_time_seconds": 6.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Iron ore",
-          "qty": 2
-        },
-        {
-          "name": "Coal ore",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Iron ore", "qty": 2}, {"name": "Coal ore", "qty": 1}]
     },
     {
       "recipe_id": "gold_bar",
@@ -226,13 +143,8 @@
       "output_qty": 1,
       "craft_time_seconds": 8,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Gold ore",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Gold ore", "qty": 1}]
     },
     {
       "recipe_id": "platinum_bar",
@@ -240,17 +152,8 @@
       "output_qty": 1,
       "craft_time_seconds": 12,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Platinum ore",
-          "qty": 1
-        },
-        {
-          "name": "Coal ore",
-          "qty": 3
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Platinum ore", "qty": 1}, {"name": "Coal ore", "qty": 3}]
     },
     {
       "recipe_id": "meteorite_bar",
@@ -258,17 +161,8 @@
       "output_qty": 1,
       "craft_time_seconds": 20,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Meteorite ore",
-          "qty": 3
-        },
-        {
-          "name": "Coal ore",
-          "qty": 6
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Meteorite ore", "qty": 3}, {"name": "Coal ore", "qty": 6}]
     },
     {
       "recipe_id": "titanium_bar",
@@ -276,17 +170,8 @@
       "output_qty": 1,
       "craft_time_seconds": 30,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Titanium ore",
-          "qty": 3
-        },
-        {
-          "name": "Coal ore",
-          "qty": 9
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Titanium ore", "qty": 3}, {"name": "Coal ore", "qty": 9}]
     },
     {
       "recipe_id": "astronomical_bar",
@@ -294,17 +179,8 @@
       "output_qty": 1,
       "craft_time_seconds": 60,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Astronomical ore",
-          "qty": 1
-        },
-        {
-          "name": "Coal ore",
-          "qty": 5000
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Astronomical ore", "qty": 1}, {"name": "Coal ore", "qty": 5000}]
     },
     {
       "recipe_id": "otherworldly_bar",
@@ -312,25 +188,8 @@
       "output_qty": 1,
       "craft_time_seconds": 60,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Otherworldly ore",
-          "qty": 1
-        },
-        {
-          "name": "Astronomical ore",
-          "qty": 2
-        },
-        {
-          "name": "Meteorite ore",
-          "qty": 10000
-        },
-        {
-          "name": "Titanium ore",
-          "qty": 5000
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Otherworldly ore", "qty": 1}, {"name": "Astronomical ore", "qty": 2}, {"name": "Meteorite ore", "qty": 10000}, {"name": "Titanium ore", "qty": 5000}]
     },
     {
       "recipe_id": "leather_coat",
@@ -338,13 +197,8 @@
       "output_qty": 1,
       "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Leather",
-          "qty": 3
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Leather", "qty": 3}]
     },
     {
       "recipe_id": "leather_trousers",
@@ -352,13 +206,8 @@
       "output_qty": 1,
       "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Leather",
-          "qty": 2
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Leather", "qty": 2}]
     },
     {
       "recipe_id": "orange_coat",
@@ -366,13 +215,8 @@
       "output_qty": 1,
       "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Orange leather",
-          "qty": 3
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Orange leather", "qty": 3}]
     },
     {
       "recipe_id": "green_coat",
@@ -380,13 +224,8 @@
       "output_qty": 1,
       "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Green leather",
-          "qty": 3
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Green leather", "qty": 3}]
     },
     {
       "recipe_id": "red_coat",
@@ -394,13 +233,8 @@
       "output_qty": 1,
       "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Red leather",
-          "qty": 3
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Red leather", "qty": 3}]
     },
     {
       "recipe_id": "black_coat",
@@ -408,13 +242,8 @@
       "output_qty": 1,
       "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Black leather",
-          "qty": 3
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Black leather", "qty": 3}]
     },
     {
       "recipe_id": "basilisk_scale_coat",
@@ -422,17 +251,8 @@
       "output_qty": 1,
       "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Basilisk scale",
-          "qty": 3
-        },
-        {
-          "name": "Black coat",
-          "qty": 1
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Basilisk scale", "qty": 3}, {"name": "Black coat", "qty": 1}]
     },
     {
       "recipe_id": "potion_of_swiftness",
@@ -440,21 +260,8 @@
       "output_qty": 1,
       "craft_time_seconds": 55,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Tomato",
-          "qty": 10
-        },
-        {
-          "name": "Nettle",
-          "qty": 5
-        },
-        {
-          "name": "Pine log",
-          "qty": 2
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Tomato", "qty": 10}, {"name": "Nettle", "qty": 5}, {"name": "Pine log", "qty": 2}]
     },
     {
       "recipe_id": "potion_of_negotiation",
@@ -462,21 +269,8 @@
       "output_qty": 1,
       "craft_time_seconds": 65,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Tomato",
-          "qty": 10
-        },
-        {
-          "name": "Magical flax",
-          "qty": 15
-        },
-        {
-          "name": "Oak log",
-          "qty": 2
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Tomato", "qty": 10}, {"name": "Magical flax", "qty": 15}, {"name": "Oak log", "qty": 2}]
     },
     {
       "recipe_id": "potion_of_forgery",
@@ -484,21 +278,8 @@
       "output_qty": 1,
       "craft_time_seconds": 85,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Strawberry",
-          "qty": 10
-        },
-        {
-          "name": "Enchanted flax",
-          "qty": 15
-        },
-        {
-          "name": "Mahogany log",
-          "qty": 2
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Strawberry", "qty": 10}, {"name": "Enchanted flax", "qty": 15}, {"name": "Mahogany log", "qty": 2}]
     },
     {
       "recipe_id": "potion_of_great_sight",
@@ -506,21 +287,8 @@
       "output_qty": 1,
       "craft_time_seconds": 97.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Watermelon",
-          "qty": 10
-        },
-        {
-          "name": "Magical flax",
-          "qty": 15
-        },
-        {
-          "name": "Teak log",
-          "qty": 2
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Watermelon", "qty": 10}, {"name": "Magical flax", "qty": 15}, {"name": "Teak log", "qty": 2}]
     },
     {
       "recipe_id": "potion_of_trickery",
@@ -528,21 +296,8 @@
       "output_qty": 1,
       "craft_time_seconds": 115,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Grapes",
-          "qty": 10
-        },
-        {
-          "name": "Porcini",
-          "qty": 15
-        },
-        {
-          "name": "Yew log",
-          "qty": 2
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Grapes", "qty": 10}, {"name": "Porcini", "qty": 15}, {"name": "Yew log", "qty": 2}]
     },
     {
       "recipe_id": "potion_of_dark_magic",
@@ -550,21 +305,8 @@
       "output_qty": 1,
       "craft_time_seconds": 132.5,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Papaya",
-          "qty": 10
-        },
-        {
-          "name": "Cursed flax",
-          "qty": 15
-        },
-        {
-          "name": "Redwood log",
-          "qty": 2
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Papaya", "qty": 10}, {"name": "Cursed flax", "qty": 15}, {"name": "Redwood log", "qty": 2}]
     },
     {
       "recipe_id": "potion_of_pure_power",
@@ -572,21 +314,8 @@
       "output_qty": 1,
       "craft_time_seconds": 155,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Papaya",
-          "qty": 15
-        },
-        {
-          "name": "Seaweed",
-          "qty": 20
-        },
-        {
-          "name": "Magical log",
-          "qty": 2
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Papaya", "qty": 15}, {"name": "Seaweed", "qty": 20}, {"name": "Magical log", "qty": 2}]
     },
     {
       "recipe_id": "potion_of_ancient_knowledge",
@@ -594,21 +323,8 @@
       "output_qty": 1,
       "craft_time_seconds": 180,
       "crafting_fee": 0,
-      "save_rate": 0,
-      "inputs": [
-        {
-          "name": "Dragon fruit",
-          "qty": 20
-        },
-        {
-          "name": "Seaweed",
-          "qty": 50
-        },
-        {
-          "name": "Magical log",
-          "qty": 10
-        }
-      ]
+      "save_rate": 0.0,
+      "inputs": [{"name": "Dragon fruit", "qty": 20}, {"name": "Seaweed", "qty": 50}, {"name": "Magical log", "qty": 10}]
     }
   ]
 }
