@@ -1,7 +1,7 @@
 # Status projektu — IdleClans Market Suite
 
 **Stan na:** 2026-11-14  
-**Ostatni audytowany stan kodu:** `c125430104cf1d81cdcfbc11f04d6ee3d0282af6`  
+**Ostatni audytowany stan kodu na `main`:** `c10f7bd6640288221b89bc78b38bac2d3b22ab81`  
 **Źródło prawdy:** wyłącznie ten dokument. Starsze checkpointy w Issues, planach i raportach historycznych nie opisują bieżącego stanu.
 
 ## Bieżący stan repozytorium i ostatnie kamienie milowe
@@ -19,10 +19,13 @@
 | [#54](https://github.com/skippy91-pl/idleclans-market-scanner/pull/54) | Domknięcie przepływu CLI Market Flipper i ilości powiadomień Discord | Scalony squash | `f991f3af01ca857dcbbd6ab58a12d83106b97cfc` |
 | [#55](https://github.com/skippy91-pl/idleclans-market-scanner/pull/55) | Priorytetowe pozycjonowanie pasywne Market Flipper (Undercut ±tick) | Scalony squash | `a91ae6d7b622e86704476b4ba1368b78b16e2556` |
 | [#56](https://github.com/skippy91-pl/idleclans-market-scanner/pull/56) | Synchronizacja dokumentacji po PR #55 | Scalony squash | `c125430104cf1d81cdcfbc11f04d6ee3d0282af6` |
+| [#58](https://github.com/skippy91-pl/idleclans-market-scanner/pull/58) | Fundament danych i walidacja grafu receptur Crafting Arbitrage | Scalony squash | `c10f7bd6640288221b89bc78b38bac2d3b22ab81` |
 
 PR #49 uporządkował hierarchię dokumentów i protokół pracy agenta. PR #50 zwiększył pokrycie testami parserów i analizy księgi. PR #51 dodał ocenę wielopoziomowej głębokości i natychmiastowego sweepu. PR #52 zsynchronizował dokumentację po PR #51, PR #53 wdrożył stan powiadomień per przedmiot/ilość oraz analizę progów świadomą widocznej płynności, a PR #54 domknął przepływ ilości rekomendacji przez CLI, migawkę, stan i payload Discord. PR #55 dodał priorytetowe pozycjonowanie pasywne `Undercut ±tick`: `priority_passive` wycenia BUY po `best_bid + undercut_ticks` i SELL po `best_ask - undercut_ticks`, zachowując Top 1 jako bazę. PR #55 został scalony squash. PR #56 zsynchronizował dokumentację po PR #55 i został scalony squash na `c125430104cf1d81cdcfbc11f04d6ee3d0282af6`, który stanowi ostatni audytowany stan kodu.
 
-Etap 1 Crafting Arbitrage jest przygotowany na gałęzi `feat/crafting-recipes-model` jako niezależny fundament danych, bez kalkulatora cen, księgi ofert ani CLI. Katalog `data/crafting_recipes.json` zawiera 10 podstawowych receptur tartacznych od `Spruce plank` do `Magical plank`; moduł `crafting_recipes.py` zapewnia niemutowalne modele, walidację grafu i rozwijanie zapotrzebowania z zaokrąglaniem partii pośrednich. Test `tests/test_holdout_guard.py` skanuje aktywny pakiet i blokuje odwołania do ścieżek `holdout`; PR oczekuje na pełne bramki CI i nie jest scalony.
+Etap 1 Crafting Arbitrage został scalony w PR #58 na `main` jako `c10f7bd6640288221b89bc78b38bac2d3b22ab81`. Katalog `data/crafting_recipes.json` zawiera 10 podstawowych receptur tartacznych od `Spruce plank` do `Magical plank`; moduł `crafting_recipes.py` zapewnia niemutowalne modele, walidację grafu i rozwijanie zapotrzebowania z zaokrąglaniem partii pośrednich. Test `tests/test_holdout_guard.py` skanuje aktywny pakiet i blokuje odwołania do ścieżek `holdout`.
+
+Etap 2 Crafting Arbitrage V3 został zaimplementowany na gałęzi `feat/crafting-arbitrage-v3` jako deterministyczny silnik wyceny receptur na zamrożonych księgach ofert, wykorzystujący `crafting_recipes.py` do rozwijania zależności składników. Wariant `instant` wykonuje wielopoziomowy zakup ASK i sprzedaż BID z uwzględnieniem opłaty craftingu oraz 1-procentowego podatku liczonego dziesiętnie bez dodatkowego zaokrąglania, a wariant `passive` wycenia BUY po `top_bid + undercut_ticks` i SELL po `top_ask - undercut_ticks`, odrzucając brakujące księgi lub zbyt wąski spread. Wynik obejmuje maksymalną wykonalną partię, wąskie gardło, `net_profit`, `roi_pct` i `gp_per_hour`, a testy `unittest` oraz trzy niezmienniki Hypothesis sprawdzają sweep, płynność i determinizm; analiza wrażliwości V3.1 i CLI pozostają poza zakresem.
 
 ## Niezmienne decyzje produkcyjne
 
