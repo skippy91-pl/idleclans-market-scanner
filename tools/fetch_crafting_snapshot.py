@@ -23,7 +23,7 @@ from idleclans_market_flipper.core import parse_catalog, parse_depth_payload
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT_PATH = Path("/tmp/ic_crafting_snapshot.json")
+DEFAULT_OUTPUT_PATH = Path("/tmp/ic_crafting_snapshot.json")  # noqa: S108 - required operator-selected snapshot location
 DEFAULT_TIMEOUT_SECONDS = 15
 REQUEST_PAUSE_SECONDS = 0.15
 USER_AGENT = "IdleClansMarketScanner-CraftingSnapshot/1.0"
