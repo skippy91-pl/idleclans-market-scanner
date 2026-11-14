@@ -697,6 +697,7 @@ def analyze_snapshots(
         if error is not None:
             errors.append({"snapshot": index, "error": error})
             continue
+        assert tax is not None
         snapshot_observations, snapshot_errors = _collect_snapshot_observations(
             snapshot_index=index,
             snap=snap,
