@@ -3,16 +3,16 @@
 import decimal
 import unittest
 
-from hypothesis import given, settings, strategies as st
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from idleclans_market_flipper.core import analyze_order_book
-
 
 POSITIVE_PRICE = st.integers(min_value=1, max_value=1_000_000)
 POSITIVE_QUANTITY = st.integers(min_value=1, max_value=10_000)
 TAX_RATE = st.decimals(
     min_value=decimal.Decimal("0"),
-    max_value=Decimal("0.5"),
+    max_value=decimal.Decimal("0.5"),
     places=3,
     allow_nan=False,
     allow_infinity=False,
@@ -36,7 +36,7 @@ def analyze_case(
         item_id=1,
         name="Hypothesis item",
         depth=depth,
-        sell_tax_percentage=tax_rate * Decimal("100"),
+        sell_tax_percentage=tax_rate * decimal.Decimal("100"),
         quantities=(quantity,),
         undercut_ticks=undercut_ticks,
     )
@@ -55,7 +55,7 @@ class MarketFlipperPropertyTests(unittest.TestCase):
         best_bid: int,
         best_ask: int,
         quantity: int,
-        tax_rate: Decimal,
+        tax_rate: decimal.Decimal,
     ):
         report = analyze_case(best_bid, best_ask, quantity, tax_rate)
         raw_spread = best_ask - best_bid
@@ -84,7 +84,7 @@ class MarketFlipperPropertyTests(unittest.TestCase):
         best_bid: int,
         best_ask: int,
         quantity: int,
-        tax_rate: Decimal,
+        tax_rate: decimal.Decimal,
         undercut_ticks: int,
     ):
         report = analyze_case(
@@ -113,7 +113,7 @@ class MarketFlipperPropertyTests(unittest.TestCase):
         self,
         best_bid: int,
         quantity: int,
-        tax_rate: Decimal,
+        tax_rate: decimal.Decimal,
         undercut_ticks: int,
         spread_reduction: int,
     ):
@@ -147,7 +147,7 @@ class MarketFlipperPropertyTests(unittest.TestCase):
         best_bid: int,
         best_ask: int,
         quantity: int,
-        tax_rate: Decimal,
+        tax_rate: decimal.Decimal,
     ):
         report = analyze_case(best_bid, best_ask, quantity, tax_rate)
         feasibility = report["quantity_scenarios"][str(quantity)][
@@ -175,7 +175,7 @@ class MarketFlipperPropertyTests(unittest.TestCase):
         best_bid: int,
         best_ask: int,
         quantity: int,
-        tax_rate: Decimal,
+        tax_rate: decimal.Decimal,
         undercut_ticks: int,
     ):
         first = analyze_case(
