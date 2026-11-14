@@ -259,10 +259,12 @@ def _priority_passive_note(
                 f"| Zysk netto: **+{_fmt_gold(priority_profit)}**"
             )
         return f"Priorytet ±{undercut_ticks}: brak zysku po podatku"
-    return {
+    reason = priority.get("reason")
+    notes = {
         "spread_too_narrow": f"Priorytet ±{undercut_ticks}: brak miejsca w spreadzie",
         "incomplete_book": f"Priorytet ±{undercut_ticks}: brak pełnej księgi",
-    }.get(priority.get("reason"))
+    }
+    return notes.get(reason) if isinstance(reason, str) else None
 
 
 def _candidate_discord_field(
