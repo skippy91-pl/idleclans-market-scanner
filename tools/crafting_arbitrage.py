@@ -102,7 +102,7 @@ def _text_table(
     """Render the ranked valuations as a compact fixed-width table."""
     lines = ["# | Recipe | Mode | Net profit | ROI | GP/h | Max batch | Bottleneck | V3.1"]
     for rank, (result, variant) in enumerate(rows, 1):
-        resilient = "yes" if reports.get(result.recipe_id, None) and reports[result.recipe_id].resilient else "no" if reports else "-"
+        resilient = "yes" if reports.get(result.recipe_id) and reports[result.recipe_id].resilient else "no" if reports else "-"
         lines.append(f"{rank} | {result.output_name} | {variant.mode} | {_format_number(variant.net_profit)} | {_format_number(variant.roi_pct, '%')} | {_format_number(variant.gp_per_hour)} | {result.max_producible_crafts} | {result.bottleneck_item or '-'} | {resilient}")
     return "\n".join(lines)
 
