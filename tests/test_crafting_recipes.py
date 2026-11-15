@@ -47,70 +47,83 @@ class CraftingRecipeModelTests(unittest.TestCase):
         path.write_text(json.dumps(document), encoding="utf-8")
         return path
 
-    def test_loads_verified_36_recipe_catalogue(self):
+    def test_loads_verified_168_recipe_catalogue(self):
         catalogue_path = ROOT / "data" / "crafting_recipes.json"
         document = json.loads(catalogue_path.read_text(encoding="utf-8"))
         recipes = load_recipes(catalogue_path)
-        outputs = [recipe.output_name for recipe in recipes]
-        plank_names = [
-            "Spruce plank", "Pine plank", "Oak plank", "Maple plank", "Teak plank",
-            "Chestnut plank", "Mahogany plank", "Yew plank", "Redwood plank", "Magical plank",
-        ]
-        bar_names = {
-            "Bronze bar", "Iron bar", "Silver bar", "Steel bar", "Gold bar",
-            "Platinum bar", "Meteorite bar", "Titanium bar", "Astronomical bar",
-            "Otherworldly bar",
-        }
-        leather_names = {
-            "Leather coat", "Leather trousers", "Orange coat", "Green coat",
-            "Red coat", "Black coat", "Basilisk scale coat",
-        }
-        potion_names = {
-            "Potion of swiftness", "Potion of negotiation", "Potion of forgery",
-            "Potion of great sight", "Potion of trickery", "Potion of dark magic",
-            "Potion of pure power", "Potion of ancient knowledge",
-        }
+        by_id = {recipe.recipe_id: recipe for recipe in recipes}
+        outputs = {recipe.output_name for recipe in recipes}
+
         self.assertEqual(document["schema_version"], 1)
-        self.assertEqual(document["source"], "idle_clans_36_recipes_v1")
-        self.assertEqual(len(recipes), 36)
-        self.assertEqual(outputs[:10], plank_names)
-        ignis = next(recipe for recipe in recipes if recipe.recipe_id == "ignis_heartwood")
+        self.assertEqual(document["source"], "clanlytics_game_config_2026-05-26_wiki_review_2026-11-15")
+        self.assertEqual(len(recipes), 168)
+        self.assertEqual(
+            {skill: sum(recipe.skill == skill for recipe in recipes) for skill in (
+                "Carpentry", "Smithing", "Crafting", "Brewing", "Cooking", "ItemCreation"
+            )},
+            {
+                "Carpentry": 11,
+                "Smithing": 74,
+                "Crafting": 34,
+                "Brewing": 11,
+                "Cooking": 26,
+                "ItemCreation": 12,
+            },
+        )
+        self.assertEqual(len({recipe.recipe_id for recipe in recipes}), 168)
+        self.assertEqual(len(outputs), 168)
+        self.assertEqual(len({recipe.output_item_id for recipe in recipes}), 168)
+        self.assertTrue(all(recipe.output_item_id is not None for recipe in recipes))
+        self.assertTrue(all(ingredient.item_id is not None for recipe in recipes for ingredient in recipe.inputs))
+        self.assertTrue(all(recipe.craft_time_seconds >= 0 for recipe in recipes))
+        self.assertTrue(all(recipe.skill for recipe in recipes))
+        self.assertTrue(all(recipe.level_requirement is not None for recipe in recipes))
+        self.assertEqual(sum(recipe.craft_time_seconds == 0 for recipe in recipes), 18)
+
+        ignis = by_id["ignis_heartwood"]
         self.assertEqual(ignis.output_name, "Ignis heartwood")
         self.assertEqual(ignis.output_qty, 1)
         self.assertEqual(ignis.craft_time_seconds, 131.25)
-        self.assertEqual(ignis.crafting_fee, 0)
-        self.assertEqual(ignis.save_rate, 0.0)
         self.assertEqual(ignis.output_item_id, 913)
-        self.assertEqual(
-            [(ingredient.name, ingredient.qty, ingredient.item_id) for ingredient in ignis.inputs],
-            [("Ignis log", 3, 912)],
-        )
-        spruce = next(recipe for recipe in recipes if recipe.recipe_id == "spruce_plank")
+        self.assertEqual([(x.name, x.qty, x.item_id) for x in ignis.inputs], [("Ignis log", 3, 912)])
+
+        spruce = by_id["spruce_plank"]
         self.assertEqual(spruce.output_item_id, 20)
+        self.assertEqual([(x.name, x.qty, x.item_id) for x in spruce.inputs], [("Normal log", 1, 0)])
+
+        platinum = by_id["platinum_bar"]
+        self.assertEqual(platinum.output_item_id, 43)
         self.assertEqual(
-            [(ingredient.name, ingredient.qty) for ingredient in spruce.inputs],
-            [("Normal log", 1)],
+            [(x.name, x.qty, x.item_id) for x in platinum.inputs],
+            [("Platinum ore", 3, 39), ("Coal ore", 3, 31)],
         )
-        basilisk = next(recipe for recipe in recipes if recipe.recipe_id == "basilisk_scale_coat")
-        self.assertEqual(basilisk.output_item_id, 834)
-        self.assertEqual(basilisk.inputs[0].item_id, 832)
-        otherworldly = next(recipe for recipe in recipes if recipe.recipe_id == "otherworldly_bar")
+
+        otherworldly = by_id["otherworldly_bar"]
         self.assertEqual(otherworldly.output_item_id, 927)
-        self.assertEqual(otherworldly.inputs[0].item_id, 926)
-        self.assertEqual({name for name in outputs if name.endswith("bar")}, bar_names)
         self.assertEqual(
-            {name for name in outputs if name in leather_names}, leather_names
+            [(x.name, x.qty, x.item_id) for x in otherworldly.inputs],
+            [
+                ("Otherworldly ore", 1, 926),
+                ("Astronomical ore", 2, 47),
+                ("Meteorite ore", 10000, 41),
+                ("Titanium ore", 5000, 42),
+            ],
         )
+        for name in (
+            "Diamond bar", "Tempered obsidian", "Obsidian arrow", "Obsidian powder",
+            "Sea serpent scale", "Potion of resurrection", "Dragonfire potion",
+            "Potion of ascension", "Beef stew", "Apex meat", "Naga's blessed crown",
+            "Citadel helmet"
+        ):
+            with self.subTest(output=name):
+                self.assertIn(name, outputs)
+        self.assertNotIn("Primeval fangblade", outputs)
         self.assertEqual(
-            {name for name in outputs if name in potion_names}, potion_names
+            [(x.name, x.qty) for x in by_id["basilisk_scale_coat"].inputs],
+            [("Basilisk scale", 3), ("Black coat", 1)],
         )
-        self.assertEqual(len({recipe.recipe_id for recipe in recipes}), 36)
-        self.assertEqual(len(set(outputs)), 36)
-        self.assertTrue(all(recipe.output_qty > 0 for recipe in recipes))
-        self.assertTrue(all(recipe.craft_time_seconds > 0 for recipe in recipes))
         self.assertTrue(all(recipe.crafting_fee == 0 for recipe in recipes))
         self.assertTrue(all(recipe.save_rate == 0.0 for recipe in recipes))
-        self.assertEqual([recipe.craft_time_seconds for recipe in recipes[:10][-2:]], [12.0, 15.0])
 
     def test_loader_applies_optional_field_defaults(self):
         document = {
@@ -129,6 +142,8 @@ class CraftingRecipeModelTests(unittest.TestCase):
         self.assertEqual((recipe.output_qty, recipe.crafting_fee, recipe.save_rate), (1, 0, 0.0))
         self.assertIsNone(recipe.output_item_id)
         self.assertIsNone(recipe.inputs[0].item_id)
+        self.assertIsNone(recipe.skill)
+        self.assertIsNone(recipe.level_requirement)
 
     def test_loader_parses_optional_item_ids(self):
         document = {
@@ -148,7 +163,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
         self.assertEqual(recipe.output_item_id, 88)
         self.assertEqual(recipe.inputs[0].item_id, 77)
 
-    def test_loader_rejects_non_positive_or_non_integer_item_ids(self):
+    def test_loader_rejects_negative_or_non_integer_item_ids(self):
         base_recipe = {
             "recipe_id": "x",
             "output_name": "X",
@@ -156,7 +171,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
             "inputs": [{"name": "Raw", "qty": 1}],
         }
         invalid_rows = []
-        for value in (0, -1, True, 1.0, "1"):
+        for value in (-1, True, 1.0, "1"):
             invalid_rows.append({**base_recipe, "output_item_id": value})
             invalid_rows.append(
                 {**base_recipe, "inputs": [{"name": "Raw", "qty": 1, "item_id": value}]}
@@ -224,8 +239,11 @@ class CraftingRecipeModelTests(unittest.TestCase):
         overrides = [
             {"output_qty": 0},
             {"output_qty": True},
-            {"craft_time_seconds": 0},
+            {"craft_time_seconds": -1},
             {"craft_time_seconds": "1"},
+            {"level_requirement": -1},
+            {"level_requirement": True},
+            {"skill": " "},
             {"crafting_fee": -1},
             {"crafting_fee": False},
             {"save_rate": -0.1},
@@ -370,7 +388,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unique"):
             validate_recipe_graph([recipes[0], replace(recipes[1], output_name=recipes[0].output_name)])
 
-    def test_entire_36_recipe_catalogue_runs_through_evaluate_recipes(self):
+    def test_entire_168_recipe_catalogue_runs_through_evaluate_recipes(self):
         recipes = load_recipes(ROOT / "data" / "crafting_recipes.json")
         outputs = {recipe.output_name for recipe in recipes}
         items = outputs | {
@@ -384,9 +402,11 @@ class CraftingRecipeModelTests(unittest.TestCase):
                 "buy_levels": [{"price": bid, "quantity": 1_000_000_000.0}],
             }
         results = evaluate_recipes(recipes, books)
-        self.assertEqual(len(results), 36)
+        self.assertEqual(len(results), 168)
         self.assertEqual({result.recipe_id for result in results}, {r.recipe_id for r in recipes})
         self.assertTrue(all(result.instant.feasible for result in results))
+        instant_result = next(result for result in results if result.recipe_id == "silver_precision_ring")
+        self.assertIsNone(instant_result.instant.gp_per_hour)
 
 
 
