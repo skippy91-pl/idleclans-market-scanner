@@ -148,3 +148,6 @@ Fetcher snapshot ponawia do dwóch razy pobranie pojedynczej księgi po przejśc
 
 Skrypt `tools/run_crafting_alert.py` umożliwia lokalną wycenę katalogu receptur na podstawie migawki rynku i analizy wrażliwości V3.1, z wyborem wariantów `instant`/`passive`, progów GP/h oraz trybem `--dry-run` bez żądań HTTP.
 Raport Discord obejmuje wyłącznie receptury odporne we wszystkich scenariuszach V3.1, z dodatnim zyskiem netto i wymaganym GP/h; webhook jest pobierany z `DISCORD_CRAFTING_WEBHOOK_URL` z fallbackiem do `DISCORD_WEBHOOK_URL`.
+
+Workflow `ci-deploy.yml` rozszerzono o selektywne dołączanie runtime’u Crafting Arbitrage: trzech skryptów z `tools/` oraz katalogu receptur `data/crafting_recipes.json`, wraz z kompilacją i kontrolą JSON przed instalacją oraz testami CLI po wdrożeniu.
+Backup i rollback obejmują te cztery pliki osobno, bez kopiowania całych katalogów ani naruszania pozostałych danych runtime; wdrożenie nie modyfikuje baz `.db`, `.env`, logów, cron ani usług `systemd` głównego skanera.

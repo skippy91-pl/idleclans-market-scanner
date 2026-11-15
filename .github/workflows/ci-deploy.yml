@@ -506,7 +506,7 @@ jobs:
       - name: Stage release
         run: |
           release="/tmp/idleclans-release-${GITHUB_SHA}"
-          ssh "$VPS_USER@$VPS_HOST" "mkdir -p '$release/idleclans_market_flipper' '$release/tools'"
+          ssh "$VPS_USER@$VPS_HOST" "mkdir -p '$release/idleclans_market_flipper' '$release/tools' '$release/data'"
           rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
             market_scanner.py analyze_market_trends.py \
             "$VPS_USER@$VPS_HOST:$release/"
@@ -516,7 +516,13 @@ jobs:
           rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
             tools/market_flipper.py \
             "$VPS_USER@$VPS_HOST:$release/tools/"
-          ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py' '$release/tools/market_flipper.py' '$release/idleclans_market_flipper/'*.py"
+          rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
+            tools/crafting_arbitrage.py tools/fetch_crafting_snapshot.py tools/run_crafting_alert.py \
+            "$VPS_USER@$VPS_HOST:$release/tools/"
+          rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
+            data/crafting_recipes.json \
+            "$VPS_USER@$VPS_HOST:$release/data/"
+          ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py' '$release/tools/market_flipper.py' '$release/tools/crafting_arbitrage.py' '$release/tools/fetch_crafting_snapshot.py' '$release/tools/run_crafting_alert.py' '$release/idleclans_market_flipper/'*.py && python3 -m json.tool '$release/data/crafting_recipes.json' >/dev/null"
       - name: Back up active database and install scripts with rollback
         run: |
           ssh "$VPS_USER@$VPS_HOST" "python3 - '${GITHUB_SHA}'" <<'PY'
@@ -540,8 +546,24 @@ jobs:
               'analyze_market_trends.py',
               'market_trend_analyzer.py',
               'tools/market_flipper.py',
+              'tools/crafting_arbitrage.py',
+              'tools/fetch_crafting_snapshot.py',
+              'tools/run_crafting_alert.py',
+              'data/crafting_recipes.json',
           )
           original_files = {name: (project / name).is_file() for name in file_names}
+          for directory_name in ('tools', 'data'):
+              directory = project / directory_name
+              if directory.exists() and (directory.is_symlink() or not directory.is_dir()):
+                  raise SystemExit(f'Refusing to use non-directory or symlink target: {directory}')
+          original_directories = {
+              name: (project / name).is_dir() for name in ('tools', 'data')
+          }
+          for filename in file_names:
+              current = project / filename
+              if current.is_symlink():
+                  raise SystemExit(f'Refusing to replace symlink target: {current}')
+
           package_name = 'idleclans_market_flipper'
           package_target = project / package_name
           package_stage = project / f'{package_name}.new'
@@ -569,6 +591,10 @@ jobs:
               release / 'market_scanner.py',
               release / 'analyze_market_trends.py',
               release / 'tools' / 'market_flipper.py',
+              release / 'tools' / 'crafting_arbitrage.py',
+              release / 'tools' / 'fetch_crafting_snapshot.py',
+              release / 'tools' / 'run_crafting_alert.py',
+              release / 'data' / 'crafting_recipes.json',
               release / package_name / '__init__.py',
           )
           missing = [str(candidate) for candidate in required_files if not candidate.is_file()]
@@ -595,8 +621,13 @@ jobs:
                   (release / 'analyze_market_trends.py', project / 'analyze_market_trends.py'),
                   (release / 'analyze_market_trends.py', project / 'market_trend_analyzer.py'),
                   (release / 'tools' / 'market_flipper.py', project / 'tools' / 'market_flipper.py'),
+                  (release / 'tools' / 'crafting_arbitrage.py', project / 'tools' / 'crafting_arbitrage.py'),
+                  (release / 'tools' / 'fetch_crafting_snapshot.py', project / 'tools' / 'fetch_crafting_snapshot.py'),
+                  (release / 'tools' / 'run_crafting_alert.py', project / 'tools' / 'run_crafting_alert.py'),
+                  (release / 'data' / 'crafting_recipes.json', project / 'data' / 'crafting_recipes.json'),
               )
-              (project / 'tools').mkdir(parents=True, exist_ok=True)
+              for directory_name in ('tools', 'data'):
+                  (project / directory_name).mkdir(parents=True, exist_ok=True)
               for source, destination in installs:
                   if not source.is_file():
                       raise RuntimeError(f'Missing staged release file: {source}')
@@ -609,19 +640,28 @@ jobs:
               if not runtime_python.is_file():
                   raise RuntimeError(f'Missing expected project virtualenv interpreter: {runtime_python}')
               import subprocess
-              subprocess.run(
-                  [str(runtime_python), str(project / 'tools' / 'market_flipper.py'), '--help'],
-                  check=True,
-                  stdout=subprocess.DEVNULL,
-                  stderr=subprocess.PIPE,
-                  text=True,
-                  timeout=20,
-              )
+              for script_name in (
+                  'market_flipper.py',
+                  'crafting_arbitrage.py',
+                  'fetch_crafting_snapshot.py',
+                  'run_crafting_alert.py',
+              ):
+                  subprocess.run(
+                      [str(runtime_python), str(project / 'tools' / script_name), '--help'],
+                      check=True,
+                      stdout=subprocess.DEVNULL,
+                      stderr=subprocess.PIPE,
+                      text=True,
+                      timeout=20,
+                  )
+              import json
+              recipes_path = project / 'data' / 'crafting_recipes.json'
+              json.loads(recipes_path.read_text(encoding='utf-8'))
 
               print(f'Backup directory: {backup_dir}')
               print(f'SQLite integrity (read-only check): {integrity}')
-              print('Installed tested scanner, analyzer and isolated Market Flipper CLI/package.')
-              print('Database, scanner state, cron, .env and Discord webhook configuration were not modified.')
+              print('Installed tested scanner, analyzer, Market Flipper package and four Crafting runtime files.')
+              print('Database, scanner state, cron, .env, logs, other tools/data files and systemd services were not modified.')
           except Exception as exc:
               print(f'Deployment failed: {exc!r}. Rolling back installed code only; live SQLite database was not modified.')
               rollback_errors = []
@@ -653,6 +693,13 @@ jobs:
                       rollback_errors.append(f'{filename}: {rollback_exc!r}')
                       temporary.unlink(missing_ok=True)
                       staged_temporary.unlink(missing_ok=True)
+              for directory_name, existed in original_directories.items():
+                  if not existed:
+                      try:
+                          (project / directory_name).rmdir()
+                      except (FileNotFoundError, OSError):
+                          # Never remove a directory that now contains unrelated runtime files.
+                          pass
               if rollback_errors:
                   raise RuntimeError('Code rollback was incomplete: ' + '; '.join(rollback_errors)) from exc
               raise
