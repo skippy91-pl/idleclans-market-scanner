@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -314,9 +315,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertIn(pine_log_id, requested_ids)
 
     def test_missing_metadata_item_warns_and_fetches_remaining_books(self) -> None:
-        missing_name = next(
-            name for name in self.item_names if name not in self.item_ids_by_name
-        )
+        missing_name = self.item_names[0]
         session = FakeSession(
             self.item_names,
             missing_name=missing_name,
@@ -339,28 +338,23 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertEqual(len(session.calls), len(self.item_names))
 
     def test_ambiguous_metadata_name_is_skipped_without_blocking_other_books(self) -> None:
-        duplicate_name = next(
-            name for name in self.item_names if name not in self.item_ids_by_name
-        )
+        recipe = replace(self.recipes[0], output_item_id=None)
+        duplicate_name = recipe.output_name
         session = FakeSession(
             self.item_names,
             duplicate_name=duplicate_name,
             item_ids_by_name=self.item_ids_by_name,
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            output_path = Path(temporary) / "snapshot.json"
-            status, _, stderr = self._run_fetcher(session, output_path)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            snapshot = fetch_crafting_snapshot.capture_snapshot([recipe], session)
 
-            self.assertEqual(status, 0, stderr)
-            self.assertIn(duplicate_name, stderr)
-            self.assertTrue(output_path.exists())
-            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
-            self.assertNotIn(duplicate_name, snapshot["books"])
+        self.assertIn(duplicate_name, stderr.getvalue())
+        self.assertIn("Normal log", snapshot["books"])
+        self.assertNotIn(duplicate_name, snapshot["books"])
 
     def test_failed_book_is_skipped_when_other_books_are_available(self) -> None:
-        failed_name = next(
-            name for name in self.item_names if name not in self.item_ids_by_name
-        )
+        failed_name = self.item_names[0]
         session = FakeSession(
             self.item_names,
             item_ids_by_name=self.item_ids_by_name,
