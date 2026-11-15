@@ -1,9 +1,9 @@
 """Tests for the immutable crafting recipe model and graph utilities."""
 
 import json
-from collections import Counter
 import tempfile
 import unittest
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
