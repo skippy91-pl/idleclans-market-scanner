@@ -68,6 +68,7 @@ class FakeSession:
         item_ids_by_name: dict[str, int] | None = None,
         metadata_name_overrides: dict[str, str] | None = None,
         invalid_book_names: set[str] | None = None,
+        discontinued_name: str | None = None,
     ) -> None:
         self.headers: dict[str, str] = {}
         self.calls: list[tuple[str, int]] = []
@@ -95,13 +96,14 @@ class FakeSession:
                     "id": item_id,
                     "name": name_overrides.get(name, name),
                     "tradeable": True,
+                    "discontinued": name == discontinued_name,
                 }
             )
             self.item_ids[item_id] = name
         if duplicate_name is not None:
             duplicate_id = max(used_ids, default=10000) + 1
             metadata.append(
-                {"id": duplicate_id, "name": duplicate_name, "tradeable": True}
+                {"id": duplicate_id, "name": duplicate_name, "tradeable": True, "discontinued": False}
             )
             self.item_ids[duplicate_id] = duplicate_name
         self.metadata = metadata
@@ -244,6 +246,27 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertIn("# | Recipe | Mode | Net profit", report.getvalue())
             self.assertIn("V3.1 sensitivity scenarios", report.getvalue())
 
+    def test_discontinued_metadata_item_is_skipped_and_remaining_books_survive(self) -> None:
+        discontinued_name = self.item_names[0]
+        session = FakeSession(
+            self.item_names,
+            item_ids_by_name=self.item_ids_by_name,
+            discontinued_name=discontinued_name,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "snapshot.json"
+            status, _, stderr = self._run_fetcher(session, output_path)
+
+            self.assertEqual(status, 0, stderr)
+            self.assertIn(
+                "warning: skipping items missing or not market-eligible in public API metadata: ",
+                stderr,
+            )
+            self.assertIn(discontinued_name, stderr)
+            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertNotIn(discontinued_name, snapshot["books"])
+            self.assertEqual(len(snapshot["books"]), len(self.item_names) - 1)
+
     def test_fetcher_bootstraps_runtime_package_from_external_working_directory(self) -> None:
         """The copied CLI imports its sibling package when launched outside its root."""
         with tempfile.TemporaryDirectory() as temporary:
@@ -328,7 +351,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
 
             self.assertEqual(status, 0, stderr)
             self.assertIn(
-                "warning: skipping items missing from public API metadata: ",
+                "warning: skipping items missing or not market-eligible in public API metadata: ",
                 stderr,
             )
             self.assertIn(missing_name, stderr)
