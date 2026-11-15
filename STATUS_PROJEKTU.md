@@ -113,3 +113,33 @@ Uruchomienie workflow snapshotowego #43646593644 na `main` zakończyło się bł
 
 Weryfikacja Idle Clans Wiki potwierdziła, że `Basilisk scale` (#832), `Basilisk scale coat` (#834), `Ignis log` (#912), `Ignis heartwood` (#913), `Otherworldly ore` (#926) i `Otherworldly bar` (#927) mają `Tradeable: Yes`; katalog zachowuje wszystkie 36 receptur, a `Ignis heartwood` wymaga trzech `Ignis log`.
 Gałąź `fix/crafting-item-ids-and-metadata` dodaje opcjonalne numeryczne identyfikatory do receptur, poprawia nazwę wejścia `Normal log` oraz pozwala fetcherowi ostrzegać i pomijać brakujące lub niedostępne księgi, zachowując migawkę pozostałych przedmiotów.
+
+## 2026-11-15 — Pełny katalog receptur Crafting Arbitrage
+
+Gałąź `feat/complete-crafting-catalog-168` rozszerza katalog z 36 do **168 zweryfikowanych receptur** z sześciu grup konfiguracji gry:
+
+| Grupa konfiguracji | Receptury |
+|---|---:|
+| Carpentry | 11 |
+| Smithing | 74 |
+| Crafting | 34 |
+| Brewing | 11 |
+| Cooking | 26 |
+| ItemCreation (Item creation / Invocation) | 12 |
+| **Razem** | **168** |
+
+Źródłem identyfikatorów, składników, ilości wyniku i czasów bazowych jest publiczny eksport Clanlytics `items.json` + `tasks.json` (eksport repozytorium z 2026-05-26). Rekordy nowszych/istotnych receptur sprawdzono dodatkowo względem stron Idle Clans Wiki dostępnych 2026-11-15. Każdy wynik i każdy składnik w katalogu ma jawny `ItemId`; walidacja dopuszcza prawidłowe ID `0` (Spruce log).
+
+Zasady kwalifikacji:
+- uwzględniono aktywne zadania, których `ItemReward` wskazuje istniejący przedmiot z flagami `CanNotBeTraded=false` i `Discontinued=false`;
+- pominięto 4 wyłączone zadania Crafting, 12 wyłączonych zadań Brewing, 7 operacji Refinement station bez wyniku rynkowego (`ItemReward=-1`) oraz 1 niehandlowalny wynik Primeval fangblade;
+- zachowano 4 receptury, których składnikami są komponenty niehandlowalne (Citadel components #971–973 i Silhenik's seal #982). Fetcher nie pobiera dla nich ksiąg, jeśli bieżące API oznaczy je jako niehandlowalne;
+- zachowano 18 natychmiastowych receptur Smithing. Dla czasu 0 wynik GP/hour jest teraz `None` / `n/d`, a nie nieskończoność lub dzielenie przez zero;
+- koszt złota Carpentry nadal wynosi 0 przy istniejącym założeniu aktywnego ulepszenia Plank bargain Tier 3 (100% redukcji kosztu); bez tego ulepszenia model wymaga korekty ustawień;
+- poprawiono Platinum bar: 3 Platinum ore + 3 Coal ore.
+
+Fetcher Crafting snapshot sprawdza teraz zarówno `tradeable`, jak i `discontinued` z publicznego `GET /api/Items/metadata`; nie próbuje pobierać ksiąg dla przedmiotów wycofanych. Nie zmieniono Market Flippera, rankingu produkcyjnego ani progu marży 8%. Nie uruchomiono wdrożenia ani workflow deploy.
+
+Dokumentacja pochodzenia i ograniczeń: [docs/crafting-recipe-catalog.md](docs/crafting-recipe-catalog.md).
+
+**Stan weryfikacji:** GitHub Actions run #43700501511 na HEAD `7263646138fedeb31b0b40119504b95f56bdcdc7` zakończył się **success**. Pełny zestaw wykonał 362 testy `unittest`; coverage pakietu `idleclans_market_flipper` wyniósł 96% (moduły `core.py`, `crafting_arbitrage.py`, `crafting_recipes.py` i `crafting_sensitivity.py` mają 100%). Ruff, rozszerzone reguły bezpieczeństwa, mypy, vulture, Xenon, pip-audit i kompilacja modułów przeszły. Joby wdrożeniowe i audytowe pozostały pominięte dla PR. Lokalnego checkoutu nie było, więc testy wykonano i zweryfikowano wyłącznie w GitHub Actions.

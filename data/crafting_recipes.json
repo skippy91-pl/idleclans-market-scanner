@@ -1,334 +1,3508 @@
 {
   "schema_version": 1,
-  "source": "idle_clans_36_recipes_v1",
+  "source": "clanlytics_game_config_2026-05-26_wiki_review_2026-11-15",
+  "source_details": {
+    "item_catalog": "TheSirLancelot/clanlytics:data/game_data_sections/items.json",
+    "task_config": "TheSirLancelot/clanlytics:data/game_data_sections/tasks.json",
+    "item_catalog_blob": "e2ab95c3ecf7ae9c77443afc42d5c14107de8eb3",
+    "task_config_blob": "946f9394869b15f6a8c2fb9ceaf20f58dddd8231",
+    "wiki_reviewed_at": "2026-11-15",
+    "live_metadata_api": "https://query.idleclans.com/api/Items/metadata"
+  },
   "recipes": [
-    {
-      "recipe_id": "spruce_plank",
-      "output_name": "Spruce plank",
-      "output_qty": 1,
-      "craft_time_seconds": 9,
-      "crafting_fee": 0,
-      "save_rate": 0.0,
-      "output_item_id": 20,
-      "inputs": [{"name": "Normal log", "qty": 1}]
-    },
-    {
-      "recipe_id": "pine_plank",
-      "output_name": "Pine plank",
-      "output_qty": 1,
-      "craft_time_seconds": 9,
-      "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Pine log", "qty": 1}]
-    },
-    {
-      "recipe_id": "oak_plank",
-      "output_name": "Oak plank",
-      "output_qty": 1,
-      "craft_time_seconds": 9,
-      "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Oak log", "qty": 1}]
-    },
-    {
-      "recipe_id": "maple_plank",
-      "output_name": "Maple plank",
-      "output_qty": 1,
-      "craft_time_seconds": 9,
-      "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Maple log", "qty": 1}]
-    },
-    {
-      "recipe_id": "teak_plank",
-      "output_name": "Teak plank",
-      "output_qty": 1,
-      "craft_time_seconds": 9,
-      "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Teak log", "qty": 1}]
-    },
     {
       "recipe_id": "chestnut_plank",
       "output_name": "Chestnut plank",
+      "skill": "Carpentry",
+      "level_requirement": 50,
+      "output_item_id": 22,
       "output_qty": 1,
       "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Chestnut log", "qty": 1}]
-    },
-    {
-      "recipe_id": "mahogany_plank",
-      "output_name": "Mahogany plank",
-      "output_qty": 1,
-      "craft_time_seconds": 9,
-      "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Mahogany log", "qty": 1}]
-    },
-    {
-      "recipe_id": "yew_plank",
-      "output_name": "Yew plank",
-      "output_qty": 1,
-      "craft_time_seconds": 9,
-      "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Yew log", "qty": 1}]
-    },
-    {
-      "recipe_id": "redwood_plank",
-      "output_name": "Redwood plank",
-      "output_qty": 1,
-      "craft_time_seconds": 12,
-      "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Redwood log", "qty": 1}]
-    },
-    {
-      "recipe_id": "magical_plank",
-      "output_name": "Magical plank",
-      "output_qty": 1,
-      "craft_time_seconds": 15,
-      "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Magical log", "qty": 1}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Chestnut log",
+          "qty": 1,
+          "item_id": 2
+        }
+      ]
     },
     {
       "recipe_id": "ignis_heartwood",
       "output_name": "Ignis heartwood",
+      "skill": "Carpentry",
+      "level_requirement": 105,
+      "output_item_id": 913,
       "output_qty": 1,
       "craft_time_seconds": 131.25,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "output_item_id": 913,
-      "inputs": [{"name": "Ignis log", "qty": 3, "item_id": 912}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Ignis log",
+          "qty": 3,
+          "item_id": 912
+        }
+      ]
     },
     {
-      "recipe_id": "bronze_bar",
-      "output_name": "Bronze bar",
+      "recipe_id": "magical_plank",
+      "output_name": "Magical plank",
+      "skill": "Carpentry",
+      "level_requirement": 90,
+      "output_item_id": 587,
       "output_qty": 1,
-      "craft_time_seconds": 3,
+      "craft_time_seconds": 15,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Tin ore", "qty": 1}, {"name": "Copper ore", "qty": 1}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Magical log",
+          "qty": 1,
+          "item_id": 407
+        }
+      ]
     },
     {
-      "recipe_id": "iron_bar",
-      "output_name": "Iron bar",
+      "recipe_id": "mahogany_plank",
+      "output_name": "Mahogany plank",
+      "skill": "Carpentry",
+      "level_requirement": 60,
+      "output_item_id": 26,
       "output_qty": 1,
-      "craft_time_seconds": 5,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Iron ore", "qty": 1}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Mahogany log",
+          "qty": 1,
+          "item_id": 9
+        }
+      ]
     },
     {
-      "recipe_id": "silver_bar",
-      "output_name": "Silver bar",
+      "recipe_id": "maple_plank",
+      "output_name": "Maple plank",
+      "skill": "Carpentry",
+      "level_requirement": 30,
+      "output_item_id": 24,
       "output_qty": 1,
-      "craft_time_seconds": 6,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Silver ore", "qty": 1}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Maple log",
+          "qty": 1,
+          "item_id": 7
+        }
+      ]
     },
     {
-      "recipe_id": "steel_bar",
-      "output_name": "Steel bar",
+      "recipe_id": "oak_plank",
+      "output_name": "Oak plank",
+      "skill": "Carpentry",
+      "level_requirement": 20,
+      "output_item_id": 23,
       "output_qty": 1,
-      "craft_time_seconds": 6.5,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Iron ore", "qty": 2}, {"name": "Coal ore", "qty": 1}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Oak log",
+          "qty": 1,
+          "item_id": 6
+        }
+      ]
     },
     {
-      "recipe_id": "gold_bar",
-      "output_name": "Gold bar",
+      "recipe_id": "pine_plank",
+      "output_name": "Pine plank",
+      "skill": "Carpentry",
+      "level_requirement": 10,
+      "output_item_id": 21,
       "output_qty": 1,
-      "craft_time_seconds": 8,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Gold ore", "qty": 1}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Pine log",
+          "qty": 1,
+          "item_id": 1
+        }
+      ]
     },
     {
-      "recipe_id": "platinum_bar",
-      "output_name": "Platinum bar",
+      "recipe_id": "redwood_plank",
+      "output_name": "Redwood plank",
+      "skill": "Carpentry",
+      "level_requirement": 80,
+      "output_item_id": 586,
       "output_qty": 1,
       "craft_time_seconds": 12,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Platinum ore", "qty": 1}, {"name": "Coal ore", "qty": 3}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Redwood log",
+          "qty": 1,
+          "item_id": 406
+        }
+      ]
     },
     {
-      "recipe_id": "meteorite_bar",
-      "output_name": "Meteorite bar",
+      "recipe_id": "spruce_plank",
+      "output_name": "Spruce plank",
+      "skill": "Carpentry",
+      "level_requirement": 1,
+      "output_item_id": 20,
       "output_qty": 1,
-      "craft_time_seconds": 20,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Meteorite ore", "qty": 3}, {"name": "Coal ore", "qty": 6}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Normal log",
+          "qty": 1,
+          "item_id": 0
+        }
+      ]
     },
     {
-      "recipe_id": "titanium_bar",
-      "output_name": "Titanium bar",
+      "recipe_id": "teak_plank",
+      "output_name": "Teak plank",
+      "skill": "Carpentry",
+      "level_requirement": 40,
+      "output_item_id": 25,
       "output_qty": 1,
-      "craft_time_seconds": 30,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Titanium ore", "qty": 3}, {"name": "Coal ore", "qty": 9}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Teak log",
+          "qty": 1,
+          "item_id": 8
+        }
+      ]
+    },
+    {
+      "recipe_id": "yew_plank",
+      "output_name": "Yew plank",
+      "skill": "Carpentry",
+      "level_requirement": 70,
+      "output_item_id": 27,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Yew log",
+          "qty": 1,
+          "item_id": 10
+        }
+      ]
     },
     {
       "recipe_id": "astronomical_bar",
       "output_name": "Astronomical bar",
+      "skill": "Smithing",
+      "level_requirement": 90,
+      "output_item_id": 48,
       "output_qty": 1,
       "craft_time_seconds": 60,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Astronomical ore", "qty": 1}, {"name": "Coal ore", "qty": 5000}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical ore",
+          "qty": 1,
+          "item_id": 47
+        },
+        {
+          "name": "Coal ore",
+          "qty": 5000,
+          "item_id": 31
+        }
+      ]
+    },
+    {
+      "recipe_id": "astronomical_helmet",
+      "output_name": "Astronomical helmet",
+      "skill": "Smithing",
+      "level_requirement": 95,
+      "output_item_id": 95,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical bar",
+          "qty": 2,
+          "item_id": 48
+        }
+      ]
+    },
+    {
+      "recipe_id": "astronomical_platebody",
+      "output_name": "Astronomical platebody",
+      "skill": "Smithing",
+      "level_requirement": 95,
+      "output_item_id": 93,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical bar",
+          "qty": 6,
+          "item_id": 48
+        }
+      ]
+    },
+    {
+      "recipe_id": "astronomical_platelegs",
+      "output_name": "Astronomical platelegs",
+      "skill": "Smithing",
+      "level_requirement": 95,
+      "output_item_id": 94,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical bar",
+          "qty": 4,
+          "item_id": 48
+        }
+      ]
+    },
+    {
+      "recipe_id": "astronomical_shield",
+      "output_name": "Astronomical shield",
+      "skill": "Smithing",
+      "level_requirement": 95,
+      "output_item_id": 96,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical bar",
+          "qty": 4,
+          "item_id": 48
+        }
+      ]
+    },
+    {
+      "recipe_id": "bronze_bar",
+      "output_name": "Bronze bar",
+      "skill": "Smithing",
+      "level_requirement": 1,
+      "output_item_id": 34,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Tin ore",
+          "qty": 1,
+          "item_id": 28
+        },
+        {
+          "name": "Copper ore",
+          "qty": 1,
+          "item_id": 29
+        }
+      ]
+    },
+    {
+      "recipe_id": "bronze_helmet",
+      "output_name": "Bronze helmet",
+      "skill": "Smithing",
+      "level_requirement": 1,
+      "output_item_id": 51,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Bronze bar",
+          "qty": 2,
+          "item_id": 34
+        }
+      ]
+    },
+    {
+      "recipe_id": "bronze_platebody",
+      "output_name": "Bronze platebody",
+      "skill": "Smithing",
+      "level_requirement": 1,
+      "output_item_id": 49,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Bronze bar",
+          "qty": 6,
+          "item_id": 34
+        }
+      ]
+    },
+    {
+      "recipe_id": "bronze_platelegs",
+      "output_name": "Bronze platelegs",
+      "skill": "Smithing",
+      "level_requirement": 1,
+      "output_item_id": 50,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Bronze bar",
+          "qty": 4,
+          "item_id": 34
+        }
+      ]
+    },
+    {
+      "recipe_id": "bronze_shield",
+      "output_name": "Bronze shield",
+      "skill": "Smithing",
+      "level_requirement": 1,
+      "output_item_id": 52,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Bronze bar",
+          "qty": 4,
+          "item_id": 34
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_amulet",
+      "output_name": "Diamond amulet",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 375,
+      "output_qty": 1,
+      "craft_time_seconds": 4.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond bar",
+          "qty": 2,
+          "item_id": 379
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_arcane_ring",
+      "output_name": "Diamond arcane ring",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 623,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond ring",
+          "qty": 1,
+          "item_id": 374
+        },
+        {
+          "name": "Diamond arcane symbol",
+          "qty": 1,
+          "item_id": 647
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_bar",
+      "output_name": "Diamond bar",
+      "skill": "Smithing",
+      "level_requirement": 70,
+      "output_item_id": 379,
+      "output_qty": 1,
+      "craft_time_seconds": 22,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond ore",
+          "qty": 3,
+          "item_id": 378
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_berserker_ring",
+      "output_name": "Diamond berserker ring",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 664,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond ring",
+          "qty": 1,
+          "item_id": 374
+        },
+        {
+          "name": "Diamond berserker symbol",
+          "qty": 1,
+          "item_id": 656
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_bracelet",
+      "output_name": "Diamond bracelet",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 376,
+      "output_qty": 1,
+      "craft_time_seconds": 4.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond bar",
+          "qty": 2,
+          "item_id": 379
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_brute_bracelet",
+      "output_name": "Diamond brute bracelet",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 626,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond bracelet",
+          "qty": 1,
+          "item_id": 376
+        },
+        {
+          "name": "Diamond brute symbol",
+          "qty": 1,
+          "item_id": 650
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_earrings",
+      "output_name": "Diamond earrings",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 377,
+      "output_qty": 1,
+      "craft_time_seconds": 4.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond bar",
+          "qty": 2,
+          "item_id": 379
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_marksman_bracelet",
+      "output_name": "Diamond marksman bracelet",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 629,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond bracelet",
+          "qty": 1,
+          "item_id": 376
+        },
+        {
+          "name": "Diamond marksman symbol",
+          "qty": 1,
+          "item_id": 653
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_precision_ring",
+      "output_name": "Diamond precision ring",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 620,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond ring",
+          "qty": 1,
+          "item_id": 374
+        },
+        {
+          "name": "Diamond precision symbol",
+          "qty": 1,
+          "item_id": 644
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_ring",
+      "output_name": "Diamond ring",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 374,
+      "output_qty": 1,
+      "craft_time_seconds": 4.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond bar",
+          "qty": 2,
+          "item_id": 379
+        }
+      ]
+    },
+    {
+      "recipe_id": "diamond_sorcerer_bracelet",
+      "output_name": "Diamond sorcerer bracelet",
+      "skill": "Smithing",
+      "level_requirement": 75,
+      "output_item_id": 668,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Diamond bracelet",
+          "qty": 1,
+          "item_id": 376
+        },
+        {
+          "name": "Diamond sorcerer symbol",
+          "qty": 1,
+          "item_id": 659
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_amulet",
+      "output_name": "Gold amulet",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 72,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold bar",
+          "qty": 2,
+          "item_id": 38
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_arcane_ring",
+      "output_name": "Gold arcane ring",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 622,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold ring",
+          "qty": 1,
+          "item_id": 71
+        },
+        {
+          "name": "Gold arcane symbol",
+          "qty": 1,
+          "item_id": 646
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_bar",
+      "output_name": "Gold bar",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 38,
+      "output_qty": 1,
+      "craft_time_seconds": 8,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold ore",
+          "qty": 1,
+          "item_id": 33
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_berserker_ring",
+      "output_name": "Gold berserker ring",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 662,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold ring",
+          "qty": 1,
+          "item_id": 71
+        },
+        {
+          "name": "Gold berserker symbol",
+          "qty": 1,
+          "item_id": 655
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_bracelet",
+      "output_name": "Gold bracelet",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 73,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold bar",
+          "qty": 2,
+          "item_id": 38
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_brute_bracelet",
+      "output_name": "Gold brute bracelet",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 625,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold bracelet",
+          "qty": 1,
+          "item_id": 73
+        },
+        {
+          "name": "Gold brute symbol",
+          "qty": 1,
+          "item_id": 649
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_earrings",
+      "output_name": "Gold earrings",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 74,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold bar",
+          "qty": 2,
+          "item_id": 38
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_marksman_bracelet",
+      "output_name": "Gold marksman bracelet",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 628,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold bracelet",
+          "qty": 1,
+          "item_id": 73
+        },
+        {
+          "name": "Gold marksman symbol",
+          "qty": 1,
+          "item_id": 652
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_precision_ring",
+      "output_name": "Gold precision ring",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 619,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold ring",
+          "qty": 1,
+          "item_id": 71
+        },
+        {
+          "name": "Gold precision symbol",
+          "qty": 1,
+          "item_id": 643
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_ring",
+      "output_name": "Gold ring",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 71,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold bar",
+          "qty": 2,
+          "item_id": 38
+        }
+      ]
+    },
+    {
+      "recipe_id": "gold_sorcerer_bracelet",
+      "output_name": "Gold sorcerer bracelet",
+      "skill": "Smithing",
+      "level_requirement": 50,
+      "output_item_id": 667,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Gold bracelet",
+          "qty": 1,
+          "item_id": 73
+        },
+        {
+          "name": "Gold sorcerer symbol",
+          "qty": 1,
+          "item_id": 658
+        }
+      ]
+    },
+    {
+      "recipe_id": "iron_bar",
+      "output_name": "Iron bar",
+      "skill": "Smithing",
+      "level_requirement": 15,
+      "output_item_id": 35,
+      "output_qty": 1,
+      "craft_time_seconds": 5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Iron ore",
+          "qty": 1,
+          "item_id": 30
+        }
+      ]
+    },
+    {
+      "recipe_id": "iron_helmet",
+      "output_name": "Iron helmet",
+      "skill": "Smithing",
+      "level_requirement": 20,
+      "output_item_id": 57,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Iron bar",
+          "qty": 2,
+          "item_id": 35
+        }
+      ]
+    },
+    {
+      "recipe_id": "iron_platebody",
+      "output_name": "Iron platebody",
+      "skill": "Smithing",
+      "level_requirement": 20,
+      "output_item_id": 55,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Iron bar",
+          "qty": 6,
+          "item_id": 35
+        }
+      ]
+    },
+    {
+      "recipe_id": "iron_platelegs",
+      "output_name": "Iron platelegs",
+      "skill": "Smithing",
+      "level_requirement": 20,
+      "output_item_id": 56,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Iron bar",
+          "qty": 4,
+          "item_id": 35
+        }
+      ]
+    },
+    {
+      "recipe_id": "iron_shield",
+      "output_name": "Iron shield",
+      "skill": "Smithing",
+      "level_requirement": 20,
+      "output_item_id": 58,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Iron bar",
+          "qty": 4,
+          "item_id": 35
+        }
+      ]
+    },
+    {
+      "recipe_id": "meteorite_bar",
+      "output_name": "Meteorite bar",
+      "skill": "Smithing",
+      "level_requirement": 65,
+      "output_item_id": 45,
+      "output_qty": 1,
+      "craft_time_seconds": 20,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Meteorite ore",
+          "qty": 3,
+          "item_id": 41
+        },
+        {
+          "name": "Coal ore",
+          "qty": 6,
+          "item_id": 31
+        }
+      ]
+    },
+    {
+      "recipe_id": "meteorite_helmet",
+      "output_name": "Meteorite helmet",
+      "skill": "Smithing",
+      "level_requirement": 70,
+      "output_item_id": 84,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Meteorite bar",
+          "qty": 2,
+          "item_id": 45
+        }
+      ]
+    },
+    {
+      "recipe_id": "meteorite_platebody",
+      "output_name": "Meteorite platebody",
+      "skill": "Smithing",
+      "level_requirement": 70,
+      "output_item_id": 81,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Meteorite bar",
+          "qty": 6,
+          "item_id": 45
+        }
+      ]
+    },
+    {
+      "recipe_id": "meteorite_platelegs",
+      "output_name": "Meteorite platelegs",
+      "skill": "Smithing",
+      "level_requirement": 70,
+      "output_item_id": 82,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Meteorite bar",
+          "qty": 4,
+          "item_id": 45
+        }
+      ]
+    },
+    {
+      "recipe_id": "meteorite_shield",
+      "output_name": "Meteorite shield",
+      "skill": "Smithing",
+      "level_requirement": 70,
+      "output_item_id": 83,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Meteorite bar",
+          "qty": 4,
+          "item_id": 45
+        }
+      ]
     },
     {
       "recipe_id": "otherworldly_bar",
       "output_name": "Otherworldly bar",
+      "skill": "Smithing",
+      "level_requirement": 102,
+      "output_item_id": 927,
       "output_qty": 1,
       "craft_time_seconds": 60,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "output_item_id": 927,
-      "inputs": [{"name": "Otherworldly ore", "qty": 1, "item_id": 926}, {"name": "Astronomical ore", "qty": 2}, {"name": "Meteorite ore", "qty": 10000}, {"name": "Titanium ore", "qty": 5000}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Otherworldly ore",
+          "qty": 1,
+          "item_id": 926
+        },
+        {
+          "name": "Astronomical ore",
+          "qty": 2,
+          "item_id": 47
+        },
+        {
+          "name": "Meteorite ore",
+          "qty": 10000,
+          "item_id": 41
+        },
+        {
+          "name": "Titanium ore",
+          "qty": 5000,
+          "item_id": 42
+        }
+      ]
     },
     {
-      "recipe_id": "leather_coat",
-      "output_name": "Leather coat",
+      "recipe_id": "otherworldly_helmet",
+      "output_name": "Otherworldly helmet",
+      "skill": "Smithing",
+      "level_requirement": 104,
+      "output_item_id": 925,
       "output_qty": 1,
-      "craft_time_seconds": 7.5,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Leather", "qty": 3}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical helmet",
+          "qty": 1,
+          "item_id": 95
+        },
+        {
+          "name": "Otherworldly bar",
+          "qty": 2,
+          "item_id": 927
+        }
+      ]
     },
     {
-      "recipe_id": "leather_trousers",
-      "output_name": "Leather trousers",
+      "recipe_id": "otherworldly_platebody",
+      "output_name": "Otherworldly platebody",
+      "skill": "Smithing",
+      "level_requirement": 110,
+      "output_item_id": 923,
       "output_qty": 1,
-      "craft_time_seconds": 7.5,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Leather", "qty": 2}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical platebody",
+          "qty": 1,
+          "item_id": 93
+        },
+        {
+          "name": "Otherworldly bar",
+          "qty": 6,
+          "item_id": 927
+        }
+      ]
     },
     {
-      "recipe_id": "orange_coat",
-      "output_name": "Orange coat",
+      "recipe_id": "otherworldly_platelegs",
+      "output_name": "Otherworldly platelegs",
+      "skill": "Smithing",
+      "level_requirement": 108,
+      "output_item_id": 924,
       "output_qty": 1,
-      "craft_time_seconds": 7.5,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Orange leather", "qty": 3}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical platelegs",
+          "qty": 1,
+          "item_id": 94
+        },
+        {
+          "name": "Otherworldly bar",
+          "qty": 4,
+          "item_id": 927
+        }
+      ]
     },
     {
-      "recipe_id": "green_coat",
-      "output_name": "Green coat",
+      "recipe_id": "otherworldly_shield",
+      "output_name": "Otherworldly shield",
+      "skill": "Smithing",
+      "level_requirement": 106,
+      "output_item_id": 922,
       "output_qty": 1,
-      "craft_time_seconds": 7.5,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Green leather", "qty": 3}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical shield",
+          "qty": 1,
+          "item_id": 96
+        },
+        {
+          "name": "Otherworldly bar",
+          "qty": 4,
+          "item_id": 927
+        }
+      ]
     },
     {
-      "recipe_id": "red_coat",
-      "output_name": "Red coat",
+      "recipe_id": "platinum_bar",
+      "output_name": "Platinum bar",
+      "skill": "Smithing",
+      "level_requirement": 55,
+      "output_item_id": 43,
       "output_qty": 1,
-      "craft_time_seconds": 7.5,
+      "craft_time_seconds": 12,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Red leather", "qty": 3}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Platinum ore",
+          "qty": 3,
+          "item_id": 39
+        },
+        {
+          "name": "Coal ore",
+          "qty": 3,
+          "item_id": 31
+        }
+      ]
     },
     {
-      "recipe_id": "black_coat",
-      "output_name": "Black coat",
+      "recipe_id": "platinum_helmet",
+      "output_name": "Platinum helmet",
+      "skill": "Smithing",
+      "level_requirement": 55,
+      "output_item_id": 77,
       "output_qty": 1,
-      "craft_time_seconds": 7.5,
+      "craft_time_seconds": 9,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Black leather", "qty": 3}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Platinum bar",
+          "qty": 2,
+          "item_id": 43
+        }
+      ]
+    },
+    {
+      "recipe_id": "platinum_platebody",
+      "output_name": "Platinum platebody",
+      "skill": "Smithing",
+      "level_requirement": 55,
+      "output_item_id": 75,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Platinum bar",
+          "qty": 6,
+          "item_id": 43
+        }
+      ]
+    },
+    {
+      "recipe_id": "platinum_platelegs",
+      "output_name": "Platinum platelegs",
+      "skill": "Smithing",
+      "level_requirement": 55,
+      "output_item_id": 76,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Platinum bar",
+          "qty": 4,
+          "item_id": 43
+        }
+      ]
+    },
+    {
+      "recipe_id": "platinum_shield",
+      "output_name": "Platinum shield",
+      "skill": "Smithing",
+      "level_requirement": 55,
+      "output_item_id": 78,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Platinum bar",
+          "qty": 4,
+          "item_id": 43
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_amulet",
+      "output_name": "Silver amulet",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 68,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver bar",
+          "qty": 2,
+          "item_id": 37
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_arcane_ring",
+      "output_name": "Silver arcane ring",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 621,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver ring",
+          "qty": 1,
+          "item_id": 67
+        },
+        {
+          "name": "Silver arcane symbol",
+          "qty": 1,
+          "item_id": 645
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_bar",
+      "output_name": "Silver bar",
+      "skill": "Smithing",
+      "level_requirement": 25,
+      "output_item_id": 37,
+      "output_qty": 1,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver ore",
+          "qty": 1,
+          "item_id": 32
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_berserker_ring",
+      "output_name": "Silver berserker ring",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 660,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver ring",
+          "qty": 1,
+          "item_id": 67
+        },
+        {
+          "name": "Silver berserker symbol",
+          "qty": 1,
+          "item_id": 654
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_bracelet",
+      "output_name": "Silver bracelet",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 69,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver bar",
+          "qty": 2,
+          "item_id": 37
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_brute_bracelet",
+      "output_name": "Silver brute bracelet",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 624,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver bracelet",
+          "qty": 1,
+          "item_id": 69
+        },
+        {
+          "name": "Silver brute symbol",
+          "qty": 1,
+          "item_id": 648
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_earrings",
+      "output_name": "Silver earrings",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 70,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver bar",
+          "qty": 2,
+          "item_id": 37
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_marksman_bracelet",
+      "output_name": "Silver marksman bracelet",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 627,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver bracelet",
+          "qty": 1,
+          "item_id": 69
+        },
+        {
+          "name": "Silver marksman symbol",
+          "qty": 1,
+          "item_id": 651
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_precision_ring",
+      "output_name": "Silver precision ring",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 618,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver ring",
+          "qty": 1,
+          "item_id": 67
+        },
+        {
+          "name": "Silver precision symbol",
+          "qty": 1,
+          "item_id": 642
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_ring",
+      "output_name": "Silver ring",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 67,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver bar",
+          "qty": 2,
+          "item_id": 37
+        }
+      ]
+    },
+    {
+      "recipe_id": "silver_sorcerer_bracelet",
+      "output_name": "Silver sorcerer bracelet",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 666,
+      "output_qty": 1,
+      "craft_time_seconds": 0,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silver bracelet",
+          "qty": 1,
+          "item_id": 69
+        },
+        {
+          "name": "Silver sorcerer symbol",
+          "qty": 1,
+          "item_id": 657
+        }
+      ]
+    },
+    {
+      "recipe_id": "steel_bar",
+      "output_name": "Steel bar",
+      "skill": "Smithing",
+      "level_requirement": 30,
+      "output_item_id": 36,
+      "output_qty": 1,
+      "craft_time_seconds": 6.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Iron ore",
+          "qty": 2,
+          "item_id": 30
+        },
+        {
+          "name": "Coal ore",
+          "qty": 1,
+          "item_id": 31
+        }
+      ]
+    },
+    {
+      "recipe_id": "steel_helmet",
+      "output_name": "Steel helmet",
+      "skill": "Smithing",
+      "level_requirement": 35,
+      "output_item_id": 63,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Steel bar",
+          "qty": 2,
+          "item_id": 36
+        }
+      ]
+    },
+    {
+      "recipe_id": "steel_platebody",
+      "output_name": "Steel platebody",
+      "skill": "Smithing",
+      "level_requirement": 35,
+      "output_item_id": 61,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Steel bar",
+          "qty": 6,
+          "item_id": 36
+        }
+      ]
+    },
+    {
+      "recipe_id": "steel_platelegs",
+      "output_name": "Steel platelegs",
+      "skill": "Smithing",
+      "level_requirement": 35,
+      "output_item_id": 62,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Steel bar",
+          "qty": 4,
+          "item_id": 36
+        }
+      ]
+    },
+    {
+      "recipe_id": "steel_shield",
+      "output_name": "Steel shield",
+      "skill": "Smithing",
+      "level_requirement": 35,
+      "output_item_id": 64,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Steel bar",
+          "qty": 4,
+          "item_id": 36
+        }
+      ]
+    },
+    {
+      "recipe_id": "tempered_obsidian",
+      "output_name": "Tempered obsidian",
+      "skill": "Smithing",
+      "level_requirement": 95,
+      "output_item_id": 959,
+      "output_qty": 1,
+      "craft_time_seconds": 39,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Obsidian ore",
+          "qty": 3,
+          "item_id": 958
+        },
+        {
+          "name": "Coal ore",
+          "qty": 12,
+          "item_id": 31
+        }
+      ]
+    },
+    {
+      "recipe_id": "titanium_bar",
+      "output_name": "Titanium bar",
+      "skill": "Smithing",
+      "level_requirement": 80,
+      "output_item_id": 46,
+      "output_qty": 1,
+      "craft_time_seconds": 30,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Titanium ore",
+          "qty": 3,
+          "item_id": 42
+        },
+        {
+          "name": "Coal ore",
+          "qty": 9,
+          "item_id": 31
+        }
+      ]
+    },
+    {
+      "recipe_id": "titanium_helmet",
+      "output_name": "Titanium helmet",
+      "skill": "Smithing",
+      "level_requirement": 85,
+      "output_item_id": 89,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Titanium bar",
+          "qty": 2,
+          "item_id": 46
+        }
+      ]
+    },
+    {
+      "recipe_id": "titanium_platebody",
+      "output_name": "Titanium platebody",
+      "skill": "Smithing",
+      "level_requirement": 85,
+      "output_item_id": 87,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Titanium bar",
+          "qty": 6,
+          "item_id": 46
+        }
+      ]
+    },
+    {
+      "recipe_id": "titanium_platelegs",
+      "output_name": "Titanium platelegs",
+      "skill": "Smithing",
+      "level_requirement": 85,
+      "output_item_id": 88,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Titanium bar",
+          "qty": 4,
+          "item_id": 46
+        }
+      ]
+    },
+    {
+      "recipe_id": "titanium_shield",
+      "output_name": "Titanium shield",
+      "skill": "Smithing",
+      "level_requirement": 85,
+      "output_item_id": 90,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Titanium bar",
+          "qty": 4,
+          "item_id": 46
+        }
+      ]
+    },
+    {
+      "recipe_id": "astronomical_arrow",
+      "output_name": "Astronomical arrow",
+      "skill": "Crafting",
+      "level_requirement": 80,
+      "output_item_id": 266,
+      "output_qty": 1000,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical bar",
+          "qty": 1,
+          "item_id": 48
+        },
+        {
+          "name": "Yew log",
+          "qty": 1,
+          "item_id": 10
+        }
+      ]
+    },
+    {
+      "recipe_id": "astronomical_leather_coat",
+      "output_name": "Astronomical leather coat",
+      "skill": "Crafting",
+      "level_requirement": 95,
+      "output_item_id": 583,
+      "output_qty": 1,
+      "craft_time_seconds": 15,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical leather",
+          "qty": 6,
+          "item_id": 569
+        }
+      ]
+    },
+    {
+      "recipe_id": "astronomical_leather_trousers",
+      "output_name": "Astronomical leather trousers",
+      "skill": "Crafting",
+      "level_requirement": 95,
+      "output_item_id": 584,
+      "output_qty": 1,
+      "craft_time_seconds": 15,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical leather",
+          "qty": 4,
+          "item_id": 569
+        }
+      ]
+    },
+    {
+      "recipe_id": "astronomical_robe",
+      "output_name": "Astronomical robe",
+      "skill": "Crafting",
+      "level_requirement": 95,
+      "output_item_id": 581,
+      "output_qty": 1,
+      "craft_time_seconds": 15,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical flax",
+          "qty": 6,
+          "item_id": 568
+        }
+      ]
+    },
+    {
+      "recipe_id": "astronomical_trousers",
+      "output_name": "Astronomical trousers",
+      "skill": "Crafting",
+      "level_requirement": 95,
+      "output_item_id": 582,
+      "output_qty": 1,
+      "craft_time_seconds": 15,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Astronomical flax",
+          "qty": 4,
+          "item_id": 568
+        }
+      ]
     },
     {
       "recipe_id": "basilisk_scale_coat",
       "output_name": "Basilisk scale coat",
+      "skill": "Crafting",
+      "level_requirement": 85,
+      "output_item_id": 834,
       "output_qty": 1,
       "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "output_item_id": 834,
-      "inputs": [{"name": "Basilisk scale", "qty": 3, "item_id": 832}, {"name": "Black coat", "qty": 1}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Basilisk scale",
+          "qty": 3,
+          "item_id": 832
+        },
+        {
+          "name": "Black coat",
+          "qty": 1,
+          "item_id": 257
+        }
+      ]
     },
     {
-      "recipe_id": "potion_of_swiftness",
-      "output_name": "Potion of swiftness",
+      "recipe_id": "basilisk_scale_trousers",
+      "output_name": "Basilisk scale trousers",
+      "skill": "Crafting",
+      "level_requirement": 85,
+      "output_item_id": 833,
       "output_qty": 1,
-      "craft_time_seconds": 55,
+      "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Tomato", "qty": 10}, {"name": "Nettle", "qty": 5}, {"name": "Pine log", "qty": 2}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Basilisk scale",
+          "qty": 2,
+          "item_id": 832
+        },
+        {
+          "name": "Black trousers",
+          "qty": 1,
+          "item_id": 256
+        }
+      ]
     },
     {
-      "recipe_id": "potion_of_negotiation",
-      "output_name": "Potion of negotiation",
+      "recipe_id": "black_coat",
+      "output_name": "Black coat",
+      "skill": "Crafting",
+      "level_requirement": 80,
+      "output_item_id": 257,
       "output_qty": 1,
-      "craft_time_seconds": 65,
+      "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Tomato", "qty": 10}, {"name": "Magical flax", "qty": 15}, {"name": "Oak log", "qty": 2}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Black leather",
+          "qty": 3,
+          "item_id": 249
+        }
+      ]
     },
     {
-      "recipe_id": "potion_of_forgery",
-      "output_name": "Potion of forgery",
+      "recipe_id": "black_leather_trousers",
+      "output_name": "Black trousers",
+      "skill": "Crafting",
+      "level_requirement": 80,
+      "output_item_id": 256,
       "output_qty": 1,
-      "craft_time_seconds": 85,
+      "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Strawberry", "qty": 10}, {"name": "Enchanted flax", "qty": 15}, {"name": "Mahogany log", "qty": 2}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Black leather",
+          "qty": 2,
+          "item_id": 249
+        }
+      ]
     },
     {
-      "recipe_id": "potion_of_great_sight",
-      "output_name": "Potion of great sight",
-      "output_qty": 1,
-      "craft_time_seconds": 97.5,
+      "recipe_id": "bronze_arrow",
+      "output_name": "Bronze arrow",
+      "skill": "Crafting",
+      "level_requirement": 1,
+      "output_item_id": 260,
+      "output_qty": 10,
+      "craft_time_seconds": 6,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Watermelon", "qty": 10}, {"name": "Magical flax", "qty": 15}, {"name": "Teak log", "qty": 2}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Bronze bar",
+          "qty": 1,
+          "item_id": 34
+        },
+        {
+          "name": "Normal log",
+          "qty": 1,
+          "item_id": 0
+        }
+      ]
     },
     {
-      "recipe_id": "potion_of_trickery",
-      "output_name": "Potion of trickery",
+      "recipe_id": "cursed_robe",
+      "output_name": "Cursed robe",
+      "skill": "Crafting",
+      "level_requirement": 70,
+      "output_item_id": 280,
       "output_qty": 1,
-      "craft_time_seconds": 115,
+      "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Grapes", "qty": 10}, {"name": "Porcini", "qty": 15}, {"name": "Yew log", "qty": 2}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Cursed flax",
+          "qty": 15,
+          "item_id": 275
+        }
+      ]
     },
     {
-      "recipe_id": "potion_of_dark_magic",
-      "output_name": "Potion of dark magic",
+      "recipe_id": "cursed_trousers",
+      "output_name": "Cursed trousers",
+      "skill": "Crafting",
+      "level_requirement": 70,
+      "output_item_id": 281,
       "output_qty": 1,
-      "craft_time_seconds": 132.5,
+      "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Papaya", "qty": 10}, {"name": "Cursed flax", "qty": 15}, {"name": "Redwood log", "qty": 2}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Cursed flax",
+          "qty": 10,
+          "item_id": 275
+        }
+      ]
     },
     {
-      "recipe_id": "potion_of_pure_power",
-      "output_name": "Potion of pure power",
+      "recipe_id": "enchanted_robe",
+      "output_name": "Enchanted robe",
+      "skill": "Crafting",
+      "level_requirement": 40,
+      "output_item_id": 278,
       "output_qty": 1,
-      "craft_time_seconds": 155,
+      "craft_time_seconds": 7.5,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Papaya", "qty": 15}, {"name": "Seaweed", "qty": 20}, {"name": "Magical log", "qty": 2}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Enchanted flax",
+          "qty": 15,
+          "item_id": 274
+        }
+      ]
+    },
+    {
+      "recipe_id": "enchanted_trousers",
+      "output_name": "Enchanted trousers",
+      "skill": "Crafting",
+      "level_requirement": 40,
+      "output_item_id": 279,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Enchanted flax",
+          "qty": 10,
+          "item_id": 274
+        }
+      ]
+    },
+    {
+      "recipe_id": "green_coat",
+      "output_name": "Green coat",
+      "skill": "Crafting",
+      "level_requirement": 40,
+      "output_item_id": 253,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Green leather",
+          "qty": 3,
+          "item_id": 247
+        }
+      ]
+    },
+    {
+      "recipe_id": "green_leather_trousers",
+      "output_name": "Green trousers",
+      "skill": "Crafting",
+      "level_requirement": 40,
+      "output_item_id": 252,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Green leather",
+          "qty": 2,
+          "item_id": 247
+        }
+      ]
+    },
+    {
+      "recipe_id": "iron_arrow",
+      "output_name": "Iron arrow",
+      "skill": "Crafting",
+      "level_requirement": 10,
+      "output_item_id": 261,
+      "output_qty": 10,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Iron bar",
+          "qty": 1,
+          "item_id": 35
+        },
+        {
+          "name": "Pine log",
+          "qty": 1,
+          "item_id": 1
+        }
+      ]
+    },
+    {
+      "recipe_id": "leather_coat",
+      "output_name": "Leather coat",
+      "skill": "Crafting",
+      "level_requirement": 1,
+      "output_item_id": 259,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Leather",
+          "qty": 3,
+          "item_id": 245
+        }
+      ]
+    },
+    {
+      "recipe_id": "leather_trousers",
+      "output_name": "Leather trousers",
+      "skill": "Crafting",
+      "level_requirement": 1,
+      "output_item_id": 258,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Leather",
+          "qty": 2,
+          "item_id": 245
+        }
+      ]
+    },
+    {
+      "recipe_id": "magical_robe",
+      "output_name": "Magical robe",
+      "skill": "Crafting",
+      "level_requirement": 20,
+      "output_item_id": 276,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Magical flax",
+          "qty": 15,
+          "item_id": 273
+        }
+      ]
+    },
+    {
+      "recipe_id": "magical_trousers",
+      "output_name": "Magical trousers",
+      "skill": "Crafting",
+      "level_requirement": 20,
+      "output_item_id": 277,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Magical flax",
+          "qty": 10,
+          "item_id": 273
+        }
+      ]
+    },
+    {
+      "recipe_id": "meteorite_arrow",
+      "output_name": "Meteorite arrow",
+      "skill": "Crafting",
+      "level_requirement": 60,
+      "output_item_id": 264,
+      "output_qty": 10,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Meteorite bar",
+          "qty": 1,
+          "item_id": 45
+        },
+        {
+          "name": "Teak log",
+          "qty": 1,
+          "item_id": 8
+        }
+      ]
+    },
+    {
+      "recipe_id": "obsidian_arrow",
+      "output_name": "Obsidian arrow",
+      "skill": "Crafting",
+      "level_requirement": 95,
+      "output_item_id": 998,
+      "output_qty": 10,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Tempered obsidian",
+          "qty": 1,
+          "item_id": 959
+        },
+        {
+          "name": "Magical log",
+          "qty": 1,
+          "item_id": 407
+        }
+      ]
+    },
+    {
+      "recipe_id": "obsidian_powder",
+      "output_name": "Obsidian powder",
+      "skill": "Crafting",
+      "level_requirement": 105,
+      "output_item_id": 960,
+      "output_qty": 10,
+      "craft_time_seconds": 30,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Tempered obsidian",
+          "qty": 1,
+          "item_id": 959
+        }
+      ]
+    },
+    {
+      "recipe_id": "orange_coat",
+      "output_name": "Orange coat",
+      "skill": "Crafting",
+      "level_requirement": 20,
+      "output_item_id": 251,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Orange leather",
+          "qty": 3,
+          "item_id": 246
+        }
+      ]
+    },
+    {
+      "recipe_id": "orange_leather_trousers",
+      "output_name": "Orange trousers",
+      "skill": "Crafting",
+      "level_requirement": 20,
+      "output_item_id": 250,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Orange leather",
+          "qty": 2,
+          "item_id": 246
+        }
+      ]
+    },
+    {
+      "recipe_id": "otherworldly_leather_coat",
+      "output_name": "Otherworldly leather coat",
+      "skill": "Crafting",
+      "level_requirement": 115,
+      "output_item_id": 995,
+      "output_qty": 1,
+      "craft_time_seconds": 15,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Otherworldly leather",
+          "qty": 6,
+          "item_id": 985
+        },
+        {
+          "name": "Astronomical leather coat",
+          "qty": 1,
+          "item_id": 583
+        }
+      ]
+    },
+    {
+      "recipe_id": "otherworldly_leather_trousers",
+      "output_name": "Otherworldly leather trousers",
+      "skill": "Crafting",
+      "level_requirement": 110,
+      "output_item_id": 994,
+      "output_qty": 1,
+      "craft_time_seconds": 15,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Otherworldly leather",
+          "qty": 4,
+          "item_id": 985
+        },
+        {
+          "name": "Astronomical leather trousers",
+          "qty": 1,
+          "item_id": 584
+        }
+      ]
+    },
+    {
+      "recipe_id": "platinum_arrow",
+      "output_name": "Platinum arrow",
+      "skill": "Crafting",
+      "level_requirement": 40,
+      "output_item_id": 263,
+      "output_qty": 10,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Platinum bar",
+          "qty": 1,
+          "item_id": 43
+        },
+        {
+          "name": "Maple log",
+          "qty": 1,
+          "item_id": 7
+        }
+      ]
+    },
+    {
+      "recipe_id": "red_coat",
+      "output_name": "Red coat",
+      "skill": "Crafting",
+      "level_requirement": 60,
+      "output_item_id": 255,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Red leather",
+          "qty": 3,
+          "item_id": 248
+        }
+      ]
+    },
+    {
+      "recipe_id": "red_leather_trousers",
+      "output_name": "Red trousers",
+      "skill": "Crafting",
+      "level_requirement": 60,
+      "output_item_id": 254,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Red leather",
+          "qty": 2,
+          "item_id": 248
+        }
+      ]
+    },
+    {
+      "recipe_id": "sea_serpent_scale",
+      "output_name": "Sea serpent scale",
+      "skill": "Crafting",
+      "level_requirement": 110,
+      "output_item_id": 961,
+      "output_qty": 10,
+      "craft_time_seconds": 37.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw sea serpent",
+          "qty": 1,
+          "item_id": 956
+        }
+      ]
+    },
+    {
+      "recipe_id": "steel_arrow",
+      "output_name": "Steel arrow",
+      "skill": "Crafting",
+      "level_requirement": 20,
+      "output_item_id": 262,
+      "output_qty": 10,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Steel bar",
+          "qty": 1,
+          "item_id": 36
+        },
+        {
+          "name": "Oak log",
+          "qty": 1,
+          "item_id": 6
+        }
+      ]
+    },
+    {
+      "recipe_id": "titanium_arrow",
+      "output_name": "Titanium arrow",
+      "skill": "Crafting",
+      "level_requirement": 70,
+      "output_item_id": 265,
+      "output_qty": 10,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Titanium bar",
+          "qty": 1,
+          "item_id": 46
+        },
+        {
+          "name": "Mahogany log",
+          "qty": 1,
+          "item_id": 9
+        }
+      ]
+    },
+    {
+      "recipe_id": "dragonfire_potion",
+      "output_name": "Dragonfire potion",
+      "skill": "Brewing",
+      "level_requirement": 105,
+      "output_item_id": 917,
+      "output_qty": 1,
+      "craft_time_seconds": 90,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Sunfire berry",
+          "qty": 10,
+          "item_id": 916
+        },
+        {
+          "name": "Smoldering mushroom",
+          "qty": 30,
+          "item_id": 914
+        },
+        {
+          "name": "Ignis heartwood",
+          "qty": 5,
+          "item_id": 913
+        },
+        {
+          "name": "Otherworldly essence",
+          "qty": 100,
+          "item_id": 818
+        }
+      ]
     },
     {
       "recipe_id": "potion_of_ancient_knowledge",
       "output_name": "Potion of ancient knowledge",
+      "skill": "Brewing",
+      "level_requirement": 93,
+      "output_item_id": 416,
       "output_qty": 1,
       "craft_time_seconds": 180,
       "crafting_fee": 0,
-      "save_rate": 0.0,
-      "inputs": [{"name": "Dragon fruit", "qty": 20}, {"name": "Seaweed", "qty": 50}, {"name": "Magical log", "qty": 10}]
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Dragon fruit",
+          "qty": 20,
+          "item_id": 405
+        },
+        {
+          "name": "Seaweed",
+          "qty": 50,
+          "item_id": 399
+        },
+        {
+          "name": "Magical log",
+          "qty": 10,
+          "item_id": 407
+        }
+      ]
+    },
+    {
+      "recipe_id": "potion_of_ascension",
+      "output_name": "Potion of ascension",
+      "skill": "Brewing",
+      "level_requirement": 115,
+      "output_item_id": 964,
+      "output_qty": 1,
+      "craft_time_seconds": 112.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Divine ashes",
+          "qty": 10,
+          "item_id": 963
+        },
+        {
+          "name": "Obsidian powder",
+          "qty": 30,
+          "item_id": 960
+        },
+        {
+          "name": "Sea serpent scale",
+          "qty": 30,
+          "item_id": 961
+        },
+        {
+          "name": "Spirit salt",
+          "qty": 50,
+          "item_id": 962
+        }
+      ]
+    },
+    {
+      "recipe_id": "potion_of_dark_magic",
+      "output_name": "Potion of dark magic",
+      "skill": "Brewing",
+      "level_requirement": 75,
+      "output_item_id": 414,
+      "output_qty": 1,
+      "craft_time_seconds": 132.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Papaya",
+          "qty": 10,
+          "item_id": 403
+        },
+        {
+          "name": "Cursed flax",
+          "qty": 15,
+          "item_id": 275
+        },
+        {
+          "name": "Redwood log",
+          "qty": 2,
+          "item_id": 406
+        }
+      ]
+    },
+    {
+      "recipe_id": "potion_of_forgery",
+      "output_name": "Potion of forgery",
+      "skill": "Brewing",
+      "level_requirement": 45,
+      "output_item_id": 411,
+      "output_qty": 1,
+      "craft_time_seconds": 85,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Strawberry",
+          "qty": 10,
+          "item_id": 136
+        },
+        {
+          "name": "Enchanted flax",
+          "qty": 15,
+          "item_id": 274
+        },
+        {
+          "name": "Mahogany log",
+          "qty": 2,
+          "item_id": 9
+        }
+      ]
+    },
+    {
+      "recipe_id": "potion_of_great_sight",
+      "output_name": "Potion of great sight",
+      "skill": "Brewing",
+      "level_requirement": 55,
+      "output_item_id": 412,
+      "output_qty": 1,
+      "craft_time_seconds": 97.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Watermelon",
+          "qty": 10,
+          "item_id": 137
+        },
+        {
+          "name": "Magical flax",
+          "qty": 15,
+          "item_id": 273
+        },
+        {
+          "name": "Teak log",
+          "qty": 2,
+          "item_id": 8
+        }
+      ]
+    },
+    {
+      "recipe_id": "potion_of_negotiation",
+      "output_name": "Potion of negotiation",
+      "skill": "Brewing",
+      "level_requirement": 15,
+      "output_item_id": 409,
+      "output_qty": 1,
+      "craft_time_seconds": 65,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Tomato",
+          "qty": 10,
+          "item_id": 134
+        },
+        {
+          "name": "Magical flax",
+          "qty": 15,
+          "item_id": 273
+        },
+        {
+          "name": "Oak log",
+          "qty": 2,
+          "item_id": 6
+        }
+      ]
+    },
+    {
+      "recipe_id": "potion_of_pure_power",
+      "output_name": "Potion of pure power",
+      "skill": "Brewing",
+      "level_requirement": 85,
+      "output_item_id": 415,
+      "output_qty": 1,
+      "craft_time_seconds": 155,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Papaya",
+          "qty": 15,
+          "item_id": 403
+        },
+        {
+          "name": "Seaweed",
+          "qty": 20,
+          "item_id": 399
+        },
+        {
+          "name": "Magical log",
+          "qty": 2,
+          "item_id": 407
+        }
+      ]
+    },
+    {
+      "recipe_id": "potion_of_resurrection",
+      "output_name": "Potion of resurrection",
+      "skill": "Brewing",
+      "level_requirement": 30,
+      "output_item_id": 410,
+      "output_qty": 1,
+      "craft_time_seconds": 72.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Cabbage",
+          "qty": 15,
+          "item_id": 135
+        },
+        {
+          "name": "Enchanted flax",
+          "qty": 10,
+          "item_id": 274
+        },
+        {
+          "name": "Chestnut log",
+          "qty": 2,
+          "item_id": 2
+        }
+      ]
+    },
+    {
+      "recipe_id": "potion_of_swiftness",
+      "output_name": "Potion of swiftness",
+      "skill": "Brewing",
+      "level_requirement": 1,
+      "output_item_id": 408,
+      "output_qty": 1,
+      "craft_time_seconds": 55,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Tomato",
+          "qty": 10,
+          "item_id": 134
+        },
+        {
+          "name": "Nettle",
+          "qty": 5,
+          "item_id": 118
+        },
+        {
+          "name": "Pine log",
+          "qty": 2,
+          "item_id": 1
+        }
+      ]
+    },
+    {
+      "recipe_id": "potion_of_trickery",
+      "output_name": "Potion of trickery",
+      "skill": "Brewing",
+      "level_requirement": 65,
+      "output_item_id": 413,
+      "output_qty": 1,
+      "craft_time_seconds": 115,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Grapes",
+          "qty": 10,
+          "item_id": 401
+        },
+        {
+          "name": "Porcini",
+          "qty": 15,
+          "item_id": 125
+        },
+        {
+          "name": "Yew log",
+          "qty": 2,
+          "item_id": 10
+        }
+      ]
+    },
+    {
+      "recipe_id": "blueberry_pie",
+      "output_name": "Blueberry pie",
+      "skill": "Cooking",
+      "level_requirement": 50,
+      "output_item_id": 144,
+      "output_qty": 1,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Blueberry",
+          "qty": 10,
+          "item_id": 122
+        },
+        {
+          "name": "Magical flax",
+          "qty": 1,
+          "item_id": 273
+        }
+      ]
+    },
+    {
+      "recipe_id": "cod_soup",
+      "output_name": "Cod soup",
+      "skill": "Cooking",
+      "level_requirement": 40,
+      "output_item_id": 143,
+      "output_qty": 1,
+      "craft_time_seconds": 5.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Cooked cod",
+          "qty": 2,
+          "item_id": 164
+        },
+        {
+          "name": "Potato",
+          "qty": 3,
+          "item_id": 132
+        },
+        {
+          "name": "Onion",
+          "qty": 1,
+          "item_id": 138
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_anglerfish",
+      "output_name": "Cooked anglerfish",
+      "skill": "Cooking",
+      "level_requirement": 70,
+      "output_item_id": 156,
+      "output_qty": 1,
+      "craft_time_seconds": 17.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw anglerfish",
+          "qty": 1,
+          "item_id": 155
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_apex_meat",
+      "output_name": "Apex meat",
+      "skill": "Cooking",
+      "level_requirement": 100,
+      "output_item_id": 906,
+      "output_qty": 1,
+      "craft_time_seconds": 12,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw apex meat",
+          "qty": 1,
+          "item_id": 905
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_bloodmoon_eel",
+      "output_name": "Cooked bloodmoon eel",
+      "skill": "Cooking",
+      "level_requirement": 95,
+      "output_item_id": 888,
+      "output_qty": 1,
+      "craft_time_seconds": 65.625,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Bloodmoon eel",
+          "qty": 1,
+          "item_id": 887
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_carp",
+      "output_name": "Cooked carp",
+      "skill": "Cooking",
+      "level_requirement": 40,
+      "output_item_id": 106,
+      "output_qty": 1,
+      "craft_time_seconds": 7.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw carp",
+          "qty": 1,
+          "item_id": 15
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_cod",
+      "output_name": "Cooked cod",
+      "skill": "Cooking",
+      "level_requirement": 20,
+      "output_item_id": 164,
+      "output_qty": 1,
+      "craft_time_seconds": 4.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw cod",
+          "qty": 1,
+          "item_id": 163
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_giant_meat",
+      "output_name": "Cooked giant meat",
+      "skill": "Cooking",
+      "level_requirement": 30,
+      "output_item_id": 115,
+      "output_qty": 1,
+      "craft_time_seconds": 4,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw giant meat",
+          "qty": 1,
+          "item_id": 111
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_mackerel",
+      "output_name": "Cooked mackerel",
+      "skill": "Cooking",
+      "level_requirement": 15,
+      "output_item_id": 100,
+      "output_qty": 1,
+      "craft_time_seconds": 4,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw mackerel",
+          "qty": 1,
+          "item_id": 12
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_meat",
+      "output_name": "Cooked meat",
+      "skill": "Cooking",
+      "level_requirement": 10,
+      "output_item_id": 114,
+      "output_qty": 1,
+      "craft_time_seconds": 2.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw meat",
+          "qty": 1,
+          "item_id": 110
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_perch",
+      "output_name": "Cooked perch",
+      "skill": "Cooking",
+      "level_requirement": 10,
+      "output_item_id": 102,
+      "output_qty": 1,
+      "craft_time_seconds": 3.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw perch",
+          "qty": 1,
+          "item_id": 4
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_piranha",
+      "output_name": "Cooked piranha",
+      "skill": "Cooking",
+      "level_requirement": 1,
+      "output_item_id": 160,
+      "output_qty": 1,
+      "craft_time_seconds": 3,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw piranha",
+          "qty": 1,
+          "item_id": 159
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_pufferfish",
+      "output_name": "Cooked pufferfish",
+      "skill": "Cooking",
+      "level_requirement": 60,
+      "output_item_id": 162,
+      "output_qty": 1,
+      "craft_time_seconds": 12.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw pufferfish",
+          "qty": 1,
+          "item_id": 161
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_quality_meat",
+      "output_name": "Cooked quality meat",
+      "skill": "Cooking",
+      "level_requirement": 60,
+      "output_item_id": 116,
+      "output_qty": 1,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw quality meat",
+          "qty": 1,
+          "item_id": 112
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_salmon",
+      "output_name": "Cooked salmon",
+      "skill": "Cooking",
+      "level_requirement": 30,
+      "output_item_id": 105,
+      "output_qty": 1,
+      "craft_time_seconds": 6,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw salmon",
+          "qty": 1,
+          "item_id": 14
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_sea_serpent",
+      "output_name": "Cooked sea serpent",
+      "skill": "Cooking",
+      "level_requirement": 105,
+      "output_item_id": 957,
+      "output_qty": 1,
+      "craft_time_seconds": 39.375,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw sea serpent",
+          "qty": 1,
+          "item_id": 956
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_superior_meat",
+      "output_name": "Cooked superior meat",
+      "skill": "Cooking",
+      "level_requirement": 90,
+      "output_item_id": 117,
+      "output_qty": 1,
+      "craft_time_seconds": 10,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw superior meat",
+          "qty": 1,
+          "item_id": 113
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_trout",
+      "output_name": "Cooked trout",
+      "skill": "Cooking",
+      "level_requirement": 25,
+      "output_item_id": 104,
+      "output_qty": 1,
+      "craft_time_seconds": 5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw trout",
+          "qty": 1,
+          "item_id": 13
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_tuna",
+      "output_name": "Cooked tuna",
+      "skill": "Cooking",
+      "level_requirement": 85,
+      "output_item_id": 562,
+      "output_qty": 1,
+      "craft_time_seconds": 26.25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw tuna",
+          "qty": 1,
+          "item_id": 561
+        }
+      ]
+    },
+    {
+      "recipe_id": "cooked_zander",
+      "output_name": "Cooked zander",
+      "skill": "Cooking",
+      "level_requirement": 50,
+      "output_item_id": 158,
+      "output_qty": 1,
+      "craft_time_seconds": 10,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Raw zander",
+          "qty": 1,
+          "item_id": 157
+        }
+      ]
+    },
+    {
+      "recipe_id": "meat_burger",
+      "output_name": "Meat burger",
+      "skill": "Cooking",
+      "level_requirement": 25,
+      "output_item_id": 141,
+      "output_qty": 1,
+      "craft_time_seconds": 4,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Cooked meat",
+          "qty": 2,
+          "item_id": 114
+        },
+        {
+          "name": "Onion",
+          "qty": 1,
+          "item_id": 138
+        }
+      ]
+    },
+    {
+      "recipe_id": "porcini_soup",
+      "output_name": "Porcini soup",
+      "skill": "Cooking",
+      "level_requirement": 70,
+      "output_item_id": 146,
+      "output_qty": 1,
+      "craft_time_seconds": 8,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Porcini",
+          "qty": 5,
+          "item_id": 125
+        },
+        {
+          "name": "Potato",
+          "qty": 4,
+          "item_id": 132
+        },
+        {
+          "name": "Onion",
+          "qty": 2,
+          "item_id": 138
+        }
+      ]
+    },
+    {
+      "recipe_id": "potato_soup",
+      "output_name": "Potato soup",
+      "skill": "Cooking",
+      "level_requirement": 15,
+      "output_item_id": 140,
+      "output_qty": 1,
+      "craft_time_seconds": 2.5,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Potato",
+          "qty": 3,
+          "item_id": 132
+        }
+      ]
+    },
+    {
+      "recipe_id": "power_pizza",
+      "output_name": "Power pizza",
+      "skill": "Cooking",
+      "level_requirement": 95,
+      "output_item_id": 148,
+      "output_qty": 1,
+      "craft_time_seconds": 10,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Cooked zander",
+          "qty": 3,
+          "item_id": 158
+        },
+        {
+          "name": "Cooked pufferfish",
+          "qty": 1,
+          "item_id": 162
+        },
+        {
+          "name": "Cooked quality meat",
+          "qty": 2,
+          "item_id": 116
+        },
+        {
+          "name": "Onion",
+          "qty": 1,
+          "item_id": 138
+        }
+      ]
+    },
+    {
+      "recipe_id": "salmon_salad",
+      "output_name": "Salmon salad",
+      "skill": "Cooking",
+      "level_requirement": 60,
+      "output_item_id": 145,
+      "output_qty": 1,
+      "craft_time_seconds": 7,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Cooked salmon",
+          "qty": 2,
+          "item_id": 105
+        },
+        {
+          "name": "Potato",
+          "qty": 2,
+          "item_id": 132
+        },
+        {
+          "name": "Onion",
+          "qty": 1,
+          "item_id": 138
+        }
+      ]
+    },
+    {
+      "recipe_id": "stew",
+      "output_name": "Beef stew",
+      "skill": "Cooking",
+      "level_requirement": 80,
+      "output_item_id": 559,
+      "output_qty": 1,
+      "craft_time_seconds": 9,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Potato",
+          "qty": 2,
+          "item_id": 132
+        },
+        {
+          "name": "Carrot",
+          "qty": 4,
+          "item_id": 133
+        },
+        {
+          "name": "Cooked quality meat",
+          "qty": 1,
+          "item_id": 116
+        }
+      ]
+    },
+    {
+      "recipe_id": "citadel_helmet",
+      "output_name": "Citadel helmet",
+      "skill": "ItemCreation",
+      "level_requirement": 70,
+      "output_item_id": 974,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Citadel helmet component",
+          "qty": 1,
+          "item_id": 971
+        },
+        {
+          "name": "Warriors helmet",
+          "qty": 1,
+          "item_id": 564
+        }
+      ]
+    },
+    {
+      "recipe_id": "citadel_platebody",
+      "output_name": "Citadel platebody",
+      "skill": "ItemCreation",
+      "level_requirement": 70,
+      "output_item_id": 976,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Citadel platebody component",
+          "qty": 1,
+          "item_id": 973
+        },
+        {
+          "name": "Warriors platebody",
+          "qty": 1,
+          "item_id": 673
+        }
+      ]
+    },
+    {
+      "recipe_id": "citadel_platelegs",
+      "output_name": "Citadel platelegs",
+      "skill": "ItemCreation",
+      "level_requirement": 70,
+      "output_item_id": 975,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Citadel platelegs component",
+          "qty": 1,
+          "item_id": 972
+        },
+        {
+          "name": "Warriors platelegs",
+          "qty": 1,
+          "item_id": 812
+        }
+      ]
+    },
+    {
+      "recipe_id": "demonhide_boots",
+      "output_name": "Demonhide boots",
+      "skill": "ItemCreation",
+      "level_requirement": 104,
+      "output_item_id": 987,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Ashenmane's fur",
+          "qty": 1,
+          "item_id": 980
+        },
+        {
+          "name": "Behemoth hide boots",
+          "qty": 1,
+          "item_id": 838
+        }
+      ]
+    },
+    {
+      "recipe_id": "divine_hide_buckler",
+      "output_name": "Divine hide buckler",
+      "skill": "ItemCreation",
+      "level_requirement": 100,
+      "output_item_id": 903,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Divine buckler",
+          "qty": 1,
+          "item_id": 565
+        },
+        {
+          "name": "Blessed crocodile hide",
+          "qty": 5,
+          "item_id": 904
+        }
+      ]
+    },
+    {
+      "recipe_id": "grimwark_shield",
+      "output_name": "Grimwark's shield",
+      "skill": "ItemCreation",
+      "level_requirement": 105,
+      "output_item_id": 920,
+      "output_qty": 1,
+      "craft_time_seconds": 10,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Grimwark's sigil",
+          "qty": 1,
+          "item_id": 919
+        },
+        {
+          "name": "Bulwark shield",
+          "qty": 1,
+          "item_id": 563
+        }
+      ]
+    },
+    {
+      "recipe_id": "nagas_blessed_crown",
+      "output_name": "Naga's blessed crown",
+      "skill": "ItemCreation",
+      "level_requirement": 105,
+      "output_item_id": 907,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Naga's crown",
+          "qty": 1,
+          "item_id": 841
+        },
+        {
+          "name": "Sobek's charm",
+          "qty": 1,
+          "item_id": 908
+        }
+      ]
+    },
+    {
+      "recipe_id": "otherworldly_dragon_slayer_crossbow",
+      "output_name": "Otherworldly DS crossbow",
+      "skill": "ItemCreation",
+      "level_requirement": 115,
+      "output_item_id": 928,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Otherworldly crossbow",
+          "qty": 1,
+          "item_id": 795
+        },
+        {
+          "name": "Dragon slayer's crossbow",
+          "qty": 1,
+          "item_id": 566
+        },
+        {
+          "name": "Ancient crossbow string",
+          "qty": 1,
+          "item_id": 929
+        }
+      ]
+    },
+    {
+      "recipe_id": "otherworldly_dragonscale_shield",
+      "output_name": "Otherworldly dragonscale shield",
+      "skill": "ItemCreation",
+      "level_requirement": 112,
+      "output_item_id": 918,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Otherworldly coreplate",
+          "qty": 1,
+          "item_id": 921
+        },
+        {
+          "name": "Dragonscale shield",
+          "qty": 1,
+          "item_id": 677
+        }
+      ]
+    },
+    {
+      "recipe_id": "pharaohs_boots",
+      "output_name": "Pharaoh's boots",
+      "skill": "ItemCreation",
+      "level_requirement": 102,
+      "output_item_id": 986,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Pharaoh's thread",
+          "qty": 1,
+          "item_id": 979
+        },
+        {
+          "name": "Ancient boots",
+          "qty": 1,
+          "item_id": 839
+        }
+      ]
+    },
+    {
+      "recipe_id": "primordial_hide_hat",
+      "output_name": "Primordial hide hat",
+      "skill": "ItemCreation",
+      "level_requirement": 109,
+      "output_item_id": 989,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Primordial hide",
+          "qty": 1,
+          "item_id": 983
+        },
+        {
+          "name": "Drake hide hat",
+          "qty": 1,
+          "item_id": 840
+        }
+      ]
+    },
+    {
+      "recipe_id": "silheniks_lunar_belt",
+      "output_name": "Silhenik's lunar belt",
+      "skill": "ItemCreation",
+      "level_requirement": 107,
+      "output_item_id": 988,
+      "output_qty": 1,
+      "craft_time_seconds": 25,
+      "crafting_fee": 0,
+      "save_rate": 0,
+      "inputs": [
+        {
+          "name": "Silhenik's seal",
+          "qty": 1,
+          "item_id": 982
+        },
+        {
+          "name": "Belt of the moon",
+          "qty": 1,
+          "item_id": 883
+        }
+      ]
     }
   ]
 }

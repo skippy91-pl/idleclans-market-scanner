@@ -29,6 +29,8 @@ class CraftingRecipe:
     crafting_fee: int = 0
     save_rate: float = 0.0
     output_item_id: int | None = None
+    skill: str | None = None
+    level_requirement: int | None = None
 
 
 def _text(value: Any, field: str) -> str:
@@ -43,8 +45,16 @@ def _positive_int(value: Any, field: str) -> int:
     return value
 
 
-def _optional_positive_int(value: Any, field: str) -> int | None:
-    return None if value is None else _positive_int(value, field)
+def _optional_item_id(value: Any, field: str) -> int | None:
+    return None if value is None else _nonnegative_int(value, field)
+
+
+def _optional_nonnegative_int(value: Any, field: str) -> int | None:
+    return None if value is None else _nonnegative_int(value, field)
+
+
+def _optional_text(value: Any, field: str) -> str | None:
+    return None if value is None else _text(value, field)
 
 
 def _nonnegative_int(value: Any, field: str) -> int:
@@ -59,10 +69,10 @@ def _finite_float(value: Any, field: str) -> float:
     return float(value)
 
 
-def _positive_float(value: Any, field: str) -> float:
+def _nonnegative_float(value: Any, field: str) -> float:
     number = _finite_float(value, field)
-    if number <= 0:
-        raise ValueError(f"{field} must be greater than zero")
+    if number < 0:
+        raise ValueError(f"{field} must be non-negative")
     return number
 
 
@@ -79,7 +89,7 @@ def _parse_ingredient(raw: Any) -> RecipeIngredient:
     return RecipeIngredient(
         name=_text(raw.get("name"), "ingredient name"),
         qty=_positive_int(raw.get("qty"), "ingredient qty"),
-        item_id=_optional_positive_int(raw.get("item_id"), "ingredient item_id"),
+        item_id=_optional_item_id(raw.get("item_id"), "ingredient item_id"),
     )
 
 
@@ -89,12 +99,14 @@ def _parse_recipe(raw: Any) -> CraftingRecipe:
     return CraftingRecipe(
         recipe_id=_text(raw.get("recipe_id"), "recipe_id"),
         output_name=_text(raw.get("output_name"), "output_name"),
-        craft_time_seconds=_positive_float(raw.get("craft_time_seconds"), "craft_time_seconds"),
+        craft_time_seconds=_nonnegative_float(raw.get("craft_time_seconds"), "craft_time_seconds"),
         inputs=tuple(_parse_ingredient(item) for item in raw["inputs"]),
         output_qty=_positive_int(raw.get("output_qty", 1), "output_qty"),
         crafting_fee=_nonnegative_int(raw.get("crafting_fee", 0), "crafting_fee"),
         save_rate=_save_rate(raw.get("save_rate", 0.0)),
-        output_item_id=_optional_positive_int(raw.get("output_item_id"), "output_item_id"),
+        output_item_id=_optional_item_id(raw.get("output_item_id"), "output_item_id"),
+        skill=_optional_text(raw.get("skill"), "skill"),
+        level_requirement=_optional_nonnegative_int(raw.get("level_requirement"), "level_requirement"),
     )
 
 
@@ -122,16 +134,20 @@ def _validate_recipe(recipe: CraftingRecipe) -> None:
     _text(recipe.recipe_id, "recipe_id")
     _text(recipe.output_name, "output_name")
     _positive_int(recipe.output_qty, "output_qty")
-    _positive_float(recipe.craft_time_seconds, "craft_time_seconds")
+    _nonnegative_float(recipe.craft_time_seconds, "craft_time_seconds")
     _nonnegative_int(recipe.crafting_fee, "crafting_fee")
     _save_rate(recipe.save_rate)
     if recipe.output_item_id is not None:
-        _positive_int(recipe.output_item_id, "output_item_id")
+        _nonnegative_int(recipe.output_item_id, "output_item_id")
+    if recipe.skill is not None:
+        _text(recipe.skill, "skill")
+    if recipe.level_requirement is not None:
+        _nonnegative_int(recipe.level_requirement, "level_requirement")
     for ingredient in recipe.inputs:
         _text(ingredient.name, "ingredient name")
         _positive_int(ingredient.qty, "ingredient qty")
         if ingredient.item_id is not None:
-            _positive_int(ingredient.item_id, "ingredient item_id")
+            _nonnegative_int(ingredient.item_id, "ingredient item_id")
 
 
 def _visit_recipe(
