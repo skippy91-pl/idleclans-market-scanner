@@ -219,7 +219,7 @@ def _opportunity_line(
     roi = _format_metric(variant.roi_pct, "%")
     hourly = _format_metric(variant.gp_per_hour, " GP/h")
     return (
-        f"{rank}. **{name}** | {variant.mode} | "
+        f"{rank}. **{name}** | {variant.mode} | V3.1: yes | "
         f"zysk netto/partię: {profit} | ROI: {roi} | "
         f"{hourly} | Max batch: {result.max_producible_crafts}"
     )
