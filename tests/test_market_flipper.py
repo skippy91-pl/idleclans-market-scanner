@@ -63,7 +63,9 @@ class MarketFlipperCoreTests(unittest.TestCase):
         self.assertFalse(catalog[44]["tradeable"])
         self.assertTrue(catalog[45]["discontinued"])
         with self.assertRaises(ValueError):
-            parse_catalog([{"id": 0}])
+            parse_catalog([{"id": -1}])
+        zero_id_catalog = parse_catalog([{"id": 0, "name": "Spruce log"}])
+        self.assertEqual(zero_id_catalog[0]["name"], "Spruce log")
 
     def test_activity_summary_preserves_raw_value_without_inventing_units(self):
         activity = parse_activity_summary(self.sample["summary"])
