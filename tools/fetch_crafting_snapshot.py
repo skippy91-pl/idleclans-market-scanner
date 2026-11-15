@@ -32,6 +32,9 @@ from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recip
 DEFAULT_OUTPUT_PATH = Path("/tmp/ic_crafting_snapshot.json")  # noqa: S108 - required operator-selected snapshot location
 DEFAULT_TIMEOUT_SECONDS = 15
 REQUEST_PAUSE_SECONDS = 0.15
+BOOK_RETRY_ATTEMPTS = 3
+BOOK_RETRY_DELAY_SECONDS = 0.5
+RETRYABLE_HTTP_STATUSES = (429, 500, 502, 503, 504)
 USER_AGENT = "IdleClansMarketScanner-CraftingSnapshot/1.0"
 
 
@@ -116,28 +119,52 @@ def _resolve_item_ids(
     return ids_by_name, sorted(unresolved)
 
 
+def _is_retryable_book_error(exc: MarketApiError) -> bool:
+    """Recognize transient HTTP and network failures wrapped by the API client."""
+    message = str(exc)
+    return (
+        "Timeout" in message
+        or "ConnectionError" in message
+        or any(f"{status} " in message for status in RETRYABLE_HTTP_STATUSES)
+    )
+
+
 def _fetch_books(
     session: requests.Session,
     item_ids: dict[str, int],
     *,
     base_url: str,
+    retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
 ) -> tuple[dict[str, dict[str, list[dict[str, float]]]], list[str]]:
-    """Fetch each available book independently, retaining successful results."""
+    """Fetch each book independently, retrying transient failures before skipping."""
+    if retry_delay_seconds < 0:
+        raise ValueError("retry_delay_seconds cannot be negative.")
     books: dict[str, dict[str, list[dict[str, float]]]] = {}
     failed: list[str] = []
     for index, name in enumerate(sorted(item_ids)):
         if index:
             time.sleep(REQUEST_PAUSE_SECONDS)
         item_id = item_ids[name]
-        try:
-            payload = get_json(
-                session,
-                base_url=base_url,
-                path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
-                timeout=DEFAULT_TIMEOUT_SECONDS,
-            )
-            depth = parse_depth_payload(payload, expected_item_id=item_id)
-        except (MarketApiError, TypeError, ValueError):
+        depth = None
+        for attempt in range(1, BOOK_RETRY_ATTEMPTS + 1):
+            try:
+                payload = get_json(
+                    session,
+                    base_url=base_url,
+                    path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+                    timeout=DEFAULT_TIMEOUT_SECONDS,
+                    max_attempts=1,
+                )
+                depth = parse_depth_payload(payload, expected_item_id=item_id)
+                break
+            except MarketApiError as exc:
+                if not _is_retryable_book_error(exc) or attempt == BOOK_RETRY_ATTEMPTS:
+                    break
+                if retry_delay_seconds:
+                    time.sleep(retry_delay_seconds)
+            except (TypeError, ValueError):
+                break
+        if depth is None:
             failed.append(name)
             continue
         books[name] = {
@@ -152,6 +179,7 @@ def capture_snapshot(
     session: requests.Session,
     *,
     base_url: str = DEFAULT_BASE_URL,
+    retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
 ) -> dict[str, Any]:
     """Capture all order books needed by the recipe catalogue."""
     metadata = get_json(
@@ -171,7 +199,10 @@ def capture_snapshot(
     if not item_ids:
         raise ValueError("No recipe items are available in public API market metadata.")
 
-    books, failed = _fetch_books(session, item_ids, base_url=base_url)
+    books, failed = _fetch_books(
+        session, item_ids, base_url=base_url,
+        retry_delay_seconds=retry_delay_seconds,
+    )
     if failed:
         print(
             "warning: skipping items whose market books could not be fetched: "

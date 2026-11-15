@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import requests
+
 from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
 from idleclans_market_flipper.crafting_recipes import (
     CraftingRecipe,
@@ -73,11 +75,14 @@ class FakeSession:
         metadata_name_overrides: dict[str, str] | None = None,
         invalid_book_names: set[str] | None = None,
         discontinued_name: str | None = None,
+        transient_failures_by_id: dict[int, int] | None = None,
     ) -> None:
         self.headers: dict[str, str] = {}
         self.calls: list[tuple[str, int]] = []
         self.item_ids: dict[int, str] = {}
         self.invalid_book_names = invalid_book_names or set()
+        self.transient_failures_by_id = dict(transient_failures_by_id or {})
+        self.book_attempts_by_id: dict[int, int] = {}
         explicit_ids = item_ids_by_name or {}
         name_overrides = metadata_name_overrides or {}
         metadata: list[dict[str, Any]] = []
@@ -131,6 +136,9 @@ class FakeSession:
         item_id = int(url.rsplit("/", maxsplit=1)[-1])
         if item_id not in self.item_ids:
             raise AssertionError(f"Unexpected market item ID: {item_id}")
+        self.book_attempts_by_id[item_id] = self.book_attempts_by_id.get(item_id, 0) + 1
+        if self.book_attempts_by_id[item_id] <= self.transient_failures_by_id.get(item_id, 0):
+            raise requests.ConnectionError("simulated transient connection reset")
         if self.item_ids[item_id] in self.invalid_book_names:
             return FakeResponse({"itemId": item_id})
         return FakeResponse(
@@ -173,6 +181,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         with (
             patch.object(fetch_crafting_snapshot.requests, "Session", return_value=session),
             patch.object(fetch_crafting_snapshot.time, "sleep"),
+            patch.object(fetch_crafting_snapshot, "BOOK_RETRY_DELAY_SECONDS", 0.001),
             contextlib.redirect_stdout(stdout),
             contextlib.redirect_stderr(stderr),
         ):
@@ -249,6 +258,23 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertEqual(cli_status, 0)
             self.assertIn("# | Recipe | Mode | Net profit", report.getvalue())
             self.assertIn("V3.1 sensitivity scenarios", report.getvalue())
+
+    def test_transient_book_failures_are_retried_including_item_id_zero(self) -> None:
+        session = FakeSession(
+            self.item_names,
+            item_ids_by_name=self.item_ids_by_name,
+            transient_failures_by_id={0: 1, 6: 1},
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "snapshot.json"
+            status, _, stderr = self._run_fetcher(session, output_path)
+
+            self.assertEqual(status, 0, stderr)
+            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertIn("Normal log", snapshot["books"])
+            self.assertIn("Oak log", snapshot["books"])
+            self.assertEqual(session.book_attempts_by_id[0], 2)
+            self.assertEqual(session.book_attempts_by_id[6], 2)
 
     def test_discontinued_metadata_item_is_skipped_and_remaining_books_survive(self) -> None:
         discontinued_name = self.item_names[0]
