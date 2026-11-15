@@ -29,6 +29,8 @@ class CraftingRecipe:
     crafting_fee: int = 0
     save_rate: float = 0.0
     output_item_id: int | None = None
+    skill: str = "unknown"
+    base_crafting_fee: int = 0
 
 
 def _text(value: Any, field: str) -> str:
@@ -59,10 +61,10 @@ def _finite_float(value: Any, field: str) -> float:
     return float(value)
 
 
-def _positive_float(value: Any, field: str) -> float:
+def _nonnegative_float(value: Any, field: str) -> float:
     number = _finite_float(value, field)
-    if number <= 0:
-        raise ValueError(f"{field} must be greater than zero")
+    if number < 0:
+        raise ValueError(f"{field} must be non-negative")
     return number
 
 
@@ -89,12 +91,14 @@ def _parse_recipe(raw: Any) -> CraftingRecipe:
     return CraftingRecipe(
         recipe_id=_text(raw.get("recipe_id"), "recipe_id"),
         output_name=_text(raw.get("output_name"), "output_name"),
-        craft_time_seconds=_positive_float(raw.get("craft_time_seconds"), "craft_time_seconds"),
+        craft_time_seconds=_nonnegative_float(raw.get("craft_time_seconds"), "craft_time_seconds"),
         inputs=tuple(_parse_ingredient(item) for item in raw["inputs"]),
         output_qty=_positive_int(raw.get("output_qty", 1), "output_qty"),
         crafting_fee=_nonnegative_int(raw.get("crafting_fee", 0), "crafting_fee"),
         save_rate=_save_rate(raw.get("save_rate", 0.0)),
         output_item_id=_optional_positive_int(raw.get("output_item_id"), "output_item_id"),
+        skill=_text(raw.get("skill", "unknown"), "skill"),
+        base_crafting_fee=_nonnegative_int(raw.get("base_crafting_fee", raw.get("crafting_fee", 0)), "base_crafting_fee"),
     )
 
 
@@ -122,8 +126,10 @@ def _validate_recipe(recipe: CraftingRecipe) -> None:
     _text(recipe.recipe_id, "recipe_id")
     _text(recipe.output_name, "output_name")
     _positive_int(recipe.output_qty, "output_qty")
-    _positive_float(recipe.craft_time_seconds, "craft_time_seconds")
+    _nonnegative_float(recipe.craft_time_seconds, "craft_time_seconds")
     _nonnegative_int(recipe.crafting_fee, "crafting_fee")
+    _text(recipe.skill, "skill")
+    _nonnegative_int(recipe.base_crafting_fee, "base_crafting_fee")
     _save_rate(recipe.save_rate)
     if recipe.output_item_id is not None:
         _positive_int(recipe.output_item_id, "output_item_id")
