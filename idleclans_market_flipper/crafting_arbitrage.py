@@ -171,14 +171,18 @@ def _capacity(
 
 def _metrics(
     recipe: CraftingRecipe, target: int, cost: Decimal, gross: Decimal, tax: Decimal
-) -> tuple[Decimal, Decimal, Decimal | None, float | None, float]:
+) -> tuple[Decimal, Decimal, Decimal | None, float, float | None]:
     """Calculate fee, tax, net profit, ROI and crafting-time-normalized GP/hour."""
     fee = Decimal(recipe.crafting_fee * target)
     tax_cost = gross * tax
     profit = gross - tax_cost - cost - fee
     capital = cost + fee
     roi = profit / capital * Decimal("100") if capital > 0 else None
-    hourly = float(profit) * 3600.0 / (target * recipe.craft_time_seconds)
+    hourly = (
+        float(profit) * 3600.0 / (target * recipe.craft_time_seconds)
+        if recipe.craft_time_seconds > 0
+        else None
+    )
     return fee, tax_cost, roi, float(profit), hourly
 
 
