@@ -297,6 +297,8 @@ class ActivityAndDepthParsingTests(unittest.TestCase):
             parse_depth_payload(malformed, expected_item_id=1)
 
     def test_depth_parser_distinguishes_empty_partial_and_complete_books(self):
+        zero_id = parse_depth_payload(make_depth(item_id=0), expected_item_id=0)
+        self.assertEqual(zero_id["item_id"], 0)
         empty = parse_depth_payload(make_depth(sells=[], buys=[]), expected_item_id=1)
         partial = parse_depth_payload(make_depth(buys=[]), expected_item_id=1)
         complete = parse_depth_payload(make_depth(), expected_item_id=1)
