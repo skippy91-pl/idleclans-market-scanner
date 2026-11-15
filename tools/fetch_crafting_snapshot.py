@@ -87,7 +87,7 @@ def _resolve_item_ids(
     """Resolve by explicit numeric ID first, then normalized tradable API name."""
     names_by_key: dict[str, list[int]] = {}
     for item_id, item in catalog.items():
-        if item.get("tradeable") is False:
+        if item.get("tradeable") is False or item.get("discontinued") is True:
             continue
         name = item.get("name")
         if isinstance(name, str):
@@ -99,7 +99,11 @@ def _resolve_item_ids(
     for name, explicit_item_id in _required_item_refs(recipes).items():
         if explicit_item_id is not None:
             explicit_item = catalog.get(explicit_item_id)
-            if explicit_item is not None and explicit_item.get("tradeable") is not False:
+            if (
+                explicit_item is not None
+                and explicit_item.get("tradeable") is not False
+                and explicit_item.get("discontinued") is not True
+            ):
                 ids_by_name[name] = explicit_item_id
                 continue
 
@@ -160,7 +164,7 @@ def capture_snapshot(
     item_ids, missing = _resolve_item_ids(catalog, recipes)
     if missing:
         print(
-            "warning: skipping items missing from public API metadata: "
+            "warning: skipping items missing or not market-eligible in public API metadata: "
             + ", ".join(missing),
             file=sys.stderr,
         )
