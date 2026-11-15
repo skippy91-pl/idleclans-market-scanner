@@ -82,7 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--snapshot",
         type=Path,
-        default=Path("/tmp/ic_crafting_snapshot.json"),
+        default=DEFAULT_SNAPSHOT_PATH,
         help="market snapshot path (default: /tmp/ic_crafting_snapshot.json)",
     )
     parser.add_argument(
@@ -107,7 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="print the Discord report without posting or requiring a webhook",
+        help="read the existing snapshot and print without HTTP or a webhook",
     )
     return parser
 
@@ -307,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
         recipes = load_recipes(args.recipes)
         with requests.Session() as session:
             session.headers["User-Agent"] = USER_AGENT
-            if not args.skip_fetch:
+            if not args.skip_fetch and not args.dry_run:
                 snapshot = capture_snapshot(recipes, session)
                 write_snapshot(args.snapshot, snapshot)
 
