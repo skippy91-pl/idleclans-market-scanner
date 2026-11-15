@@ -293,7 +293,6 @@ class CraftingAlertCliTests(unittest.TestCase):
                         str(recipes_path),
                         "--snapshot",
                         str(snapshot_path),
-                        "--skip-fetch",
                         "--dry-run",
                     ]
                 )
@@ -330,6 +329,7 @@ class CraftingAlertCliTests(unittest.TestCase):
         self.assertIn("ROI:", message)
         self.assertIn("GP/h", message)
         self.assertIn("Max batch:", message)
+        self.assertIn("V3.1: yes", message)
         self.assertIn("pominięto", message)
 
     def test_mocked_post_uses_https_user_agent_content_type_and_json_payload(self):
@@ -371,7 +371,6 @@ class CraftingAlertCliTests(unittest.TestCase):
                     str(recipes_path),
                     "--snapshot",
                     str(snapshot_path),
-                    "--skip-fetch",
                     "--dry-run",
                 ],
                 cwd=root,
