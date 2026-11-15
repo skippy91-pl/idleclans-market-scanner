@@ -17,8 +17,10 @@ import requests
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+TOOLS_DIR = ROOT / "tools"
+for import_path in (ROOT, TOOLS_DIR):
+    if str(import_path) not in sys.path:
+        sys.path.insert(0, str(import_path))
 
 from idleclans_market_flipper.api import MarketApiError
 from idleclans_market_flipper.crafting_arbitrage import (
@@ -29,7 +31,7 @@ from idleclans_market_flipper.crafting_arbitrage import (
 )
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 from idleclans_market_flipper.crafting_sensitivity import evaluate_recipe_sensitivity
-from tools.fetch_crafting_snapshot import capture_snapshot, write_snapshot
+from fetch_crafting_snapshot import capture_snapshot, write_snapshot
 
 DEFAULT_SNAPSHOT_PATH = Path("/tmp/ic_crafting_snapshot.json")  # noqa: S108
 DISCORD_TIMEOUT_SECONDS = 10
