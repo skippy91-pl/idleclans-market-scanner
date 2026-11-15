@@ -23,6 +23,7 @@ for import_path in (ROOT, TOOLS_DIR):
         sys.path.insert(0, str(import_path))
 
 from fetch_crafting_snapshot import capture_snapshot, write_snapshot
+
 from idleclans_market_flipper.api import MarketApiError
 from idleclans_market_flipper.crafting_arbitrage import (
     CraftingArbitrageResult,
