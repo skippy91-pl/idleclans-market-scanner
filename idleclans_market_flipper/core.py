@@ -27,7 +27,7 @@ def nonnegative_number(value: Any) -> bool:
 
 
 def valid_item_id(value: Any) -> int | None:
-    """Normalize a positive integer item ID, or return None when invalid."""
+    """Normalize a non-negative integer item ID, or return None when invalid."""
     if isinstance(value, bool):
         return None
     try:
@@ -36,7 +36,7 @@ def valid_item_id(value: Any) -> int | None:
         return None
     if str(item_id) != str(value).strip() and not isinstance(value, int):
         return None
-    return item_id if item_id > 0 else None
+    return item_id if item_id >= 0 else None
 
 
 def parse_market_settings(payload: Any) -> dict[str, Any]:
