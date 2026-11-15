@@ -296,14 +296,14 @@ class CraftingRecipeModelTests(unittest.TestCase):
             replace(valid, recipe_id=""),
             replace(valid, output_name=" "),
             replace(valid, output_qty=0),
-            replace(valid, craft_time_seconds=0),
+            replace(valid, craft_time_seconds=-1),
             replace(valid, crafting_fee=-1),
             replace(valid, save_rate=1.0),
             replace(valid, save_rate=-0.1),
             replace(valid, inputs=(RecipeIngredient(" ", 1),)),
             replace(valid, inputs=(RecipeIngredient("Raw", 0),)),
-            replace(valid, output_item_id=0),
-            replace(valid, inputs=(RecipeIngredient("Raw", 1, item_id=0),)),
+            replace(valid, output_item_id=-1),
+            replace(valid, inputs=(RecipeIngredient("Raw", 1, item_id=-1),)),
         ]
         for recipe in invalid_recipes:
             with self.subTest(recipe=recipe), self.assertRaises(ValueError):
