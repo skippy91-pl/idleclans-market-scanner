@@ -151,3 +151,32 @@ Raport Discord obejmuje wyłącznie receptury odporne we wszystkich scenariuszac
 
 Workflow `ci-deploy.yml` rozszerzono o selektywne dołączanie runtime’u Crafting Arbitrage: trzech skryptów z `tools/` oraz katalogu receptur `data/crafting_recipes.json`, wraz z kompilacją i kontrolą JSON przed instalacją oraz testami CLI po wdrożeniu.
 Backup i rollback obejmują te cztery pliki osobno, bez kopiowania całych katalogów ani naruszania pozostałych danych runtime; wdrożenie nie modyfikuje baz `.db`, `.env`, logów, cron ani usług `systemd` głównego skanera.
+
+## Roadmap — Crafting Arbitrage i alerty Discord
+
+Poniższe kamienie milowe są planem dalszego rozwoju modułów `tools/run_crafting_alert.py` i `tools/crafting_arbitrage.py`. Opisują przyszłe prace; nie oznaczają, że wymienione funkcje są już zaimplementowane.
+
+### Etap A — Migracja raportów Discord z tekstu na bogate karty (`embeds`)
+
+Obecny `tools/run_crafting_alert.py` buduje pojedynczą wiadomość tekstową w polu `content` i wysyła ją przez webhook Discord. W tym etapie raport zostanie przeniesiony do ustrukturyzowanego pola `embeds`, z wyglądem spójnym wizualnie z alertami głównego skanera rynku.
+
+Zakres:
+- wydzielenie czytelnych sekcji dla wariantów realizacji `instant` i `passive`;
+- osobne, jednoznacznie opisane pola dla zysku netto na partię, `ROI`, `GP/h`, `Max batch` oraz wąskiego gardła (`Bottleneck`);
+- zachowanie oznaczenia odporności okazji `V3.1 = yes` i kontekstu wyceny, tak aby karta nie sugerowała pewności dla wariantu, który nie przeszedł analizy wrażliwości;
+- obsługa pustego wyniku i większej liczby okazji bez utraty czytelności.
+
+Implementacja musi walidować limity API Discorda przed wysłaniem: maksymalnie 10 embedów w jednej wiadomości, 25 pól w pojedynczym embedzie, 256 znaków nazwy pola, 1024 znaki wartości pola, 256 znaków tytułu, 4096 znaków opisu oraz 6000 znaków łącznego tekstu embedów w wiadomości. Raport powinien dzielić wyniki na kolejne embedy lub kontrolowanie pomijać nadmiarowe pozycje z jawną informacją o skróceniu; nie może polegać na odrzuceniu payloadu przez API.
+
+### Etap B — Wielowariantowa wycena dużych partii (500 i 1000 sztuk zamiast wyłącznie 10)
+
+Obecny interfejs CLI udostępnia pojedynczy parametr `--crafts` z domyślną wartością `10`. Etap rozszerzy raportowanie o wiele rozmiarów partii w jednym uruchomieniu, na przykład `--batch-sizes 500,1000`, z zachowaniem dotychczasowej wyceny 10 sztuk jako wariantu bazowego.
+
+Dla każdej okazji oznaczonej `V3.1 = yes` silnik powinien:
+- wyliczyć rzeczywistą głębokość księgi ofert i koszt realizacji dla każdego rozmiaru partii z użyciem `VWAP`, a nie ekstrapolacji najlepszej ceny z pierwszego poziomu arkusza;
+- pokazać osiągalny `Max batch` oraz wynik wyceny osobno dla 500 i 1000 sztuk;
+- wskazać próg wyczerpania płynności na szczycie arkusza, czyli wielkość partii, przy której dostępna ilość najlepszych ofert przestaje wystarczać i realizacja przechodzi na kolejne poziomy cenowe;
+- jawnie oznaczyć brak wystarczającej głębokości księgi lub niepełne dane, zamiast przedstawiać nieosiągalną partię jako wykonalną.
+
+CLI powinno przyjmować i walidować listę dodatnich rozmiarów partii, zachować kompatybilność z istniejącym `--crafts` oraz jednoznacznie rozdzielać wyniki według rozmiaru partii i trybu `instant`/`passive`. Każdy wariant nadal podlega filtrowaniu odporności V3.1, dodatniego zysku netto i progów GP/h; raport nie może mieszać wyników liczonych dla różnych wielkości partii.
+
