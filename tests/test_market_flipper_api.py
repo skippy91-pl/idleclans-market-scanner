@@ -82,6 +82,7 @@ class NumericValidationTests(unittest.TestCase):
         self.assertFalse(nonnegative_number(-1))
 
     def test_item_id_normalization_handles_noncanonical_and_unusual_values(self):
+        self.assertEqual(valid_item_id(0), 0)
         self.assertEqual(valid_item_id(42), 42)
         self.assertEqual(valid_item_id("42"), 42)
         self.assertEqual(valid_item_id(" 42 "), 42)
@@ -96,7 +97,6 @@ class NumericValidationTests(unittest.TestCase):
             "042",
             "42.0",
             42.0,
-            0,
             -1,
             math.inf,
             math.nan,
@@ -166,7 +166,11 @@ class MarketSettingsAndCatalogTests(unittest.TestCase):
                 parse_catalog(payload)
 
         with self.assertRaises(ValueError):
-            parse_catalog([None, {}, {"id": True}, {"id": "bad"}, {"id": 0}])
+            parse_catalog([None, {}, {"id": True}, {"id": "bad"}, {"id": -1}])
+
+        zero_item = parse_catalog([{"id": 0, "name": "Spruce log", "tradeable": True}])
+        self.assertIn(0, zero_item)
+        self.assertEqual(zero_item[0]["name"], "Spruce log")
 
     def test_catalog_skips_bad_rows_and_uses_fallback_name(self):
         catalog = parse_catalog(
