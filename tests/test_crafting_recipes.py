@@ -91,6 +91,17 @@ class CraftingRecipeModelTests(unittest.TestCase):
         self.assertEqual(spruce.output_item_id, 20)
         self.assertEqual([(x.name, x.qty, x.item_id) for x in spruce.inputs], [("Normal log", 1, 0)])
 
+        self.assertEqual(by_id["gold_berserker_ring"].output_item_id, 662)
+        self.assertEqual(
+            next(
+                ingredient.item_id
+                for ingredient in by_id["gold_berserker_ring"].inputs
+                if ingredient.name == "Gold berserker symbol"
+            ),
+            655,
+        )
+        self.assertEqual(by_id["primordial_hide_hat"].output_item_id, 989)
+
         platinum = by_id["platinum_bar"]
         self.assertEqual(platinum.output_item_id, 43)
         self.assertEqual(
@@ -124,6 +135,38 @@ class CraftingRecipeModelTests(unittest.TestCase):
         )
         self.assertTrue(all(recipe.crafting_fee == 0 for recipe in recipes))
         self.assertTrue(all(recipe.save_rate == 0.0 for recipe in recipes))
+
+    def test_item_creation_has_positive_time_and_instant_jewelry_has_no_gp_per_hour(self):
+        recipes = load_recipes(ROOT / "data" / "crafting_recipes.json")
+        item_creation = [recipe for recipe in recipes if recipe.skill == "ItemCreation"]
+        self.assertTrue(item_creation)
+        self.assertTrue(all(recipe.craft_time_seconds > 0 for recipe in item_creation))
+
+        instant_names = {
+            "Diamond sorcerer bracelet",
+            "Diamond marksman bracelet",
+            "Diamond precision ring",
+            "Diamond brute bracelet",
+            "Diamond arcane ring",
+        }
+        instant_recipes = [recipe for recipe in recipes if recipe.output_name in instant_names]
+        self.assertEqual({recipe.output_name for recipe in instant_recipes}, instant_names)
+        self.assertTrue(all(recipe.craft_time_seconds == 0 for recipe in instant_recipes))
+
+        books = {}
+        for recipe in recipes:
+            books[recipe.output_name] = {
+                "sell_levels": [{"price": 20.0, "quantity": 1_000_000.0}],
+                "buy_levels": [{"price": 15.0, "quantity": 1_000_000.0}],
+            }
+            for ingredient in recipe.inputs:
+                books[ingredient.name] = {
+                    "sell_levels": [{"price": 5.0, "quantity": 1_000_000.0}],
+                    "buy_levels": [{"price": 4.0, "quantity": 1_000_000.0}],
+                }
+        results = evaluate_recipes(instant_recipes, books)
+        self.assertTrue(all(result.gp_per_hour is None for result in results))
+        self.assertTrue(all(result.instant.gp_per_hour is None for result in results))
 
     def test_loader_applies_optional_field_defaults(self):
         document = {
