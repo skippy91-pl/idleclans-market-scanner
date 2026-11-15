@@ -14,7 +14,7 @@ The market-facing catalogue contains **164 distinct recipes** across six skills:
 | Item Creation | 8 |
 | **Total** | **164** |
 
-Every entry has a numeric output item ID and numeric IDs for all listed ingredients. These IDs, not display names, are used to resolve market books. Display labels are retained for reports and may be aliases where a legacy recipe name is already part of the project contract.
+Every entry has a numeric output item ID and numeric IDs for all listed ingredients. IDs are non-negative integers: **ID 0 is valid** (the Spruce/Normal log). These IDs, not display names, are used to resolve market books. Display labels are retained for reports and may be aliases where a legacy recipe name is already part of the project contract.
 
 ## Sources
 
