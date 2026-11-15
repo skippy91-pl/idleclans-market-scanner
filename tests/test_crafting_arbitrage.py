@@ -181,7 +181,7 @@ class CraftingArbitrageTests(unittest.TestCase):
     def test_zero_time_recipe_has_no_gp_per_hour(self):
         recipe = make_recipe(craft_time_seconds=0)
         books = {
-            "Raw item": make_book([(5, 2)], [(4, 5)]),
+            "Raw item": make_book([(10, 2)], [(4, 5)]),
             "Finished item": make_book([(20, 5)], [(15, 2)]),
         }
         result = evaluate_recipe("sample", {"sample": recipe}, books)
