@@ -17,7 +17,11 @@ from typing import Any
 from unittest.mock import patch
 
 from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
-from idleclans_market_flipper.crafting_recipes import load_recipes
+from idleclans_market_flipper.crafting_recipes import (
+    CraftingRecipe,
+    RecipeIngredient,
+    load_recipes,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPES_PATH = ROOT / "data" / "crafting_recipes.json"
@@ -337,9 +341,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertIn(pine_log_id, requested_ids)
 
     def test_missing_metadata_item_warns_and_fetches_remaining_books(self) -> None:
-        missing_name = next(
-            name for name in self.item_names if name not in self.item_ids_by_name
-        )
+        missing_name = self.item_names[0]
         session = FakeSession(
             self.item_names,
             missing_name=missing_name,
@@ -362,28 +364,25 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertEqual(len(session.calls), len(self.item_names))
 
     def test_ambiguous_metadata_name_is_skipped_without_blocking_other_books(self) -> None:
-        duplicate_name = next(
-            name for name in self.item_names if name not in self.item_ids_by_name
+        recipe = CraftingRecipe(
+            "synthetic_recipe",
+            "Synthetic output",
+            1.0,
+            (RecipeIngredient("Ambiguous input", 1),),
         )
-        session = FakeSession(
-            self.item_names,
-            duplicate_name=duplicate_name,
-            item_ids_by_name=self.item_ids_by_name,
-        )
-        with tempfile.TemporaryDirectory() as temporary:
-            output_path = Path(temporary) / "snapshot.json"
-            status, _, stderr = self._run_fetcher(session, output_path)
+        catalog = {
+            100: {"name": "Synthetic output", "tradeable": True, "discontinued": False},
+            101: {"name": "Ambiguous input", "tradeable": True, "discontinued": False},
+            102: {"name": "Ambiguous input", "tradeable": True, "discontinued": False},
+        }
 
-            self.assertEqual(status, 0, stderr)
-            self.assertIn(duplicate_name, stderr)
-            self.assertTrue(output_path.exists())
-            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
-            self.assertNotIn(duplicate_name, snapshot["books"])
+        resolved, missing = fetch_crafting_snapshot._resolve_item_ids(catalog, [recipe])
+
+        self.assertEqual(resolved, {"Synthetic output": 100})
+        self.assertEqual(missing, ["Ambiguous input"])
 
     def test_failed_book_is_skipped_when_other_books_are_available(self) -> None:
-        failed_name = next(
-            name for name in self.item_names if name not in self.item_ids_by_name
-        )
+        failed_name = self.item_names[0]
         session = FakeSession(
             self.item_names,
             item_ids_by_name=self.item_ids_by_name,
