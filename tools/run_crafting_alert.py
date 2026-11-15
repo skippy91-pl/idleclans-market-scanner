@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Value the crafting catalogue and send resilient opportunities to Discord."""
+
+# ruff: noqa: E402
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+from pathlib import Path
+from typing import Any, cast
+
+import requests
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS_DIR = ROOT / "tools"
+for import_path in (ROOT, TOOLS_DIR):
+    if str(import_path) not in sys.path:
+        sys.path.insert(0, str(import_path))
+
+from fetch_crafting_snapshot import capture_snapshot, write_snapshot
+
+from idleclans_market_flipper.api import MarketApiError
+from idleclans_market_flipper.crafting_arbitrage import (
+    CraftingArbitrageResult,
+    CraftingVariantResult,
+    OrderBooks,
+    evaluate_recipes,
+)
+from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
+from idleclans_market_flipper.crafting_sensitivity import evaluate_recipe_sensitivity
+
+DEFAULT_SNAPSHOT_PATH = Path("/tmp/ic_crafting_snapshot.json")  # noqa: S108
+DISCORD_TIMEOUT_SECONDS = 10
+MAX_DISCORD_CONTENT_LENGTH = 2000
+USER_AGENT = "IdleClansMarketScanner-CraftingAlert/1.0"
+
+
+def _positive_int(value: str) -> int:
+    """Parse a strictly positive integer CLI value."""
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
+def _tax_rate(value: str) -> float:
+    """Parse a finite fractional tax rate in the range accepted by V3."""
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a finite number from 0 to 1") from exc
+    if not math.isfinite(number) or not 0.0 <= number <= 1.0:
+        raise argparse.ArgumentTypeError("must be a finite number from 0 to 1")
+    return number
+
+
+def _minimum_gph(value: str) -> float:
+    """Parse a finite, non-negative GP/hour threshold."""
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a finite non-negative number") from exc
+    if not math.isfinite(number) or number < 0.0:
+        raise argparse.ArgumentTypeError("must be a finite non-negative number")
+    return number
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the VPS crafting-alert command-line arguments."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--recipes",
+        type=Path,
+        default=ROOT / "data" / "crafting_recipes.json",
+        help="recipe catalogue (default: repository data/crafting_recipes.json)",
+    )
+    parser.add_argument(
+        "--snapshot",
+        type=Path,
+        default=DEFAULT_SNAPSHOT_PATH,
+        help="market snapshot path (default: /tmp/ic_crafting_snapshot.json)",
+    )
+    parser.add_argument(
+        "--skip-fetch",
+        action="store_true",
+        help="read the existing snapshot without making market API requests",
+    )
+    parser.add_argument("--crafts", type=_positive_int, default=10)
+    parser.add_argument(
+        "--mode",
+        choices=("both", "instant", "passive"),
+        default="both",
+    )
+    parser.add_argument("--tax-rate", type=_tax_rate, default=0.01)
+    parser.add_argument("--top", type=_positive_int, default=8)
+    parser.add_argument("--min-gph", type=_minimum_gph, default=0.0)
+    parser.add_argument(
+        "--skip-empty",
+        action="store_true",
+        help="do not post to Discord when no opportunity passes V3.1 filters",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="read the existing snapshot and print without HTTP or a webhook",
+    )
+    return parser
+
+
+def load_environment() -> None:
+    """Load the repository .env without replacing existing process variables."""
+    env_path = ROOT / ".env"
+    if env_path.is_file():
+        load_dotenv(env_path, override=False)
+
+
+def get_webhook_url() -> str | None:
+    """Prefer the crafting-specific webhook and fall back to the general one."""
+    return os.getenv("DISCORD_CRAFTING_WEBHOOK_URL") or os.getenv("DISCORD_WEBHOOK_URL")
+
+
+def load_snapshot(path: Path) -> OrderBooks:
+    """Load a raw order-book map or a snapshot document containing books."""
+    document: Any = json.loads(path.read_text(encoding="utf-8"))
+    raw = document.get("books", document) if isinstance(document, dict) else None
+    if not isinstance(raw, dict):
+        raise ValueError("snapshot must be an object or an object with a books map")
+    for item, depth in raw.items():
+        if not isinstance(item, str) or not isinstance(depth, dict):
+            raise ValueError("each snapshot item must map to an order-book object")
+        if any(
+            not isinstance(depth.get(side, []), list)
+            for side in ("sell_levels", "buy_levels")
+        ):
+            raise ValueError(f"invalid order-book levels for {item}")
+    return cast(OrderBooks, raw)
+
+
+def _variants(
+    result: CraftingArbitrageResult, mode: str
+) -> tuple[CraftingVariantResult, ...]:
+    """Return the requested execution variants in a stable order."""
+    if mode == "instant":
+        return (result.instant,)
+    if mode == "passive":
+        return (result.passive,)
+    return (result.instant, result.passive)
+
+
+def rank_opportunities(
+    results: list[CraftingArbitrageResult],
+    recipes: list[CraftingRecipe],
+    books: OrderBooks,
+    *,
+    crafts: int,
+    tax_rate: float,
+    mode: str,
+    min_gph: float,
+) -> list[tuple[CraftingArbitrageResult, CraftingVariantResult]]:
+    """Keep profitable variants only when their recipe passes every V3.1 scenario."""
+    recipe_graph = {recipe.recipe_id: recipe for recipe in recipes}
+    opportunities: list[
+        tuple[CraftingArbitrageResult, CraftingVariantResult]
+    ] = []
+
+    for result in results:
+        sensitivity = evaluate_recipe_sensitivity(
+            result.recipe_id,
+            recipe_graph,
+            books,
+            crafts,
+            tax_rate=tax_rate,
+        )
+        if not sensitivity.resilient:
+            continue
+
+        for variant in _variants(result, mode):
+            if (
+                variant.net_profit is None
+                or variant.net_profit <= 0.0
+                or variant.gp_per_hour is None
+                or variant.gp_per_hour < min_gph
+            ):
+                continue
+            opportunities.append((result, variant))
+
+    return sorted(
+        opportunities,
+        key=lambda row: (
+            -(row[1].gp_per_hour if row[1].gp_per_hour is not None else 0.0),
+            -(row[1].net_profit if row[1].net_profit is not None else 0.0),
+            row[0].output_name.casefold(),
+            row[0].recipe_id,
+            row[1].mode,
+        ),
+    )
+
+
+def _format_metric(value: float | None, suffix: str = "") -> str:
+    """Format an optional metric without inventing a value for missing data."""
+    return f"{value:,.2f}{suffix}" if value is not None else "n/d"
+
+
+def _opportunity_line(
+    rank: int,
+    row: tuple[CraftingArbitrageResult, CraftingVariantResult],
+) -> str:
+    """Render every required metric for one recipe variant."""
+    result, variant = row
+    name = " ".join(result.output_name.split())
+    if len(name) > 90:
+        name = name[:87] + "..."
+    profit = _format_metric(variant.net_profit, " GP")
+    roi = _format_metric(variant.roi_pct, "%")
+    hourly = _format_metric(variant.gp_per_hour, " GP/h")
+    return (
+        f"{rank}. **{name}** | {variant.mode} | V3.1: yes | "
+        f"zysk netto/partię: {profit} | ROI: {roi} | "
+        f"{hourly} | Max batch: {result.max_producible_crafts}"
+    )
+
+
+def format_discord_message(
+    opportunities: list[tuple[CraftingArbitrageResult, CraftingVariantResult]],
+    *,
+    crafts: int,
+    mode: str,
+    tax_rate: float,
+    top: int,
+) -> str:
+    """Build a readable Discord message and keep it within 2,000 characters."""
+    lines = [
+        "**Crafting Arbitrage | analiza wrażliwości V3.1**",
+        (
+            f"Tryb: {mode} | Partia: {crafts} craftów | "
+            f"Podatek: {tax_rate * 100:.2f}% | "
+            f"Okazje V3.1: {len(opportunities)}"
+        ),
+    ]
+    selected = opportunities[:top]
+    omitted = len(opportunities) - len(selected)
+
+    if not selected:
+        lines.append("Brak okazji spełniających kryteria V3.1 i GP/h.")
+    else:
+        for index, opportunity in enumerate(selected, start=1):
+            candidate = _opportunity_line(index, opportunity)
+            remaining_after = omitted + len(selected) - index
+            suffix = (
+                f"\n… pominięto {remaining_after} kolejnych pozycji."
+                if remaining_after
+                else ""
+            )
+            if len("\n".join([*lines, candidate]) + suffix) > MAX_DISCORD_CONTENT_LENGTH:
+                omitted += len(selected) - index + 1
+                break
+            lines.append(candidate)
+
+    if omitted:
+        note = f"… pominięto {omitted} kolejnych pozycji (limit Top {top}/2000 znaków)."
+        while len("\n".join([*lines, note])) > MAX_DISCORD_CONTENT_LENGTH and len(lines) > 2:
+            lines.pop()
+            omitted += 1
+            note = (
+                f"… pominięto {omitted} kolejnych pozycji "
+                f"(limit Top {top}/2000 znaków)."
+            )
+        lines.append(note)
+
+    message = "\n".join(lines)
+    if len(message) > MAX_DISCORD_CONTENT_LENGTH:
+        return message[: MAX_DISCORD_CONTENT_LENGTH - 1] + "…"
+    return message
+
+
+def send_discord_message(
+    session: requests.Session,
+    webhook_url: str,
+    content: str,
+) -> None:
+    """Post the report to an HTTPS Discord webhook with explicit request headers."""
+    if not webhook_url.startswith("https://"):
+        raise ValueError("Discord webhook URL must use HTTPS")
+    response = session.post(
+        webhook_url,
+        json={"content": content},
+        headers={
+            "User-Agent": USER_AGENT,
+            "Content-Type": "application/json",
+        },
+        timeout=DISCORD_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run one snapshot valuation and optionally send its Discord report."""
+    args = build_parser().parse_args(argv)
+    load_environment()
+
+    try:
+        recipes = load_recipes(args.recipes)
+        with requests.Session() as session:
+            session.headers["User-Agent"] = USER_AGENT
+            if not args.skip_fetch and not args.dry_run:
+                snapshot = capture_snapshot(recipes, session)
+                write_snapshot(args.snapshot, snapshot)
+
+            books = load_snapshot(args.snapshot)
+            results = evaluate_recipes(
+                recipes,
+                books,
+                args.crafts,
+                tax_rate=args.tax_rate,
+            )
+            opportunities = rank_opportunities(
+                results,
+                recipes,
+                books,
+                crafts=args.crafts,
+                tax_rate=args.tax_rate,
+                mode=args.mode,
+                min_gph=args.min_gph,
+            )
+            message = format_discord_message(
+                opportunities,
+                crafts=args.crafts,
+                mode=args.mode,
+                tax_rate=args.tax_rate,
+                top=args.top,
+            )
+
+            if args.dry_run:
+                print(message)
+                return 0
+
+            if args.skip_empty and not opportunities:
+                print("No V3.1 opportunities; Discord notification skipped.")
+                return 0
+
+            webhook_url = get_webhook_url()
+            if not webhook_url:
+                raise ValueError(
+                    "Missing DISCORD_CRAFTING_WEBHOOK_URL and DISCORD_WEBHOOK_URL"
+                )
+            send_discord_message(session, webhook_url, message)
+
+        print(f"Discord report sent: {len(opportunities)} qualifying variants.")
+        return 0
+    except (
+        OSError,
+        MarketApiError,
+        requests.RequestException,
+        TypeError,
+        ValueError,
+    ) as exc:
+        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
