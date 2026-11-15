@@ -179,7 +179,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
         self.assertEqual(recipe.output_item_id, 88)
         self.assertEqual(recipe.inputs[0].item_id, 77)
 
-    def test_loader_rejects_non_positive_or_non_integer_item_ids(self):
+    def test_loader_rejects_negative_or_non_integer_item_ids(self):
         base_recipe = {
             "recipe_id": "x",
             "output_name": "X",
@@ -187,7 +187,7 @@ class CraftingRecipeModelTests(unittest.TestCase):
             "inputs": [{"name": "Raw", "qty": 1}],
         }
         invalid_rows = []
-        for value in (0, -1, True, 1.0, "1"):
+        for value in (-1, True, 1.0, "1"):
             invalid_rows.append({**base_recipe, "output_item_id": value})
             invalid_rows.append(
                 {**base_recipe, "inputs": [{"name": "Raw", "qty": 1, "item_id": value}]}
@@ -196,6 +196,22 @@ class CraftingRecipeModelTests(unittest.TestCase):
             document = {"schema_version": 1, "source": "unit-test", "recipes": [row]}
             with self.subTest(row=row), self.assertRaises(ValueError):
                 load_recipes(self.write_catalogue(document))
+
+    def test_loader_accepts_zero_item_ids(self):
+        document = {
+            "schema_version": 1,
+            "source": "unit-test",
+            "recipes": [{
+                "recipe_id": "zero_id",
+                "output_name": "Zero ID item",
+                "output_item_id": 0,
+                "craft_time_seconds": 1,
+                "inputs": [{"name": "Normal log", "qty": 1, "item_id": 0}],
+            }],
+        }
+        recipe = load_recipes(self.write_catalogue(document))[0]
+        self.assertEqual(recipe.output_item_id, 0)
+        self.assertEqual(recipe.inputs[0].item_id, 0)
 
     def test_loader_rejects_invalid_catalogue_metadata(self):
         base = {"schema_version": 1, "source": "unit-test", "recipes": []}
@@ -333,8 +349,8 @@ class CraftingRecipeModelTests(unittest.TestCase):
             replace(valid, save_rate=-0.1),
             replace(valid, inputs=(RecipeIngredient(" ", 1),)),
             replace(valid, inputs=(RecipeIngredient("Raw", 0),)),
-            replace(valid, output_item_id=0),
-            replace(valid, inputs=(RecipeIngredient("Raw", 1, item_id=0),)),
+            replace(valid, output_item_id=-1),
+            replace(valid, inputs=(RecipeIngredient("Raw", 1, item_id=-1),)),
         ]
         for recipe in invalid_recipes:
             with self.subTest(recipe=recipe), self.assertRaises(ValueError):
