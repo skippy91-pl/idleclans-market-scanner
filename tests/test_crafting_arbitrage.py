@@ -178,6 +178,19 @@ class CraftingArbitrageTests(unittest.TestCase):
         self.assertAlmostEqual(result.gp_per_hour or 0, 5310.0)
         self.assertAlmostEqual(result.roi_pct or 0, 147.5)
 
+    def test_zero_time_recipe_has_no_gp_per_hour(self):
+        recipe = make_recipe(craft_time_seconds=0)
+        books = {
+            "Raw item": make_book([(5, 2)], [(4, 5)]),
+            "Finished item": make_book([(20, 5)], [(15, 2)]),
+        }
+        result = evaluate_recipe("sample", {"sample": recipe}, books)
+        self.assertTrue(result.instant.feasible)
+        self.assertIsNotNone(result.net_profit)
+        self.assertIsNone(result.gp_per_hour)
+        self.assertTrue(result.passive.feasible)
+        self.assertIsNone(result.passive.gp_per_hour)
+
     def test_intermediate_expansion_changes_purchased_item_and_cost(self):
         board = make_recipe(
             "board", "Wood board", (RecipeIngredient("Oak log", 2),), output_qty=2
