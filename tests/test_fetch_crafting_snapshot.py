@@ -12,11 +12,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
-
-import requests
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+
+import requests
 
 from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
 from idleclans_market_flipper.crafting_recipes import (
