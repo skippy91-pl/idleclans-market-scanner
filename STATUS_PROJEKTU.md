@@ -143,3 +143,5 @@ Fetcher Crafting snapshot sprawdza teraz zarówno `tradeable`, jak i `discontinu
 Dokumentacja pochodzenia i ograniczeń: [docs/crafting-recipe-catalog.md](docs/crafting-recipe-catalog.md).
 
 **Stan weryfikacji:** GitHub Actions run #43700501511 na HEAD `7263646138fedeb31b0b40119504b95f56bdcdc7` zakończył się **success**. Pełny zestaw wykonał 362 testy `unittest`; coverage pakietu `idleclans_market_flipper` wyniósł 96% (moduły `core.py`, `crafting_arbitrage.py`, `crafting_recipes.py` i `crafting_sensitivity.py` mają 100%). Ruff, rozszerzone reguły bezpieczeństwa, mypy, vulture, Xenon, pip-audit i kompilacja modułów przeszły. Joby wdrożeniowe i audytowe pozostały pominięte dla PR. Lokalnego checkoutu nie było, więc testy wykonano i zweryfikowano wyłącznie w GitHub Actions.
+
+Fetcher snapshot ponawia do dwóch razy pobranie pojedynczej księgi po przejściowym błędzie HTTP (429/5xx) lub sieciowym; opóźnienie retry jest parametrem wstrzykiwanym i testy offline używają wartości 1 ms. Natychmiastowe receptury Smithing zachowują `craft_time_seconds: 0`, a ich `GP/h` pozostaje `n/d` (`None`), zgodnie z Idle Clans Wiki.
