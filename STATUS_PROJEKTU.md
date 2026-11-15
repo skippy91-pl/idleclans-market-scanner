@@ -113,3 +113,13 @@ Uruchomienie workflow snapshotowego #43646593644 na `main` zakończyło się bł
 
 Weryfikacja Idle Clans Wiki potwierdziła, że `Basilisk scale` (#832), `Basilisk scale coat` (#834), `Ignis log` (#912), `Ignis heartwood` (#913), `Otherworldly ore` (#926) i `Otherworldly bar` (#927) mają `Tradeable: Yes`; katalog zachowuje wszystkie 36 receptur, a `Ignis heartwood` wymaga trzech `Ignis log`.
 Gałąź `fix/crafting-item-ids-and-metadata` dodaje opcjonalne numeryczne identyfikatory do receptur, poprawia nazwę wejścia `Normal log` oraz pozwala fetcherowi ostrzegać i pomijać brakujące lub niedostępne księgi, zachowując migawkę pozostałych przedmiotów.
+
+## Aktualizacja 2026-11-15 — pełny katalog Crafting Arbitrage (PR #66)
+
+PR [#66 — expand Crafting Arbitrage catalogue across skills](https://github.com/skippy91-pl/idleclans-market-scanner/pull/66) jest otwarty i oczekuje na przegląd/scalenie. Bazowy `main` pozostaje na SHA `e5243bdd0f2afe8d2373821001f6aa7c93071377`; zmiany PR nie są jeszcze częścią `main`.
+
+Gałąź `feat/full-crafting-recipe-catalog` rozszerza katalog z 36 do **164 receptur**: Carpentry 11, Smithing 74, Crafting 34, Brewing 11, Cooking 26, Item Creation 8. Każdy produkt i składnik ma numeryczne ID; ID `0` jest prawidłowe dla Spruce/Normal log i jest akceptowane przez parser metadanych oraz księgi rynku. Katalog zachowuje oryginalne opłaty złota jako `base_crafting_fee`, a aktywne `crafting_fee` pozostaje równe zero przy dotychczasowym założeniu Plank bargain Tier 3.
+
+Uwzględniono 18 receptur Smithing z czasem `0`; dla nich zysk netto i ROI mogą być wyliczone, lecz `gp_per_hour` pozostaje `null`. Z testów wykluczono zadania wyłączone, siedem modyfikacji istniejącego wyposażenia bez oddzielnego produktu, jeden niehandlowalny wynik oraz cztery receptury z niehandlowalnymi składnikami.
+
+GitHub Actions run [#43701120535](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43701120535) dla SHA `f036af3482a2b27f9393c59973625797936be4ee` zakończył się **success**: 364 testy `unittest`, lint i kontrole bezpieczeństwa, mypy, vulture, Xenon, próg branch coverage pakietu Market Flipper oraz kompilacja modułów. Job wdrożeniowy został pominięty, ponieważ PR nie jest wdrożeniem ani zgodą na deploy. Aktualny wynik musi zostać ponownie potwierdzony dla końcowego SHA po zmianach dokumentacji.
