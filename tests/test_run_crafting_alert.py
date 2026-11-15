@@ -75,7 +75,13 @@ def write_cli_inputs(directory: Path) -> tuple[Path, Path]:
                         "output_name": "Sample product",
                         "craft_time_seconds": 1.0,
                         "inputs": [{"name": "Sample raw", "qty": 1}],
-                    }
+                    },
+                    {
+                        "recipe_id": "second",
+                        "output_name": "Second product",
+                        "craft_time_seconds": 1.0,
+                        "inputs": [{"name": "Second raw", "qty": 1}],
+                    },
                 ],
             }
         ),
@@ -87,6 +93,8 @@ def write_cli_inputs(directory: Path) -> tuple[Path, Path]:
                 "books": {
                     "Sample raw": make_book(5, 3),
                     "Sample product": make_book(35, 30),
+                    "Second raw": make_book(5, 3),
+                    "Second product": make_book(35, 30),
                 }
             }
         ),
@@ -213,6 +221,7 @@ class CraftingAlertRankingTests(unittest.TestCase):
             self.assertIn("passive", stdout.getvalue())
             self.assertNotIn("instant", stdout.getvalue())
             self.assertNotIn("\n2.", stdout.getvalue())
+            self.assertNotIn("Second product", stdout.getvalue())
             self.assertIn("Max batch:", stdout.getvalue())
             session.post.assert_not_called()
             session.get.assert_not_called()
