@@ -525,7 +525,8 @@ def evaluate_recipes(
     cache = _EvaluationCache()
     results = [
         _evaluate_validated_recipe(
-            key, graph, books, target_crafts, tax, undercut_ticks, cache, path_mode,
+            key, graph, books, target_crafts, tax, undercut_ticks,
+            expand_intermediates, cache, path_mode,
         )
         for key in graph
     ]
