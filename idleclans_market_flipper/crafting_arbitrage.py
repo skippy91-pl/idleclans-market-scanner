@@ -406,6 +406,56 @@ def _evaluate_path(
     return _PathEvaluation(maximum, bottleneck, instant, passive, total_time)
 
 
+def _path_score(path: _PathEvaluation) -> tuple[float, float]:
+    """Return stable comparison metrics, treating undefined GP/hour as lowest."""
+    quote = path.instant
+    return (
+        quote.gp_per_hour if quote.gp_per_hour is not None else float("-inf"),
+        quote.net_profit if quote.net_profit is not None else float("-inf"),
+    )
+
+
+def _select_best_path(
+    paths: Mapping[str, _PathEvaluation],
+    preferred_path: Literal["expanded", "direct"],
+    other_path: Literal["expanded", "direct"],
+) -> Literal["expanded", "direct"] | None:
+    """Pick the best feasible auto path, using preference only on an exact tie."""
+    feasible = [
+        name for name in (preferred_path, other_path)
+        if paths[name].instant.feasible
+    ]
+    if not feasible:
+        return None
+    winner = feasible[0]
+    for candidate in feasible[1:]:
+        if _path_score(paths[candidate]) > _path_score(paths[winner]):
+            winner = candidate
+    return winner
+
+
+def _build_arbitrage_result(
+    recipe: CraftingRecipe,
+    target: int,
+    paths: Mapping[str, _PathEvaluation],
+    selected_path: Literal["expanded", "direct"],
+    best_path: Literal["expanded", "direct"] | None,
+) -> CraftingArbitrageResult:
+    """Build the stable public result from one selected path and available quotes."""
+    selected = paths[selected_path]
+    instant, passive = selected.instant, selected.passive
+    expanded_instant = paths["expanded"].instant if "expanded" in paths else None
+    direct_instant = paths["direct"].instant if "direct" in paths else None
+    total_time = selected.total_craft_time_seconds if best_path is not None else None
+    return CraftingArbitrageResult(
+        recipe.recipe_id, recipe.output_name, target,
+        selected.max_producible_crafts, selected.bottleneck_item,
+        instant, passive, instant.net_profit, instant.roi_pct, instant.gp_per_hour,
+        instant.feasible, instant.reason, best_path, total_time,
+        expanded_instant, direct_instant,
+    )
+
+
 def _evaluate_validated_recipe(
     recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
     target: int, tax: Decimal, ticks: int, expand: bool, cache: _EvaluationCache,
@@ -439,63 +489,24 @@ def _evaluate_validated_recipe(
         ("expanded", "direct") if path_mode == "auto" else (path_mode,)
     )
     paths: dict[str, _PathEvaluation] = {
-        path_name: _evaluate_path(
-            recipe_id, graph, books, target, tax, ticks,
-            path_name == "expanded", cache,
+        name: _evaluate_path(
+            recipe_id, graph, books, target, tax, ticks, name == "expanded", cache
         )
-        for path_name in path_names
+        for name in path_names
     }
 
-    best_path: Literal["expanded", "direct"] | None = None
     if path_mode == "auto":
-        feasible_paths: list[Literal["expanded", "direct"]] = [
-            path_name for path_name in (preferred_path, other_path)
-            if paths[path_name].instant.feasible
-        ]
-        if feasible_paths:
-            winner = feasible_paths[0]
-            for candidate in feasible_paths[1:]:
-                winner_quote = paths[winner].instant
-                candidate_quote = paths[candidate].instant
-                winner_score = (
-                    winner_quote.gp_per_hour
-                    if winner_quote.gp_per_hour is not None else float("-inf"),
-                    winner_quote.net_profit
-                    if winner_quote.net_profit is not None else float("-inf"),
-                )
-                candidate_score = (
-                    candidate_quote.gp_per_hour
-                    if candidate_quote.gp_per_hour is not None else float("-inf"),
-                    candidate_quote.net_profit
-                    if candidate_quote.net_profit is not None else float("-inf"),
-                )
-                if candidate_score > winner_score:
-                    winner = candidate
-            best_path = winner
+        best_path = _select_best_path(paths, preferred_path, other_path)
+        selected_path = best_path or preferred_path
     else:
         forced_path: Literal["expanded", "direct"] = (
             "expanded" if path_mode == "expanded" else "direct"
         )
-        if paths[forced_path].instant.feasible:
-            best_path = forced_path
+        best_path = forced_path if paths[forced_path].instant.feasible else None
+        selected_path = forced_path
 
-    if best_path is not None:
-        selected_path: Literal["expanded", "direct"] = best_path
-    elif path_mode == "auto":
-        selected_path = preferred_path
-    else:
-        selected_path = "expanded" if path_mode == "expanded" else "direct"
-    selected = paths[selected_path]
-    instant, passive = selected.instant, selected.passive
-    expanded_instant = paths["expanded"].instant if "expanded" in paths else None
-    direct_instant = paths["direct"].instant if "direct" in paths else None
-    return CraftingArbitrageResult(
-        recipe_id, recipe.output_name, target,
-        selected.max_producible_crafts, selected.bottleneck_item,
-        instant, passive, instant.net_profit, instant.roi_pct, instant.gp_per_hour,
-        instant.feasible, instant.reason, best_path,
-        selected.total_craft_time_seconds if best_path is not None else None,
-        expanded_instant, direct_instant,
+    return _build_arbitrage_result(
+        recipe, target, paths, selected_path, best_path
     )
 
 
