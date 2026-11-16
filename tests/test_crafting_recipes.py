@@ -319,6 +319,22 @@ class CraftingRecipeModelTests(unittest.TestCase):
         })
         self.assertEqual(validate_recipe_graph([]), {})
 
+    def test_graph_accepts_duplicate_inputs_and_aggregates_before_rounding(self):
+        shared = make_recipe(
+            "shared", "Shared", (RecipeIngredient("Raw material", 2),),
+            output_qty=2,
+        )
+        final = make_recipe(
+            "final", "Final",
+            (RecipeIngredient("Shared", 1), RecipeIngredient("Shared", 1)),
+        )
+        graph = validate_recipe_graph([shared, final])
+
+        self.assertEqual(
+            expand_recipe_inputs("final", graph),
+            {"Raw material": 2},
+        )
+
     def test_graph_rejects_duplicate_ids_and_output_names(self):
         first = make_recipe("same", "First")
         duplicate_id = make_recipe("same", "Second")

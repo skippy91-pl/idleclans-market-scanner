@@ -186,21 +186,67 @@ def validate_recipe_graph(recipes: Sequence[CraftingRecipe]) -> dict[str, Crafti
     return by_id
 
 
-def _expand_inputs(
-    recipe: CraftingRecipe,
-    crafts: int,
-    by_output: Mapping[str, CraftingRecipe],
-    totals: dict[str, int],
-    expand_intermediates: bool,
-) -> None:
-    for ingredient in recipe.inputs:
-        quantity = ingredient.qty * crafts
-        intermediate = by_output.get(ingredient.name) if expand_intermediates else None
-        if intermediate is None:
-            totals[ingredient.name] = totals.get(ingredient.name, 0) + quantity
-        else:
-            required_crafts = math.ceil(quantity / intermediate.output_qty)
-            _expand_inputs(intermediate, required_crafts, by_output, totals, expand_intermediates)
+def _expanded_recipe_plan(
+    recipe_id: str,
+    recipes_by_id: Mapping[str, CraftingRecipe],
+    target_crafts: int,
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Aggregate each intermediate's total demand before rounding its craft count.
+
+    The reachable recipe DAG is processed in topological order. A node is processed
+    only after every parent has contributed its required output quantity, so shared
+    dependencies and repeated ingredient rows incur one ceil operation per recipe.
+    """
+    by_output = {recipe.output_name: recipe for recipe in recipes_by_id.values()}
+    reachable: set[str] = set()
+    pending = [recipes_by_id[recipe_id]]
+    while pending:
+        recipe = pending.pop()
+        if recipe.recipe_id in reachable:
+            continue
+        reachable.add(recipe.recipe_id)
+        pending.extend(
+            intermediate
+            for ingredient in recipe.inputs
+            if (intermediate := by_output.get(ingredient.name)) is not None
+        )
+
+    incoming_edges = {key: 0 for key in reachable}
+    for parent_id in reachable:
+        for ingredient in recipes_by_id[parent_id].inputs:
+            intermediate = by_output.get(ingredient.name)
+            if intermediate is not None and intermediate.recipe_id in reachable:
+                incoming_edges[intermediate.recipe_id] += 1
+
+    craft_counts = {recipe_id: target_crafts}
+    required_outputs = {key: 0 for key in reachable}
+    raw_inputs: dict[str, int] = {}
+    queue = [recipe_id]
+    cursor = 0
+    while cursor < len(queue):
+        current_id = queue[cursor]
+        cursor += 1
+        recipe = recipes_by_id[current_id]
+        crafts = craft_counts[current_id]
+        for ingredient in recipe.inputs:
+            quantity = ingredient.qty * crafts
+            intermediate = by_output.get(ingredient.name)
+            if intermediate is None or intermediate.recipe_id not in reachable:
+                raw_inputs[ingredient.name] = raw_inputs.get(ingredient.name, 0) + quantity
+                continue
+            child_id = intermediate.recipe_id
+            required_outputs[child_id] += quantity
+            incoming_edges[child_id] -= 1
+            if incoming_edges[child_id] == 0:
+                child_crafts = (
+                    required_outputs[child_id] + intermediate.output_qty - 1
+                ) // intermediate.output_qty
+                craft_counts[child_id] = child_crafts
+                queue.append(child_id)
+
+    if len(craft_counts) != len(reachable):
+        raise ValueError("recipe dependency graph contains a cycle")
+    return craft_counts, raw_inputs
 
 
 def expand_recipe_inputs(
@@ -209,13 +255,19 @@ def expand_recipe_inputs(
     target_crafts: int = 1,
     expand_intermediates: bool = True,
 ) -> dict[str, int]:
-    """Return raw ingredient requirements for the requested number of crafts."""
+    """Return ingredient requirements after aggregating shared intermediate demand."""
     if isinstance(target_crafts, bool) or not isinstance(target_crafts, int) or target_crafts <= 0:
         raise ValueError("target_crafts must be a positive integer")
     validated = validate_recipe_graph(tuple(recipes_by_id.values()))
     if recipe_id not in validated:
         raise ValueError(f"unknown recipe_id: {recipe_id}")
-    by_output = {recipe.output_name: recipe for recipe in validated.values()}
+    if expand_intermediates:
+        _, totals = _expanded_recipe_plan(recipe_id, validated, target_crafts)
+        return totals
+
     totals: dict[str, int] = {}
-    _expand_inputs(validated[recipe_id], target_crafts, by_output, totals, expand_intermediates)
+    for ingredient in validated[recipe_id].inputs:
+        totals[ingredient.name] = (
+            totals.get(ingredient.name, 0) + ingredient.qty * target_crafts
+        )
     return totals
