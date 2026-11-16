@@ -4,10 +4,12 @@ import copy
 import decimal
 import unittest
 from typing import Any
+from unittest.mock import patch
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from idleclans_market_flipper import crafting_arbitrage
 from idleclans_market_flipper.crafting_arbitrage import (
     evaluate_recipe,
     evaluate_recipes,
@@ -238,6 +240,78 @@ class CraftingArbitrageTests(unittest.TestCase):
         self.assertTrue(result.feasible)
         self.assertIsNone(result.roi_pct)
         self.assertIsNotNone(result.gp_per_hour)
+
+    def test_invalid_recipe_output_quantity_and_crafting_fee_are_rejected(self):
+        invalid_recipes = (
+            make_recipe(output_qty=0),
+            make_recipe(crafting_fee=-1),
+        )
+        for recipe in invalid_recipes:
+            with self.subTest(recipe=recipe), self.assertRaises(ValueError):
+                evaluate_recipe(recipe.recipe_id, {recipe.recipe_id: recipe}, {})
+
+    def test_validated_evaluator_rejects_invalid_recipe_values(self):
+        invalid_recipes = (
+            (make_recipe(output_qty=0), "output_qty"),
+            (make_recipe(output_qty=True), "output_qty"),
+            (make_recipe(output_qty="1"), "output_qty"),
+            (make_recipe(crafting_fee=-1), "crafting_fee"),
+            (make_recipe(crafting_fee=True), "crafting_fee"),
+            (make_recipe(crafting_fee="0"), "crafting_fee"),
+        )
+        for recipe, field_name in invalid_recipes:
+            with self.subTest(field=field_name, recipe=recipe), self.assertRaisesRegex(
+                ValueError, field_name
+            ):
+                crafting_arbitrage._evaluate_validated_recipe(
+                    recipe.recipe_id,
+                    {recipe.recipe_id: recipe},
+                    {},
+                    1,
+                    decimal.Decimal("0.01"),
+                    1,
+                    True,
+                    crafting_arbitrage._EvaluationCache(),
+                )
+
+    def test_evaluate_recipes_caches_levels_requirements_and_request_validation(self):
+        first = make_recipe("first", "First product")
+        second = make_recipe("second", "Second product")
+        books = {
+            "Raw item": make_book([(2, 37)], [(1, 41)]),
+            "First product": make_book([(30, 43)], [(28, 47)]),
+            "Second product": make_book([(31, 53)], [(29, 59)]),
+        }
+        with (
+            patch.object(
+                crafting_arbitrage,
+                "_decimal",
+                wraps=crafting_arbitrage._decimal,
+            ) as decimal_parser,
+            patch.object(
+                crafting_arbitrage,
+                "expand_recipe_inputs",
+                wraps=crafting_arbitrage.expand_recipe_inputs,
+            ) as expand_inputs,
+            patch.object(
+                crafting_arbitrage,
+                "_validate_request",
+                wraps=crafting_arbitrage._validate_request,
+            ) as validate_request,
+        ):
+            evaluate_recipes([first, second], books, target_crafts=3)
+
+        self.assertEqual(validate_request.call_count, 1)
+        expanded_keys = [
+            (call.args[0], call.args[2], call.args[3])
+            for call in expand_inputs.call_args_list
+        ]
+        self.assertEqual(len(expanded_keys), len(set(expanded_keys)))
+        self.assertEqual(expanded_keys.count(("first", 3, True)), 1)
+        self.assertEqual(expanded_keys.count(("second", 3, True)), 1)
+        parsed_values = [call.args[0] for call in decimal_parser.call_args_list]
+        self.assertEqual(parsed_values.count(2), 1)
+        self.assertEqual(parsed_values.count(37), 1)
 
 
 PRICE = st.integers(min_value=1, max_value=10_000)

@@ -1,7 +1,7 @@
 """Deterministic crafting valuations against an immutable order-book snapshot."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import Literal
@@ -18,9 +18,20 @@ type OrderBooks = Mapping[str, OrderBook]
 type VariantMode = Literal["instant", "passive"]
 
 
+@dataclass
+class _EvaluationCache:
+    """Per-evaluation caches for normalized order levels and recipe inputs."""
+
+    levels: dict[tuple[str, str], tuple[PriceLevel, ...]] = field(default_factory=dict)
+    requirements: dict[tuple[str, int, bool], dict[str, int]] = field(default_factory=dict)
+
+
 @dataclass(frozen=True)
 class CraftingVariantResult:
-    """Immutable financial result for one execution style."""
+    """Immutable financial result for one execution style.
+
+    Internal valuation uses Decimal; output floats are intentional for reporting layers.
+    """
 
     mode: VariantMode
     ingredient_cost: float | None
@@ -73,10 +84,16 @@ def _tax(value: float) -> Decimal:
     return Decimal(str(value))
 
 
-def _levels(books: OrderBooks, item: str, side: str) -> tuple[PriceLevel, ...]:
-    """Read normalized core.py levels and sort asks low-first or bids high-first."""
+def _levels(
+    books: OrderBooks, item: str, side: str, cache: _EvaluationCache
+) -> tuple[PriceLevel, ...]:
+    """Read, normalize and cache levels by item and order-book side."""
+    cache_key = (item, side)
+    if cache_key in cache.levels:
+        return cache.levels[cache_key]
     depth = books.get(item)
     if depth is None:
+        cache.levels[cache_key] = ()
         return ()
     levels = [
         (_decimal(row.get("price")), _decimal(row.get("quantity")))
@@ -87,9 +104,11 @@ def _levels(books: OrderBooks, item: str, side: str) -> tuple[PriceLevel, ...]:
         for price, quantity in levels
         if price is not None and quantity is not None
     ]
-    return tuple(
+    result = tuple(
         sorted(valid, key=lambda level: level[0], reverse=side == "buy_levels")
     )
+    cache.levels[cache_key] = result
+    return result
 
 
 def _available(levels: Sequence[PriceLevel]) -> Decimal:
@@ -110,33 +129,39 @@ def _sweep(levels: Sequence[PriceLevel], requested: int) -> tuple[Decimal, Decim
 
 
 def _requirements(
-    recipe_id: str, graph: Mapping[str, CraftingRecipe], crafts: int, expand: bool
+    recipe_id: str, graph: Mapping[str, CraftingRecipe], crafts: int, expand: bool,
+    cache: _EvaluationCache,
 ) -> dict[str, int]:
-    """Expand recipe dependencies for an exact batch size."""
-    return expand_recipe_inputs(recipe_id, graph, crafts, expand)
+    """Expand and cache recipe dependencies for an exact batch size."""
+    cache_key = (recipe_id, crafts, expand)
+    if cache_key not in cache.requirements:
+        cache.requirements[cache_key] = expand_recipe_inputs(
+            recipe_id, graph, crafts, expand
+        )
+    return cache.requirements[cache_key]
 
 
 def _inputs_fit(
     recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
-    crafts: int, expand: bool,
+    crafts: int, expand: bool, cache: _EvaluationCache,
 ) -> bool:
     """Check whether every expanded input can be bought from visible asks."""
-    needed = _requirements(recipe_id, graph, crafts, expand)
+    needed = _requirements(recipe_id, graph, crafts, expand, cache)
     return all(
-        _available(_levels(books, name, "sell_levels")) >= qty
+        _available(_levels(books, name, "sell_levels", cache)) >= qty
         for name, qty in needed.items()
     )
 
 
 def _input_capacity(
     recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target: int, expand: bool,
+    target: int, expand: bool, cache: _EvaluationCache,
 ) -> int:
     """Find the largest input-covered craft count with monotonic binary search."""
     low, high = 0, target
     while low < high:
         middle = (low + high + 1) // 2
-        if _inputs_fit(recipe_id, graph, books, middle, expand):
+        if _inputs_fit(recipe_id, graph, books, middle, expand, cache):
             low = middle
         else:
             high = middle - 1
@@ -145,35 +170,43 @@ def _input_capacity(
 
 def _bottleneck(
     recipe: CraftingRecipe, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
-    maximum: int, target: int, expand: bool,
+    maximum: int, target: int, expand: bool, cache: _EvaluationCache,
 ) -> str | None:
     """Name the first deterministic input or output constraint below target."""
     if maximum >= target:
         return None
-    next_inputs = _requirements(recipe.recipe_id, graph, maximum + 1, expand)
+    next_inputs = _requirements(
+        recipe.recipe_id, graph, maximum + 1, expand, cache
+    )
     for name in sorted(next_inputs):
-        if _available(_levels(books, name, "sell_levels")) < next_inputs[name]:
+        if _available(_levels(books, name, "sell_levels", cache)) < next_inputs[name]:
             return name
     return recipe.output_name
 
 
 def _capacity(
     recipe: CraftingRecipe, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target: int, expand: bool,
+    target: int, expand: bool, cache: _EvaluationCache,
 ) -> tuple[int, str | None]:
     """Combine raw-input capacity and finished-product bid depth."""
-    inputs = _input_capacity(recipe.recipe_id, graph, books, target, expand)
-    visible_output = _available(_levels(books, recipe.output_name, "buy_levels"))
+    inputs = _input_capacity(
+        recipe.recipe_id, graph, books, target, expand, cache
+    )
+    visible_output = _available(
+        _levels(books, recipe.output_name, "buy_levels", cache)
+    )
     output = int(visible_output // recipe.output_qty)
     maximum = min(target, inputs, output)
-    return maximum, _bottleneck(recipe, graph, books, maximum, target, expand)
+    return maximum, _bottleneck(
+        recipe, graph, books, maximum, target, expand, cache
+    )
 
 
 def _metrics(
-    recipe: CraftingRecipe, target: int, cost: Decimal, gross: Decimal, tax: Decimal
+    recipe: CraftingRecipe, target: int, cost: Decimal, gross: Decimal, tax: Decimal,
+    fee: Decimal,
 ) -> tuple[Decimal, Decimal, Decimal | None, float, float | None]:
-    """Calculate fee, tax, net profit, ROI and crafting-time-normalized GP/hour."""
-    fee = Decimal(recipe.crafting_fee * target)
+    """Calculate tax, net profit, ROI and crafting-time-normalized GP/hour."""
     tax_cost = gross * tax
     profit = gross - tax_cost - cost - fee
     capital = cost + fee
@@ -192,8 +225,11 @@ def _variant(
     tax: Decimal, feasible: bool, reason: str | None,
 ) -> CraftingVariantResult:
     """Build an immutable quote and omit PnL metrics for incomplete fills."""
-    fee = Decimal(recipe.crafting_fee * target)
-    values = _metrics(recipe, target, cost, gross, tax) if feasible and cost is not None and gross is not None else None
+    fee = Decimal(str(recipe.crafting_fee)) * target
+    if feasible and cost is not None and gross is not None:
+        values = _metrics(recipe, target, cost, gross, tax, fee)
+    else:
+        values = None
     average = float(cost / input_quantity) if feasible and cost is not None and input_quantity else None
     return CraftingVariantResult(
         mode, float(cost) if feasible and cost is not None else None, float(fee),
@@ -210,16 +246,19 @@ def _variant(
 def _instant_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
     target: int, tax: Decimal, maximum: int, bottleneck: str | None,
+    cache: _EvaluationCache,
 ) -> CraftingVariantResult:
     """Sweep ingredient asks and finished-item bids for the requested batch."""
     cost, input_complete, missing = Decimal("0"), True, None
     for name, quantity in requirements.items():
-        part, filled = _sweep(_levels(books, name, "sell_levels"), quantity)
+        part, filled = _sweep(_levels(books, name, "sell_levels", cache), quantity)
         cost += part
         if filled < quantity:
             input_complete, missing = False, missing or name
     output_qty = target * recipe.output_qty
-    gross, sold = _sweep(_levels(books, recipe.output_name, "buy_levels"), output_qty)
+    gross, sold = _sweep(
+        _levels(books, recipe.output_name, "buy_levels", cache), output_qty
+    )
     reason = None if maximum == target else f"insufficient_visible_liquidity:{bottleneck}"
     reason = reason or (f"insufficient_ask:{missing}" if not input_complete else None)
     reason = reason or (f"insufficient_bid:{recipe.output_name}" if sold < output_qty else None)
@@ -228,10 +267,11 @@ def _instant_quote(
 
 
 def _passive_buy_price(
-    books: OrderBooks, item: str, ticks: int
+    books: OrderBooks, item: str, ticks: int, cache: _EvaluationCache
 ) -> tuple[Decimal | None, str | None]:
     """Return top-bid-plus-ticks only when both sides exist and remain passive."""
-    bids, asks = _levels(books, item, "buy_levels"), _levels(books, item, "sell_levels")
+    bids = _levels(books, item, "buy_levels", cache)
+    asks = _levels(books, item, "sell_levels", cache)
     if not bids or not asks:
         return None, f"missing_book:{item}"
     price = bids[0][0] + ticks
@@ -239,10 +279,11 @@ def _passive_buy_price(
 
 
 def _passive_sell_price(
-    books: OrderBooks, item: str, ticks: int
+    books: OrderBooks, item: str, ticks: int, cache: _EvaluationCache
 ) -> tuple[Decimal | None, str | None]:
     """Return top-ask-minus-ticks only when the sell quote stays above top bid."""
-    bids, asks = _levels(books, item, "buy_levels"), _levels(books, item, "sell_levels")
+    bids = _levels(books, item, "buy_levels", cache)
+    asks = _levels(books, item, "sell_levels", cache)
     if not bids or not asks:
         return None, f"missing_book:{item}"
     price = asks[0][0] - ticks
@@ -251,17 +292,19 @@ def _passive_sell_price(
 
 def _passive_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
-    target: int, tax: Decimal, ticks: int,
+    target: int, tax: Decimal, ticks: int, cache: _EvaluationCache,
 ) -> CraftingVariantResult:
     """Price passive ingredient bids and a passive finished-item ask at ±ticks."""
     cost, reason = Decimal("0"), None
     for name, quantity in requirements.items():
-        price, reason = _passive_buy_price(books, name, ticks)
+        price, reason = _passive_buy_price(books, name, ticks, cache)
         if reason or price is None:
             reason = reason or f"missing_book:{name}"
             break
         cost += price * quantity
-    sale, sale_reason = _passive_sell_price(books, recipe.output_name, ticks)
+    sale, sale_reason = _passive_sell_price(
+        books, recipe.output_name, ticks, cache
+    )
     reason = reason or sale_reason
     gross = sale * target * recipe.output_qty if sale is not None and reason is None else None
     return _variant(
@@ -281,17 +324,34 @@ def _validate_request(target: int, ticks: int, tax_rate: float) -> Decimal:
 
 def _evaluate_validated_recipe(
     recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target: int, tax_rate: float, ticks: int, expand: bool,
+    target: int, tax: Decimal, ticks: int, expand: bool, cache: _EvaluationCache,
 ) -> CraftingArbitrageResult:
     """Build both execution styles for one already-validated recipe graph."""
-    tax = _validate_request(target, ticks, tax_rate)
     if recipe_id not in graph:
         raise ValueError(f"unknown recipe_id: {recipe_id}")
     recipe = graph[recipe_id]
-    needed = _requirements(recipe_id, graph, target, expand)
-    maximum, bottleneck = _capacity(recipe, graph, books, target, expand)
-    instant = _instant_quote(recipe, needed, books, target, tax, maximum, bottleneck)
-    passive = _passive_quote(recipe, needed, books, target, tax, ticks)
+    if (
+        isinstance(recipe.output_qty, bool)
+        or not isinstance(recipe.output_qty, int)
+        or recipe.output_qty < 1
+    ):
+        raise ValueError("output_qty must be a positive integer")
+    if (
+        isinstance(recipe.crafting_fee, bool)
+        or not isinstance(recipe.crafting_fee, int)
+        or recipe.crafting_fee < 0
+    ):
+        raise ValueError("crafting_fee must be a non-negative integer")
+    needed = _requirements(recipe_id, graph, target, expand, cache)
+    maximum, bottleneck = _capacity(
+        recipe, graph, books, target, expand, cache
+    )
+    instant = _instant_quote(
+        recipe, needed, books, target, tax, maximum, bottleneck, cache
+    )
+    passive = _passive_quote(
+        recipe, needed, books, target, tax, ticks, cache
+    )
     return CraftingArbitrageResult(
         recipe_id, recipe.output_name, target, maximum, bottleneck, instant, passive,
         instant.net_profit, instant.roi_pct, instant.gp_per_hour,
@@ -305,10 +365,11 @@ def evaluate_recipe(
     expand_intermediates: bool = True,
 ) -> CraftingArbitrageResult:
     """Evaluate one recipe against read-only core.py order-book snapshots."""
+    tax = _validate_request(target_crafts, undercut_ticks, tax_rate)
     graph = validate_recipe_graph(tuple(recipes.values()))
     return _evaluate_validated_recipe(
-        recipe_id, graph, books, target_crafts, tax_rate, undercut_ticks,
-        expand_intermediates,
+        recipe_id, graph, books, target_crafts, tax, undercut_ticks,
+        expand_intermediates, _EvaluationCache(),
     )
 
 
@@ -325,11 +386,13 @@ def evaluate_recipes(
     expand_intermediates: bool = True,
 ) -> list[CraftingArbitrageResult]:
     """Evaluate a shared snapshot and rank by instant GP/hour, then net profit."""
+    tax = _validate_request(target_crafts, undercut_ticks, tax_rate)
     graph = validate_recipe_graph(recipes)
+    cache = _EvaluationCache()
     results = [
         _evaluate_validated_recipe(
-            key, graph, books, target_crafts, tax_rate, undercut_ticks,
-            expand_intermediates,
+            key, graph, books, target_crafts, tax, undercut_ticks,
+            expand_intermediates, cache,
         )
         for key in graph
     ]
