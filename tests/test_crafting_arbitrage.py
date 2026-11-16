@@ -206,7 +206,6 @@ class CraftingArbitrageTests(unittest.TestCase):
         self.assertIsNone(expanded.bottleneck_item)
         self.assertIsNone(direct.bottleneck_item)
 
-
     def test_expanded_path_sums_all_intermediate_craft_time_and_fees(self):
         board = make_recipe(
             "board",
@@ -230,7 +229,9 @@ class CraftingArbitrageTests(unittest.TestCase):
             "Wooden tool": make_book([(25, 10)], [(20, 4)]),
         }
 
-        result = evaluate_recipe("final", {"board": board, "final": final}, books, 2)
+        result = evaluate_recipe(
+            "final", {"board": board, "final": final}, books, 2, tax_rate=0.0
+        )
 
         self.assertEqual(result.best_path, "expanded")
         self.assertTrue(result.expanded_instant.feasible)
