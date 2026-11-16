@@ -440,7 +440,7 @@ def _evaluate_validated_recipe(
     ]
     best_path: Literal["expanded", "direct"] | None = None
     if feasible_paths:
-        best_path = max(
+        winning_path = max(
             feasible_paths,
             key=lambda path_name: (
                 paths[path_name].instant.gp_per_hour
@@ -451,7 +451,8 @@ def _evaluate_validated_recipe(
                 else float("-inf"),
             ),
         )
-        selected = paths[best_path]
+        best_path = winning_path
+        selected = paths[winning_path]
     else:
         selected = paths[preferred_path]
 
