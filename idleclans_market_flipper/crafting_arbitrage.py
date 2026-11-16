@@ -261,9 +261,9 @@ def _metrics(
 
 
 def _variant(
-    mode: VariantMode, recipe: CraftingRecipe, target: int, cost: Decimal | None,
-    gross: Decimal | None, sale_price: Decimal | None, input_quantity: int,
-    tax: Decimal, feasible: bool, reason: str | None, fee: Decimal,
+    mode: VariantMode, cost: Decimal | None, gross: Decimal | None,
+    sale_price: Decimal | None, input_quantity: int, tax: Decimal,
+    feasible: bool, reason: str | None, fee: Decimal,
     total_craft_time_seconds: float,
 ) -> CraftingVariantResult:
     """Build an immutable quote and omit PnL metrics for incomplete fills."""
@@ -305,8 +305,8 @@ def _instant_quote(
     reason = reason or (f"insufficient_bid:{recipe.output_name}" if sold < output_qty else None)
     average_sale = gross / output_qty if output_qty else None
     return _variant(
-        "instant", recipe, target, cost, gross, average_sale,
-        sum(requirements.values()), tax, reason is None, reason, fee,
+        "instant", cost, gross, average_sale, sum(requirements.values()),
+        tax, reason is None, reason, fee,
         total_craft_time_seconds,
     )
 
@@ -354,8 +354,8 @@ def _passive_quote(
     reason = reason or sale_reason
     gross = sale * target * recipe.output_qty if sale is not None and reason is None else None
     return _variant(
-        "passive", recipe, target, cost if reason is None else None, gross,
-        sale, sum(requirements.values()), tax, reason is None, reason, fee,
+        "passive", cost if reason is None else None, gross, sale,
+        sum(requirements.values()), tax, reason is None, reason, fee,
         total_craft_time_seconds,
     )
 
@@ -431,9 +431,9 @@ def _evaluate_validated_recipe(
     other_path: Literal["expanded", "direct"] = (
         "direct" if expand else "expanded"
     )
-    path_order: tuple[Literal["expanded", "direct"], Literal["expanded", "direct"]] = (
-        preferred_path, other_path
-    )
+    path_order: tuple[
+        Literal["expanded", "direct"], Literal["expanded", "direct"]
+    ] = (preferred_path, other_path)
     feasible_paths: list[Literal["expanded", "direct"]] = [
         path_name for path_name in path_order
         if paths[path_name].instant.feasible
