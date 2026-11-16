@@ -425,12 +425,20 @@ def _evaluate_validated_recipe(
         "expanded": expanded,
         "direct": direct,
     }
-    preferred_path = "expanded" if expand else "direct"
-    path_order = (preferred_path, "direct" if expand else "expanded")
-    feasible_paths = [
+    preferred_path: Literal["expanded", "direct"] = (
+        "expanded" if expand else "direct"
+    )
+    other_path: Literal["expanded", "direct"] = (
+        "direct" if expand else "expanded"
+    )
+    path_order: tuple[Literal["expanded", "direct"], Literal["expanded", "direct"]] = (
+        preferred_path, other_path
+    )
+    feasible_paths: list[Literal["expanded", "direct"]] = [
         path_name for path_name in path_order
         if paths[path_name].instant.feasible
     ]
+    best_path: Literal["expanded", "direct"] | None = None
     if feasible_paths:
         best_path = max(
             feasible_paths,
@@ -445,7 +453,6 @@ def _evaluate_validated_recipe(
         )
         selected = paths[best_path]
     else:
-        best_path = None
         selected = paths[preferred_path]
 
     instant, passive = selected.instant, selected.passive
