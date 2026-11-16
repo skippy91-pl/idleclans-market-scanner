@@ -211,7 +211,7 @@ def _expanded_recipe_plan(
             if (intermediate := by_output.get(ingredient.name)) is not None
         )
 
-    incoming_edges = {key: 0 for key in reachable}
+    incoming_edges = dict.fromkeys(reachable, 0)
     for parent_id in reachable:
         for ingredient in recipes_by_id[parent_id].inputs:
             intermediate = by_output.get(ingredient.name)
@@ -219,7 +219,7 @@ def _expanded_recipe_plan(
                 incoming_edges[intermediate.recipe_id] += 1
 
     craft_counts = {recipe_id: target_crafts}
-    required_outputs = {key: 0 for key in reachable}
+    required_outputs = dict.fromkeys(reachable, 0)
     raw_inputs: dict[str, int] = {}
     queue = [recipe_id]
     cursor = 0
