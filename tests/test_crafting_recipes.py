@@ -449,7 +449,9 @@ class CraftingRecipeModelTests(unittest.TestCase):
         self.assertEqual({result.recipe_id for result in results}, {r.recipe_id for r in recipes})
         self.assertTrue(all(result.instant.feasible for result in results))
         instant_result = next(result for result in results if result.recipe_id == "silver_precision_ring")
-        self.assertIsNone(instant_result.instant.gp_per_hour)
+        self.assertEqual(instant_result.best_path, "expanded")
+        self.assertEqual(instant_result.total_craft_time_seconds, 15.0)
+        self.assertAlmostEqual(instant_result.instant.gp_per_hour or 0, -36.0)
 
 
 
