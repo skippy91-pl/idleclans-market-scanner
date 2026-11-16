@@ -471,7 +471,10 @@ def evaluate_recipe(
     target_crafts: int = 1, *, tax_rate: float = 0.01, undercut_ticks: int = 1,
     expand_intermediates: bool = True,
 ) -> CraftingArbitrageResult:
-    """Evaluate one recipe against read-only core.py order-book snapshots."""
+    """Compare expanded and direct paths against a read-only order-book snapshot.
+
+    expand_intermediates controls only the preference when path metrics tie.
+    """
     tax = _validate_request(target_crafts, undercut_ticks, tax_rate)
     graph = validate_recipe_graph(tuple(recipes.values()))
     return _evaluate_validated_recipe(
@@ -492,7 +495,7 @@ def evaluate_recipes(
     *, tax_rate: float = 0.01, undercut_ticks: int = 1,
     expand_intermediates: bool = True,
 ) -> list[CraftingArbitrageResult]:
-    """Evaluate a shared snapshot and rank by instant GP/hour, then net profit."""
+    """Compare both paths for every recipe and rank by winning instant GP/hour."""
     tax = _validate_request(target_crafts, undercut_ticks, tax_rate)
     graph = validate_recipe_graph(recipes)
     cache = _EvaluationCache()
