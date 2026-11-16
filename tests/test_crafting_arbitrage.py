@@ -241,8 +241,6 @@ class CraftingArbitrageTests(unittest.TestCase):
         self.assertIsNone(result.roi_pct)
         self.assertIsNotNone(result.gp_per_hour)
 
-
-
     def test_invalid_recipe_output_quantity_and_crafting_fee_are_rejected(self):
         invalid_recipes = (
             make_recipe(output_qty=0),
@@ -290,6 +288,7 @@ class CraftingArbitrageTests(unittest.TestCase):
         parsed_values = [call.args[0] for call in decimal_parser.call_args_list]
         self.assertEqual(parsed_values.count(2), 1)
         self.assertEqual(parsed_values.count(37), 1)
+
 
 PRICE = st.integers(min_value=1, max_value=10_000)
 BATCH = st.integers(min_value=2, max_value=100)
