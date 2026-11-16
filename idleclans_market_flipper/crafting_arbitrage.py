@@ -8,6 +8,7 @@ from typing import Literal
 
 from idleclans_market_flipper.crafting_recipes import (
     CraftingRecipe,
+    _expanded_recipe_plan,
     expand_recipe_inputs,
     validate_recipe_graph,
 )
@@ -49,8 +50,24 @@ class CraftingVariantResult:
 
 
 @dataclass(frozen=True)
+class _PathEvaluation:
+    """Complete quote and capacity information for one production path."""
+
+    max_producible_crafts: int
+    bottleneck_item: str | None
+    instant: CraftingVariantResult
+    passive: CraftingVariantResult
+    total_craft_time_seconds: float
+
+
+@dataclass(frozen=True)
 class CraftingArbitrageResult:
-    """Immutable recipe valuation; headline metrics describe the instant path."""
+    """Immutable recipe valuation; headline metrics describe the selected path.
+
+    `feasible=True` means the complete input basket and finished output are covered
+    by visible order-book liquidity. It does not imply a positive `net_profit`.
+    `max_producible_crafts` is a diagnostic capacity limit for the selected path.
+    """
 
     recipe_id: str
     output_name: str
@@ -64,6 +81,10 @@ class CraftingArbitrageResult:
     gp_per_hour: float | None
     feasible: bool
     reason: str | None
+    best_path: Literal["expanded", "direct"] | None = None
+    total_craft_time_seconds: float | None = None
+    expanded_instant: CraftingVariantResult | None = None
+    direct_instant: CraftingVariantResult | None = None
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -141,6 +162,25 @@ def _requirements(
     return cache.requirements[cache_key]
 
 
+def _expanded_craft_metrics(
+    recipe_id: str, graph: Mapping[str, CraftingRecipe], target_crafts: int,
+) -> tuple[float, Decimal]:
+    """Sum stage time and fees using aggregated craft counts for the recipe DAG."""
+    craft_counts, _ = _expanded_recipe_plan(recipe_id, graph, target_crafts)
+    total_time = sum(
+        craft_count * graph[key].craft_time_seconds
+        for key, craft_count in craft_counts.items()
+    )
+    total_fee = sum(
+        (
+            Decimal(str(graph[key].crafting_fee)) * craft_count
+            for key, craft_count in craft_counts.items()
+        ),
+        Decimal("0"),
+    )
+    return total_time, total_fee
+
+
 def _inputs_fit(
     recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
     crafts: int, expand: bool, cache: _EvaluationCache,
@@ -203,31 +243,31 @@ def _capacity(
 
 
 def _metrics(
-    recipe: CraftingRecipe, target: int, cost: Decimal, gross: Decimal, tax: Decimal,
-    fee: Decimal,
+    cost: Decimal, gross: Decimal, tax: Decimal, fee: Decimal,
+    total_craft_time_seconds: float,
 ) -> tuple[Decimal, Decimal, Decimal | None, float, float | None]:
-    """Calculate tax, net profit, ROI and crafting-time-normalized GP/hour."""
+    """Calculate tax, net profit, ROI and GP/hour for the complete path."""
     tax_cost = gross * tax
     profit = gross - tax_cost - cost - fee
     capital = cost + fee
     roi = profit / capital * Decimal("100") if capital > 0 else None
     hourly = (
-        float(profit) * 3600.0 / (target * recipe.craft_time_seconds)
-        if recipe.craft_time_seconds > 0
+        float(profit) * 3600.0 / total_craft_time_seconds
+        if total_craft_time_seconds > 0
         else None
     )
     return fee, tax_cost, roi, float(profit), hourly
 
 
 def _variant(
-    mode: VariantMode, recipe: CraftingRecipe, target: int, cost: Decimal | None,
-    gross: Decimal | None, sale_price: Decimal | None, input_quantity: int,
-    tax: Decimal, feasible: bool, reason: str | None,
+    mode: VariantMode, cost: Decimal | None, gross: Decimal | None,
+    sale_price: Decimal | None, input_quantity: int, tax: Decimal,
+    feasible: bool, reason: str | None, fee: Decimal,
+    total_craft_time_seconds: float,
 ) -> CraftingVariantResult:
     """Build an immutable quote and omit PnL metrics for incomplete fills."""
-    fee = Decimal(str(recipe.crafting_fee)) * target
     if feasible and cost is not None and gross is not None:
-        values = _metrics(recipe, target, cost, gross, tax, fee)
+        values = _metrics(cost, gross, tax, fee, total_craft_time_seconds)
     else:
         values = None
     average = float(cost / input_quantity) if feasible and cost is not None and input_quantity else None
@@ -246,7 +286,7 @@ def _variant(
 def _instant_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
     target: int, tax: Decimal, maximum: int, bottleneck: str | None,
-    cache: _EvaluationCache,
+    cache: _EvaluationCache, fee: Decimal, total_craft_time_seconds: float,
 ) -> CraftingVariantResult:
     """Sweep ingredient asks and finished-item bids for the requested batch."""
     cost, input_complete, missing = Decimal("0"), True, None
@@ -263,7 +303,11 @@ def _instant_quote(
     reason = reason or (f"insufficient_ask:{missing}" if not input_complete else None)
     reason = reason or (f"insufficient_bid:{recipe.output_name}" if sold < output_qty else None)
     average_sale = gross / output_qty if output_qty else None
-    return _variant("instant", recipe, target, cost, gross, average_sale, sum(requirements.values()), tax, reason is None, reason)
+    return _variant(
+        "instant", cost, gross, average_sale, sum(requirements.values()),
+        tax, reason is None, reason, fee,
+        total_craft_time_seconds,
+    )
 
 
 def _passive_buy_price(
@@ -293,6 +337,7 @@ def _passive_sell_price(
 def _passive_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
     target: int, tax: Decimal, ticks: int, cache: _EvaluationCache,
+    fee: Decimal, total_craft_time_seconds: float,
 ) -> CraftingVariantResult:
     """Price passive ingredient bids and a passive finished-item ask at ±ticks."""
     cost, reason = Decimal("0"), None
@@ -308,8 +353,9 @@ def _passive_quote(
     reason = reason or sale_reason
     gross = sale * target * recipe.output_qty if sale is not None and reason is None else None
     return _variant(
-        "passive", recipe, target, cost if reason is None else None, gross,
-        sale, sum(requirements.values()), tax, reason is None, reason,
+        "passive", cost if reason is None else None, gross, sale,
+        sum(requirements.values()), tax, reason is None, reason, fee,
+        total_craft_time_seconds,
     )
 
 
@@ -322,11 +368,101 @@ def _validate_request(target: int, ticks: int, tax_rate: float) -> Decimal:
     return _tax(tax_rate)
 
 
+def _validate_path_mode(
+    path_mode: str,
+) -> Literal["auto", "expanded", "direct"]:
+    """Validate the requested production-path evaluation mode."""
+    if path_mode == "auto":
+        return "auto"
+    if path_mode == "expanded":
+        return "expanded"
+    if path_mode == "direct":
+        return "direct"
+    raise ValueError("path_mode must be 'auto', 'expanded', or 'direct'")
+
+
+def _evaluate_path(
+    recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
+    target: int, tax: Decimal, ticks: int, expand: bool, cache: _EvaluationCache,
+) -> _PathEvaluation:
+    """Quote one path with its own ingredient requirements and liquidity limits."""
+    recipe = graph[recipe_id]
+    needed = _requirements(recipe_id, graph, target, expand, cache)
+    maximum, bottleneck = _capacity(
+        recipe, graph, books, target, expand, cache
+    )
+    if expand:
+        total_time, fee = _expanded_craft_metrics(recipe_id, graph, target)
+    else:
+        total_time = target * recipe.craft_time_seconds
+        fee = Decimal(str(recipe.crafting_fee)) * target
+    instant = _instant_quote(
+        recipe, needed, books, target, tax, maximum, bottleneck, cache,
+        fee, total_time,
+    )
+    passive = _passive_quote(
+        recipe, needed, books, target, tax, ticks, cache, fee, total_time,
+    )
+    return _PathEvaluation(maximum, bottleneck, instant, passive, total_time)
+
+
+def _path_score(path: _PathEvaluation) -> tuple[float, float]:
+    """Return stable comparison metrics, treating undefined GP/hour as lowest."""
+    quote = path.instant
+    return (
+        quote.gp_per_hour if quote.gp_per_hour is not None else float("-inf"),
+        quote.net_profit if quote.net_profit is not None else float("-inf"),
+    )
+
+
+def _select_best_path(
+    paths: Mapping[str, _PathEvaluation],
+    preferred_path: Literal["expanded", "direct"],
+    other_path: Literal["expanded", "direct"],
+) -> Literal["expanded", "direct"] | None:
+    """Pick the best feasible auto path, using preference only on an exact tie."""
+    feasible = [
+        name for name in (preferred_path, other_path)
+        if paths[name].instant.feasible
+    ]
+    if not feasible:
+        return None
+    winner = feasible[0]
+    for candidate in feasible[1:]:
+        if _path_score(paths[candidate]) > _path_score(paths[winner]):
+            winner = candidate
+    return winner
+
+
+def _build_arbitrage_result(
+    recipe: CraftingRecipe,
+    target: int,
+    paths: Mapping[str, _PathEvaluation],
+    selected_path: Literal["expanded", "direct"],
+    best_path: Literal["expanded", "direct"] | None,
+) -> CraftingArbitrageResult:
+    """Build the stable public result from one selected path and available quotes."""
+    selected = paths[selected_path]
+    instant, passive = selected.instant, selected.passive
+    expanded_instant = paths["expanded"].instant if "expanded" in paths else None
+    direct_instant = paths["direct"].instant if "direct" in paths else None
+    total_time = selected.total_craft_time_seconds if best_path is not None else None
+    return CraftingArbitrageResult(
+        recipe.recipe_id, recipe.output_name, target,
+        selected.max_producible_crafts, selected.bottleneck_item,
+        instant, passive, instant.net_profit, instant.roi_pct, instant.gp_per_hour,
+        instant.feasible, instant.reason, best_path, total_time,
+        expanded_instant, direct_instant,
+    )
+
+
 def _evaluate_validated_recipe(
     recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
     target: int, tax: Decimal, ticks: int, expand: bool, cache: _EvaluationCache,
+    path_mode: Literal["auto", "expanded", "direct"] = "auto",
 ) -> CraftingArbitrageResult:
-    """Build both execution styles for one already-validated recipe graph."""
+    """Evaluate one or both paths; expand is the auto-mode exact-tie preference."""
+    path_mode = _validate_path_mode(path_mode)
     if recipe_id not in graph:
         raise ValueError(f"unknown recipe_id: {recipe_id}")
     recipe = graph[recipe_id]
@@ -342,20 +478,35 @@ def _evaluate_validated_recipe(
         or recipe.crafting_fee < 0
     ):
         raise ValueError("crafting_fee must be a non-negative integer")
-    needed = _requirements(recipe_id, graph, target, expand, cache)
-    maximum, bottleneck = _capacity(
-        recipe, graph, books, target, expand, cache
+
+    preferred_path: Literal["expanded", "direct"] = (
+        "expanded" if expand else "direct"
     )
-    instant = _instant_quote(
-        recipe, needed, books, target, tax, maximum, bottleneck, cache
+    other_path: Literal["expanded", "direct"] = (
+        "direct" if expand else "expanded"
     )
-    passive = _passive_quote(
-        recipe, needed, books, target, tax, ticks, cache
+    path_names: tuple[Literal["expanded", "direct"], ...] = (
+        ("expanded", "direct") if path_mode == "auto" else (path_mode,)
     )
-    return CraftingArbitrageResult(
-        recipe_id, recipe.output_name, target, maximum, bottleneck, instant, passive,
-        instant.net_profit, instant.roi_pct, instant.gp_per_hour,
-        instant.feasible, instant.reason,
+    paths: dict[str, _PathEvaluation] = {
+        name: _evaluate_path(
+            recipe_id, graph, books, target, tax, ticks, name == "expanded", cache
+        )
+        for name in path_names
+    }
+
+    if path_mode == "auto":
+        best_path = _select_best_path(paths, preferred_path, other_path)
+        selected_path = best_path or preferred_path
+    else:
+        forced_path: Literal["expanded", "direct"] = (
+            "expanded" if path_mode == "expanded" else "direct"
+        )
+        best_path = forced_path if paths[forced_path].instant.feasible else None
+        selected_path = forced_path
+
+    return _build_arbitrage_result(
+        recipe, target, paths, selected_path, best_path
     )
 
 
@@ -363,13 +514,19 @@ def evaluate_recipe(
     recipe_id: str, recipes: Mapping[str, CraftingRecipe], books: OrderBooks,
     target_crafts: int = 1, *, tax_rate: float = 0.01, undercut_ticks: int = 1,
     expand_intermediates: bool = True,
+    path_mode: Literal["auto", "expanded", "direct"] = "auto",
 ) -> CraftingArbitrageResult:
-    """Evaluate one recipe against read-only core.py order-book snapshots."""
+    """Evaluate a recipe using both paths or force one production path.
+
+    In `auto`, `expand_intermediates` is the exact-tie preference. In forced
+    modes only the named path is evaluated and the other path result is `None`.
+    """
     tax = _validate_request(target_crafts, undercut_ticks, tax_rate)
+    path_mode = _validate_path_mode(path_mode)
     graph = validate_recipe_graph(tuple(recipes.values()))
     return _evaluate_validated_recipe(
         recipe_id, graph, books, target_crafts, tax, undercut_ticks,
-        expand_intermediates, _EvaluationCache(),
+        expand_intermediates, _EvaluationCache(), path_mode,
     )
 
 
@@ -384,15 +541,17 @@ def evaluate_recipes(
     recipes: Sequence[CraftingRecipe], books: OrderBooks, target_crafts: int = 1,
     *, tax_rate: float = 0.01, undercut_ticks: int = 1,
     expand_intermediates: bool = True,
+    path_mode: Literal["auto", "expanded", "direct"] = "auto",
 ) -> list[CraftingArbitrageResult]:
-    """Evaluate a shared snapshot and rank by instant GP/hour, then net profit."""
+    """Evaluate every recipe with both paths or one forced path; rank by GP/hour."""
     tax = _validate_request(target_crafts, undercut_ticks, tax_rate)
+    path_mode = _validate_path_mode(path_mode)
     graph = validate_recipe_graph(recipes)
     cache = _EvaluationCache()
     results = [
         _evaluate_validated_recipe(
             key, graph, books, target_crafts, tax, undercut_ticks,
-            expand_intermediates, cache,
+            expand_intermediates, cache, path_mode,
         )
         for key in graph
     ]
