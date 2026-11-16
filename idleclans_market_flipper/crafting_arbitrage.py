@@ -372,9 +372,13 @@ def _validate_path_mode(
     path_mode: str,
 ) -> Literal["auto", "expanded", "direct"]:
     """Validate the requested production-path evaluation mode."""
-    if path_mode not in ("auto", "expanded", "direct"):
-        raise ValueError("path_mode must be 'auto', 'expanded', or 'direct'")
-    return path_mode
+    if path_mode == "auto":
+        return "auto"
+    if path_mode == "expanded":
+        return "expanded"
+    if path_mode == "direct":
+        return "direct"
+    raise ValueError("path_mode must be 'auto', 'expanded', or 'direct'")
 
 
 def _evaluate_path(
@@ -449,17 +453,25 @@ def _evaluate_validated_recipe(
             if paths[path_name].instant.feasible
         ]
         if feasible_paths:
-            best_path = max(
-                feasible_paths,
-                key=lambda path_name: (
-                    paths[path_name].instant.gp_per_hour
-                    if paths[path_name].instant.gp_per_hour is not None
-                    else float("-inf"),
-                    paths[path_name].instant.net_profit
-                    if paths[path_name].instant.net_profit is not None
-                    else float("-inf"),
-                ),
-            )
+            winner = feasible_paths[0]
+            for candidate in feasible_paths[1:]:
+                winner_quote = paths[winner].instant
+                candidate_quote = paths[candidate].instant
+                winner_score = (
+                    winner_quote.gp_per_hour
+                    if winner_quote.gp_per_hour is not None else float("-inf"),
+                    winner_quote.net_profit
+                    if winner_quote.net_profit is not None else float("-inf"),
+                )
+                candidate_score = (
+                    candidate_quote.gp_per_hour
+                    if candidate_quote.gp_per_hour is not None else float("-inf"),
+                    candidate_quote.net_profit
+                    if candidate_quote.net_profit is not None else float("-inf"),
+                )
+                if candidate_score > winner_score:
+                    winner = candidate
+            best_path = winner
     else:
         forced_path: Literal["expanded", "direct"] = (
             "expanded" if path_mode == "expanded" else "direct"
@@ -467,10 +479,12 @@ def _evaluate_validated_recipe(
         if paths[forced_path].instant.feasible:
             best_path = forced_path
 
-    selected_path: Literal["expanded", "direct"] = (
-        best_path if best_path is not None
-        else (preferred_path if path_mode == "auto" else path_mode)
-    )
+    if best_path is not None:
+        selected_path: Literal["expanded", "direct"] = best_path
+    elif path_mode == "auto":
+        selected_path = preferred_path
+    else:
+        selected_path = "expanded" if path_mode == "expanded" else "direct"
     selected = paths[selected_path]
     instant, passive = selected.instant, selected.passive
     expanded_instant = paths["expanded"].instant if "expanded" in paths else None

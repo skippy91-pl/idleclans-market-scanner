@@ -262,12 +262,14 @@ def expand_recipe_inputs(
     if recipe_id not in validated:
         raise ValueError(f"unknown recipe_id: {recipe_id}")
     if expand_intermediates:
-        _, totals = _expanded_recipe_plan(recipe_id, validated, target_crafts)
-        return totals
-
-    totals: dict[str, int] = {}
-    for ingredient in validated[recipe_id].inputs:
-        totals[ingredient.name] = (
-            totals.get(ingredient.name, 0) + ingredient.qty * target_crafts
+        _, expanded_totals = _expanded_recipe_plan(
+            recipe_id, validated, target_crafts
         )
-    return totals
+        return expanded_totals
+
+    direct_totals: dict[str, int] = {}
+    for ingredient in validated[recipe_id].inputs:
+        direct_totals[ingredient.name] = (
+            direct_totals.get(ingredient.name, 0) + ingredient.qty * target_crafts
+        )
+    return direct_totals
