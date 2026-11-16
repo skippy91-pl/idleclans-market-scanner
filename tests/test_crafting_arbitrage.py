@@ -260,18 +260,19 @@ class CraftingArbitrageTests(unittest.TestCase):
             (make_recipe(crafting_fee="0"), "crafting_fee"),
         )
         for recipe, field_name in invalid_recipes:
-            with self.subTest(field=field_name, recipe=recipe):
-                with self.assertRaisesRegex(ValueError, field_name):
-                    crafting_arbitrage._evaluate_validated_recipe(
-                        recipe.recipe_id,
-                        {recipe.recipe_id: recipe},
-                        {},
-                        1,
-                        decimal.Decimal("0.01"),
-                        1,
-                        True,
-                        crafting_arbitrage._EvaluationCache(),
-                    )
+            with self.subTest(field=field_name, recipe=recipe), self.assertRaisesRegex(
+                ValueError, field_name
+            ):
+                crafting_arbitrage._evaluate_validated_recipe(
+                    recipe.recipe_id,
+                    {recipe.recipe_id: recipe},
+                    {},
+                    1,
+                    decimal.Decimal("0.01"),
+                    1,
+                    True,
+                    crafting_arbitrage._EvaluationCache(),
+                )
 
     def test_evaluate_recipes_caches_levels_requirements_and_request_validation(self):
         first = make_recipe("first", "First product")
