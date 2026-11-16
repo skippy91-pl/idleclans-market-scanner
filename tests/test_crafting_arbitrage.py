@@ -199,10 +199,85 @@ class CraftingArbitrageTests(unittest.TestCase):
         direct = evaluate_recipe(
             "final", graph, books, 2, expand_intermediates=False
         )
-        self.assertEqual(expanded.instant.ingredient_cost, 12.0)
-        self.assertEqual(direct.instant.ingredient_cost, 30.0)
+        self.assertEqual(expanded.expanded_instant.ingredient_cost, 12.0)
+        self.assertEqual(expanded.direct_instant.ingredient_cost, 30.0)
+        self.assertEqual(expanded.best_path, "direct")
+        self.assertEqual(expanded.instant.ingredient_cost, 30.0)
         self.assertIsNone(expanded.bottleneck_item)
         self.assertIsNone(direct.bottleneck_item)
+
+
+    def test_expanded_path_sums_all_intermediate_craft_time_and_fees(self):
+        board = make_recipe(
+            "board",
+            "Wood board",
+            (RecipeIngredient("Oak log", 2),),
+            output_qty=2,
+            craft_time_seconds=5,
+            crafting_fee=3,
+        )
+        final = make_recipe(
+            "final",
+            "Wooden tool",
+            (RecipeIngredient("Wood board", 3),),
+            output_qty=2,
+            craft_time_seconds=10,
+            crafting_fee=7,
+        )
+        books = {
+            "Oak log": make_book([(2, 6)], [(1, 10)]),
+            "Wood board": make_book([], [(4, 10)]),
+            "Wooden tool": make_book([(25, 10)], [(20, 4)]),
+        }
+
+        result = evaluate_recipe("final", {"board": board, "final": final}, books, 2)
+
+        self.assertEqual(result.best_path, "expanded")
+        self.assertTrue(result.expanded_instant.feasible)
+        self.assertFalse(result.direct_instant.feasible)
+        self.assertEqual(result.expanded_instant.ingredient_cost, 12.0)
+        self.assertEqual(result.expanded_instant.crafting_fee, 23.0)
+        self.assertEqual(result.instant.crafting_fee, 23.0)
+        self.assertEqual(result.total_craft_time_seconds, 35.0)
+        self.assertAlmostEqual(result.gp_per_hour or 0, 45 * 3600 / 35)
+
+    def test_direct_path_wins_when_its_gp_per_hour_is_higher(self):
+        board = make_recipe(
+            "board",
+            "Wood board",
+            (RecipeIngredient("Oak log", 2),),
+            output_qty=2,
+            craft_time_seconds=5,
+            crafting_fee=3,
+        )
+        final = make_recipe(
+            "final",
+            "Wooden tool",
+            (RecipeIngredient("Wood board", 3),),
+            output_qty=2,
+            craft_time_seconds=10,
+            crafting_fee=1,
+        )
+        books = {
+            "Oak log": make_book([(10, 6)], [(1, 10)]),
+            "Wood board": make_book([(5, 6)], [(4, 10)]),
+            "Wooden tool": make_book([(25, 10)], [(20, 4)]),
+        }
+
+        result = evaluate_recipe("final", {"board": board, "final": final}, books, 2)
+
+        self.assertTrue(result.expanded_instant.feasible)
+        self.assertTrue(result.direct_instant.feasible)
+        self.assertGreater(
+            result.direct_instant.gp_per_hour or 0,
+            result.expanded_instant.gp_per_hour or 0,
+        )
+        self.assertEqual(result.best_path, "direct")
+        self.assertEqual(result.total_craft_time_seconds, 20.0)
+        self.assertEqual(result.instant.ingredient_cost, 30.0)
+        self.assertEqual(result.instant.crafting_fee, 2.0)
+        self.assertEqual(result.gp_per_hour, result.direct_instant.gp_per_hour)
+        self.assertEqual(result.net_profit, result.direct_instant.net_profit)
 
     def test_recipe_ranking_is_deterministic_and_gp_hour_first(self):
         faster = make_recipe("fast", "Fast item", craft_time_seconds=1)
