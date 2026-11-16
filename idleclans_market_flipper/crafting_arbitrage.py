@@ -49,8 +49,19 @@ class CraftingVariantResult:
 
 
 @dataclass(frozen=True)
+class _PathEvaluation:
+    """Complete quote and capacity information for one production path."""
+
+    max_producible_crafts: int
+    bottleneck_item: str | None
+    instant: CraftingVariantResult
+    passive: CraftingVariantResult
+    total_craft_time_seconds: float
+
+
+@dataclass(frozen=True)
 class CraftingArbitrageResult:
-    """Immutable recipe valuation; headline metrics describe the instant path."""
+    """Immutable recipe valuation; headline metrics describe the winning path."""
 
     recipe_id: str
     output_name: str
@@ -64,6 +75,10 @@ class CraftingArbitrageResult:
     gp_per_hour: float | None
     feasible: bool
     reason: str | None
+    best_path: Literal["expanded", "direct"] | None = None
+    total_craft_time_seconds: float | None = None
+    expanded_instant: CraftingVariantResult | None = None
+    direct_instant: CraftingVariantResult | None = None
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -141,6 +156,32 @@ def _requirements(
     return cache.requirements[cache_key]
 
 
+def _expanded_craft_metrics(
+    recipe_id: str, graph: Mapping[str, CraftingRecipe], target_crafts: int,
+) -> tuple[float, Decimal]:
+    """Sum crafting time and fees for every stage in a fully expanded recipe."""
+    by_output = {recipe.output_name: recipe for recipe in graph.values()}
+
+    def calculate(
+        recipe: CraftingRecipe, output_quantity: int,
+    ) -> tuple[float, Decimal]:
+        crafts = (output_quantity + recipe.output_qty - 1) // recipe.output_qty
+        total_time = crafts * recipe.craft_time_seconds
+        total_fee = Decimal(str(recipe.crafting_fee)) * crafts
+        for ingredient in recipe.inputs:
+            intermediate = by_output.get(ingredient.name)
+            if intermediate is not None:
+                child_time, child_fee = calculate(
+                    intermediate, crafts * ingredient.qty
+                )
+                total_time += child_time
+                total_fee += child_fee
+        return total_time, total_fee
+
+    recipe = graph[recipe_id]
+    return calculate(recipe, target_crafts * recipe.output_qty)
+
+
 def _inputs_fit(
     recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
     crafts: int, expand: bool, cache: _EvaluationCache,
@@ -203,17 +244,17 @@ def _capacity(
 
 
 def _metrics(
-    recipe: CraftingRecipe, target: int, cost: Decimal, gross: Decimal, tax: Decimal,
-    fee: Decimal,
+    cost: Decimal, gross: Decimal, tax: Decimal, fee: Decimal,
+    total_craft_time_seconds: float,
 ) -> tuple[Decimal, Decimal, Decimal | None, float, float | None]:
-    """Calculate tax, net profit, ROI and crafting-time-normalized GP/hour."""
+    """Calculate tax, net profit, ROI and GP/hour for the complete path."""
     tax_cost = gross * tax
     profit = gross - tax_cost - cost - fee
     capital = cost + fee
     roi = profit / capital * Decimal("100") if capital > 0 else None
     hourly = (
-        float(profit) * 3600.0 / (target * recipe.craft_time_seconds)
-        if recipe.craft_time_seconds > 0
+        float(profit) * 3600.0 / total_craft_time_seconds
+        if total_craft_time_seconds > 0
         else None
     )
     return fee, tax_cost, roi, float(profit), hourly
@@ -222,12 +263,12 @@ def _metrics(
 def _variant(
     mode: VariantMode, recipe: CraftingRecipe, target: int, cost: Decimal | None,
     gross: Decimal | None, sale_price: Decimal | None, input_quantity: int,
-    tax: Decimal, feasible: bool, reason: str | None,
+    tax: Decimal, feasible: bool, reason: str | None, fee: Decimal,
+    total_craft_time_seconds: float,
 ) -> CraftingVariantResult:
     """Build an immutable quote and omit PnL metrics for incomplete fills."""
-    fee = Decimal(str(recipe.crafting_fee)) * target
     if feasible and cost is not None and gross is not None:
-        values = _metrics(recipe, target, cost, gross, tax, fee)
+        values = _metrics(cost, gross, tax, fee, total_craft_time_seconds)
     else:
         values = None
     average = float(cost / input_quantity) if feasible and cost is not None and input_quantity else None
@@ -246,7 +287,7 @@ def _variant(
 def _instant_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
     target: int, tax: Decimal, maximum: int, bottleneck: str | None,
-    cache: _EvaluationCache,
+    cache: _EvaluationCache, fee: Decimal, total_craft_time_seconds: float,
 ) -> CraftingVariantResult:
     """Sweep ingredient asks and finished-item bids for the requested batch."""
     cost, input_complete, missing = Decimal("0"), True, None
@@ -263,7 +304,11 @@ def _instant_quote(
     reason = reason or (f"insufficient_ask:{missing}" if not input_complete else None)
     reason = reason or (f"insufficient_bid:{recipe.output_name}" if sold < output_qty else None)
     average_sale = gross / output_qty if output_qty else None
-    return _variant("instant", recipe, target, cost, gross, average_sale, sum(requirements.values()), tax, reason is None, reason)
+    return _variant(
+        "instant", recipe, target, cost, gross, average_sale,
+        sum(requirements.values()), tax, reason is None, reason, fee,
+        total_craft_time_seconds,
+    )
 
 
 def _passive_buy_price(
@@ -293,6 +338,7 @@ def _passive_sell_price(
 def _passive_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
     target: int, tax: Decimal, ticks: int, cache: _EvaluationCache,
+    fee: Decimal, total_craft_time_seconds: float,
 ) -> CraftingVariantResult:
     """Price passive ingredient bids and a passive finished-item ask at ±ticks."""
     cost, reason = Decimal("0"), None
@@ -309,7 +355,8 @@ def _passive_quote(
     gross = sale * target * recipe.output_qty if sale is not None and reason is None else None
     return _variant(
         "passive", recipe, target, cost if reason is None else None, gross,
-        sale, sum(requirements.values()), tax, reason is None, reason,
+        sale, sum(requirements.values()), tax, reason is None, reason, fee,
+        total_craft_time_seconds,
     )
 
 
@@ -322,11 +369,36 @@ def _validate_request(target: int, ticks: int, tax_rate: float) -> Decimal:
     return _tax(tax_rate)
 
 
+def _evaluate_path(
+    recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
+    target: int, tax: Decimal, ticks: int, expand: bool, cache: _EvaluationCache,
+) -> _PathEvaluation:
+    """Quote one path with its own ingredient requirements and liquidity limits."""
+    recipe = graph[recipe_id]
+    needed = _requirements(recipe_id, graph, target, expand, cache)
+    maximum, bottleneck = _capacity(
+        recipe, graph, books, target, expand, cache
+    )
+    if expand:
+        total_time, fee = _expanded_craft_metrics(recipe_id, graph, target)
+    else:
+        total_time = target * recipe.craft_time_seconds
+        fee = Decimal(str(recipe.crafting_fee)) * target
+    instant = _instant_quote(
+        recipe, needed, books, target, tax, maximum, bottleneck, cache,
+        fee, total_time,
+    )
+    passive = _passive_quote(
+        recipe, needed, books, target, tax, ticks, cache, fee, total_time,
+    )
+    return _PathEvaluation(maximum, bottleneck, instant, passive, total_time)
+
+
 def _evaluate_validated_recipe(
     recipe_id: str, graph: Mapping[str, CraftingRecipe], books: OrderBooks,
     target: int, tax: Decimal, ticks: int, expand: bool, cache: _EvaluationCache,
 ) -> CraftingArbitrageResult:
-    """Build both execution styles for one already-validated recipe graph."""
+    """Compare fully expanded and direct quotes; expand is the exact-tie preference."""
     if recipe_id not in graph:
         raise ValueError(f"unknown recipe_id: {recipe_id}")
     recipe = graph[recipe_id]
@@ -342,20 +414,48 @@ def _evaluate_validated_recipe(
         or recipe.crafting_fee < 0
     ):
         raise ValueError("crafting_fee must be a non-negative integer")
-    needed = _requirements(recipe_id, graph, target, expand, cache)
-    maximum, bottleneck = _capacity(
-        recipe, graph, books, target, expand, cache
+
+    expanded = _evaluate_path(
+        recipe_id, graph, books, target, tax, ticks, True, cache
     )
-    instant = _instant_quote(
-        recipe, needed, books, target, tax, maximum, bottleneck, cache
+    direct = _evaluate_path(
+        recipe_id, graph, books, target, tax, ticks, False, cache
     )
-    passive = _passive_quote(
-        recipe, needed, books, target, tax, ticks, cache
-    )
+    paths = {
+        "expanded": expanded,
+        "direct": direct,
+    }
+    preferred_path = "expanded" if expand else "direct"
+    path_order = (preferred_path, "direct" if expand else "expanded")
+    feasible_paths = [
+        path_name for path_name in path_order
+        if paths[path_name].instant.feasible
+    ]
+    if feasible_paths:
+        best_path = max(
+            feasible_paths,
+            key=lambda path_name: (
+                paths[path_name].instant.gp_per_hour
+                if paths[path_name].instant.gp_per_hour is not None
+                else float("-inf"),
+                paths[path_name].instant.net_profit
+                if paths[path_name].instant.net_profit is not None
+                else float("-inf"),
+            ),
+        )
+        selected = paths[best_path]
+    else:
+        best_path = None
+        selected = paths[preferred_path]
+
+    instant, passive = selected.instant, selected.passive
     return CraftingArbitrageResult(
-        recipe_id, recipe.output_name, target, maximum, bottleneck, instant, passive,
-        instant.net_profit, instant.roi_pct, instant.gp_per_hour,
-        instant.feasible, instant.reason,
+        recipe_id, recipe.output_name, target,
+        selected.max_producible_crafts, selected.bottleneck_item,
+        instant, passive, instant.net_profit, instant.roi_pct, instant.gp_per_hour,
+        instant.feasible, instant.reason, best_path,
+        selected.total_craft_time_seconds if best_path is not None else None,
+        expanded.instant, direct.instant,
     )
 
 
