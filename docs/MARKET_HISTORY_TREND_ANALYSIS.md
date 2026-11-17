@@ -20,6 +20,21 @@ Narzędzie utworzy trzy pliki w katalogu wyjściowym:
 
 Dla oryginalnego CSV.GZ można wskazać bezpośrednio plik skompresowany. Narzędzie nie pobiera API, nie czyta SQLite i nie wysyła webhooków.
 
+## Zależność offline
+
+Polars jest zależnością opcjonalną i nie należy do produkcyjnego `requirements.txt`.
+W środowisku używanym do lokalnej analizy zainstaluj ją osobno:
+
+~~~bash
+python -m pip install -r requirements-offline.txt
+~~~
+
+Wczytywanie CSV/CSV.GZ korzysta z `polars.scan_csv`, jawnych typów kolumn,
+filtrowania walidacyjnego i deduplikacji po `(item_id, timestamp)` z zachowaniem
+ostatniej obserwacji. Potok jest materializowany przez `collect(engine="streaming")`.
+Brak Polars powoduje czytelny komunikat instalacyjny; produkcyjny VPS nie wymaga
+tej zależności.
+
 ## Metodologia
 
 - 13 tygodni to dokładne porównanie timestampu końcowego ze timestampem o 91 dni wcześniejszym.
