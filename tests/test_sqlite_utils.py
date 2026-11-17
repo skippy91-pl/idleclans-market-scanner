@@ -68,13 +68,19 @@ class SQLiteConnectionPolicyTests(unittest.TestCase):
         if sqlite_utils.fcntl is None:
             self.skipTest("fcntl.flock is unavailable on this platform")
 
-        with sqlite3.connect(self.database) as connection:
-            connection.execute("CREATE TABLE preserved (value INTEGER NOT NULL)")
-            connection.executemany(
+        legacy_connection = sqlite3.connect(self.database)
+        try:
+            legacy_connection.execute("CREATE TABLE preserved (value INTEGER NOT NULL)")
+            legacy_connection.executemany(
                 "INSERT INTO preserved VALUES (?)",
                 [(value,) for value in range(250)],
             )
-            self.assertEqual(connection.execute("PRAGMA auto_vacuum").fetchone()[0], 0)
+            self.assertEqual(
+                legacy_connection.execute("PRAGMA auto_vacuum").fetchone()[0],
+                0,
+            )
+        finally:
+            legacy_connection.close()
 
         context = multiprocessing.get_context("spawn")
         start_event = context.Event()
