@@ -356,7 +356,7 @@ def _variant(
 def _instant_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
     target: int, tax: Decimal, maximum: int, bottleneck: str | None,
-    cache: _EvaluationCache, fee: Decimal, total_craft_time_seconds: float,
+    cache: _EvaluationCache, fee: Decimal, total_craft_time_seconds: Decimal | float,
 ) -> CraftingVariantResult:
     """Sweep ingredient asks and finished-item bids for the requested batch."""
     cost, input_complete, missing = Decimal("0"), True, None
