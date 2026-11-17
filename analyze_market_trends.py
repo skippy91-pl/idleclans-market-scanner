@@ -11,6 +11,11 @@ import matplotlib
 import requests
 from dotenv import load_dotenv
 
+from idleclans_market_flipper.sqlite_utils import (
+    connect_sqlite,
+    reclaim_incremental_space,
+)
+
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
@@ -297,7 +302,7 @@ def send_discord_embed(embed):
 
 def init_db():
     """Inicjalizuje bazę SQLite."""
-    conn = sqlite3.connect(DB_FILE)
+    conn = connect_sqlite(DB_FILE)
     cursor = conn.cursor()
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS market_snapshots (
@@ -333,7 +338,7 @@ def save_snapshot_to_db(items_data):
     if not rows:
         return
 
-    conn = sqlite3.connect(DB_FILE)
+    conn = connect_sqlite(DB_FILE)
     try:
         conn.executemany("""
             INSERT INTO market_snapshots
@@ -350,7 +355,7 @@ def save_snapshot_to_db(items_data):
         return
     if db_size_mb > MAX_DB_SIZE_MB:
         print(f"🧹 Czyszczenie 20% danych (rozmiar {db_size_mb:.1f} MB > {MAX_DB_SIZE_MB} MB)...")
-        conn = sqlite3.connect(DB_FILE)
+        conn = connect_sqlite(DB_FILE)
         try:
             conn.execute("""
                 DELETE FROM market_snapshots
@@ -361,14 +366,14 @@ def save_snapshot_to_db(items_data):
                 )
             """)
             conn.commit()
-            conn.execute("VACUUM")
+            reclaim_incremental_space(conn)
         finally:
             conn.close()
 
 
 def calculate_rsi(item_id, periods=14):
     """Oblicza wskaźnik RSI na podstawie historii z bazy SQLite."""
-    conn = sqlite3.connect(DB_FILE)
+    conn = connect_sqlite(DB_FILE)
     cursor = conn.cursor()
     cursor.execute("""
         SELECT last_price FROM market_snapshots 
@@ -409,7 +414,7 @@ def calculate_rsi(item_id, periods=14):
 
 def generate_price_chart(item_id, item_name):
     """Rysuje wykres z 50 najnowszych pomiarów w kolejności chronologicznej."""
-    conn = sqlite3.connect(DB_FILE)
+    conn = connect_sqlite(DB_FILE)
     try:
         rows = conn.execute("""
             SELECT timestamp, last_price FROM market_snapshots
@@ -442,7 +447,7 @@ def generate_price_chart(item_id, item_name):
 
 def is_delta_significant(top_losers):
     """Wysyła raport, gdy zmienia się skład Top 5 okazji lub cena o >2%."""
-    conn = sqlite3.connect(DB_FILE)
+    conn = connect_sqlite(DB_FILE)
     try:
         timestamps = conn.execute(
             "SELECT DISTINCT timestamp FROM market_snapshots ORDER BY timestamp DESC LIMIT 2"
