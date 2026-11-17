@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Literal
 
 from idleclans_market_flipper.crafting_recipes import (
@@ -51,7 +51,7 @@ def _as_decimal(value: object, field: str) -> Decimal:
         raise ValueError(f"{field} must be a finite non-negative number")
     try:
         number = Decimal(str(value))
-    except Exception as exc:
+    except (InvalidOperation, TypeError, ValueError) as exc:
         raise ValueError(f"{field} must be a finite non-negative number") from exc
     if not number.is_finite() or number < 0:
         raise ValueError(f"{field} must be a finite non-negative number")
@@ -89,15 +89,6 @@ def _depth(item: str, books: Mapping[str, Mapping[str, Any]], side: str) -> int:
 
 def _output_name(recipe: CraftingRecipe | str) -> str:
     return recipe.output_name if isinstance(recipe, CraftingRecipe) else recipe
-
-
-def _recipe(value: CraftingRecipe | str, graph: Mapping[str, CraftingRecipe]) -> CraftingRecipe:
-    if isinstance(value, CraftingRecipe):
-        return value
-    try:
-        return graph[value]
-    except KeyError as exc:
-        raise ValueError(f"unknown recipe_id: {value}") from exc
 
 
 def _direct_requirements(recipe: CraftingRecipe, crafts: int) -> dict[str, int]:
