@@ -7,6 +7,7 @@ import argparse
 import json
 import statistics
 import sys
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -112,7 +113,7 @@ def _metrics(
             binding += 1
         if not red_buy and delta is not None:
             deltas.append(delta)
-        if not red_buy and batch_size > q_sell:
+        if batch_size > q_sell:
             yellow_sell += 1
 
     denominator = len(eligible)
@@ -168,8 +169,6 @@ def run_benchmark(snapshot_path: Path, recipes_path: Path) -> dict[str, Any]:
     tax_percent = settings.get("sellTaxPercentage")
     if tax_percent is None:
         raise ValueError("snapshot has no market_settings.sellTaxPercentage")
-    from decimal import Decimal
-
     tax_rate = Decimal(str(tax_percent)) / Decimal("100")
     evaluations = evaluate_recipes_multi_batch(
         recipes_list, books, BATCH_SIZES, tax_rate=tax_rate
@@ -224,10 +223,10 @@ def main(argv: list[str] | None = None) -> int:
     print("\nCatalog falsification metrics (direct path)")
     print(" n | eligible | B(n) | M(n) | S(n) | verdict")
     for row in result["falsification_metrics"]:
+        median_label = "n/a" if row["M_pct"] is None else f"{row['M_pct']:.2f}%"
         print(
             f"{row['n']:>3} | {row['eligible_direct_recipes']:>8} | "
-            f"{row['B_pct']:>5.1f}% | "
-            f"{'n/a' if row['M_pct'] is None else f'{row['M_pct']:.2f}%':>7} | "
+            f"{row['B_pct']:>5.1f}% | {median_label:>7} | "
             f"{row['S_pct']:>5.1f}% | {row['decision']}"
         )
     print("\nGO threshold: B(50) >= 20% OR M(50) >= 2%.")
