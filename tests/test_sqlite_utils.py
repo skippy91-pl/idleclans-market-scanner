@@ -3,7 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from idleclans_market_flipper.sqlite_utils import connect_sqlite
+from idleclans_market_flipper.sqlite_utils import (
+    connect_sqlite,
+    reclaim_incremental_space,
+)
 
 
 class SQLiteConnectionPolicyTests(unittest.TestCase):
@@ -24,6 +27,7 @@ class SQLiteConnectionPolicyTests(unittest.TestCase):
             self.assertEqual(connection.execute("PRAGMA cache_size").fetchone()[0], -65536)
             self.assertEqual(connection.execute("PRAGMA busy_timeout").fetchone()[0], 30000)
             self.assertEqual(connection.execute("PRAGMA auto_vacuum").fetchone()[0], 2)
+            reclaim_incremental_space(connection)
 
     def test_existing_database_migration_preserves_existing_rows(self):
         with sqlite3.connect(self.database) as connection:
