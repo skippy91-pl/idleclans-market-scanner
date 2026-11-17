@@ -198,8 +198,11 @@ def tax(
         return taxable.quantize(Decimal("1"), rounding=rounding)
     if mode == "per_level":
         return sum(
-            (amount * rate).quantize(Decimal("1"), rounding=rounding)
-            for amount in amounts
+            (
+                (amount * rate).quantize(Decimal("1"), rounding=rounding)
+                for amount in amounts
+            ),
+            Decimal("0"),
         )
     raise ValueError("mode must be 'aggregate' or 'per_level'")
 
