@@ -521,7 +521,8 @@ def _build_arbitrage_result(
         recipe.recipe_id, recipe.output_name, target,
         selected.max_producible_crafts, selected.bottleneck_item,
         instant, passive, instant.net_profit, instant.roi_pct, instant.gp_per_hour,
-        instant.feasible, instant.reason, best_path, total_time,
+        instant.feasible, instant.reason, best_path,
+        float(total_time) if total_time is not None else None,
         expanded_instant, direct_instant,
     )
 
