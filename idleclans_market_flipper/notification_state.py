@@ -8,12 +8,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .sqlite_utils import connect_sqlite
 from .discord import (
     DEFAULT_MAX_ITEMS,
     DEFAULT_RECOMMENDATION_QUANTITY,
     eligible_candidates,
 )
+from .sqlite_utils import connect_sqlite
 
 DEFAULT_NOTIFICATION_DB_PATH = (
     Path.home() / ".idleclans-market-flipper" / "notifications.db"
