@@ -89,20 +89,20 @@ def load_history(path: Path):
             (
                 pl.col("_raw_item_id").str.contains(r"^[0-9]+$")
                 & pl.col("item_id").is_not_null()
-            ).alias("_valid_id"),
+            ).fill_null(False).alias("_valid_id"),
             (
                 pl.col("_has_timezone") & pl.col("timestamp").is_not_null()
-            ).alias("_valid_timestamp"),
+            ).fill_null(False).alias("_valid_timestamp"),
             (
                 pl.col("_average").is_not_null()
                 & pl.col("_average").is_finite()
                 & (pl.col("_average") >= 0)
-            ).alias("_valid_average"),
+            ).fill_null(False).alias("_valid_average"),
             (
                 pl.col("_volume").is_not_null()
                 & pl.col("_volume").is_finite()
                 & (pl.col("_volume") >= 0)
-            ).alias("_valid_volume"),
+            ).fill_null(False).alias("_valid_volume"),
         )
 
         valid_columns = [
