@@ -39,8 +39,8 @@ class MarketHistoryTrendTests(unittest.TestCase):
         self.temp.cleanup()
 
     @staticmethod
-    def write_csv(path, rows):
-        with path.open("w", encoding="utf-8", newline="") as stream:
+    def write_csv(path, rows, encoding="utf-8"):
+        with path.open("w", encoding=encoding, newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=list(rows[0].keys()))
             writer.writeheader()
             writer.writerows(rows)
@@ -101,6 +101,20 @@ class MarketHistoryTrendTests(unittest.TestCase):
             writer.writeheader()
             writer.writerows(self.rows)
         self.assertEqual(len(ANALYZER.load_history(path)), 14)
+
+
+    def test_reads_utf8_bom_and_compact_timezone_offset(self):
+        row = dict(self.rows[0])
+        row["timestamp_utc"] = "2026-01-01T00:00:00+0000"
+        self.write_csv(self.source, [row], encoding="utf-8-sig")
+
+        rows = ANALYZER.load_history(self.source)
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(
+            rows[0]["timestamp"],
+            ANALYZER.parse_timestamp("2026-01-01T00:00:00+0000"),
+        )
 
     def test_duplicate_item_timestamp_keeps_last_observation(self):
         first = dict(self.rows[0])
