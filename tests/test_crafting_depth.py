@@ -15,6 +15,13 @@ from idleclans_market_flipper.crafting_arbitrage import (
     evaluate_recipes_multi_batch,
 )
 from idleclans_market_flipper.crafting_depth import (
+    _as_decimal,
+    _bid_level_proceeds,
+    _book_levels,
+    _book_reason,
+    _profit_metrics,
+    _top1_cost,
+    _well_defined,
     classify_flag,
     compute_gp_per_hour,
     cost_and_fill,
@@ -293,6 +300,174 @@ class LiquidityAndFlagTests(unittest.TestCase):
         }
         self.assertEqual(q_max_buy_expanded(root, graph, books), (7, "Ore"))
 
+
+
+class CraftingDepthBoundaryTests(unittest.TestCase):
+    def test_decimal_and_book_level_invalid_inputs_are_rejected(self) -> None:
+        for value in (True, "not-a-number", Decimal("-1"), Decimal("NaN")):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    _as_decimal(value, "test")
+
+        self.assertEqual(_book_levels("Missing", {}, "sell_levels"), ())
+        with self.assertRaises(ValueError):
+            _book_levels("Raw", {"Raw": {"sell_levels": "invalid"}}, "sell_levels")
+        with self.assertRaises(ValueError):
+            _book_levels("Raw", {"Raw": {"sell_levels": [None]}}, "sell_levels")
+        with self.assertRaises(ValueError):
+            _book_levels(
+                "Raw",
+                {"Raw": {"sell_levels": [{"price": "NaN", "quantity": 1}]}},
+                "sell_levels",
+            )
+        with self.assertRaises(ValueError):
+            _book_levels(
+                "Raw",
+                {"Raw": {"sell_levels": [{"price": 1, "quantity": 0.5}]}},
+                "sell_levels",
+            )
+        self.assertEqual(
+            _book_levels(
+                "Raw",
+                {"Raw": {"sell_levels": [{"price": 1, "quantity": 0}]}},
+                "sell_levels",
+            ),
+            (),
+        )
+
+    def test_missing_nontradeable_empty_and_invalid_books_are_distinct(self) -> None:
+        self.assertEqual(_book_reason(("Raw",), {}), "no_book:Raw")
+        self.assertEqual(
+            _book_reason(
+                ("Raw",),
+                {"Raw": {"tradeable": False, "sell_levels": [], "buy_levels": []}},
+            ),
+            "nontradeable:Raw",
+        )
+        self.assertEqual(
+            _book_reason(
+                ("Raw",),
+                {"Raw": {"tradeable": True, "sell_levels": [], "buy_levels": []}},
+            ),
+            "no_book:Raw",
+        )
+        self.assertEqual(
+            _well_defined(
+                ("Raw",),
+                {
+                    "Raw": {
+                        "sell_levels": [{"price": -1, "quantity": 1}],
+                        "buy_levels": [],
+                    }
+                },
+            ),
+            "invalid_book:Raw",
+        )
+
+        recipe = sample_recipe()
+        graph = {"sample": recipe}
+        missing = {"Finished": make_book()}
+        self.assertEqual(classify_flag(recipe, 1, missing, G=graph), "RED")
+        invalid = {
+            "Raw": {
+                "sell_levels": [{"price": -1, "quantity": 1}],
+                "buy_levels": [],
+            },
+            "Finished": make_book(),
+        }
+        self.assertEqual(classify_flag(recipe, 1, invalid, G=graph), "RED")
+
+    def test_public_sweep_and_time_argument_validation(self) -> None:
+        with self.assertRaises(ValueError):
+            cost_and_fill("Raw", -1, {})
+        with self.assertRaises(ValueError):
+            revenue_instant("Finished", True, {})
+        self.assertEqual(revenue_instant("Finished", 0, {}), (Decimal("0"), Decimal("0"), 0))
+        with self.assertRaises(ValueError):
+            evaluate_depth_path(
+                sample_recipe(),
+                {"sample": sample_recipe()},
+                {},
+                0,
+                "direct",
+                Decimal("0.01"),
+            )
+        with self.assertRaises(ValueError):
+            compute_gp_per_hour(Decimal("1"), Decimal("-1"))
+
+    def test_tax_validation_and_invalid_aggregation_mode(self) -> None:
+        for rate in (True, "bad", Decimal("-0.01"), Decimal("NaN")):
+            with self.subTest(rate=rate):
+                with self.assertRaises(ValueError):
+                    tax(Decimal("100"), rate)
+        with self.assertRaises(ValueError):
+            tax(Decimal("100"), Decimal("1.01"))
+        with self.assertRaises(ValueError):
+            tax(Decimal("100"), Decimal("0.01"), mode="unknown")
+
+    def test_empty_input_recipe_has_unbounded_buy_limits(self) -> None:
+        recipe = CraftingRecipe(
+            "bare",
+            "Bare product",
+            Decimal("0"),
+            (),
+            output_qty=1,
+            crafting_fee=Decimal("0"),
+        )
+        graph = {"bare": recipe}
+        self.assertEqual(
+            q_max_buy_direct(recipe, {}),
+            (crafting_arbitrage.MAX_UNBOUNDED_CRAFTS, None),
+        )
+        self.assertEqual(
+            q_max_buy_expanded(recipe, graph, {}),
+            (crafting_arbitrage.MAX_UNBOUNDED_CRAFTS, None),
+        )
+
+    def test_top_one_missing_book_bid_sweep_and_zero_capital_metrics(self) -> None:
+        self.assertIsNone(_top1_cost({"Raw": 1}, {}))
+        books = {"Finished": make_book(bids=[(50, 1), (45, 2)])}
+        self.assertEqual(
+            _bid_level_proceeds("Finished", 3, books),
+            (Decimal("50"), Decimal("90")),
+        )
+        roi, hourly, status = _profit_metrics(
+            Decimal("0"), Decimal("0"), Decimal("0"), Decimal("0")
+        )
+        self.assertIsNone(roi)
+        self.assertIsNone(hourly)
+        self.assertEqual(status, "instant_craft")
+        self.assertEqual(
+            _profit_metrics(None, Decimal("0"), Decimal("0"), Decimal("1")),
+            (None, None, None),
+        )
+
+    def test_per_level_tax_mode_is_used_by_path_evaluator(self) -> None:
+        import idleclans_market_flipper.crafting_depth as depth_module
+
+        recipe = sample_recipe(inputs=(RecipeIngredient("Raw", 2),))
+        books = {
+            "Raw": make_book(asks=[(10, 4)]),
+            "Finished": make_book(bids=[(50, 1), (50, 1)]),
+        }
+        old_mode = depth_module.TAX_AGGREGATION_MODE
+        old_rounding = depth_module.TAX_ROUNDING_MODE
+        try:
+            depth_module.TAX_AGGREGATION_MODE = "per_level"
+            depth_module.TAX_ROUNDING_MODE = ROUND_HALF_UP
+            result = evaluate_depth_path(
+                recipe,
+                {"sample": recipe},
+                books,
+                1,
+                "direct",
+                Decimal("0.01"),
+            )
+        finally:
+            depth_module.TAX_AGGREGATION_MODE = old_mode
+            depth_module.TAX_ROUNDING_MODE = old_rounding
+        self.assertEqual(result.net_profit_instant, Decimal("35.5"))
+        self.assertEqual(result.flag, "GREEN")
 
 class RecipeGraphVectorTests(unittest.TestCase):
     @classmethod
