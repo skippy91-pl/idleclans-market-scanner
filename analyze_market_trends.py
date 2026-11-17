@@ -356,16 +356,17 @@ def save_snapshot_to_db(items_data):
         print(f"🧹 Czyszczenie 20% danych (rozmiar {db_size_mb:.1f} MB > {MAX_DB_SIZE_MB} MB)...")
         conn = connect_sqlite(DB_FILE)
         try:
-            conn.execute("""
+            deleted_rows = conn.execute("""
                 DELETE FROM market_snapshots
                 WHERE id IN (
                     SELECT id FROM market_snapshots
                     ORDER BY timestamp ASC, id ASC
                     LIMIT (SELECT CAST(COUNT(*) * 0.2 AS INTEGER) FROM market_snapshots)
                 )
-            """)
+            """).rowcount
             conn.commit()
-            reclaim_incremental_space(conn)
+            if deleted_rows > 0:
+                reclaim_incremental_space(conn)
         finally:
             conn.close()
 
