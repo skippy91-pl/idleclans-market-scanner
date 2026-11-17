@@ -15,6 +15,7 @@ from idleclans_market_flipper.crafting_arbitrage import (
     evaluate_recipes_multi_batch,
 )
 from idleclans_market_flipper.crafting_depth import (
+    MAX_UNBOUNDED_CRAFTS,
     _as_decimal,
     _bid_level_proceeds,
     _book_levels,
@@ -415,7 +416,7 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
         graph = {"bare": recipe}
         self.assertEqual(
             q_max_buy_direct(recipe, {}),
-            (crafting_arbitrage.MAX_UNBOUNDED_CRAFTS, None),
+            (MAX_UNBOUNDED_CRAFTS, None),
         )
         self.assertEqual(
             q_max_buy_expanded(recipe, graph, {}),
