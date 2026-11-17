@@ -102,10 +102,35 @@ class MarketHistoryTrendTests(unittest.TestCase):
             writer.writerows(self.rows)
         self.assertEqual(len(ANALYZER.load_history(path)), 14)
 
-    def test_rejects_duplicate_item_timestamp(self):
-        self.write_csv(self.source, [self.rows[0], self.rows[0]])
-        with self.assertRaisesRegex(ValueError, "Duplikat item_id"):
-            ANALYZER.load_history(self.source)
+    def test_duplicate_item_timestamp_keeps_last_observation(self):
+        first = dict(self.rows[0])
+        last = dict(self.rows[0])
+        last["item_name"] = "Updated sword"
+        last["average_price"] = "99"
+        self.write_csv(self.source, [first, last])
+
+        rows = ANALYZER.load_history(self.source)
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["item_name"], "Updated sword")
+        self.assertEqual(rows[0]["average_price"], 99.0)
+
+    def test_lazy_loader_matches_legacy_reference_for_unique_rows(self):
+        import csv as csv_module
+
+        expected = []
+        with self.source.open("r", encoding="utf-8", newline="") as stream:
+            for source in csv_module.DictReader(stream):
+                item_id = int(source["item_id"].strip())
+                expected.append({
+                    "item_id": item_id,
+                    "item_name": source.get("item_name", "").strip() or f"Item #{item_id}",
+                    "timestamp": ANALYZER.parse_timestamp(source["timestamp_utc"]),
+                    "average_price": ANALYZER.number(source["average_price"], "average_price"),
+                    "trade_volume": ANALYZER.number(source["trade_volume"], "trade_volume"),
+                })
+
+        self.assertEqual(ANALYZER.load_history(self.source), expected)
 
     def test_rejects_timezone_naive_timestamp(self):
         bad = dict(self.rows[0])
