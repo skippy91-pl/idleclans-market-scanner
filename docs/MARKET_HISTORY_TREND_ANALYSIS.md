@@ -35,6 +35,16 @@ ostatniej obserwacji. Potok jest materializowany przez `collect(engine="streamin
 Brak Polars powoduje czytelny komunikat instalacyjny; produkcyjny VPS nie wymaga
 tej zależności.
 
+## Deduplikacja rekordów
+
+Wcześniejszy parser odrzucał plik przez `ValueError`, gdy napotkał powtórzony
+klucz `(item_id, timestamp_utc)`. Aktualny potok Polars celowo zmienia tę
+politykę: `unique(subset=["item_id", "timestamp"], keep="last")` zachowuje
+ostatni wiersz dla danego przedmiotu i timestampu. W praktyce późniejsza
+obserwacja zastępuje wcześniejszą, a raportowane metryki są liczone na zbiorze
+po deduplikacji. Jest to świadoma zmiana kontraktu wejściowego, a nie
+równoważne zachowanie starego parsera.
+
 ## Metodologia
 
 - 13 tygodni to dokładne porównanie timestampu końcowego ze timestampem o 91 dni wcześniejszym.
