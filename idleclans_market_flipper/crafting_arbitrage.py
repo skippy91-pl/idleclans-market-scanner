@@ -147,6 +147,9 @@ class CraftingArbitrageResult:
     expanded_top1_cost: float | None = None
     direct_delta_pct: float | None = None
     expanded_delta_pct: float | None = None
+    direct_total_time_seconds: float | None = None
+    expanded_total_time_seconds: float | None = None
+    expanded_leaf_requirements: dict[str, int] | None = None
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -710,6 +713,7 @@ def _attach_path_diagnostics(
     result: CraftingArbitrageResult,
     direct: DepthPathEvaluation,
     expanded: DepthPathEvaluation,
+    expanded_leaves: Mapping[str, int],
 ) -> CraftingArbitrageResult:
     """Attach independent direct/expanded flag and bottleneck diagnostics."""
     return replace(
@@ -732,6 +736,9 @@ def _attach_path_diagnostics(
         expanded_top1_cost=_as_float(expanded.cost_top1),
         direct_delta_pct=_as_float(direct.delta_pct),
         expanded_delta_pct=_as_float(expanded.delta_pct),
+        direct_total_time_seconds=float(direct.total_time),
+        expanded_total_time_seconds=float(expanded.total_time),
+        expanded_leaf_requirements=dict(expanded_leaves),
     )
 
 
@@ -761,7 +768,10 @@ def _evaluate_multi_batch_recipe(
         path_mode=selected.path,
     )
     with_selected = _attach_selected_path(base, selected)
-    return _attach_path_diagnostics(with_selected, direct, expanded)
+    expanded_leaves = _expanded_recipe_plan(recipe.recipe_id, graph, batch_size)[1]
+    return _attach_path_diagnostics(
+        with_selected, direct, expanded, expanded_leaves
+    )
 
 
 def evaluate_recipes_multi_batch(
