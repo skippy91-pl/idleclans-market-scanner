@@ -134,6 +134,16 @@ class CraftingArbitrageResult:
     expanded_q_max_buy: int | None = None
     direct_q_max_sell: int | None = None
     expanded_q_max_sell: int | None = None
+    direct_q_max_instant: int | None = None
+    expanded_q_max_instant: int | None = None
+    direct_bottleneck_item: str | None = None
+    expanded_bottleneck_item: str | None = None
+    direct_bottleneck_side: Literal["buy", "sell"] | None = None
+    expanded_bottleneck_side: Literal["buy", "sell"] | None = None
+    direct_depth_cost: float | None = None
+    direct_top1_cost: float | None = None
+    expanded_depth_cost: float | None = None
+    expanded_top1_cost: float | None = None
     direct_delta_pct: float | None = None
     expanded_delta_pct: float | None = None
 
@@ -751,6 +761,16 @@ def evaluate_recipes_multi_batch(
                     expanded_q_max_buy=expanded.q_max_buy,
                     direct_q_max_sell=direct.q_max_sell,
                     expanded_q_max_sell=expanded.q_max_sell,
+                    direct_q_max_instant=direct.q_max_instant,
+                    expanded_q_max_instant=expanded.q_max_instant,
+                    direct_bottleneck_item=direct.bottleneck_item,
+                    expanded_bottleneck_item=expanded.bottleneck_item,
+                    direct_bottleneck_side=direct.bottleneck_side,
+                    expanded_bottleneck_side=expanded.bottleneck_side,
+                    direct_depth_cost=float(direct.cost_depth) if direct.cost_depth is not None else None,
+                    direct_top1_cost=float(direct.cost_top1) if direct.cost_top1 is not None else None,
+                    expanded_depth_cost=float(expanded.cost_depth) if expanded.cost_depth is not None else None,
+                    expanded_top1_cost=float(expanded.cost_top1) if expanded.cost_top1 is not None else None,
                     direct_delta_pct=(
                         float(direct.delta_pct)
                         if direct.delta_pct is not None
