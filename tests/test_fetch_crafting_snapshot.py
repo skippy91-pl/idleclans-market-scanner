@@ -130,6 +130,12 @@ class FakeSession:
 
     def get(self, url: str, *, timeout: int) -> FakeResponse:
         self.calls.append((url, timeout))
+        if url.endswith("/api/Configuration/market-settings"):
+            return FakeResponse({
+                "sellTaxPercentage": 1.0,
+                "maxOfferSlotsFree": 3,
+                "maxOfferSlotsPremium": 6,
+            })
         if url.endswith("/api/Items/metadata"):
             return FakeResponse(self.metadata)
 
@@ -204,21 +210,26 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertTrue(output_path.is_file())
             self.assertIn("Market items captured:", stdout)
             self.assertEqual(session.headers["User-Agent"], fetch_crafting_snapshot.USER_AGENT)
-            self.assertEqual(len(session.calls), len(self.item_names) + 1)
-            self.assertTrue(session.calls[0][0].endswith("/api/Items/metadata"))
+            self.assertEqual(len(session.calls), len(self.item_names) + 2)
+            self.assertTrue(session.calls[0][0].endswith("/api/Configuration/market-settings"))
+            self.assertTrue(session.calls[1][0].endswith("/api/Items/metadata"))
             self.assertTrue(
                 all("/api/PlayerMarket/items/prices/latest/comprehensive/" in url
-                    for url, _ in session.calls[1:])
+                    for url, _ in session.calls[2:])
             )
             self.assertTrue(all(timeout == 15 for _, timeout in session.calls))
 
             snapshot = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertEqual(snapshot["source"], "idleclans_public_api_get_only")
+            self.assertEqual(snapshot["market_settings"]["sellTaxPercentage"], 1.0)
+            self.assertEqual(snapshot["market_settings"]["maxOfferSlotsFree"], 3)
+            self.assertEqual(snapshot["market_settings"]["maxOfferSlotsPremium"], 6)
+            self.assertIn("fetched_at", snapshot["market_settings"])
             self.assertEqual(set(snapshot["books"]), set(self.item_names))
             for book in snapshot["books"].values():
                 self.assertEqual(
                     set(book),
-                    {"sell_levels", "buy_levels"},
+                    {"sell_levels", "buy_levels", "item_id", "tradeable", "discontinued"},
                 )
                 self.assertEqual(
                     set(book["sell_levels"][0]),
@@ -387,7 +398,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             snapshot = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertNotIn(missing_name, snapshot["books"])
             self.assertEqual(len(snapshot["books"]), len(self.item_names) - 1)
-            self.assertEqual(len(session.calls), len(self.item_names))
+            self.assertEqual(len(session.calls), len(self.item_names) + 1)
 
     def test_ambiguous_metadata_name_is_skipped_without_blocking_other_books(self) -> None:
         recipe = CraftingRecipe(
