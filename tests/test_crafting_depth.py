@@ -1,0 +1,415 @@
+"""Regression tests for Decimal book sweeps, liquidity limits, and flags."""
+
+from __future__ import annotations
+
+import json
+import random
+import tempfile
+import unittest
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, getcontext
+from pathlib import Path
+
+from idleclans_market_flipper import crafting_arbitrage
+from idleclans_market_flipper.crafting_arbitrage import (
+    evaluate_recipes_multi_batch,
+)
+from idleclans_market_flipper.crafting_depth import (
+    classify_flag,
+    compute_gp_per_hour,
+    cost_and_fill,
+    evaluate_depth_path,
+    q_max_buy_direct,
+    q_max_buy_expanded,
+    q_max_sell,
+    revenue_instant,
+    tax,
+)
+from idleclans_market_flipper.crafting_recipes import (
+    CraftingRecipe,
+    RecipeIngredient,
+    _expanded_recipe_plan,
+    load_recipes,
+    validate_recipe_graph,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+CATALOGUE = ROOT / "data" / "crafting_recipes.json"
+
+
+def make_book(
+    asks: list[tuple[int, int]] | None = None,
+    bids: list[tuple[int, int]] | None = None,
+    *,
+    tradeable: bool | None = True,
+) -> dict[str, object]:
+    """Build a normalized book with optional item metadata."""
+    book: dict[str, object] = {
+        "sell_levels": [
+            {"price": price, "quantity": quantity}
+            for price, quantity in (asks if asks is not None else [(10, 10_000)])
+        ],
+        "buy_levels": [
+            {"price": price, "quantity": quantity}
+            for price, quantity in (bids if bids is not None else [(20, 10_000)])
+        ],
+    }
+    if tradeable is not None:
+        book["tradeable"] = tradeable
+    return book
+
+
+def sample_recipe(
+    *,
+    output_qty: int = 1,
+    craft_time: Decimal = Decimal("2"),
+    inputs: tuple[RecipeIngredient, ...] | None = None,
+) -> CraftingRecipe:
+    return CraftingRecipe(
+        "sample",
+        "Finished",
+        craft_time,
+        inputs or (RecipeIngredient("Raw", 2),),
+        output_qty=output_qty,
+        crafting_fee=Decimal("1.5"),
+    )
+
+
+class DecimalConfigurationTests(unittest.TestCase):
+    def test_global_decimal_context_is_configured(self) -> None:
+        self.assertEqual(getcontext().prec, 28)
+        self.assertEqual(getcontext().rounding, ROUND_HALF_EVEN)
+        self.assertEqual(len(str(Decimal(1) / Decimal(3)).split(".")[1]), 28)
+
+    def test_recipe_time_and_fee_load_as_decimal(self) -> None:
+        document = {
+            "schema_version": 1,
+            "source": "decimal-test",
+            "recipes": [{
+                "recipe_id": "fractional",
+                "output_name": "Fractional product",
+                "craft_time_seconds": 131.25,
+                "crafting_fee": 2.75,
+                "inputs": [{"name": "Raw", "qty": 1}],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "recipes.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            recipe = load_recipes(path)[0]
+        self.assertEqual(recipe.craft_time_seconds, Decimal("131.25"))
+        self.assertEqual(recipe.crafting_fee, Decimal("2.75"))
+        self.assertIsInstance(recipe.craft_time_seconds, Decimal)
+        self.assertIsInstance(recipe.crafting_fee, Decimal)
+
+
+class DecimalSweepTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.recipe = sample_recipe()
+        self.graph = {"sample": self.recipe}
+
+    def test_cost_sweep_full_fill_across_multiple_ask_levels(self) -> None:
+        books = {"Raw": make_book([(3, 5), (4, 7)])}
+        cost, fill = cost_and_fill("Raw", 8, books)
+        self.assertEqual(cost, Decimal("27"))
+        self.assertEqual(fill, 8)
+
+    def test_cost_sweep_partial_fill_returns_available_cost_and_fill(self) -> None:
+        books = {"Raw": make_book([(3, 5), (4, 7)])}
+        cost, fill = cost_and_fill("Raw", 20, books)
+        self.assertEqual(cost, Decimal("43"))
+        self.assertEqual(fill, 12)
+
+    def test_cost_sweep_zero_q(self) -> None:
+        self.assertEqual(cost_and_fill("Raw", 0, {}), (Decimal("0"), 0))
+
+    def test_revenue_instant_full_and_partial_fill(self) -> None:
+        books = {"Finished": make_book(bids=[(20, 2), (18, 3)])}
+        full, gross, sold = revenue_instant(self.recipe, 4, books)
+        self.assertEqual(full, Decimal("76"))
+        self.assertEqual(gross, Decimal("76"))
+        self.assertEqual(sold, 4)
+        full, gross, sold = revenue_instant(self.recipe, 7, books)
+        self.assertIsNone(full)
+        self.assertEqual(gross, Decimal("94"))
+        self.assertEqual(sold, 5)
+
+    def test_tax_aggregate_and_per_level(self) -> None:
+        levels = (Decimal("50.5"), Decimal("50.5"))
+        self.assertEqual(tax(sum(levels), Decimal("0.01")), Decimal("1"))
+        self.assertEqual(
+            tax(levels, Decimal("0.01"), mode="per_level"),
+            Decimal("2"),
+        )
+
+    def test_tax_rounding_mode_can_be_overridden(self) -> None:
+        self.assertEqual(
+            tax(Decimal("1.55"), Decimal("1"), rounding=ROUND_HALF_UP),
+            Decimal("2"),
+        )
+        self.assertEqual(
+            tax(Decimal("1.55"), Decimal("1"), rounding=ROUND_DOWN),
+            Decimal("1"),
+        )
+
+    def test_tax_module_defaults_are_configurable(self) -> None:
+        original = crafting_arbitrage.tax
+        self.assertTrue(callable(original))
+        import idleclans_market_flipper.crafting_depth as depth
+
+        previous_mode = depth.TAX_AGGREGATION_MODE
+        previous_rounding = depth.TAX_ROUNDING_MODE
+        try:
+            depth.TAX_AGGREGATION_MODE = "per_level"
+            depth.TAX_ROUNDING_MODE = ROUND_DOWN
+            self.assertEqual(
+                tax((Decimal("50.5"), Decimal("50.5")), Decimal("0.01")),
+                Decimal("0"),
+            )
+        finally:
+            depth.TAX_AGGREGATION_MODE = previous_mode
+            depth.TAX_ROUNDING_MODE = previous_rounding
+
+
+class LiquidityAndFlagTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.recipe = sample_recipe()
+        self.graph = {"sample": self.recipe}
+
+    def test_qmax_buy_direct_linear_and_bottleneck(self) -> None:
+        books = {
+            "Raw": make_book(asks=[(10, 19)]),
+            "Finished": make_book(),
+        }
+        self.assertEqual(q_max_buy_direct(self.recipe, books), (9, "Raw"))
+
+    def test_qmax_buy_direct_selects_tightest_of_multiple_inputs(self) -> None:
+        recipe = sample_recipe(
+            inputs=(RecipeIngredient("Raw", 2), RecipeIngredient("Ore", 1))
+        )
+        books = {
+            "Raw": make_book(asks=[(10, 100)]),
+            "Ore": make_book(asks=[(10, 7)]),
+        }
+        self.assertEqual(q_max_buy_direct(recipe, books), (7, "Ore"))
+
+    def test_qmax_sell_honors_output_qty_one_thousand(self) -> None:
+        arrow = sample_recipe(output_qty=1000, inputs=(RecipeIngredient("Iron bar", 1),))
+        books = {
+            "Iron bar": make_book(),
+            "Finished": make_book(bids=[(20, 1500)]),
+        }
+        self.assertEqual(q_max_sell(arrow, books), 1)
+
+    def test_arrow_is_green_for_one_and_yellow_for_two_actions(self) -> None:
+        arrow = sample_recipe(output_qty=1000, inputs=(RecipeIngredient("Iron bar", 1),))
+        graph = {"sample": arrow}
+        books = {
+            "Iron bar": make_book(asks=[(10, 100)]),
+            "Finished": make_book(bids=[(20, 1500)]),
+        }
+        one = evaluate_depth_path(arrow, graph, books, 1, "direct", Decimal("0.01"))
+        two = evaluate_depth_path(arrow, graph, books, 2, "direct", Decimal("0.01"))
+        self.assertEqual(one.flag, "GREEN")
+        self.assertEqual(one.q_max_sell, 1)
+        self.assertEqual(two.flag, "YELLOW")
+        self.assertIsNone(two.net_profit)
+        self.assertIsNotNone(two.net_profit_instant)
+        self.assertEqual(two.sold, 1500)
+
+    def test_no_book_http_200_empty_arrays_is_red(self) -> None:
+        books = {
+            "Raw": make_book(asks=[], bids=[]),
+            "Finished": make_book(),
+        }
+        result = evaluate_depth_path(
+            self.recipe, self.graph, books, 1, "direct", Decimal("0.01")
+        )
+        self.assertEqual(result.flag, "RED")
+        self.assertEqual(result.reason, "no_book:Raw")
+        self.assertIsNone(result.net_profit)
+
+    def test_nontradeable_input_is_red_and_explicit(self) -> None:
+        books = {
+            "Raw": make_book(asks=[], bids=[], tradeable=False),
+            "Finished": make_book(),
+        }
+        result = evaluate_depth_path(
+            self.recipe, self.graph, books, 1, "direct", Decimal("0.01")
+        )
+        self.assertEqual(result.flag, "RED")
+        self.assertEqual(result.reason, "nontradeable:Raw")
+        self.assertEqual(result.q_max_buy, 0)
+        self.assertIsNone(result.net_profit)
+
+    def test_red_when_buy_depth_is_insufficient(self) -> None:
+        books = {
+            "Raw": make_book(asks=[(10, 1)]),
+            "Finished": make_book(),
+        }
+        result = evaluate_depth_path(
+            self.recipe, self.graph, books, 1, "direct", Decimal("0.01")
+        )
+        self.assertEqual(result.flag, "RED")
+        self.assertIsNone(result.net_profit)
+
+    def test_zero_false_green_equivalence_for_one_thousand_random_batches(self) -> None:
+        books = {
+            "Raw": make_book(asks=[(10, 37)]),
+            "Finished": make_book(bids=[(20, 23)]),
+        }
+        rng = random.Random(7701)
+        q_buy, _ = q_max_buy_direct(self.recipe, books)
+        q_sell = q_max_sell(self.recipe, books)
+        for q in (rng.randint(1, 100_000) for _ in range(1000)):
+            via_predicates = (
+                "RED" if q > q_buy else "YELLOW" if q > q_sell else "GREEN"
+            )
+            self.assertEqual(
+                classify_flag(self.recipe, q, books, G=self.graph, path="direct"),
+                via_predicates,
+            )
+            if via_predicates == "GREEN":
+                self.assertLessEqual(q, min(q_buy, q_sell))
+
+    def test_qmax_expanded_binary_search_and_intermediate_output_yield(self) -> None:
+        intermediate = CraftingRecipe(
+            "intermediate",
+            "Intermediate",
+            Decimal("1"),
+            (RecipeIngredient("Ore", 1),),
+            output_qty=3,
+        )
+        root = CraftingRecipe(
+            "root",
+            "Finished",
+            Decimal("2"),
+            (RecipeIngredient("Intermediate", 2),),
+        )
+        graph = {"intermediate": intermediate, "root": root}
+        books = {
+            "Ore": make_book(asks=[(10, 5)]),
+            "Finished": make_book(),
+        }
+        self.assertEqual(q_max_buy_expanded(root, graph, books), (7, "Ore"))
+
+
+class RecipeGraphVectorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.recipes = load_recipes(CATALOGUE)
+        cls.graph = validate_recipe_graph(cls.recipes)
+
+    def test_potion_of_ascension_three_level_dag_expands_raw_serpent_leaf(self) -> None:
+        counts, leaves = _expanded_recipe_plan(
+            "potion_of_ascension", self.graph, 1
+        )
+        self.assertIn("potion_of_ascension", counts)
+        self.assertIn("raw sea serpent", {name.casefold() for name in leaves})
+        self.assertTrue(any("obsidian" in name.casefold() for name in leaves))
+
+    def test_otherworldly_platebody_diamond_aggregates_shared_leaf_demand(self) -> None:
+        counts, leaves = _expanded_recipe_plan(
+            "otherworldly_platebody", self.graph, 1
+        )
+        self.assertGreaterEqual(len(counts), 3)
+        expected: dict[str, int] = {}
+        by_output = {recipe.output_name: recipe for recipe in self.graph.values()}
+        for recipe_id, crafts in counts.items():
+            for ingredient in self.graph[recipe_id].inputs:
+                if ingredient.name not in by_output:
+                    expected[ingredient.name] = (
+                        expected.get(ingredient.name, 0) + ingredient.qty * crafts
+                    )
+        self.assertEqual(leaves, expected)
+
+    def test_silver_precision_ring_expanded_time_is_fifteen_but_direct_is_instant(self) -> None:
+        books: dict[str, object] = {}
+        for recipe in self.recipes:
+            books[recipe.output_name] = make_book()
+            for ingredient in recipe.inputs:
+                books.setdefault(ingredient.name, make_book())
+        recipe = self.graph["silver_precision_ring"]
+        direct = evaluate_depth_path(
+            recipe, self.graph, books, 1, "direct", Decimal("0.01")
+        )
+        expanded = evaluate_depth_path(
+            recipe, self.graph, books, 1, "expanded", Decimal("0.01")
+        )
+        self.assertEqual(direct.total_time, Decimal("0"))
+        self.assertEqual(direct.gp_per_hour_status, "instant_craft")
+        self.assertIsNone(direct.gp_per_hour)
+        self.assertEqual(expanded.total_time, Decimal("15"))
+        self.assertEqual(expanded.gp_per_hour_status, "ok")
+        self.assertIsNotNone(expanded.gp_per_hour)
+        self.assertEqual(compute_gp_per_hour(Decimal("5"), Decimal("0")), (None, "instant_craft"))
+
+    def test_citadel_platebody_component_nontradeable_is_red(self) -> None:
+        books: dict[str, object] = {}
+        for recipe in self.recipes:
+            books[recipe.output_name] = make_book()
+            for ingredient in recipe.inputs:
+                books.setdefault(ingredient.name, make_book())
+        component = "Citadel platebody component"
+        books[component] = make_book(asks=[], bids=[], tradeable=False)
+        result = evaluate_depth_path(
+            self.graph["citadel_platebody"],
+            self.graph,
+            books,
+            1,
+            "direct",
+            Decimal("0.01"),
+        )
+        self.assertEqual(result.flag, "RED")
+        self.assertEqual(result.reason, f"nontradeable:{component}")
+        self.assertIsNone(result.net_profit)
+        self.assertIsNone(result.gp_per_hour)
+
+
+class MultiBatchCompatibilityTests(unittest.TestCase):
+    def test_multi_batch_grid_reuses_snapshot_and_adds_path_diagnostics(self) -> None:
+        recipe = sample_recipe()
+        books = {
+            "Raw": make_book(asks=[(10, 100)]),
+            "Finished": make_book(bids=[(20, 100)]),
+        }
+        results = evaluate_recipes_multi_batch(
+            [recipe], books, (1, 10, 50), tax_rate=Decimal("0.01")
+        )
+        self.assertEqual(set(results), {1, 10, 50})
+        for batch in (1, 10, 50):
+            row = results[batch][0]
+            self.assertEqual(row.target_crafts, batch)
+            self.assertIn(row.flag, {"GREEN", "YELLOW", "RED"})
+            self.assertIsNotNone(row.direct_flag)
+            self.assertIsNotNone(row.expanded_flag)
+            self.assertIsNotNone(row.direct_q_max_buy)
+            self.assertIsNotNone(row.direct_q_max_instant)
+            self.assertIsNotNone(row.direct_bottleneck_item)
+
+    def test_legacy_result_has_new_optional_fields_defaulted_to_none(self) -> None:
+        recipe = sample_recipe()
+        books = {
+            "Raw": make_book(),
+            "Finished": make_book(),
+        }
+        result = crafting_arbitrage.evaluate_recipe(
+            "sample", {"sample": recipe}, books
+        )
+        self.assertIsNone(result.flag)
+        self.assertIsNone(result.gp_per_hour_status)
+        self.assertIsNone(result.bottleneck_side)
+        self.assertIsNone(result.q_max_buy)
+        self.assertIsNone(result.q_max_instant)
+
+    def test_multi_batch_rejects_invalid_sizes(self) -> None:
+        recipe = sample_recipe()
+        with self.assertRaises(ValueError):
+            evaluate_recipes_multi_batch([recipe], {}, ())
+        with self.assertRaises(ValueError):
+            evaluate_recipes_multi_batch([recipe], {}, (1, 0))
+        with self.assertRaises(ValueError):
+            evaluate_recipes_multi_batch([recipe], {}, (1, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()
