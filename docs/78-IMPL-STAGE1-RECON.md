@@ -17,12 +17,12 @@
 - `craft_time_seconds` i `crafting_fee` są parsowane do `Decimal`; kontekst globalny ma precision 28 i `ROUND_HALF_EVEN`.
 - Nowy `idleclans_market_flipper/crafting_depth.py` zawiera sweep ASK/BID, `cost_and_fill`, `revenue_instant`, konfigurowalny `tax` (aggregate/per-level, ROUND_HALF_UP domyślnie), direct/expanded q-max, flagi GREEN/YELLOW/RED, bottleneck i bezpieczne GP/h przy czasie zero.
 - `q_max_buy_expanded` wykorzystuje wyszukiwanie po monotonicznym planie DAG z wyszukiwaniem granicy, bez liniowej aproksymacji zużycia liści.
-- `evaluate_recipes_multi_batch(...)` obsługuje domyślną siatkę `(1, 10, 50, 100, 500)` na przekazanym snapshotcie. Nie odpytuje API.
+- `evaluate_recipes_multi_batch(...)` obsługuje domyślną siatkę `(1, 10, 50, 100, 500)` na przekazanym snapshotcie. Nie odpytuje API. Wynik zawiera oddzielne czasy direct/expanded i `expanded_leaf_requirements`.
 - Nowe pola `CraftingArbitrageResult` mają wartości domyślne `None`; dotychczasowy `evaluate_recipes` zachowuje istniejącą ścieżkę wywołań.
 
 ### Diagnostyka offline
 - `tools/benchmark_crafting_depth.py --snapshot SNAPSHOT.json` jest narzędziem read-only/offline i nie wysyła powiadomień.
-- Raportuje 10 receptur benchmarkowych, dla każdej partii q-max, status, bottleneck, `C_depth`, `C_top1`, `Delta`, a na katalogu metryki B/M/S i GO/NO-GO.
+- Raportuje 10 receptur benchmarkowych, dla każdej partii osobno direct i expanded: q-max, status, bottleneck, `C_depth`, `C_top1`, `Delta`; dla expanded zapisuje także czas i liście DAG. Na katalogu liczy metryki B/M/S i GO/NO-GO.
 - `n_typ=50`, próg Delta 2%, próg GO B(50) ≥20% lub M(50) ≥2%; metryki expanded pozostają rozdzielone od direct.
 
 ## 2. Testy i bramki jakości
