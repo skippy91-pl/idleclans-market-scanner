@@ -97,13 +97,13 @@ class DatabaseTests(unittest.TestCase):
             found = conn.execute("""
                 SELECT name FROM sqlite_master WHERE type='table' AND name='market_snapshots'
             """).fetchone()
+            journal_mode = conn.execute("PRAGMA journal_mode").fetchone()[0].lower()
+            auto_vacuum = conn.execute("PRAGMA auto_vacuum").fetchone()[0]
         finally:
             conn.close()
         self.assertIsNotNone(found)
-        self.assertEqual(
-            conn.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal"
-        )
-        self.assertEqual(conn.execute("PRAGMA auto_vacuum").fetchone()[0], 2)
+        self.assertEqual(journal_mode, "wal")
+        self.assertEqual(auto_vacuum, 2)
 
     def test_save_snapshot_skips_invalid_numeric_records(self):
         trend.save_snapshot_to_db([
