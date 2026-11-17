@@ -58,12 +58,10 @@ def connect_sqlite(
     )
     try:
         connection.execute("PRAGMA busy_timeout = 30000")
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = NORMAL")
-        connection.execute(f"PRAGMA cache_size = -{SQLITE_CACHE_SIZE_KIB}")
 
-        # Re-read auto_vacuum only after acquiring the process lock. A process
-        # that waited for another migrator therefore observes its completed work.
+        # Serialize database-header and journal-mode initialization as well as
+        # migration. Otherwise two first-use connections can race while both
+        # attempt to switch the same legacy database into WAL mode.
         with _migration_lock(path):
             if fcntl is None:
                 LOGGER.warning(
@@ -71,6 +69,11 @@ def connect_sqlite(
                     "inter-process on this platform: %s",
                     path,
                 )
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = NORMAL")
+            connection.execute(f"PRAGMA cache_size = -{SQLITE_CACHE_SIZE_KIB}")
+            # Re-read auto_vacuum only after acquiring the process lock. A process
+            # that waited for another migrator therefore observes its completed work.
             auto_vacuum = connection.execute("PRAGMA auto_vacuum").fetchone()[0]
             if auto_vacuum != 2:
                 LOGGER.warning(
