@@ -242,7 +242,12 @@ def q_max_buy_expanded(
     capacities: dict[str, int] = {}
     for leaf in sorted(leaves):
         depth = _depth(leaf, books, "sell_levels")
-        low, high = 0, depth
+        low, high = 0, max(1, depth)
+        while (
+            _expanded_recipe_plan(R.recipe_id, G, high)[1].get(leaf, 0) <= depth
+            and high < MAX_UNBOUNDED_CRAFTS // 2
+        ):
+            low, high = high, high * 2
         while low < high:
             middle = (low + high + 1) // 2
             required = _expanded_recipe_plan(R.recipe_id, G, middle)[1].get(
