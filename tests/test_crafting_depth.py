@@ -420,7 +420,7 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
         )
         self.assertEqual(
             q_max_buy_expanded(recipe, graph, {}),
-            (crafting_arbitrage.MAX_UNBOUNDED_CRAFTS, None),
+            (MAX_UNBOUNDED_CRAFTS, None),
         )
 
     def test_top_one_missing_book_bid_sweep_and_zero_capital_metrics(self) -> None:
