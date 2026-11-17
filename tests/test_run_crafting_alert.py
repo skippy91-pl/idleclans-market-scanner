@@ -233,6 +233,30 @@ class CraftingAlertRankingTests(unittest.TestCase):
             session.get.assert_not_called()
 
 
+
+    def test_live_snapshot_tax_and_cli_override_are_exact_decimals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot_path = Path(directory) / "snapshot.json"
+            snapshot_path.write_text(
+                json.dumps({"market_settings": {"sellTaxPercentage": 1.25}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                alert.resolve_tax_rate(snapshot_path, None),
+                __import__("decimal").Decimal("0.0125"),
+            )
+            self.assertEqual(
+                alert.resolve_tax_rate(snapshot_path, __import__("decimal").Decimal("0.02")),
+                __import__("decimal").Decimal("0.02"),
+            )
+
+    def test_missing_snapshot_tax_requires_refresh_or_explicit_override(self):
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot_path = Path(directory) / "snapshot.json"
+            snapshot_path.write_text(json.dumps({"books": {}}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "sellTaxPercentage"):
+                alert.resolve_tax_rate(snapshot_path, None)
+
 class CraftingAlertCliTests(unittest.TestCase):
     def test_skip_fetch_reads_existing_snapshot_and_does_not_call_fetcher(self):
         with tempfile.TemporaryDirectory() as directory:
