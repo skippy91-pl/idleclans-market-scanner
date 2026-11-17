@@ -156,6 +156,18 @@ def _benchmark_rows(
             "C_depth": result.direct_depth_cost,
             "C_top1": result.direct_top1_cost,
             "Delta_pct": result.direct_delta_pct,
+            "flag_expanded": result.expanded_flag,
+            "q_max_buy_expanded": result.expanded_q_max_buy,
+            "q_max_sell_expanded": result.expanded_q_max_sell,
+            "q_max_instant_expanded": result.expanded_q_max_instant,
+            "bottleneck_item_expanded": result.expanded_bottleneck_item,
+            "bottleneck_side_expanded": result.expanded_bottleneck_side,
+            "C_depth_expanded": result.expanded_depth_cost,
+            "C_top1_expanded": result.expanded_top1_cost,
+            "Delta_pct_expanded": result.expanded_delta_pct,
+            "total_time_direct_seconds": result.direct_total_time_seconds,
+            "total_time_expanded_seconds": result.expanded_total_time_seconds,
+            "expanded_leaf_requirements": result.expanded_leaf_requirements,
         })
     return rows
 
@@ -218,7 +230,15 @@ def main(argv: list[str] | None = None) -> int:
                 f"q_buy={row['q_max_buy']} q_instant={row['q_max_instant']} "
                 f"bottleneck={row['bottleneck_item']}:{row['bottleneck_side']} "
                 f"C_depth={row['C_depth']} C_top1={row['C_top1']} "
-                f"Delta={row['Delta_pct']}"
+                f"Delta={row['Delta_pct']} | "
+                f"expanded={row['flag_expanded']} "
+                f"q_buy={row['q_max_buy_expanded']} "
+                f"q_instant={row['q_max_instant_expanded']} "
+                f"bottleneck={row['bottleneck_item_expanded']}:"
+                f"{row['bottleneck_side_expanded']} "
+                f"Delta={row['Delta_pct_expanded']} "
+                f"time={row['total_time_expanded_seconds']}s "
+                f"leaves={row['expanded_leaf_requirements']}"
             )
     print("\nCatalog falsification metrics (direct path)")
     print(" n | eligible | B(n) | M(n) | S(n) | verdict")
