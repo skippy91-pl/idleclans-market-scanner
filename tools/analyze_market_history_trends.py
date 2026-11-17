@@ -68,7 +68,7 @@ def load_history(path: Path):
         raw_names = source.collect_schema().names()
         if not raw_names:
             raise ValueError("CSV nie zawiera nagłówka.")
-        names = [name.removeprefix("\\ufeff") for name in raw_names]
+        names = [name.removeprefix("\ufeff") for name in raw_names]
         if names != raw_names:
             source = source.rename({
                 raw_name: name
