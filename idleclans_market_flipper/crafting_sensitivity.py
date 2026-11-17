@@ -166,7 +166,7 @@ def _is_resilient(results: tuple[ScenarioResult, ...]) -> bool:
 
 def evaluate_recipe_sensitivity(
     recipe_id: str, recipes: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target_crafts: int = 1, *, tax_rate: float = 0.01, undercut_ticks: int = 1,
+    target_crafts: int = 1, *, tax_rate: Decimal | float = 0.01, undercut_ticks: int = 1,
     expand_intermediates: bool = True, scenarios: Sequence[SensitivityScenario] | None = None,
 ) -> RecipeSensitivityReport:
     """Evaluate price shocks through V3 without mutating the frozen snapshot."""
