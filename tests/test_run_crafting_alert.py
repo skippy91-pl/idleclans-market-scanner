@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from decimal import Decimal
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -243,10 +244,10 @@ class CraftingAlertRankingTests(unittest.TestCase):
             )
             self.assertEqual(
                 alert.resolve_tax_rate(snapshot_path, None),
-                __import__("decimal").Decimal("0.0125"),
+                Decimal("0.0125"),
             )
             self.assertEqual(
-                alert.resolve_tax_rate(snapshot_path, __import__("decimal").Decimal("0.02")),
+                alert.resolve_tax_rate(snapshot_path, Decimal("0.02")),
                 __import__("decimal").Decimal("0.02"),
             )
 
