@@ -102,14 +102,20 @@ def _scaled_snapshot(
     return scaled
 
 
-def _scenario_tax(scenario: SensitivityScenario, tax_rate: float) -> float:
-    """Select the scenario tax override or the caller's default rate."""
-    return float(scenario.tax_rate_override) if scenario.tax_rate_override is not None else tax_rate
+def _scenario_tax(
+    scenario: SensitivityScenario, tax_rate: Decimal | float
+) -> Decimal:
+    """Select the scenario tax override or preserve the caller's Decimal rate."""
+    return (
+        scenario.tax_rate_override
+        if scenario.tax_rate_override is not None
+        else Decimal(str(tax_rate))
+    )
 
 
 def _scenario_result(
     recipe_id: str, recipes: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target_crafts: int, tax_rate: float, undercut_ticks: int,
+    target_crafts: int, tax_rate: Decimal | float, undercut_ticks: int,
     expand_intermediates: bool, inputs: set[str], scenario: SensitivityScenario,
 ) -> ScenarioResult:
     """Evaluate one scenario on its own copied order-book snapshot."""
