@@ -90,6 +90,12 @@ def write_cli_inputs(directory: Path) -> tuple[Path, Path]:
     snapshot_path.write_text(
         json.dumps(
             {
+                "market_settings": {
+                    "sellTaxPercentage": 1.0,
+                    "maxOfferSlotsFree": 3,
+                    "maxOfferSlotsPremium": 6,
+                    "fetched_at": "2026-11-18T00:00:00+00:00",
+                },
                 "books": {
                     "Sample raw": make_book(5, 3),
                     "Sample product": make_book(35, 30),
