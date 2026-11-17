@@ -358,6 +358,108 @@ def _bid_level_proceeds(
     return tuple(parts)
 
 
+
+def _path_limits_and_flag(
+    R: CraftingRecipe,
+    G: Mapping[str, CraftingRecipe],
+    books: Mapping[str, Mapping[str, Any]],
+    q: int,
+    path: PathMode,
+    requirements: Mapping[str, int],
+) -> tuple[
+    FeasibilityFlag, str | None, int, int, int, str | None,
+    Literal["buy", "sell"] | None,
+]:
+    items = tuple(dict.fromkeys((*requirements.keys(), R.output_name)))
+    reason = _book_reason(items, books) or _well_defined(items, books)
+    q_buy, buy_item = (
+        q_max_buy_direct(R, books)
+        if path == "direct"
+        else q_max_buy_expanded(R, G, books)
+    )
+    q_sell = q_max_sell(R, books)
+    q_instant = min(q_buy, q_sell)
+    bottleneck_side: Literal["buy", "sell"] = (
+        "buy" if q_buy <= q_sell else "sell"
+    )
+    bottleneck = buy_item if bottleneck_side == "buy" else R.output_name
+    if reason is None and q > q_buy:
+        reason = f"insufficient_ask:{buy_item or 'input'}"
+    elif reason is None and q > q_sell:
+        reason = f"insufficient_bid:{R.output_name}"
+    if reason is not None and reason.startswith(
+        ("nontradeable:", "no_book:", "invalid_book:", "insufficient_ask:")
+    ):
+        flag: FeasibilityFlag = "RED"
+    elif q > q_buy:
+        flag = "RED"
+    elif q > q_sell:
+        flag = "YELLOW"
+    else:
+        flag = "GREEN"
+    return flag, reason, q_buy, q_sell, q_instant, bottleneck, bottleneck_side
+
+
+def _cost_metrics(
+    requirements: Mapping[str, int],
+    books: Mapping[str, Mapping[str, Any]],
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, bool]:
+    cost = Decimal("0")
+    buy_complete = True
+    for item, needed in requirements.items():
+        part, filled = cost_and_fill(item, needed, books)
+        cost += part
+        buy_complete = buy_complete and filled == needed
+    if not buy_complete:
+        return None, None, None, False
+    top1 = _top1_cost(requirements, books)
+    delta = (
+        (cost - top1) / top1 * Decimal("100")
+        if top1 is not None and top1 > 0
+        else None
+    )
+    return cost, top1, delta, True
+
+
+def _revenue_metrics(
+    R: CraftingRecipe,
+    q: int,
+    books: Mapping[str, Mapping[str, Any]],
+    tax_rate: Decimal | float,
+    cost: Decimal,
+    fee: Decimal,
+    buy_complete: bool,
+) -> tuple[Decimal | None, Decimal, int, Decimal | None]:
+    output_quantity = q * R.output_qty
+    gross_full, gross_instant, sold = revenue_instant(R, output_quantity, books)
+    bid_parts = _bid_level_proceeds(R.output_name, output_quantity, books)
+    rate = _as_decimal(tax_rate, "tax_rate")
+    tax_amount = tax(
+        gross_instant if TAX_AGGREGATION_MODE == "aggregate" else bid_parts,
+        rate,
+        TAX_AGGREGATION_MODE,
+        TAX_ROUNDING_MODE,
+    )
+    net_instant = (
+        gross_instant - tax_amount - cost - fee if buy_complete else None
+    )
+    return gross_full, gross_instant, sold, net_instant
+
+
+def _profit_metrics(
+    net_profit: Decimal | None,
+    cost: Decimal | None,
+    fee: Decimal,
+    total_time: Decimal,
+) -> tuple[Decimal | None, float | None, Literal["ok", "instant_craft"] | None]:
+    if net_profit is None:
+        return None, None, None
+    capital = (cost or Decimal("0")) + fee
+    roi = net_profit / capital * Decimal("100") if capital > 0 else None
+    hourly, status = compute_gp_per_hour(net_profit, total_time)
+    return roi, hourly, status
+
+
 def evaluate_depth_path(
     R: CraftingRecipe,
     G: Mapping[str, CraftingRecipe],
@@ -370,82 +472,19 @@ def evaluate_depth_path(
     if isinstance(q, bool) or not isinstance(q, int) or q < 1:
         raise ValueError("q must be a positive integer")
     requirements = _required_items(R, G, q, path)
-    items = tuple(dict.fromkeys((*requirements.keys(), R.output_name)))
-    reason = _book_reason(items, books) or _well_defined(items, books)
-
-    q_buy, buy_item = (
-        q_max_buy_direct(R, books)
-        if path == "direct"
-        else q_max_buy_expanded(R, G, books)
-    )
-    q_sell = q_max_sell(R, books)
-    q_instant = min(q_buy, q_sell)
-    side: Literal["buy", "sell"] | None = None
-    bottleneck: str | None = None
-    if q_buy <= q_sell:
-        side, bottleneck = "buy", buy_item
-    else:
-        side, bottleneck = "sell", R.output_name
-    if reason is None and q > q_buy:
-        reason = f"insufficient_ask:{buy_item or 'input'}"
-    elif reason is None and q > q_sell:
-        reason = f"insufficient_bid:{R.output_name}"
-
-    if reason is not None:
-        flag: FeasibilityFlag = "RED" if reason.startswith(
-            ("nontradeable:", "no_book:", "invalid_book:", "insufficient_ask:")
-        ) else "YELLOW"
-        if reason.startswith("insufficient_bid:"):
-            flag = "YELLOW"
-    elif q > q_buy:
-        flag = "RED"
-    elif q > q_sell:
-        flag = "YELLOW"
-    else:
-        flag = "GREEN"
-
+    (
+        flag, reason, q_buy, q_sell, q_instant, bottleneck, bottleneck_side
+    ) = _path_limits_and_flag(R, G, books, q, path, requirements)
     fee, duration = _fees_and_time(R, G, q, path)
-    cost = Decimal("0")
-    buy_complete = True
-    for item, needed in requirements.items():
-        part, filled = cost_and_fill(item, needed, books)
-        cost += part
-        buy_complete = buy_complete and filled == needed
-    cost_depth = cost if buy_complete else None
-    top1 = _top1_cost(requirements, books) if buy_complete else None
-    delta = (
-        (cost_depth - top1) / top1 * Decimal("100")
-        if cost_depth is not None and top1 is not None and top1 > 0
-        else None
+    cost_depth, top1, delta, buy_complete = _cost_metrics(requirements, books)
+    cost_for_profit = cost_depth if cost_depth is not None else Decimal("0")
+    gross_full, gross_instant, sold, net_instant = _revenue_metrics(
+        R, q, books, tax_rate, cost_for_profit, fee, buy_complete
     )
-
-    output_quantity = q * R.output_qty
-    gross_full, gross_instant, sold = revenue_instant(
-        R, output_quantity, books
+    net_profit = net_instant if flag == "GREEN" else None
+    roi, hourly, hourly_status = _profit_metrics(
+        net_profit, cost_depth, fee, duration
     )
-    rate = _as_decimal(tax_rate, "tax_rate")
-    bid_parts = _bid_level_proceeds(R.output_name, output_quantity, books)
-    tax_amount = tax(
-        gross_instant if TAX_AGGREGATION_MODE == "aggregate" else bid_parts,
-        rate,
-        TAX_AGGREGATION_MODE,
-        TAX_ROUNDING_MODE,
-    )
-    net_instant = (
-        gross_instant - tax_amount - cost - fee if buy_complete else None
-    )
-    net = net_instant if flag == "GREEN" else None
-    capital = (cost_depth or Decimal("0")) + fee
-    roi = (
-        net / capital * Decimal("100")
-        if net is not None and capital > 0
-        else None
-    )
-    hourly: float | None = None
-    hourly_status: Literal["ok", "instant_craft"] | None = None
-    if net is not None:
-        hourly, hourly_status = compute_gp_per_hour(net, duration)
-
     return DepthPathEvaluation(
         path=path,
         flag=flag,
@@ -454,14 +493,14 @@ def evaluate_depth_path(
         q_max_sell=q_sell,
         q_max_instant=q_instant,
         bottleneck_item=bottleneck,
-        bottleneck_side=side,
+        bottleneck_side=bottleneck_side,
         cost_depth=cost_depth,
         cost_top1=top1,
         delta_pct=delta,
         gross_full=gross_full,
         gross_instant=gross_instant,
         sold=sold,
-        net_profit=net,
+        net_profit=net_profit,
         net_profit_instant=net_instant,
         roi_pct=roi,
         gp_per_hour=hourly,
