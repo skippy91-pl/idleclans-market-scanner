@@ -7,8 +7,8 @@ import os
 import subprocess
 import sys
 import tempfile
-from decimal import Decimal
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
