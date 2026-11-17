@@ -4,11 +4,36 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import time
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - exercised on non-POSIX platforms
+    fcntl = None
 
 LOGGER = logging.getLogger(__name__)
 SQLITE_TIMEOUT_SECONDS = 30.0
 SQLITE_CACHE_SIZE_KIB = 65_536
+
+
+@contextmanager
+def _migration_lock(database: Path) -> Iterator[None]:
+    """Serialize first-time database migrations across processes on POSIX."""
+    lock_path = database.with_name(database.name + ".migrate.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock_file:
+        locked = False
+        try:
+            if fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                locked = True
+            yield
+        finally:
+            if locked and fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def connect_sqlite(
@@ -16,7 +41,7 @@ def connect_sqlite(
     *,
     timeout: float = SQLITE_TIMEOUT_SECONDS,
 ) -> sqlite3.Connection:
-    """Open a writable SQLite connection with WAL and incremental-space reclamation.
+    """Open SQLite with WAL and run any auto-vacuum migration under a process lock.
 
     Existing databases are migrated once: changing auto_vacuum requires VACUUM
     to rewrite the database header. VACUUM preserves SQL data and schema.
@@ -33,24 +58,77 @@ def connect_sqlite(
         connection.execute("PRAGMA synchronous = NORMAL")
         connection.execute(f"PRAGMA cache_size = -{SQLITE_CACHE_SIZE_KIB}")
 
-        auto_vacuum = connection.execute("PRAGMA auto_vacuum").fetchone()[0]
-        if auto_vacuum != 2:
-            LOGGER.warning(
-                "Migrating SQLite database %s to auto_vacuum=INCREMENTAL; "
-                "a one-time VACUUM will rebuild the database.",
-                path,
-            )
-            connection.execute("PRAGMA auto_vacuum = INCREMENTAL")
-            connection.commit()
-            connection.execute("VACUUM")
-            LOGGER.info("SQLite auto_vacuum migration completed for %s", path)
+        # Re-read auto_vacuum only after acquiring the process lock. A process
+        # that waited for another migrator therefore observes its completed work.
+        with _migration_lock(path):
+            if fcntl is None:
+                LOGGER.warning(
+                    "fcntl is unavailable; SQLite migration lock is not "
+                    "inter-process on this platform: %s",
+                    path,
+                )
+            auto_vacuum = connection.execute("PRAGMA auto_vacuum").fetchone()[0]
+            if auto_vacuum != 2:
+                LOGGER.warning(
+                    "Migrating SQLite database %s to auto_vacuum=INCREMENTAL; "
+                    "a one-time VACUUM will rebuild the database.",
+                    path,
+                )
+                connection.execute("PRAGMA auto_vacuum = INCREMENTAL")
+                connection.commit()
+                connection.execute("VACUUM")
+                LOGGER.info("SQLite auto_vacuum migration completed for %s", path)
         return connection
     except Exception:
         connection.close()
         raise
 
 
-def reclaim_incremental_space(connection: sqlite3.Connection) -> None:
-    """Reclaim free pages after retention deletes without a full database rebuild."""
-    connection.execute("PRAGMA incremental_vacuum(5000)")
-    connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+def reclaim_incremental_space(
+    connection: sqlite3.Connection,
+    *,
+    max_retries: int = 3,
+    sleep: float = 0.1,
+) -> bool:
+    """Reclaim free pages and checkpoint WAL; return False if the checkpoint is incomplete."""
+    try:
+        connection.execute("PRAGMA incremental_vacuum(5000)")
+    except sqlite3.OperationalError as exc:
+        LOGGER.warning("SQLite incremental vacuum was skipped: %s", exc)
+        return False
+
+    attempts = max(1, int(max_retries))
+    for attempt in range(1, attempts + 1):
+        try:
+            result = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        except sqlite3.OperationalError as exc:
+            LOGGER.warning("SQLite WAL checkpoint failed: %s", exc)
+            return False
+
+        if result is None:
+            LOGGER.warning("SQLite WAL checkpoint returned no status row.")
+            return False
+
+        busy, log_frames, checkpointed = result
+        if busy == 0 and (
+            log_frames in (-1, 0) or log_frames == checkpointed
+        ):
+            return True
+
+        LOGGER.warning(
+            "SQLite WAL checkpoint incomplete (busy=%s, log_frames=%s, "
+            "checkpointed=%s; attempt %s/%s).",
+            busy,
+            log_frames,
+            checkpointed,
+            attempt,
+            attempts,
+        )
+        if attempt < attempts:
+            time.sleep(max(0.0, float(sleep)))
+
+    LOGGER.error(
+        "SQLite WAL checkpoint remained incomplete after %s attempts.",
+        attempts,
+    )
+    return False
