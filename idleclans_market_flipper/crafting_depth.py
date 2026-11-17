@@ -191,10 +191,12 @@ def revenue_instant(
 def tax(
     gross: Decimal | Sequence[Decimal],
     tax_rate: Decimal | float,
-    mode: Literal["aggregate", "per_level"] = TAX_AGGREGATION_MODE,
-    rounding: str = TAX_ROUNDING_MODE,
+    mode: Literal["aggregate", "per_level"] | None = None,
+    rounding: str | None = None,
 ) -> Decimal:
     """Tax gross revenue using aggregate or per-level whole-GP rounding."""
+    mode = TAX_AGGREGATION_MODE if mode is None else mode
+    rounding = TAX_ROUNDING_MODE if rounding is None else rounding
     rate = _as_decimal(tax_rate, "tax_rate")
     if rate > 1:
         raise ValueError("tax_rate must be in the range 0..1")
@@ -452,9 +454,7 @@ def evaluate_depth_path(
         q_max_buy=q_buy,
         q_max_sell=q_sell,
         q_max_instant=q_instant,
-        bottleneck_item=bottleneck if q < max(q_buy, q_sell) or q > q_instant else (
-            buy_item if side == "buy" else R.output_name
-        ),
+        bottleneck_item=bottleneck,
         bottleneck_side=side,
         cost_depth=cost_depth,
         cost_top1=top1,
