@@ -232,9 +232,8 @@ def capture_snapshot(
             "tradeable": item.get("tradeable"),
             "discontinued": item.get("discontinued"),
         }
-        if name not in books:
-            books[name] = {"sell_levels": [], "buy_levels": []}
-        books[name].update(item_metadata[name])
+        if name in books:
+            books[name].update(item_metadata[name])
 
     market_settings = {
         "sellTaxPercentage": settings["sell_tax_percentage"],
