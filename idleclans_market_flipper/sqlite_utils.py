@@ -8,11 +8,15 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
+fcntl: Any = None
 try:
-    import fcntl
+    import fcntl as _fcntl
 except ImportError:  # pragma: no cover - exercised on non-POSIX platforms
-    fcntl = None
+    pass
+else:
+    fcntl = _fcntl
 
 LOGGER = logging.getLogger(__name__)
 SQLITE_TIMEOUT_SECONDS = 30.0
