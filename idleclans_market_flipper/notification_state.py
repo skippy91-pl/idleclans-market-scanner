@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .sqlite_utils import connect_sqlite
 from .discord import (
     DEFAULT_MAX_ITEMS,
     DEFAULT_RECOMMENDATION_QUANTITY,
@@ -64,9 +65,7 @@ def _validate_options(
 def _connect(db_path: str | Path) -> sqlite3.Connection:
     path = Path(db_path).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10)
-    connection.execute("PRAGMA busy_timeout = 10000")
-    connection.execute("PRAGMA journal_mode = WAL")
+    connection = connect_sqlite(path)
     with connection:
         connection.execute(
             """
