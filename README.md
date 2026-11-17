@@ -6,38 +6,59 @@ Przed rozpoczęciem pracy przeczytaj dokumenty w kolejności:
 
 1. [AGENTS.md](AGENTS.md) — obowiązkowy kontrakt operacyjny.
 2. [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md) — jedyne źródło prawdy o bieżącym stanie i metrykach.
-3. [PLAN_REALIZACJI.md](PLAN_REALIZACJI.md) — mapa dalszego rozwoju.
+3. [PLAN_REALIZACJI.md](PLAN_REALIZACJI.md) — wyłącznie mapa dalszego rozwoju.
+4. [docs/SCRIPT_SPECIFICATIONS.md](docs/SCRIPT_SPECIFICATIONS.md) — specyfikacja wejść, argumentów, wyjść i skutków ubocznych skryptów.
+
+## Stan wydania
+
+Aktualny `main`: `09fce9fba50645894614a4d92a60cc2eab7f617b`. PR #71 i #72 są scalone. CI dla tego SHA zakończyło się powodzeniem: 388 testów `unittest`, coverage 96%. Wdrożenie tego samego SHA zostało potwierdzone przez [GitHub Actions run #455](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43955809299). Szczegóły i obserwacje po wdrożeniu są w [statusie projektu](STATUS_PROJEKTU.md).
 
 ## Architektura
 
-Repozytorium zawiera trzy niezależnie uruchamiane obszary funkcjonalne:
+Repozytorium zawiera trzy niezależne obszary:
 
-- `market_scanner.py` — utrzymaniowy skaner rynku. Oblicza i filtruje kandydatów okazji oraz obsługuje alerty. Nie wykonuje transakcji.
-- `analyze_market_trends.py` — utrzymaniowy analizator historii cen i trendów, w tym obliczenia oraz raportowanie danych historycznych.
-- `idleclans_market_flipper/` — niezależny, analityczny moduł Market Flipper. Nie składa, nie edytuje, nie anuluje ani nie odbiera ofert.
+- `market_scanner.py` — utrzymaniowy skaner rynku. Pobiera dane rynkowe, ocenia kandydatów, zapisuje migawki/stan i obsługuje skonfigurowane powiadomienia. Próg marży 8% i produkcyjny ranking pozostają niezmienione.
+- `analyze_market_trends.py` — utrzymaniowy analizator historii cen i trendów, z raportowaniem Discord/Uptime Kuma i trwałym zapisem danych historycznych.
+- `idleclans_market_flipper/` — niezależny, analityczny moduł Market Flipper. Klient API jest GET-only; rekomendacje nie są zleceniami i nie gwarantują realizacji.
 
-### Moduł `idleclans_market_flipper`
+### Market Flipper
 
-- `api.py` — klient GET-only do odczytu ustawień rynku, katalogu, aktywności i głębokości ofert.
-- `core.py` — czyste parsery i obliczenia: potencjał pasywny Top 1 (`reference_prices`), wielopoziomowy marketable sweep oraz ocena widocznej wykonalności dla każdej zadanej ilości (`execution_feasibility`). Nie szacuje prawdopodobieństwa fillu ani ETA.
-- `discord.py` — opcjonalne rekomendacje i ostrzeżenia o ograniczonej/niekompletnej widocznej płynności. Dla nowych raportów wymaga dodatniego potencjału pasywnego i wystarczającej widocznej głębokości.
-- `notification_state.py` — trwały stan `recommendation_state_v2`, izolowany per `(item_id, quantity)`, śledzący status widocznej płynności, deduplikację, powroty, zmiany ROI i cooldown; migracja zachowuje starszy stan v1.
-- `journal.py` — niezależny lokalny dziennik SQLite ręcznie zaobserwowanych ofert, zdarzeń fill i rzeczywistych zmian salda złota.
-- `thresholds.py` — analiza offline zapisanych migawek i eksperymentów progów ROI.
+- `api.py` — GET-only klient API z ograniczonym retry i normalizacją migawki.
+- `core.py` — parsery, potencjał Top 1, sweep wielopoziomowy, widoczna wykonalność i `priority_passive`.
+- `discord.py` — jawna wysyłka rekomendacji i ostrzeżeń o ograniczonej płynności.
+- `notification_state.py` — deduplikacja, cooldown i stan powiadomień per `(item_id, quantity)`.
+- `journal.py` — lokalny dziennik ręcznych ofert i rzeczywistych rozliczeń.
+- `thresholds.py` — offline analiza zapisanych migawek i progów.
 
-### Narzędzia CLI
+### Crafting Arbitrage
 
-- `tools/market_flipper.py` — skan rynku, jawne powiadomienia Discord z konfigurowalnym `--discord-quantity` oraz komendy lokalnego dziennika ręcznych ofert. Ilość powiadomienia jest automatycznie dodawana do scenariuszy migawki i stanu per `(item_id, quantity)`.
-- `tools/analyze_flipper_thresholds.py` — offline'owa analiza jednego lub wielu zapisanych snapshotów; tworzy raporty JSON, Markdown i CSV, bez żądań sieciowych ani dostępu do bazy danych.
-- Pozostałe narzędzia w `tools/` obsługują między innymi replay, inspekcję kontraktu API, zbieranie fixture'ów i diagnostykę. Szczegóły znajdują się w dokumentach [Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md), [kontraktu API](docs/MARKET_API_CONTRACT.md) i analiz offline.
+- `crafting_recipes.py` — modele receptur, walidacja grafu i zagregowane rozwijanie zapotrzebowania.
+- `crafting_arbitrage.py` — wycena instant/passive i wybór niezależnej ścieżki `expanded` albo `direct`.
+- `crafting_sensitivity.py` — pięć deterministycznych scenariuszy V3.1.
+- `data/crafting_recipes.json` — katalog 168 receptur.
+- `tools/fetch_crafting_snapshot.py`, `tools/crafting_arbitrage.py`, `tools/run_crafting_alert.py` — snapshot GET-only, analiza offline i opcjonalne powiadomienie Discord. Dokładne kontrakty CLI znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
-Handel pozostaje ręczny. Market Scanner i Trend Analyzer są utrzymywane bez zmian rankingu produkcyjnego; obowiązujące decyzje opisuje [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Widoczna księga w Market Flipperze jest pojedynczą obserwacją, a nie gwarancją realizacji.
+## Najważniejsze narzędzia CLI
 
-## Nazwy zmiennych środowiskowych
+- `python tools/market_flipper.py scan` — GET-only skan Market Flippera; opcjonalnie `--discord`.
+- `python tools/market_flipper.py journal ...` — lokalny dziennik ręcznych ofert.
+- `python tools/fetch_crafting_snapshot.py` — pobranie ksiąg potrzebnych do katalogu receptur.
+- `python tools/crafting_arbitrage.py --snapshot SNAPSHOT.json` — offline ranking receptur, opcjonalnie `--sensitivity` i `--json`.
+- `python tools/run_crafting_alert.py` — analiza V3.1 i jawny raport Discord; `--dry-run` nie wykonuje HTTP ani webhooka.
+- `python tools/analyze_flipper_thresholds.py` — offline analiza wielu migawek Market Flippera.
+- `python tools/replay_market_ranking.py` — offline replay rankingu i eksperymentalna analiza głębokości.
+- `python tools/capture_market_depth_snapshot.py` / `python tools/analyze_market_depth_pilot.py` — zbieranie i offline analiza snapshotów depth.
 
-Poniżej wyłącznie nazwy rozpoznawane przez moduły aplikacji. README celowo nie przechowuje wartości, adresów ani przykładów sekretów.
+Pełny wykaz pozostałych skryptów (replay, probe API, enrichment CSV, analiza historii i audyt read-only) opisuje [docs/SCRIPT_SPECIFICATIONS.md](docs/SCRIPT_SPECIFICATIONS.md).
+
+Handel pozostaje ręczny. Widoczna księga jest pojedynczą obserwacją, a nie gwarancją fillu. Wynik 7-dniowego pilotażu market-depth pozostaje **NO-GO** dla zmian produkcyjnego rankingu i progu 8%.
+
+## Zmienne środowiskowe
+
+Dokumentacja wymienia wyłącznie nazwy; wartości webhooków i URL-i push pozostają poza repozytorium:
 
 - `DISCORD_WEBHOOK_URL`
+- `DISCORD_CRAFTING_WEBHOOK_URL`
 - `UPTIME_KUMA_MARKET_SCANNER_PUSH_URL`
 - `UPTIME_KUMA_MARKET_TRENDS_PUSH_URL`
 - `MIN_PROFIT_MARGIN_PCT`
@@ -45,15 +66,20 @@ Poniżej wyłącznie nazwy rozpoznawane przez moduły aplikacji. README celowo n
 - `MIN_DAILY_VOLUME`
 - `MEGA_FLIP_MARGIN_PCT`
 
-## Testy i lint
+## Testy i jakość
 
-Pełny zestaw regresyjny obejmuje **307 testów `unittest`**. [GitHub Actions CI #352](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43590110586) dla `main` zakończył się powodzeniem; szczegóły metryk i informacyjnego baseline Ruff Format znajdują się w [statusie projektu](STATUS_PROJEKTU.md).
+Ostatni CI dla aktualnego `main` wykonał **388 testów** i osiągnął **96% coverage** pakietu `idleclans_market_flipper/*`. [Run #454](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43954901894). Pełne bramki, wersje narzędzi i ograniczenia formatowania opisuje [AGENTS.md](AGENTS.md).
 
 ```bash
 python -m unittest discover -s tests -v
 ruff check --output-format=github .
-ruff format --check .
+ruff check --extend-select S,SIM,C4 idleclans_market_flipper tools
+ruff check --extend-select SIM,C4 tests
+mypy --ignore-missing-imports idleclans_market_flipper tools
+vulture idleclans_market_flipper tools --min-confidence 80
+xenon --max-absolute C --max-modules B --max-average B idleclans_market_flipper tools/market_flipper.py
+pip-audit -r requirements.txt
 coverage run --branch -m unittest discover -s tests -v
-coverage report -m
+coverage report --include="idleclans_market_flipper/*" --fail-under=90
 python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
 ```
