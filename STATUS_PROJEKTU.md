@@ -66,7 +66,7 @@ Log deployu potwierdza instalację przetestowanego skanera, analizatora, pakietu
 
 ### Obserwacje z audytu read-only
 
-Joby audytowe zakończyły się sukcesem, ale analiza istniejących logów wykazała wpisy błędów sieciowych dotyczących PUSH do Uptime Kuma: 49 wpisów w skanera i 46 w analizatora; wykryto też 10 ostrzeżeń w logu analizatora. Analizator nie rozpoznał timestampów w badanych liniach. Są to wpisy z logów zastanych podczas audytu, a nie potwierdzenie bieżącej awarii po wdrożeniu. Wymagają osobnej obserwacji łączności i kolejnych logów.
+Joby audytowe zakończyły się sukcesem, ale analiza istniejących logów wykazała wpisy błędów sieciowych dotyczących PUSH do Uptime Kuma: 49 wpisów kategorii `error_network` w logu skanera oraz 46 w logu analizatora; dodatkowo wykryto 10 ostrzeżeń w logu analizatora. Analizator nie rozpoznał timestampów w badanych liniach. Są to wpisy z logów zastanych podczas audytu, a nie potwierdzenie bieżącej awarii po wdrożeniu. Wymagają osobnej obserwacji łączności i kolejnych logów.
 
 Kontrola stanu skanera nie zaobserwowała pasującego procesu w chwili próbkowania; kontrola tożsamości użytkownika cron przeszła. Brak procesu w pojedynczej chwili nie jest samodzielnym dowodem awarii zadania cyklicznego.
 
