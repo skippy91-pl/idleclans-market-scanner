@@ -3,10 +3,9 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, getcontext
-from typing import Literal
+from typing import Any, Literal
 
 from idleclans_market_flipper.crafting_depth import (
-    DepthPathEvaluation,
     classify_flag,
     compute_gp_per_hour,
     cost_and_fill,
@@ -90,7 +89,7 @@ class _PathEvaluation:
     bottleneck_item: str | None
     instant: CraftingVariantResult
     passive: CraftingVariantResult
-    total_craft_time_seconds: float
+    total_craft_time_seconds: Decimal
 
 
 @dataclass(frozen=True)
