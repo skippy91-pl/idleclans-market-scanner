@@ -100,6 +100,10 @@ class DatabaseTests(unittest.TestCase):
         finally:
             conn.close()
         self.assertIsNotNone(found)
+        self.assertEqual(
+            conn.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal"
+        )
+        self.assertEqual(conn.execute("PRAGMA auto_vacuum").fetchone()[0], 2)
 
     def test_save_snapshot_skips_invalid_numeric_records(self):
         trend.save_snapshot_to_db([
