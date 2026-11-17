@@ -8,6 +8,7 @@ Przed rozpoczęciem pracy przeczytaj dokumenty w kolejności:
 2. [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md) — jedyne źródło prawdy o bieżącym stanie i metrykach.
 3. [PLAN_REALIZACJI.md](PLAN_REALIZACJI.md) — wyłącznie mapa dalszego rozwoju.
 4. [docs/SCRIPT_SPECIFICATIONS.md](docs/SCRIPT_SPECIFICATIONS.md) — specyfikacja wejść, argumentów, wyjść i skutków ubocznych skryptów.
+5. [docs/MERRY_BAND_OF_PIRATES.md](docs/MERRY_BAND_OF_PIRATES.md) — skład Bandy Wesołych Piratów, podział odpowiedzialności i Protokół Łączności.
 
 ## Stan wydania
 
