@@ -79,6 +79,7 @@ class SQLiteConnectionPolicyTests(unittest.TestCase):
                 legacy_connection.execute("PRAGMA auto_vacuum").fetchone()[0],
                 0,
             )
+            legacy_connection.commit()
         finally:
             legacy_connection.close()
 
