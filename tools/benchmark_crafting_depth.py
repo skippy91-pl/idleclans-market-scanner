@@ -73,9 +73,19 @@ def _direct_tradeable(
     return True
 
 
-def _status(result: CraftingArbitrageResult) -> str:
-    if result.reason and result.reason.startswith(("no_book:", "nontradeable:")):
-        return "NO_BOOK"
+def _status(
+    result: CraftingArbitrageResult,
+    recipes: dict[str, Any],
+    books: dict[str, Any],
+) -> str:
+    for item in _input_items(result, recipes):
+        book = books.get(item)
+        if book is None or (
+            not book.get("sell_levels") and not book.get("buy_levels")
+        ):
+            return "NO_BOOK"
+        if book.get("tradeable") is False:
+            return "NO_BOOK"
     return result.direct_flag or "RED"
 
 
@@ -122,6 +132,8 @@ def _metrics(
 
 def _benchmark_rows(
     results: list[CraftingArbitrageResult],
+    recipes: dict[str, Any],
+    books: dict[str, Any],
     batch_size: int,
 ) -> list[dict[str, Any]]:
     by_id = {result.recipe_id: result for result in results}
@@ -133,7 +145,7 @@ def _benchmark_rows(
             continue
         rows.append({
             "recipe_id": recipe_id,
-            "status": _status(result),
+            "status": _status(result, recipes, books),
             "flag_direct": result.direct_flag,
             "q_max_buy": result.direct_q_max_buy,
             "q_max_sell": result.direct_q_max_sell,
@@ -168,7 +180,7 @@ def run_benchmark(snapshot_path: Path, recipes_path: Path) -> dict[str, Any]:
         "tax_rate": str(tax_rate),
         "catalogue_recipes": len(recipes_list),
         "benchmark_recipes": {
-            str(batch): _benchmark_rows(evaluations[batch], batch)
+            str(batch): _benchmark_rows(evaluations[batch], recipe_graph, books, batch)
             for batch in BATCH_SIZES
         },
         "falsification_metrics": [
