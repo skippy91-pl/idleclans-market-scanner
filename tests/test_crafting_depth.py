@@ -6,7 +6,7 @@ import json
 import random
 import tempfile
 import unittest
-from decimal import Decimal, ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, getcontext
+from decimal import Decimal, getcontext, ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 
