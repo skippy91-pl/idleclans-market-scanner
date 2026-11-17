@@ -366,7 +366,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertIn("Pine log", snapshot["books"])
             requested_ids = {
                 int(url.rsplit("/", maxsplit=1)[-1])
-                for url, _ in session.calls[1:]
+                for url, _ in session.calls[2:]
             }
             self.assertIn(832, requested_ids)
             self.assertIn(834, requested_ids)
