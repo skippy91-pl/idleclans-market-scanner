@@ -50,6 +50,8 @@ jobs:
           python -m pip install "ruff==0.17.5" coverage mypy vulture hypothesis xenon pip-audit
       - name: Audit production dependency vulnerabilities
         run: pip-audit -r requirements.txt
+      - name: Diagnose Ruff import order fixes
+        run: ruff check --diff --fix --select I idleclans_market_flipper/crafting_arbitrage.py idleclans_market_flipper/crafting_depth.py tests/test_crafting_depth.py || true
       - name: Run Ruff static analysis
         run: ruff check --output-format=github .
       - name: Run Ruff security and simplification checks
