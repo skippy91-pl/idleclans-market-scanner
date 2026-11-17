@@ -407,7 +407,7 @@ def _passive_sell_price(
 def _passive_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
     target: int, tax: Decimal, ticks: int, cache: _EvaluationCache,
-    fee: Decimal, total_craft_time_seconds: float,
+    fee: Decimal, total_craft_time_seconds: Decimal | float,
 ) -> CraftingVariantResult:
     """Price passive ingredient bids and a passive finished-item ask at ±ticks."""
     cost, reason = Decimal("0"), None
