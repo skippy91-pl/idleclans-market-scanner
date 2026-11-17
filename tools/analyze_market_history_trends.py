@@ -131,7 +131,7 @@ def load_history(path: Path):
                 detail = f"Niepoprawny item_id: {row['_raw_item_id']!r}"
             elif not row["_valid_timestamp"]:
                 detail = (
-                    "Niepoprawny timestamp_utc lub brak strefy czasowej: "
+                    "timestamp_utc musi zawierać strefę czasową lub mieć poprawny format: "
                     f"{row['_raw_timestamp']!r}"
                 )
             elif not row["_valid_average"]:
@@ -173,9 +173,9 @@ def load_history(path: Path):
         {
             "item_id": int(row["item_id"]),
             "item_name": row["item_name"],
-            "timestamp": row["timestamp"],
-            "average_price": float(row["average_price"]),
-            "trade_volume": float(row["trade_volume"]),
+            "timestamp": parse_timestamp(row["timestamp"].isoformat()),
+            "average_price": number(row["average_price"], "average_price"),
+            "trade_volume": number(row["trade_volume"], "trade_volume"),
         }
         for row in selected.iter_rows(named=True)
     ]
@@ -488,7 +488,7 @@ def main(argv=None):
             )
         )
         return 0
-    except (OSError, ValueError, csv.Error) as exc:
+    except (OSError, ValueError, csv.Error, ImportError) as exc:
         print(f"Błąd: {exc}", file=sys.stderr)
         return 2
 
