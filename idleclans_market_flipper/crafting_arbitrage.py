@@ -420,7 +420,7 @@ def _passive_quote(
     )
 
 
-def _validate_request(target: int, ticks: int, tax_rate: float) -> Decimal:
+def _validate_request(target: int, ticks: int, tax_rate: Decimal | float) -> Decimal:
     """Reject invalid batch, tick and fractional tax inputs before any valuation."""
     if isinstance(target, bool) or not isinstance(target, int) or target <= 0:
         raise ValueError("target_crafts must be a positive integer")
@@ -617,3 +617,153 @@ def evaluate_recipes(
         for key in graph
     ]
     return sorted(results, key=_ranking_key)
+
+
+def evaluate_recipes_multi_batch(
+    recipes: Sequence[CraftingRecipe],
+    books: OrderBooks,
+    batch_sizes: Sequence[int] = (1, 10, 50, 100, 500),
+    *,
+    tax_rate: Decimal | float = Decimal("0.01"),
+    undercut_ticks: int = 1,
+) -> dict[int, list[CraftingArbitrageResult]]:
+    """Evaluate a batch grid against one immutable snapshot; no API calls are made.
+
+    Each result carries the strict depth-first status and the direct/expanded
+    diagnostic limits. Existing callers of evaluate_recipes remain unchanged.
+    """
+    if not batch_sizes:
+        raise ValueError("batch_sizes must contain at least one positive integer")
+    if any(
+        isinstance(size, bool) or not isinstance(size, int) or size < 1
+        for size in batch_sizes
+    ):
+        raise ValueError("batch_sizes must contain positive integers")
+    if len(set(batch_sizes)) != len(batch_sizes):
+        raise ValueError("batch_sizes must not contain duplicates")
+    tax_value = _validate_request(1, undercut_ticks, tax_rate)
+    graph = validate_recipe_graph(recipes)
+    results_by_batch: dict[int, list[CraftingArbitrageResult]] = {}
+
+    for batch_size in batch_sizes:
+        batch_results: list[CraftingArbitrageResult] = []
+        for recipe in graph.values():
+            direct = evaluate_depth_path(
+                recipe, graph, books, batch_size, "direct", tax_value
+            )
+            expanded = evaluate_depth_path(
+                recipe, graph, books, batch_size, "expanded", tax_value
+            )
+            path_quotes = (expanded, direct)
+            green_paths = [quote for quote in path_quotes if quote.flag == "GREEN"]
+            yellow_paths = [quote for quote in path_quotes if quote.flag == "YELLOW"]
+            if green_paths:
+                selected = max(
+                    green_paths,
+                    key=lambda quote: (
+                        quote.gp_per_hour if quote.gp_per_hour is not None else float("-inf"),
+                        quote.net_profit if quote.net_profit is not None else Decimal("-Infinity"),
+                        quote.path == "expanded",
+                    ),
+                )
+            elif yellow_paths:
+                selected = max(
+                    yellow_paths,
+                    key=lambda quote: (
+                        quote.q_max_instant,
+                        quote.net_profit_instant
+                        if quote.net_profit_instant is not None
+                        else Decimal("-Infinity"),
+                        quote.path == "expanded",
+                    ),
+                )
+            else:
+                selected = max(
+                    path_quotes,
+                    key=lambda quote: (
+                        quote.q_max_instant,
+                        quote.q_max_buy,
+                        quote.path == "expanded",
+                    ),
+                )
+
+            base = evaluate_recipe(
+                recipe.recipe_id,
+                graph,
+                books,
+                batch_size,
+                tax_rate=tax_value,
+                undercut_ticks=undercut_ticks,
+                path_mode=selected.path,
+            )
+            is_red = selected.flag == "RED"
+            batch_results.append(
+                replace(
+                    base,
+                    max_producible_crafts=selected.q_max_instant,
+                    bottleneck_item=selected.bottleneck_item,
+                    net_profit=(
+                        float(selected.net_profit)
+                        if selected.net_profit is not None
+                        else None
+                    ),
+                    roi_pct=(
+                        float(selected.roi_pct)
+                        if selected.roi_pct is not None
+                        else None
+                    ),
+                    gp_per_hour=selected.gp_per_hour,
+                    feasible=selected.flag == "GREEN",
+                    reason=selected.reason,
+                    best_path=None if is_red else selected.path,
+                    total_craft_time_seconds=(
+                        float(selected.total_time) if not is_red else None
+                    ),
+                    flag=selected.flag,
+                    gp_per_hour_status=selected.gp_per_hour_status,
+                    bottleneck_side=selected.bottleneck_side,
+                    q_max_buy=selected.q_max_buy,
+                    q_max_sell=selected.q_max_sell,
+                    q_max_instant=selected.q_max_instant,
+                    gross_instant=float(selected.gross_instant),
+                    net_profit_instant=(
+                        float(selected.net_profit_instant)
+                        if selected.net_profit_instant is not None
+                        else None
+                    ),
+                    depth_cost=(
+                        float(selected.cost_depth)
+                        if selected.cost_depth is not None
+                        else None
+                    ),
+                    top1_cost=(
+                        float(selected.cost_top1)
+                        if selected.cost_top1 is not None
+                        else None
+                    ),
+                    delta_pct=(
+                        float(selected.delta_pct)
+                        if selected.delta_pct is not None
+                        else None
+                    ),
+                    direct_flag=direct.flag,
+                    expanded_flag=expanded.flag,
+                    direct_q_max_buy=direct.q_max_buy,
+                    expanded_q_max_buy=expanded.q_max_buy,
+                    direct_q_max_sell=direct.q_max_sell,
+                    expanded_q_max_sell=expanded.q_max_sell,
+                    direct_delta_pct=(
+                        float(direct.delta_pct)
+                        if direct.delta_pct is not None
+                        else None
+                    ),
+                    expanded_delta_pct=(
+                        float(expanded.delta_pct)
+                        if expanded.delta_pct is not None
+                        else None
+                    ),
+                )
+            )
+        results_by_batch[batch_size] = sorted(batch_results, key=_ranking_key)
+
+    return results_by_batch
