@@ -580,6 +580,9 @@ class MultiBatchCompatibilityTests(unittest.TestCase):
             self.assertIsNotNone(row.direct_q_max_buy)
             self.assertIsNotNone(row.direct_q_max_instant)
             self.assertIsNotNone(row.direct_bottleneck_item)
+            self.assertIsNotNone(row.direct_total_time_seconds)
+            self.assertIsNotNone(row.expanded_total_time_seconds)
+            self.assertEqual(row.expanded_leaf_requirements, {"Raw": 2})
 
     def test_legacy_result_has_new_optional_fields_defaulted_to_none(self) -> None:
         recipe = sample_recipe()
@@ -595,6 +598,8 @@ class MultiBatchCompatibilityTests(unittest.TestCase):
         self.assertIsNone(result.bottleneck_side)
         self.assertIsNone(result.q_max_buy)
         self.assertIsNone(result.q_max_instant)
+        self.assertIsNone(result.expanded_total_time_seconds)
+        self.assertIsNone(result.expanded_leaf_requirements)
 
     def test_multi_batch_rejects_invalid_sizes(self) -> None:
         recipe = sample_recipe()
