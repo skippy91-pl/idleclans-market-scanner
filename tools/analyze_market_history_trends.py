@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import gzip
 import json
 import math
 import statistics
@@ -40,49 +39,147 @@ def number(value, field):
 
 
 def load_history(path: Path):
-    opener = gzip.open if path.name.lower().endswith(".gz") else open
-    rows, seen = [], set()
-    with opener(path, "rt", encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if not reader.fieldnames:
+    """Load normalized CSV/CSV.GZ through a typed Polars lazy pipeline."""
+    try:
+        import polars as pl
+    except ImportError as exc:
+        raise ImportError(
+            "Analiza historii wymaga opcjonalnego pakietu Polars. "
+            "Zainstaluj go poleceniem: pip install -r requirements-offline.txt"
+        ) from exc
+
+    scan_options = {
+        "infer_schema": False,
+        "encoding": "utf8",
+        "schema_overrides": {
+            "item_id": pl.String,
+            "timestamp_utc": pl.String,
+            "average_price": pl.String,
+            "trade_volume": pl.String,
+            "item_name": pl.String,
+        },
+    }
+    try:
+        source = pl.scan_csv(path, **scan_options)
+        names = source.collect_schema().names()
+        if not names:
             raise ValueError("CSV nie zawiera nagłówka.")
-        missing = REQUIRED - set(reader.fieldnames)
+        missing = REQUIRED - set(names)
         if missing:
             raise ValueError("Brak wymaganych kolumn: " + ", ".join(sorted(missing)))
-        if len(reader.fieldnames) != len(set(reader.fieldnames)):
+        if len(names) != len(set(names)):
             raise ValueError("CSV zawiera zduplikowane nazwy kolumn.")
-        for line, source in enumerate(reader, start=2):
-            if None in source:
-                raise ValueError(f"Wiersz {line} zawiera nadmiarowe kolumny.")
-            try:
-                raw_id = str(source.get("item_id", "")).strip()
-                if not raw_id.isdigit():
-                    raise ValueError(f"Niepoprawny item_id: {raw_id!r}")
-                item_id = int(raw_id)
-                timestamp = parse_timestamp(source.get("timestamp_utc"))
-                average = number(source.get("average_price"), "average_price")
-                volume = number(source.get("trade_volume"), "trade_volume")
-            except ValueError as exc:
-                raise ValueError(f"{path}, wiersz {line}: {exc}") from exc
-            key = (item_id, timestamp)
-            if key in seen:
-                raise ValueError(
-                    f"Duplikat item_id + timestamp_utc w wierszu {line}: {key}"
-                )
-            seen.add(key)
-            rows.append(
-                {
-                    "item_id": item_id,
-                    "item_name": str(source.get("item_name", "") or "").strip()
-                    or f"Item #{item_id}",
-                    "timestamp": timestamp,
-                    "average_price": average,
-                    "trade_volume": volume,
-                }
+
+        source = source.with_row_index("_source_row", offset=2).with_columns(
+            pl.col("item_id").str.strip_chars().alias("_raw_item_id"),
+            pl.col("timestamp_utc").str.strip_chars().alias("_raw_timestamp"),
+            pl.col("average_price").cast(pl.Float64, strict=False).alias("_average"),
+            pl.col("trade_volume").cast(pl.Float64, strict=False).alias("_volume"),
+        ).with_columns(
+            pl.col("_raw_item_id").cast(pl.Int64, strict=False).alias("item_id"),
+            pl.col("_raw_timestamp")
+            .str.to_datetime(time_zone="UTC", strict=False)
+            .alias("timestamp"),
+            pl.col("item_name").fill_null("").str.strip_chars().alias("_item_name")
+            if "item_name" in names
+            else pl.lit("").alias("_item_name"),
+            pl.col("_raw_timestamp")
+            .str.contains(r"(?:Z|[+-][0-9]{2}:[0-9]{2})$")
+            .alias("_has_timezone"),
+        ).with_columns(
+            (
+                pl.col("_raw_item_id").str.contains(r"^[0-9]+$")
+                & pl.col("item_id").is_not_null()
+            ).alias("_valid_id"),
+            (
+                pl.col("_has_timezone") & pl.col("timestamp").is_not_null()
+            ).alias("_valid_timestamp"),
+            (
+                pl.col("_average").is_not_null()
+                & pl.col("_average").is_finite()
+                & (pl.col("_average") >= 0)
+            ).alias("_valid_average"),
+            (
+                pl.col("_volume").is_not_null()
+                & pl.col("_volume").is_finite()
+                & (pl.col("_volume") >= 0)
+            ).alias("_valid_volume"),
+        )
+
+        valid_columns = [
+            "_valid_id",
+            "_valid_timestamp",
+            "_valid_average",
+            "_valid_volume",
+        ]
+        invalid = (
+            source.filter(~pl.all_horizontal([pl.col(name) for name in valid_columns]))
+            .select(
+                "_source_row",
+                "_raw_item_id",
+                "_raw_timestamp",
+                "_average",
+                "_volume",
+                *valid_columns,
             )
-    if not rows:
+            .limit(1)
+            .collect(engine="streaming")
+        )
+        if invalid.height:
+            row = invalid.row(0, named=True)
+            line = row["_source_row"]
+            if not row["_valid_id"]:
+                detail = f"Niepoprawny item_id: {row['_raw_item_id']!r}"
+            elif not row["_valid_timestamp"]:
+                detail = (
+                    "Niepoprawny timestamp_utc lub brak strefy czasowej: "
+                    f"{row['_raw_timestamp']!r}"
+                )
+            elif not row["_valid_average"]:
+                detail = (
+                    "average_price musi być skończona i nieujemna: "
+                    f"{row['_average']!r}"
+                )
+            else:
+                detail = (
+                    "trade_volume musi być skończona i nieujemna: "
+                    f"{row['_volume']!r}"
+                )
+            raise ValueError(f"{path}, wiersz {line}: {detail}")
+
+        selected = (
+            source.select(
+                "item_id",
+                pl.when(pl.col("_item_name") == "")
+                .then(pl.concat_str([pl.lit("Item #"), pl.col("item_id").cast(pl.String)]))
+                .otherwise(pl.col("_item_name"))
+                .alias("item_name"),
+                "timestamp",
+                pl.col("_average").alias("average_price"),
+                pl.col("_volume").alias("trade_volume"),
+                "_source_row",
+            )
+            .unique(subset=["item_id", "timestamp"], keep="last")
+            .sort(["item_id", "timestamp"])
+            .collect(engine="streaming")
+        )
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Nie można odczytać CSV {path}: {exc}") from exc
+
+    if selected.is_empty():
         raise ValueError("CSV nie zawiera punktów historii.")
-    return rows
+    return [
+        {
+            "item_id": int(row["item_id"]),
+            "item_name": row["item_name"],
+            "timestamp": row["timestamp"],
+            "average_price": float(row["average_price"]),
+            "trade_volume": float(row["trade_volume"]),
+        }
+        for row in selected.iter_rows(named=True)
+    ]
 
 
 def pct_change(start, end):
