@@ -629,6 +629,140 @@ def evaluate_recipes(
     return sorted(results, key=_ranking_key)
 
 
+
+def _select_depth_path(
+    direct: DepthPathEvaluation,
+    expanded: DepthPathEvaluation,
+) -> DepthPathEvaluation:
+    """Prefer fully executable paths, then highest feasible throughput."""
+    candidates = (expanded, direct)
+    green = [quote for quote in candidates if quote.flag == "GREEN"]
+    yellow = [quote for quote in candidates if quote.flag == "YELLOW"]
+    if green:
+        return max(
+            green,
+            key=lambda quote: (
+                quote.gp_per_hour if quote.gp_per_hour is not None else float("-inf"),
+                quote.net_profit if quote.net_profit is not None else Decimal("-Infinity"),
+                quote.path == "expanded",
+            ),
+        )
+    if yellow:
+        return max(
+            yellow,
+            key=lambda quote: (
+                quote.q_max_instant,
+                quote.net_profit_instant
+                if quote.net_profit_instant is not None
+                else Decimal("-Infinity"),
+                quote.path == "expanded",
+            ),
+        )
+    return max(
+        candidates,
+        key=lambda quote: (
+            quote.q_max_instant,
+            quote.q_max_buy,
+            quote.path == "expanded",
+        ),
+    )
+
+
+def _as_float(value: Decimal | None) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _attach_selected_path(
+    base: CraftingArbitrageResult,
+    selected: DepthPathEvaluation,
+) -> CraftingArbitrageResult:
+    """Set headline fields while preserving the legacy result's default shape."""
+    is_red = selected.flag == "RED"
+    return replace(
+        base,
+        max_producible_crafts=selected.q_max_instant,
+        bottleneck_item=selected.bottleneck_item,
+        net_profit=_as_float(selected.net_profit),
+        roi_pct=_as_float(selected.roi_pct),
+        gp_per_hour=selected.gp_per_hour,
+        feasible=selected.flag == "GREEN",
+        reason=selected.reason,
+        best_path=None if is_red else selected.path,
+        total_craft_time_seconds=(
+            float(selected.total_time) if not is_red else None
+        ),
+        flag=selected.flag,
+        gp_per_hour_status=selected.gp_per_hour_status,
+        bottleneck_side=selected.bottleneck_side,
+        q_max_buy=selected.q_max_buy,
+        q_max_sell=selected.q_max_sell,
+        q_max_instant=selected.q_max_instant,
+        gross_instant=float(selected.gross_instant),
+        net_profit_instant=_as_float(selected.net_profit_instant),
+        depth_cost=_as_float(selected.cost_depth),
+        top1_cost=_as_float(selected.cost_top1),
+        delta_pct=_as_float(selected.delta_pct),
+    )
+
+
+def _attach_path_diagnostics(
+    result: CraftingArbitrageResult,
+    direct: DepthPathEvaluation,
+    expanded: DepthPathEvaluation,
+) -> CraftingArbitrageResult:
+    """Attach independent direct/expanded flag and bottleneck diagnostics."""
+    return replace(
+        result,
+        direct_flag=direct.flag,
+        expanded_flag=expanded.flag,
+        direct_q_max_buy=direct.q_max_buy,
+        expanded_q_max_buy=expanded.q_max_buy,
+        direct_q_max_sell=direct.q_max_sell,
+        expanded_q_max_sell=expanded.q_max_sell,
+        direct_q_max_instant=direct.q_max_instant,
+        expanded_q_max_instant=expanded.q_max_instant,
+        direct_bottleneck_item=direct.bottleneck_item,
+        expanded_bottleneck_item=expanded.bottleneck_item,
+        direct_bottleneck_side=direct.bottleneck_side,
+        expanded_bottleneck_side=expanded.bottleneck_side,
+        direct_depth_cost=_as_float(direct.cost_depth),
+        direct_top1_cost=_as_float(direct.cost_top1),
+        expanded_depth_cost=_as_float(expanded.cost_depth),
+        expanded_top1_cost=_as_float(expanded.cost_top1),
+        direct_delta_pct=_as_float(direct.delta_pct),
+        expanded_delta_pct=_as_float(expanded.delta_pct),
+    )
+
+
+def _evaluate_multi_batch_recipe(
+    recipe: CraftingRecipe,
+    graph: Mapping[str, CraftingRecipe],
+    books: OrderBooks,
+    batch_size: int,
+    tax_rate: Decimal,
+    undercut_ticks: int,
+) -> CraftingArbitrageResult:
+    """Evaluate both paths once for one recipe and attach compatibility metrics."""
+    direct = evaluate_depth_path(
+        recipe, graph, books, batch_size, "direct", tax_rate
+    )
+    expanded = evaluate_depth_path(
+        recipe, graph, books, batch_size, "expanded", tax_rate
+    )
+    selected = _select_depth_path(direct, expanded)
+    base = evaluate_recipe(
+        recipe.recipe_id,
+        graph,
+        books,
+        batch_size,
+        tax_rate=tax_rate,
+        undercut_ticks=undercut_ticks,
+        path_mode=selected.path,
+    )
+    with_selected = _attach_selected_path(base, selected)
+    return _attach_path_diagnostics(with_selected, direct, expanded)
+
+
 def evaluate_recipes_multi_batch(
     recipes: Sequence[CraftingRecipe],
     books: OrderBooks,
@@ -637,11 +771,7 @@ def evaluate_recipes_multi_batch(
     tax_rate: Decimal | float = Decimal("0.01"),
     undercut_ticks: int = 1,
 ) -> dict[int, list[CraftingArbitrageResult]]:
-    """Evaluate a batch grid against one immutable snapshot; no API calls are made.
-
-    Each result carries the strict depth-first status and the direct/expanded
-    diagnostic limits. Existing callers of evaluate_recipes remain unchanged.
-    """
+    """Evaluate a batch grid against one immutable snapshot; no API calls are made."""
     if not batch_sizes:
         raise ValueError("batch_sizes must contain at least one positive integer")
     if any(
@@ -653,137 +783,15 @@ def evaluate_recipes_multi_batch(
         raise ValueError("batch_sizes must not contain duplicates")
     tax_value = _validate_request(1, undercut_ticks, tax_rate)
     graph = validate_recipe_graph(recipes)
-    results_by_batch: dict[int, list[CraftingArbitrageResult]] = {}
-
-    for batch_size in batch_sizes:
-        batch_results: list[CraftingArbitrageResult] = []
-        for recipe in graph.values():
-            direct = evaluate_depth_path(
-                recipe, graph, books, batch_size, "direct", tax_value
-            )
-            expanded = evaluate_depth_path(
-                recipe, graph, books, batch_size, "expanded", tax_value
-            )
-            path_quotes = (expanded, direct)
-            green_paths = [quote for quote in path_quotes if quote.flag == "GREEN"]
-            yellow_paths = [quote for quote in path_quotes if quote.flag == "YELLOW"]
-            if green_paths:
-                selected = max(
-                    green_paths,
-                    key=lambda quote: (
-                        quote.gp_per_hour if quote.gp_per_hour is not None else float("-inf"),
-                        quote.net_profit if quote.net_profit is not None else Decimal("-Infinity"),
-                        quote.path == "expanded",
-                    ),
+    return {
+        batch_size: sorted(
+            [
+                _evaluate_multi_batch_recipe(
+                    recipe, graph, books, batch_size, tax_value, undercut_ticks
                 )
-            elif yellow_paths:
-                selected = max(
-                    yellow_paths,
-                    key=lambda quote: (
-                        quote.q_max_instant,
-                        quote.net_profit_instant
-                        if quote.net_profit_instant is not None
-                        else Decimal("-Infinity"),
-                        quote.path == "expanded",
-                    ),
-                )
-            else:
-                selected = max(
-                    path_quotes,
-                    key=lambda quote: (
-                        quote.q_max_instant,
-                        quote.q_max_buy,
-                        quote.path == "expanded",
-                    ),
-                )
-
-            base = evaluate_recipe(
-                recipe.recipe_id,
-                graph,
-                books,
-                batch_size,
-                tax_rate=tax_value,
-                undercut_ticks=undercut_ticks,
-                path_mode=selected.path,
-            )
-            is_red = selected.flag == "RED"
-            batch_results.append(
-                replace(
-                    base,
-                    max_producible_crafts=selected.q_max_instant,
-                    bottleneck_item=selected.bottleneck_item,
-                    net_profit=(
-                        float(selected.net_profit)
-                        if selected.net_profit is not None
-                        else None
-                    ),
-                    roi_pct=(
-                        float(selected.roi_pct)
-                        if selected.roi_pct is not None
-                        else None
-                    ),
-                    gp_per_hour=selected.gp_per_hour,
-                    feasible=selected.flag == "GREEN",
-                    reason=selected.reason,
-                    best_path=None if is_red else selected.path,
-                    total_craft_time_seconds=(
-                        float(selected.total_time) if not is_red else None
-                    ),
-                    flag=selected.flag,
-                    gp_per_hour_status=selected.gp_per_hour_status,
-                    bottleneck_side=selected.bottleneck_side,
-                    q_max_buy=selected.q_max_buy,
-                    q_max_sell=selected.q_max_sell,
-                    q_max_instant=selected.q_max_instant,
-                    gross_instant=float(selected.gross_instant),
-                    net_profit_instant=(
-                        float(selected.net_profit_instant)
-                        if selected.net_profit_instant is not None
-                        else None
-                    ),
-                    depth_cost=(
-                        float(selected.cost_depth)
-                        if selected.cost_depth is not None
-                        else None
-                    ),
-                    top1_cost=(
-                        float(selected.cost_top1)
-                        if selected.cost_top1 is not None
-                        else None
-                    ),
-                    delta_pct=(
-                        float(selected.delta_pct)
-                        if selected.delta_pct is not None
-                        else None
-                    ),
-                    direct_flag=direct.flag,
-                    expanded_flag=expanded.flag,
-                    direct_q_max_buy=direct.q_max_buy,
-                    expanded_q_max_buy=expanded.q_max_buy,
-                    direct_q_max_sell=direct.q_max_sell,
-                    expanded_q_max_sell=expanded.q_max_sell,
-                    direct_q_max_instant=direct.q_max_instant,
-                    expanded_q_max_instant=expanded.q_max_instant,
-                    direct_bottleneck_item=direct.bottleneck_item,
-                    expanded_bottleneck_item=expanded.bottleneck_item,
-                    direct_bottleneck_side=direct.bottleneck_side,
-                    expanded_bottleneck_side=expanded.bottleneck_side,
-                    direct_depth_cost=float(direct.cost_depth) if direct.cost_depth is not None else None,
-                    direct_top1_cost=float(direct.cost_top1) if direct.cost_top1 is not None else None,
-                    expanded_depth_cost=float(expanded.cost_depth) if expanded.cost_depth is not None else None,
-                    expanded_top1_cost=float(expanded.cost_top1) if expanded.cost_top1 is not None else None,
-                    direct_delta_pct=(
-                        float(direct.delta_pct)
-                        if direct.delta_pct is not None
-                        else None
-                    ),
-                    expanded_delta_pct=(
-                        float(expanded.delta_pct)
-                        if expanded.delta_pct is not None
-                        else None
-                    ),
-                )
-            )
-        results_by_batch[batch_size] = sorted(batch_results, key=_ranking_key)
-
-    return results_by_batch
+                for recipe in graph.values()
+            ],
+            key=_ranking_key,
+        )
+        for batch_size in batch_sizes
+    }
