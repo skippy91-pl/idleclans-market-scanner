@@ -85,6 +85,7 @@ jobs:
       - name: Enforce Market Flipper package coverage
         run: |
           coverage run --branch -m unittest discover -s tests -v
+          coverage report --include="idleclans_market_flipper/crafting_depth.py" -m
           coverage report --include="idleclans_market_flipper/*" --fail-under=96
       - name: Compile production modules
         run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
