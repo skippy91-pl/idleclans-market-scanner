@@ -305,9 +305,8 @@ class LiquidityAndFlagTests(unittest.TestCase):
 class CraftingDepthBoundaryTests(unittest.TestCase):
     def test_decimal_and_book_level_invalid_inputs_are_rejected(self) -> None:
         for value in (True, "not-a-number", Decimal("-1"), Decimal("NaN")):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    _as_decimal(value, "test")
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                _as_decimal(value, "test")
 
         self.assertEqual(_book_levels("Missing", {}, "sell_levels"), ())
         with self.assertRaises(ValueError):
@@ -397,9 +396,8 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
 
     def test_tax_validation_and_invalid_aggregation_mode(self) -> None:
         for rate in (True, "bad", Decimal("-0.01"), Decimal("NaN")):
-            with self.subTest(rate=rate):
-                with self.assertRaises(ValueError):
-                    tax(Decimal("100"), rate)
+            with self.subTest(rate=rate), self.assertRaises(ValueError):
+                tax(Decimal("100"), rate)
         with self.assertRaises(ValueError):
             tax(Decimal("100"), Decimal("1.01"))
         with self.assertRaises(ValueError):
