@@ -11,6 +11,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from .sqlite_utils import connect_sqlite
+
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
 SCHEMA_VERSION = 1
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
@@ -56,7 +58,7 @@ def _decimal(
 def _connect(db_path: str | Path) -> sqlite3.Connection:
     path = Path(db_path).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+    connection = connect_sqlite(path)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
