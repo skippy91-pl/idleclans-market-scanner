@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, getcontext
 from typing import Any, Literal
 
 from idleclans_market_flipper.crafting_depth import (
+    DepthPathEvaluation,
     classify_flag,
     compute_gp_per_hour,
     cost_and_fill,
