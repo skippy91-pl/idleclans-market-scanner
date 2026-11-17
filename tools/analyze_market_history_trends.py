@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import json
 import math
 import statistics
@@ -52,18 +53,28 @@ def load_history(path: Path):
     scan_options: dict[str, Any] = {
         "infer_schema": False,
         "encoding": "utf8",
-        "schema_overrides": {
-            "item_id": pl.String,
-            "timestamp_utc": pl.String,
-            "average_price": pl.String,
-            "trade_volume": pl.String,
-        },
     }
     try:
-        source = pl.scan_csv(path, **scan_options)
-        names = source.collect_schema().names()
-        if not names:
+        opener = gzip.open if path.name.lower().endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8", newline="") as stream:
+            raw_header = next(csv.reader(stream), [])
+        if not raw_header:
             raise ValueError("CSV nie zawiera nagłówka.")
+        # Positional overrides keep every column as text and work whether the
+        # CSV parser exposes the BOM as part of the first header name or not.
+        scan_options["schema_overrides"] = [pl.String] * len(raw_header)
+
+        source = pl.scan_csv(path, **scan_options)
+        raw_names = source.collect_schema().names()
+        if not raw_names:
+            raise ValueError("CSV nie zawiera nagłówka.")
+        names = [name.removeprefix("\\ufeff") for name in raw_names]
+        if names != raw_names:
+            source = source.rename({
+                raw_name: name
+                for raw_name, name in zip(raw_names, names, strict=True)
+                if raw_name != name
+            })
         missing = REQUIRED - set(names)
         if missing:
             raise ValueError("Brak wymaganych kolumn: " + ", ".join(sorted(missing)))
@@ -78,13 +89,15 @@ def load_history(path: Path):
         ).with_columns(
             pl.col("_raw_item_id").cast(pl.Int64, strict=False).alias("item_id"),
             pl.col("_raw_timestamp")
+            .str.replace(r"Z$", "+00:00")
+            .str.replace(r"([+-][0-9]{2})([0-9]{2})$", "$1:$2")
             .str.to_datetime(time_zone="UTC", strict=False)
             .alias("timestamp"),
             pl.col("item_name").fill_null("").str.strip_chars().alias("_item_name")
             if "item_name" in names
             else pl.lit("").alias("_item_name"),
             pl.col("_raw_timestamp")
-            .str.contains(r"(?:Z|[+-][0-9]{2}:[0-9]{2})$")
+            .str.contains(r"(?:Z|[+-][0-9]{2}(?::?[0-9]{2})?)$")
             .alias("_has_timezone"),
         ).with_columns(
             (
