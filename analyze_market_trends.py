@@ -1,7 +1,6 @@
 import json
 import math
 import os
-import sqlite3
 import time
 from datetime import datetime
 from pathlib import Path
