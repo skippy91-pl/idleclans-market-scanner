@@ -66,7 +66,7 @@ def _direct_tradeable(
     recipes: dict[str, Any],
     books: dict[str, Any],
 ) -> bool:
-    for item in _input_items(result, recipes):
+    for item in (*_input_items(result, recipes), result.output_name):
         book = books.get(item)
         if isinstance(book, dict) and book.get("tradeable") is False:
             return False
