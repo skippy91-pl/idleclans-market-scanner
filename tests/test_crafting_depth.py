@@ -445,7 +445,7 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
     def test_per_level_tax_mode_is_used_by_path_evaluator(self) -> None:
         import idleclans_market_flipper.crafting_depth as depth_module
 
-        recipe = sample_recipe(inputs=(RecipeIngredient("Raw", 2),))
+        recipe = sample_recipe(output_qty=2, inputs=(RecipeIngredient("Raw", 2),))
         books = {
             "Raw": make_book(asks=[(10, 4)]),
             "Finished": make_book(bids=[(50, 1), (50, 1)]),
@@ -466,7 +466,7 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
         finally:
             depth_module.TAX_AGGREGATION_MODE = old_mode
             depth_module.TAX_ROUNDING_MODE = old_rounding
-        self.assertEqual(result.net_profit_instant, Decimal("35.5"))
+        self.assertEqual(result.net_profit_instant, Decimal("76.5"))
         self.assertEqual(result.flag, "GREEN")
 
 class RecipeGraphVectorTests(unittest.TestCase):
