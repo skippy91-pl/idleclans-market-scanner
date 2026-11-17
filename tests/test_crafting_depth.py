@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, getcontext
 from pathlib import Path
+from typing import Any
 
 from idleclans_market_flipper import crafting_arbitrage
 from idleclans_market_flipper.crafting_arbitrage import (
@@ -323,7 +324,7 @@ class RecipeGraphVectorTests(unittest.TestCase):
         self.assertEqual(leaves, expected)
 
     def test_silver_precision_ring_expanded_time_is_fifteen_but_direct_is_instant(self) -> None:
-        books: dict[str, object] = {}
+        books: dict[str, Any] = {}
         for recipe in self.recipes:
             books[recipe.output_name] = make_book()
             for ingredient in recipe.inputs:
