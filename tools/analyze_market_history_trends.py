@@ -12,6 +12,7 @@ import sys
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 REQUIRED = {"item_id", "timestamp_utc", "average_price", "trade_volume"}
 
@@ -48,7 +49,7 @@ def load_history(path: Path):
             "Zainstaluj go poleceniem: pip install -r requirements-offline.txt"
         ) from exc
 
-    scan_options = {
+    scan_options: dict[str, Any] = {
         "infer_schema": False,
         "encoding": "utf8",
         "schema_overrides": {
