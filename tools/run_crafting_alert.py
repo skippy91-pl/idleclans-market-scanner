@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from decimal import Decimal, InvalidOperation
 import math
 import os
 import sys
@@ -51,13 +52,13 @@ def _positive_int(value: str) -> int:
     return number
 
 
-def _tax_rate(value: str) -> float:
-    """Parse a finite fractional tax rate in the range accepted by V3."""
+def _tax_rate(value: str) -> Decimal:
+    """Parse a fractional tax rate without introducing binary-float arithmetic."""
     try:
-        number = float(value)
-    except ValueError as exc:
+        number = Decimal(value)
+    except InvalidOperation as exc:
         raise argparse.ArgumentTypeError("must be a finite number from 0 to 1") from exc
-    if not math.isfinite(number) or not 0.0 <= number <= 1.0:
+    if not number.is_finite() or not Decimal("0") <= number <= Decimal("1"):
         raise argparse.ArgumentTypeError("must be a finite number from 0 to 1")
     return number
 
@@ -99,7 +100,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("both", "instant", "passive"),
         default="both",
     )
-    parser.add_argument("--tax-rate", type=_tax_rate, default=0.01)
+    parser.add_argument(
+        "--tax-rate",
+        type=_tax_rate,
+        default=None,
+        help="optional fractional override (for example 0.01); otherwise use snapshot market-settings",
+    )
     parser.add_argument("--top", type=_positive_int, default=8)
     parser.add_argument("--min-gph", type=_minimum_gph, default=0.0)
     parser.add_argument(
@@ -144,6 +150,25 @@ def load_snapshot(path: Path) -> OrderBooks:
     return cast(OrderBooks, raw)
 
 
+def resolve_tax_rate(snapshot_path: Path, override: Decimal | None) -> Decimal:
+    """Use an explicit CLI override or the live percentage stored in the snapshot."""
+    if override is not None:
+        return override
+    document: Any = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    settings = document.get("market_settings") if isinstance(document, dict) else None
+    if not isinstance(settings, dict) or settings.get("sellTaxPercentage") is None:
+        raise ValueError(
+            "snapshot has no market_settings.sellTaxPercentage; refresh the snapshot or pass --tax-rate"
+        )
+    try:
+        percentage = Decimal(str(settings["sellTaxPercentage"]))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError("snapshot market tax is not a valid number") from exc
+    if not percentage.is_finite() or not Decimal("0") <= percentage <= Decimal("100"):
+        raise ValueError("snapshot market tax must be in the range 0..100")
+    return percentage / Decimal("100")
+
+
 def _variants(
     result: CraftingArbitrageResult, mode: str
 ) -> tuple[CraftingVariantResult, ...]:
@@ -161,7 +186,7 @@ def rank_opportunities(
     books: OrderBooks,
     *,
     crafts: int,
-    tax_rate: float,
+    tax_rate: Decimal | float,
     mode: str,
     min_gph: float,
 ) -> list[tuple[CraftingArbitrageResult, CraftingVariantResult]]:
@@ -233,7 +258,7 @@ def format_discord_message(
     *,
     crafts: int,
     mode: str,
-    tax_rate: float,
+    tax_rate: Decimal | float,
     top: int,
 ) -> str:
     """Build a readable Discord message and keep it within 2,000 characters."""
@@ -315,18 +340,19 @@ def main(argv: list[str] | None = None) -> int:
                 write_snapshot(args.snapshot, snapshot)
 
             books = load_snapshot(args.snapshot)
+            tax_rate = resolve_tax_rate(args.snapshot, args.tax_rate)
             results = evaluate_recipes(
                 recipes,
                 books,
                 args.crafts,
-                tax_rate=args.tax_rate,
+                tax_rate=tax_rate,
             )
             opportunities = rank_opportunities(
                 results,
                 recipes,
                 books,
                 crafts=args.crafts,
-                tax_rate=args.tax_rate,
+                tax_rate=tax_rate,
                 mode=args.mode,
                 min_gph=args.min_gph,
             )
@@ -334,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
                 opportunities,
                 crafts=args.crafts,
                 mode=args.mode,
-                tax_rate=args.tax_rate,
+                tax_rate=tax_rate,
                 top=args.top,
             )
 
