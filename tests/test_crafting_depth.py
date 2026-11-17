@@ -344,6 +344,25 @@ class RecipeGraphVectorTests(unittest.TestCase):
         self.assertIsNotNone(expanded.gp_per_hour)
         self.assertEqual(compute_gp_per_hour(Decimal("5"), Decimal("0")), (None, "instant_craft"))
 
+    def test_expanded_qmax_is_available_for_potion_and_diamond_dags(self) -> None:
+        books: dict[str, Any] = {}
+        for recipe in self.recipes:
+            books[recipe.output_name] = make_book(
+                asks=[(10, 100_000)], bids=[(20, 100_000)]
+            )
+            for ingredient in recipe.inputs:
+                books.setdefault(
+                    ingredient.name,
+                    make_book(asks=[(10, 100_000)], bids=[(20, 100_000)]),
+                )
+        for recipe_id in ("potion_of_ascension", "otherworldly_platebody"):
+            with self.subTest(recipe_id=recipe_id):
+                q_max, bottleneck = q_max_buy_expanded(
+                    self.graph[recipe_id], self.graph, books
+                )
+                self.assertGreater(q_max, 0)
+                self.assertIsNotNone(bottleneck)
+
     def test_citadel_platebody_component_nontradeable_is_red(self) -> None:
         books: dict[str, object] = {}
         for recipe in self.recipes:
@@ -362,6 +381,7 @@ class RecipeGraphVectorTests(unittest.TestCase):
         )
         self.assertEqual(result.flag, "RED")
         self.assertEqual(result.reason, f"nontradeable:{component}")
+        self.assertEqual(result.q_max_buy, 0)
         self.assertIsNone(result.net_profit)
         self.assertIsNone(result.gp_per_hour)
 
