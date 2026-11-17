@@ -48,3 +48,9 @@ def connect_sqlite(
     except Exception:
         connection.close()
         raise
+
+
+def reclaim_incremental_space(connection: sqlite3.Connection) -> None:
+    """Reclaim free pages after retention deletes without a full database rebuild."""
+    connection.execute("PRAGMA incremental_vacuum(5000)")
+    connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
