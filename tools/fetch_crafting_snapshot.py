@@ -138,11 +138,11 @@ def _fetch_books(
     *,
     base_url: str,
     retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
-) -> tuple[dict[str, dict[str, list[dict[str, float]]]], list[str]]:
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """Fetch each book independently, retrying transient failures before skipping."""
     if retry_delay_seconds < 0:
         raise ValueError("retry_delay_seconds cannot be negative.")
-    books: dict[str, dict[str, list[dict[str, float]]]] = {}
+    books: dict[str, dict[str, Any]] = {}
     failed: list[str] = []
     for index, name in enumerate(sorted(item_ids)):
         if index:
