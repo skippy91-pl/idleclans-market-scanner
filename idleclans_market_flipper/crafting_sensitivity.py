@@ -145,7 +145,7 @@ def _validate_scenarios(scenarios: Sequence[SensitivityScenario]) -> None:
 
 def _evaluate_scenarios(
     recipe_id: str, recipes: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target: int, tax_rate: float, ticks: int, expand: bool,
+    target: int, tax_rate: Decimal | float, ticks: int, expand: bool,
     inputs: set[str], scenarios: Sequence[SensitivityScenario],
 ) -> tuple[ScenarioResult, ...]:
     """Evaluate every scenario against an independent derived snapshot."""
