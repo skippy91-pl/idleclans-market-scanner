@@ -1,12 +1,14 @@
 import os
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import requests
 
 import market_scanner as scanner
+from idleclans_market_flipper.sqlite_utils import connect_sqlite
 
 
 class ProjectPathTests(unittest.TestCase):
@@ -198,6 +200,59 @@ class StatePathIsolationTests(unittest.TestCase):
                     self.assertFalse((Path(other_dir) / "scanner_state.json").exists())
                 finally:
                     os.chdir(original_cwd)
+
+
+class SnapshotPersistenceMaintenanceTests(unittest.TestCase):
+    def test_failed_reclamation_does_not_report_successful_insert_as_write_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "market.db"
+            old_timestamp = (datetime.now(UTC) - timedelta(days=45)).isoformat()
+            with connect_sqlite(database) as connection:
+                connection.execute("""
+                    CREATE TABLE price_history (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        item_id INTEGER NOT NULL,
+                        timestamp DATETIME,
+                        lowest_sell INTEGER,
+                        avg_24h REAL,
+                        volume_24h INTEGER
+                    )
+                """)
+                connection.execute(
+                    "INSERT INTO price_history (item_id, timestamp) VALUES (?, ?)",
+                    (7, old_timestamp),
+                )
+
+            with (
+                patch.object(scanner, "DB_FILE", database),
+                patch.object(scanner, "reclaim_incremental_space", return_value=False) as reclaim,
+                patch("builtins.print") as output,
+            ):
+                scanner.save_snapshot_to_db(
+                    [{"itemId": 42, "lowestSellPrice": 100, "dailyAveragePrice": 150}],
+                    {42: 20},
+                )
+
+            reclaim.assert_called_once()
+            printed = " ".join(str(call.args[0]) for call in output.call_args_list)
+            self.assertIn("Zapisano migawkę rynku: 1 rekordów.", printed)
+            self.assertNotIn("Błąd zapisu do SQLite", printed)
+
+            with connect_sqlite(database) as connection:
+                rows = connection.execute(
+                    "SELECT item_id FROM price_history ORDER BY id"
+                ).fetchall()
+            self.assertEqual(rows, [(42,)])
+
+    def test_init_db_skips_reclamation_when_retention_deletes_no_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.object(scanner, "DB_FILE", Path(directory) / "market.db"),
+                patch.object(scanner, "reclaim_incremental_space") as reclaim,
+            ):
+                scanner.init_db()
+
+            reclaim.assert_not_called()
 
 
 if __name__ == "__main__":
