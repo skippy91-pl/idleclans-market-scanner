@@ -56,7 +56,6 @@ def load_history(path: Path):
             "timestamp_utc": pl.String,
             "average_price": pl.String,
             "trade_volume": pl.String,
-            "item_name": pl.String,
         },
     }
     try:
