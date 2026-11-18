@@ -11,6 +11,7 @@ from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
+from idleclans_market_flipper.api import MarketApiError, get_json
 from idleclans_market_flipper.crafting_depth import evaluate_depth_path
 from idleclans_market_flipper.crafting_discord import build_actionable_profit_payloads
 from idleclans_market_flipper.crafting_fast_scan import (
@@ -254,6 +255,33 @@ class SQLiteMarketCacheTests(unittest.TestCase):
         self.assertEqual(rejected, ["blocked"])
 
 
+class HttpStatusContractTests(unittest.TestCase):
+    def test_non_200_success_status_is_rejected(self) -> None:
+        class Response:
+            status_code = 201
+
+            @staticmethod
+            def raise_for_status() -> None:
+                return None
+
+            @staticmethod
+            def json() -> dict[str, str]:
+                return {"unexpected": "created"}
+
+        class Session:
+            @staticmethod
+            def get(url: str, *, timeout: int) -> Response:
+                return Response()
+
+        with self.assertRaisesRegex(MarketApiError, "expected HTTP 200"):
+            get_json(
+                Session(),
+                base_url="https://query.example",
+                path="/api/PlayerMarket/items/prices/latest/comprehensive/42",
+                max_attempts=1,
+            )
+
+
 class PriceFunnelTests(unittest.TestCase):
     def test_expanded_cost_opt_keeps_recipe_when_direct_ingredient_ask_is_loss_making(self) -> None:
         ingot = CraftingRecipe(
@@ -309,6 +337,20 @@ class PriceFunnelTests(unittest.TestCase):
             )
             self.assertEqual(result.kept_recipe_ids, ("test",))
             self.assertEqual(result.rejected_recipe_ids, ())
+
+    def test_optimistic_dag_recursion_is_limited_to_five_passes(self) -> None:
+        recipe = CraftingRecipe(
+            "test", "Finished item", Decimal(1),
+            (RecipeIngredient("Input", 1),),
+        )
+        with self.assertRaisesRegex(ValueError, "max_passes"):
+            build_price_funnel(
+                [recipe],
+                {"Input": 1, "Finished item": 2},
+                {1: latest(1, 10, 8), 2: latest(2, 20, 18)},
+                tax_rate=Decimal(0),
+                max_passes=6,
+            )
 
     def test_audit_sample_rounds_up_to_ten_percent_and_collects_dag_items(self) -> None:
         recipes = [
