@@ -518,6 +518,10 @@ class PriceFunnelTests(unittest.TestCase):
                 "unknown", "Unknown output", Decimal(1),
                 (RecipeIngredient("Unknown", 1),), output_item_id=5,
             ),
+            CraftingRecipe(
+                "missing", "Missing output", Decimal(1),
+                (RecipeIngredient("No ID", 1),),
+            ),
         ]
         names = {
             "Input": 1, "Bad output": 2, "Old input": 3,
@@ -531,12 +535,21 @@ class PriceFunnelTests(unittest.TestCase):
             5: {"tradeable": True},
         }
         eligible, rejected = filter_nontradeable_recipes(recipes, names, catalog)
-        self.assertEqual([recipe.recipe_id for recipe in eligible], ["unknown"])
+        self.assertEqual(
+            [recipe.recipe_id for recipe in eligible], ["unknown", "missing"]
+        )
         self.assertEqual(rejected, ["bad-output", "old-input"])
 
     def test_cost_opt_memoizes_missing_market_data_and_caps_recursion_depth(self) -> None:
         missing_cost = _cost_opt_factory([], {"Unknown": 99}, {}, max_passes=5)
         self.assertIsNone(missing_cost(99))
+        no_ask = _cost_opt_factory(
+            [],
+            {"No ask": 100},
+            {100: LatestPrice(100, None, 10, Decimal(2), 10)},
+            max_passes=5,
+        )
+        self.assertIsNone(no_ask(100))
 
         recipes = []
         names = {}
