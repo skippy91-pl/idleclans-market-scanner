@@ -586,7 +586,7 @@ def _actionable_recipe_field(
             f"Zarobisz na czysto: +{_format_gp(opportunity.net_profit)} "
             f"(+{_format_pct(opportunity.quote.roi_pct)}) • {hourly}"
         ),
-        _truncate(steps, 900),
+        f"Krok po kroku: {_truncate(steps, 900)}",
     ]
     return {
         "name": field_name,
