@@ -14,7 +14,6 @@ from pathlib import Path
 from idleclans_market_flipper.crafting_depth import evaluate_depth_path
 from idleclans_market_flipper.crafting_discord import build_actionable_profit_payloads
 from idleclans_market_flipper.crafting_fast_scan import (
-    CACHE_PARAMS_HASH,
     GLOBAL_REQUEST_LIMIT,
     ActionableOpportunity,
     LatestPrice,
@@ -88,7 +87,9 @@ class SQLiteMarketCacheTests(unittest.TestCase):
 
     def test_product_ttl_returns_cache_hit_then_expires(self) -> None:
         calls = []
-        fetch = lambda: calls.append(1) or {"sell_levels": [{"price": 2, "quantity": 3}], "buy_levels": []}
+        def fetch():
+            calls.append(1)
+            return {"sell_levels": [{"price": 2, "quantity": 3}], "buy_levels": []}
         first, hit, stamp = self.cache.get_or_fetch(1, fetch, ttl_seconds=75)
         self.assertFalse(hit)
         self.assertEqual(stamp, 1000.0)
@@ -103,7 +104,9 @@ class SQLiteMarketCacheTests(unittest.TestCase):
 
     def test_ingredient_ttl_remains_fresh_for_240_seconds(self) -> None:
         calls = []
-        fetch = lambda: calls.append(1) or {"sell_levels": [{"price": 3, "quantity": 2}], "buy_levels": []}
+        def fetch():
+            calls.append(1)
+            return {"sell_levels": [{"price": 3, "quantity": 2}], "buy_levels": []}
         self.cache.get_or_fetch(2, fetch, ttl_seconds=240)
         self.clock.value += 239
         _, hit, _ = self.cache.get_or_fetch(2, fetch, ttl_seconds=240)
@@ -112,10 +115,12 @@ class SQLiteMarketCacheTests(unittest.TestCase):
 
     def test_empty_book_uses_sixty_second_negative_ttl(self) -> None:
         calls = []
-        fetch = lambda: calls.append(1) or {
-            "lowestSellPricesWithVolume": [],
-            "highestBuyPricesWithVolume": [],
-        }
+        def fetch():
+            calls.append(1)
+            return {
+                "lowestSellPricesWithVolume": [],
+                "highestBuyPricesWithVolume": [],
+            }
         self.cache.get_or_fetch(3, fetch, ttl_seconds=240)
         self.clock.value += 59
         _, hit, _ = self.cache.get_or_fetch(3, fetch, ttl_seconds=240)
