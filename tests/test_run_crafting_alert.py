@@ -423,5 +423,43 @@ class CraftingAlertCliTests(unittest.TestCase):
             self.assertIn("Sample product", completed.stdout)
 
 
+    def test_depth_embeds_dry_run_renders_all_three_batches_without_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            recipes_path, snapshot_path = write_cli_inputs(root)
+            session = fake_session()
+            stdout = io.StringIO()
+            with (
+                patch.object(alert.requests, "Session", return_value=session),
+                patch.dict(os.environ, {}, clear=True),
+                contextlib.redirect_stdout(stdout),
+            ):
+                status = alert.main(
+                    [
+                        "--recipes",
+                        str(recipes_path),
+                        "--snapshot",
+                        str(snapshot_path),
+                        "--depth-embeds",
+                        "--dry-run",
+                    ]
+                )
+
+            self.assertEqual(status, 0)
+            payloads = json.loads(stdout.getvalue())
+            self.assertTrue(payloads)
+            titles = [
+                embed["title"]
+                for payload in payloads
+                for embed in payload["embeds"]
+            ]
+            for batch_size in (50, 100, 500):
+                self.assertTrue(
+                    any(f"batch {batch_size}" in title for title in titles)
+                )
+            session.get.assert_not_called()
+            session.post.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
