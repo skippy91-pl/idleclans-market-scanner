@@ -76,12 +76,14 @@ class FakeSession:
         invalid_book_names: set[str] | None = None,
         discontinued_name: str | None = None,
         transient_failures_by_id: dict[int, int] | None = None,
+        timeout_failures_by_id: dict[int, int] | None = None,
     ) -> None:
         self.headers: dict[str, str] = {}
         self.calls: list[tuple[str, int]] = []
         self.item_ids: dict[int, str] = {}
         self.invalid_book_names = invalid_book_names or set()
         self.transient_failures_by_id = dict(transient_failures_by_id or {})
+        self.timeout_failures_by_id = dict(timeout_failures_by_id or {})
         self.book_attempts_by_id: dict[int, int] = {}
         explicit_ids = item_ids_by_name or {}
         name_overrides = metadata_name_overrides or {}
@@ -145,6 +147,8 @@ class FakeSession:
         self.book_attempts_by_id[item_id] = self.book_attempts_by_id.get(item_id, 0) + 1
         if self.book_attempts_by_id[item_id] <= self.transient_failures_by_id.get(item_id, 0):
             raise requests.ConnectionError("simulated transient connection reset")
+        if self.book_attempts_by_id[item_id] <= self.timeout_failures_by_id.get(item_id, 0):
+            raise requests.Timeout("simulated market-book timeout")
         if self.item_ids[item_id] in self.invalid_book_names:
             return FakeResponse({"itemId": item_id})
         return FakeResponse(
@@ -417,6 +421,37 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
 
         self.assertEqual(resolved, {"Synthetic output": 100})
         self.assertEqual(missing, ["Ambiguous input"])
+
+    def test_timeout_is_reported_as_failed_book_not_empty_no_book(self) -> None:
+        failed_name = self.item_names[0]
+        failed_id = self.item_ids_by_name[failed_name]
+        session = FakeSession(
+            self.item_names,
+            item_ids_by_name=self.item_ids_by_name,
+            timeout_failures_by_id={
+                failed_id: fetch_crafting_snapshot.BOOK_RETRY_ATTEMPTS
+            },
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "snapshot.json"
+            status, _, stderr = self._run_fetcher(session, output_path)
+
+            self.assertEqual(status, 0, stderr)
+            self.assertIn(
+                "warning: skipping items whose market books could not be fetched:",
+                stderr,
+            )
+            self.assertIn(failed_name, stderr)
+            self.assertEqual(
+                session.book_attempts_by_id[failed_id],
+                fetch_crafting_snapshot.BOOK_RETRY_ATTEMPTS,
+            )
+            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertNotIn(failed_name, snapshot["books"])
+            self.assertNotEqual(
+                snapshot["books"].get(failed_name),
+                {"sell_levels": [], "buy_levels": []},
+            )
 
     def test_failed_book_is_skipped_when_other_books_are_available(self) -> None:
         failed_name = self.item_names[0]
