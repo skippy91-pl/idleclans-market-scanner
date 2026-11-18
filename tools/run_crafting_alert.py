@@ -19,6 +19,7 @@ import requests
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env", override=False)
 TOOLS_DIR = ROOT / "tools"
 for import_path in (ROOT, TOOLS_DIR):
     if str(import_path) not in sys.path:
@@ -130,7 +131,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--top-n", type=_positive_int, default=5, help="maximum actionable opportunities in the Discord alert (default: 5)")
     parser.add_argument("--max-batch", type=_positive_int, default=500, help="maximum output units per actionable recipe batch (default: 500)")
-    parser.add_argument("--cache-db", type=Path, default=DEFAULT_CACHE_PATH, help="shared SQLite WAL cache path (default: /var/lib/idleclans/cache.sqlite)")
+    parser.add_argument("--cache-db", type=Path, default=Path(os.getenv("IDLECLANS_CACHE_DB", str(DEFAULT_CACHE_PATH))), help="shared SQLite WAL cache path (default: /var/lib/idleclans/cache.sqlite)")
     parser.add_argument("--legacy-report", action="store_true", help="use the previous V3.1 text report instead of the default actionable TOP-N embed")
     parser.add_argument(
         "--depth-embeds",
@@ -355,8 +356,8 @@ def send_discord_message(
 
 def main(argv: list[str] | None = None) -> int:
     """Run one snapshot valuation and optionally send its Discord report."""
-    args = build_parser().parse_args(argv)
     load_environment()
+    args = build_parser().parse_args(argv)
     run_started = time.perf_counter()
     snapshot_document: dict[str, Any] = {}
 
@@ -466,6 +467,11 @@ def main(argv: list[str] | None = None) -> int:
                     max_batch=args.max_batch,
                 ) if audited else []
                 audit_false_negatives = len(audit_opportunities)
+                if audit_opportunities:
+                    audited_ids = ", ".join(
+                        opportunity.recipe.recipe_id for opportunity in audit_opportunities
+                    )
+                    print(f"AUDIT_FN: count={audit_false_negatives} recipe_ids={audited_ids}")
                 scan_seconds = time.perf_counter() - run_started
                 payloads = build_actionable_profit_payloads(
                     opportunities,
@@ -521,10 +527,12 @@ def main(argv: list[str] | None = None) -> int:
 
             if args.dry_run:
                 print(message)
+                emit_telemetry()
                 return 0
 
             if args.skip_empty and not opportunities:
                 print("No V3.1 opportunities; Discord notification skipped.")
+                emit_telemetry()
                 return 0
 
             webhook_url = get_webhook_url()
