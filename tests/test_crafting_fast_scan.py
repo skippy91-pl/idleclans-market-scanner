@@ -475,10 +475,11 @@ class ActionableDiscordTests(unittest.TestCase):
         self.assertIn("Green potion", payloads[0]["embeds"][0]["fields"][0]["name"])
 
     def test_top_n_parameter_is_validated(self) -> None:
-        with self.assertRaises(ValueError):
-            build_actionable_profit_payloads(
-                [], tax_rate=Decimal(0), scan_seconds=1.0, top_n=0
-            )
+        for invalid_top_n in (0, 6):
+            with self.subTest(top_n=invalid_top_n), self.assertRaises(ValueError):
+                build_actionable_profit_payloads(
+                    [], tax_rate=Decimal(0), scan_seconds=1.0, top_n=invalid_top_n
+                )
 
 
 if __name__ == "__main__":
