@@ -469,6 +469,7 @@ class PriceFunnelTests(unittest.TestCase):
             {},
             {"itemId": "not-an-id"},
             {"itemId": True, "lowestSellPrice": 1},
+            {"itemId": 9.0, "lowestSellPrice": 1},
             {"itemId": 0, "lowestSellPrice": 1},
             {
                 "itemId": 7,
@@ -476,6 +477,13 @@ class PriceFunnelTests(unittest.TestCase):
                 "lowestPriceVolume": 10,
                 "highestBuyPrice": 5,
                 "highestPriceVolume": 10,
+            },
+            {
+                "itemId": 9,
+                "lowestSellPrice": 1,
+                "lowestPriceVolume": True,
+                "highestBuyPrice": 2,
+                "highestPriceVolume": 0,
             },
             {
                 "itemId": 8,
@@ -487,7 +495,8 @@ class PriceFunnelTests(unittest.TestCase):
         ]
         for payload in (rows, {"items": rows}, {"data": rows}, {"prices": rows}):
             parsed = parse_latest_prices(payload)
-            self.assertEqual(set(parsed), {7, 8})
+            self.assertEqual(set(parsed), {7, 8, 9})
+            self.assertFalse(parsed[9].complete)
             self.assertIsNone(parsed[7].ask)
             self.assertFalse(parsed[7].complete)
             self.assertEqual(parsed[8].ask, Decimal("1.25"))
