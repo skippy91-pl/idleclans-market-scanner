@@ -618,61 +618,111 @@ def select_actionable_opportunities(
         output_limit = max_batch // recipe.output_qty
         if output_limit < 1:
             continue
-        limits: dict[str, int] = {}
-        paths: tuple[PathMode, PathMode] = ("direct", "expanded")
-        for path in paths:
-            required_once = expand_recipe_inputs(
-                recipe.recipe_id, graph, 1, expand_intermediates=path == "expanded"
-            )
-            if not _books_fresh(
-                (*required_once.keys(), recipe.output_name),
-                books,
-                now=current_time,
-                max_age_seconds=max_book_age_seconds,
-            ):
-                continue
-            first = evaluate_depth_path(recipe, graph, books, 1, path, tax_rate)
-            limits[path] = min(
-                output_limit,
-                first.q_max_instant if first.q_max_instant != MAX_UNBOUNDED_CRAFTS else output_limit,
-            )
-        chosen: ActionableOpportunity | None = None
+        limits = _fresh_path_limits(
+            recipe,
+            graph,
+            books,
+            tax_rate=tax_rate,
+            output_limit=output_limit,
+            now=current_time,
+            max_age_seconds=max_book_age_seconds,
+        )
         for crafts in range(max(limits.values(), default=0), 0, -1):
-            quotes: list[tuple[PathMode, DepthPathEvaluation, dict[str, int]]] = []
-            for path in paths:
-                if path not in limits or crafts > limits[path]:
-                    continue
-                requirements = expand_recipe_inputs(
-                    recipe.recipe_id, graph, crafts, expand_intermediates=path == "expanded"
+            quotes = _quotes_for_crafts(
+                recipe, graph, books, limits, crafts, tax_rate
+            )
+            if not quotes:
+                continue
+            path, quote, requirements = max(
+                quotes, key=lambda row: _quote_score(row[1])
+            )
+            opportunities.append(
+                _make_actionable_opportunity(
+                    recipe, graph, crafts, path, quote, requirements
                 )
-                quote = evaluate_depth_path(recipe, graph, books, crafts, path, tax_rate)
-                if quote.flag == "GREEN" and quote.net_profit is not None and quote.net_profit > 0:
-                    quotes.append((path, quote, requirements))
-            if quotes:
-                path, quote, requirements = max(quotes, key=lambda row: _quote_score(row[1]))
-                intermediate_steps: tuple[tuple[str, int], ...] = ()
-                if path == "expanded":
-                    craft_counts, _ = _expanded_recipe_plan(recipe.recipe_id, graph, crafts)
-                    intermediate_steps = tuple(
-                        (graph[recipe_id].output_name, count)
-                        for recipe_id, count in reversed(list(craft_counts.items()))
-                        if recipe_id != recipe.recipe_id
-                    )
-                chosen = ActionableOpportunity(
-                    recipe=recipe,
-                    path=path,
-                    crafts=crafts,
-                    q_opt=crafts * recipe.output_qty,
-                    requirements=requirements,
-                    intermediate_steps=intermediate_steps,
-                    quote=quote,
-                )
-                break
-        if chosen is not None:
-            opportunities.append(chosen)
+            )
+            break
     opportunities.sort(key=_opportunity_sort_key)
     return opportunities[:top_n]
 
+
+def _fresh_path_limits(
+    recipe: CraftingRecipe,
+    graph: Mapping[str, CraftingRecipe],
+    books: Mapping[str, Mapping[str, Any]],
+    *,
+    tax_rate: Decimal,
+    output_limit: int,
+    now: float,
+    max_age_seconds: float,
+) -> dict[str, int]:
+    limits: dict[str, int] = {}
+    for path in ("direct", "expanded"):
+        required_once = expand_recipe_inputs(
+            recipe.recipe_id, graph, 1, expand_intermediates=path == "expanded"
+        )
+        if not _books_fresh(
+            (*required_once.keys(), recipe.output_name),
+            books,
+            now=now,
+            max_age_seconds=max_age_seconds,
+        ):
+            continue
+        first = evaluate_depth_path(recipe, graph, books, 1, path, tax_rate)
+        path_limit = first.q_max_instant
+        limits[path] = min(
+            output_limit,
+            path_limit if path_limit != MAX_UNBOUNDED_CRAFTS else output_limit,
+        )
+    return limits
+
+
+def _quotes_for_crafts(
+    recipe: CraftingRecipe,
+    graph: Mapping[str, CraftingRecipe],
+    books: Mapping[str, Mapping[str, Any]],
+    limits: Mapping[str, int],
+    crafts: int,
+    tax_rate: Decimal,
+) -> list[tuple[PathMode, DepthPathEvaluation, dict[str, int]]]:
+    quotes: list[tuple[PathMode, DepthPathEvaluation, dict[str, int]]] = []
+    for path in ("direct", "expanded"):
+        if path not in limits or crafts > limits[path]:
+            continue
+        requirements = expand_recipe_inputs(
+            recipe.recipe_id, graph, crafts, expand_intermediates=path == "expanded"
+        )
+        quote = evaluate_depth_path(recipe, graph, books, crafts, path, tax_rate)
+        if quote.flag == "GREEN" and quote.net_profit is not None and quote.net_profit > 0:
+            quotes.append((path, quote, requirements))
+    return quotes
+
+
+def _make_actionable_opportunity(
+    recipe: CraftingRecipe,
+    graph: Mapping[str, CraftingRecipe],
+    crafts: int,
+    path: PathMode,
+    quote: DepthPathEvaluation,
+    requirements: dict[str, int],
+) -> ActionableOpportunity:
+    intermediate_steps: tuple[tuple[str, int], ...] = ()
+    if path == "expanded":
+        craft_counts, _ = _expanded_recipe_plan(recipe.recipe_id, graph, crafts)
+        intermediate_steps = tuple(
+            (graph[recipe_id].output_name, count)
+            for recipe_id, count in reversed(list(craft_counts.items()))
+            if recipe_id != recipe.recipe_id
+        )
+    return ActionableOpportunity(
+        recipe=recipe,
+        path=path,
+        crafts=crafts,
+        q_opt=crafts * recipe.output_qty,
+        requirements=requirements,
+        intermediate_steps=intermediate_steps,
+        quote=quote,
+    )
 
 def _books_fresh(
     names: Sequence[str],
