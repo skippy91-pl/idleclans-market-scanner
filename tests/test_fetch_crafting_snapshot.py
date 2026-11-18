@@ -77,6 +77,7 @@ class FakeSession:
         discontinued_name: str | None = None,
         transient_failures_by_id: dict[int, int] | None = None,
         timeout_failures_by_id: dict[int, int] | None = None,
+        rate_limit_failures_by_id: dict[int, int] | None = None,
     ) -> None:
         self.headers: dict[str, str] = {}
         self.calls: list[tuple[str, int]] = []
@@ -84,6 +85,7 @@ class FakeSession:
         self.invalid_book_names = invalid_book_names or set()
         self.transient_failures_by_id = dict(transient_failures_by_id or {})
         self.timeout_failures_by_id = dict(timeout_failures_by_id or {})
+        self.rate_limit_failures_by_id = dict(rate_limit_failures_by_id or {})
         self.book_attempts_by_id: dict[int, int] = {}
         explicit_ids = item_ids_by_name or {}
         name_overrides = metadata_name_overrides or {}
@@ -145,6 +147,8 @@ class FakeSession:
         if item_id not in self.item_ids:
             raise AssertionError(f"Unexpected market item ID: {item_id}")
         self.book_attempts_by_id[item_id] = self.book_attempts_by_id.get(item_id, 0) + 1
+        if self.book_attempts_by_id[item_id] <= self.rate_limit_failures_by_id.get(item_id, 0):
+            raise requests.HTTPError("429 Too Many Requests")
         if self.book_attempts_by_id[item_id] <= self.transient_failures_by_id.get(item_id, 0):
             raise requests.ConnectionError("simulated transient connection reset")
         if self.book_attempts_by_id[item_id] <= self.timeout_failures_by_id.get(item_id, 0):
@@ -185,6 +189,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         self,
         session: FakeSession,
         output_path: Path,
+        cli_args: list[str] | None = None,
     ) -> tuple[int, str, str]:
         stdout = io.StringIO()
         stderr = io.StringIO()
@@ -196,7 +201,13 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             contextlib.redirect_stderr(stderr),
         ):
             status = fetch_crafting_snapshot.main(
-                ["--recipes", str(RECIPES_PATH), "--output", str(output_path)]
+                [
+                    "--recipes",
+                    str(RECIPES_PATH),
+                    "--output",
+                    str(output_path),
+                    *(cli_args or []),
+                ]
             )
         return status, stdout.getvalue(), stderr.getvalue()
 
@@ -422,7 +433,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         self.assertEqual(resolved, {"Synthetic output": 100})
         self.assertEqual(missing, ["Ambiguous input"])
 
-    def test_timeout_is_reported_as_failed_book_not_empty_no_book(self) -> None:
+    def test_timeout_exhaustion_fails_snapshot_and_lists_item_id(self) -> None:
         failed_name = self.item_names[0]
         failed_id = self.item_ids_by_name[failed_name]
         session = FakeSession(
@@ -436,25 +447,17 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             output_path = Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
-            self.assertEqual(status, 0, stderr)
-            self.assertIn(
-                "warning: skipping items whose market books could not be fetched:",
-                stderr,
-            )
-            self.assertIn(failed_name, stderr)
+            self.assertEqual(status, 2)
+            self.assertIn(f"item_id(s): {failed_id}", stderr)
             self.assertEqual(
                 session.book_attempts_by_id[failed_id],
                 fetch_crafting_snapshot.BOOK_RETRY_ATTEMPTS,
             )
-            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
-            self.assertNotIn(failed_name, snapshot["books"])
-            self.assertNotEqual(
-                snapshot["books"].get(failed_name),
-                {"sell_levels": [], "buy_levels": []},
-            )
+            self.assertFalse(output_path.exists())
 
-    def test_failed_book_is_skipped_when_other_books_are_available(self) -> None:
+    def test_failed_book_is_not_hidden_by_other_successful_books(self) -> None:
         failed_name = self.item_names[0]
+        failed_id = self.item_ids_by_name[failed_name]
         session = FakeSession(
             self.item_names,
             item_ids_by_name=self.item_ids_by_name,
@@ -464,16 +467,11 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             output_path = Path(temporary) / "snapshot.json"
             status, _, stderr = self._run_fetcher(session, output_path)
 
-            self.assertEqual(status, 0, stderr)
-            self.assertIn(
-                "warning: skipping items whose market books could not be fetched:",
-                stderr,
-            )
-            self.assertIn(failed_name, stderr)
-            snapshot = json.loads(output_path.read_text(encoding="utf-8"))
-            self.assertNotIn(failed_name, snapshot["books"])
+            self.assertEqual(status, 2)
+            self.assertIn(f"item_id(s): {failed_id}", stderr)
+            self.assertFalse(output_path.exists())
 
-    def test_fetcher_fails_only_when_no_market_books_can_be_fetched(self) -> None:
+    def test_fetcher_fails_and_lists_all_uncollected_item_ids(self) -> None:
         session = FakeSession(
             self.item_names,
             item_ids_by_name=self.item_ids_by_name,
@@ -484,8 +482,77 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             status, _, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 2)
-            self.assertIn("No market order books could be fetched", stderr)
+            self.assertIn("uncollected item_id(s):", stderr)
             self.assertFalse(output_path.exists())
+
+    def test_request_delay_sleep_is_end_to_start(self) -> None:
+        pacer = fetch_crafting_snapshot._RequestPacer(1.35, 0.0)
+        pacer.last_response_completed_at = 100.0
+        with (
+            patch.object(fetch_crafting_snapshot.time, "monotonic", return_value=100.25),
+            patch.object(fetch_crafting_snapshot.time, "sleep") as sleep,
+        ):
+            pacer.wait_for_request_slot()
+        sleep.assert_called_once()
+        self.assertAlmostEqual(sleep.call_args.args[0], 1.10)
+
+    def test_request_delay_zero_warns_explicitly(self) -> None:
+        session = FakeSession(
+            self.item_names,
+            item_ids_by_name=self.item_ids_by_name,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output_path = Path(temporary) / "snapshot.json"
+            status, _, stderr = self._run_fetcher(
+                session,
+                output_path,
+                cli_args=["--request-delay", "0"],
+            )
+        self.assertEqual(status, 0, stderr)
+        self.assertIn(
+            "WARNING: --request-delay=0 disables rate limiting; only for testing",
+            stderr,
+        )
+
+    def test_429_backoff_uses_exponential_delays_and_recovers(self) -> None:
+        session = FakeSession(
+            ["Raw"],
+            item_ids_by_name={"Raw": 123},
+            rate_limit_failures_by_id={123: 4},
+        )
+        pacer = fetch_crafting_snapshot._RequestPacer(0, 0)
+        with patch.object(fetch_crafting_snapshot.time, "sleep") as sleep:
+            payload = pacer.get_json(
+                session,
+                base_url=fetch_crafting_snapshot.DEFAULT_BASE_URL,
+                path="/api/PlayerMarket/items/prices/latest/comprehensive/123",
+                retry_delay_seconds=0,
+            )
+        self.assertEqual(payload["itemId"], 123)
+        self.assertEqual(session.book_attempts_by_id[123], 5)
+        self.assertEqual(
+            [call.args[0] for call in sleep.call_args_list],
+            [1.0, 2.0, 4.0, 8.0],
+        )
+
+    def test_429_retry_limit_is_five_http_attempts(self) -> None:
+        session = FakeSession(
+            ["Raw"],
+            item_ids_by_name={"Raw": 123},
+            rate_limit_failures_by_id={123: 10},
+        )
+        pacer = fetch_crafting_snapshot._RequestPacer(0, 0)
+        with (
+            patch.object(fetch_crafting_snapshot.time, "sleep"),
+            self.assertRaises(fetch_crafting_snapshot.MarketApiError),
+        ):
+            pacer.get_json(
+                session,
+                base_url=fetch_crafting_snapshot.DEFAULT_BASE_URL,
+                path="/api/PlayerMarket/items/prices/latest/comprehensive/123",
+                retry_delay_seconds=0,
+            )
+        self.assertEqual(session.book_attempts_by_id[123], 5)
 
 
 if __name__ == "__main__":
