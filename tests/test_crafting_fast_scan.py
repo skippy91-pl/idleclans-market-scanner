@@ -16,13 +16,14 @@ from unittest.mock import MagicMock, patch
 import requests
 
 from idleclans_market_flipper.api import MarketApiError, get_json
-from idleclans_market_flipper.crafting_depth import evaluate_depth_path
+from idleclans_market_flipper.crafting_depth import MAX_UNBOUNDED_CRAFTS, evaluate_depth_path
 from idleclans_market_flipper.crafting_discord import build_actionable_profit_payloads
 from idleclans_market_flipper.crafting_fast_scan import (
     GLOBAL_REQUEST_LIMIT,
     ActionableOpportunity,
     LatestPrice,
     _books_fresh,
+    _cost_opt_factory,
     _opportunity_sort_key,
     _quote_score,
     SQLiteMarketCache,
@@ -491,6 +492,29 @@ class PriceFunnelTests(unittest.TestCase):
         eligible, rejected = filter_nontradeable_recipes(recipes, names, catalog)
         self.assertEqual([recipe.recipe_id for recipe in eligible], ["unknown"])
         self.assertEqual(rejected, ["bad-output", "old-input"])
+
+    def test_cost_opt_memoizes_missing_market_data_and_caps_recursion_depth(self) -> None:
+        missing_cost = _cost_opt_factory([], {"Unknown": 99}, {}, max_passes=5)
+        self.assertIsNone(missing_cost(99))
+
+        recipes = []
+        names = {}
+        prices = {}
+        for index in range(6):
+            output = f"Item {index}"
+            ingredient = f"Item {index + 1}"
+            recipes.append(
+                CraftingRecipe(
+                    f"recipe-{index}", output, Decimal(1),
+                    (RecipeIngredient(ingredient, 1),),
+                )
+            )
+            names[output] = index + 1
+            names[ingredient] = index + 2
+            prices[index + 1] = latest(index + 1, 10, 8)
+        cost = _cost_opt_factory(recipes, names, prices, max_passes=5)
+        self.assertEqual(cost(1), Decimal(10))
+        self.assertEqual(cost(1), Decimal(10))
 
     def test_cycle_in_recipe_dag_uses_market_asks_without_recursing_forever(self) -> None:
         recipe_a = CraftingRecipe(
