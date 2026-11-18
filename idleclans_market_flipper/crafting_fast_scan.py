@@ -469,6 +469,77 @@ def _cost_opt_factory(
     return cost
 
 
+def _optimistic_recipe_estimate(
+    recipe: CraftingRecipe,
+    graph: Mapping[str, CraftingRecipe],
+    name_to_item_id: Mapping[str, int],
+    latest: Mapping[int, LatestPrice],
+    cost_opt: Callable[[int], Decimal | None],
+    tax_rate: Decimal,
+) -> tuple[Decimal, Decimal] | None:
+    """Return (optimistic margin, optimistic revenue), or None when incomplete."""
+    names = _recipe_names(recipe, graph)
+    item_ids = {
+        name_to_item_id[name] for name in names if name in name_to_item_id
+    }
+    if len(item_ids) != len(names):
+        return None
+    if any(
+        item_id not in latest or not latest[item_id].complete
+        for item_id in item_ids
+    ):
+        return None
+
+    product_id = recipe.output_item_id or name_to_item_id.get(recipe.output_name)
+    product = latest.get(product_id) if product_id is not None else None
+    if product is None or product.bid is None:
+        return None
+
+    input_cost = Decimal("0")
+    for ingredient in recipe.inputs:
+        child_id = ingredient.item_id or name_to_item_id.get(ingredient.name)
+        child_cost = cost_opt(child_id) if child_id is not None else None
+        if child_cost is None:
+            return None
+        input_cost += Decimal(ingredient.qty) * child_cost
+
+    rev_opt = Decimal(recipe.output_qty) * product.bid * (
+        Decimal("1") - tax_rate
+    )
+    return rev_opt - input_cost, rev_opt
+
+
+def _sample_audit_recipe_ids(
+    rejected: Sequence[str],
+    audit_fraction: float,
+    rng: random.Random | None,
+) -> list[str]:
+    """Take a rounded-up random audit sample of the rejected recipe IDs."""
+    if not rejected or audit_fraction == 0:
+        return []
+    sample_size = min(
+        len(rejected),
+        int(len(rejected) * audit_fraction + 0.999999),
+    )
+    sampler = rng or random.SystemRandom()
+    return sampler.sample(rejected, sample_size) if sample_size else []
+
+
+def _collect_funnel_item_ids(
+    recipe_ids: Sequence[str],
+    graph: Mapping[str, CraftingRecipe],
+    name_to_item_id: Mapping[str, int],
+) -> tuple[int, ...]:
+    """Collect unique market IDs for every direct and expanded DAG node."""
+    item_ids: set[int] = set()
+    for recipe_id in recipe_ids:
+        for name in _recipe_names(graph[recipe_id], graph):
+            item_id = name_to_item_id.get(name)
+            if item_id is not None:
+                item_ids.add(item_id)
+    return tuple(sorted(item_ids))
+
+
 def build_price_funnel(
     recipes: Sequence[CraftingRecipe],
     name_to_item_id: Mapping[str, int],
@@ -486,62 +557,41 @@ def build_price_funnel(
         raise ValueError("tax_rate must be between zero and one")
     if not Decimal("0") <= audit_fraction <= Decimal("1"):
         raise ValueError("audit_fraction must be between zero and one")
+
     graph = {recipe.recipe_id: recipe for recipe in recipes}
     cost_opt = _cost_opt_factory(recipes, name_to_item_id, latest, max_passes)
     kept: list[str] = []
     rejected: list[str] = []
     margins: dict[str, Decimal] = {}
-    for recipe in recipes:
-        names = _recipe_names(recipe, graph)
-        ids = {name_to_item_id[name] for name in names if name in name_to_item_id}
-        if len(ids) != len(names) or any(
-            item_id not in latest or not latest[item_id].complete for item_id in ids
-        ):
-            kept.append(recipe.recipe_id)
-            continue
-        product_id = recipe.output_item_id or name_to_item_id.get(recipe.output_name)
-        product = latest.get(product_id) if product_id is not None else None
-        if product is None or product.bid is None:
-            kept.append(recipe.recipe_id)
-            continue
-        input_cost = Decimal("0")
-        complete = True
-        for ingredient in recipe.inputs:
-            child_id = ingredient.item_id or name_to_item_id.get(ingredient.name)
-            child_cost = cost_opt(child_id) if child_id is not None else None
-            if child_cost is None:
-                complete = False
-                break
-            input_cost += Decimal(ingredient.qty) * child_cost
-        if not complete:
-            kept.append(recipe.recipe_id)
-            continue
-        rev_opt = Decimal(recipe.output_qty) * product.bid * (Decimal("1") - tax_rate)
-        margin = max(margin_abs, Decimal("0.03") * rev_opt)
-        m1 = rev_opt - input_cost
-        margins[recipe.recipe_id] = m1
-        if m1 < min_profit_threshold - margin:
-            rejected.append(recipe.recipe_id)
-        else:
-            kept.append(recipe.recipe_id)
 
-    sample_size = min(len(rejected), int(len(rejected) * audit_fraction + (0.999999 if audit_fraction else 0)))
-    sampler = rng or random.SystemRandom()
-    audited = sampler.sample(rejected, sample_size) if sample_size else []
-    item_ids: set[int] = set()
-    for recipe_id in (*kept, *audited):
-        for name in _recipe_names(graph[recipe_id], graph):
-            item_id = name_to_item_id.get(name)
-            if item_id is not None:
-                item_ids.add(item_id)
+    for recipe in recipes:
+        estimate = _optimistic_recipe_estimate(
+            recipe, graph, name_to_item_id, latest, cost_opt, tax_rate
+        )
+        if estimate is None:
+            kept.append(recipe.recipe_id)
+            continue
+        margin_value, rev_opt = estimate
+        margins[recipe.recipe_id] = margin_value
+        safety_margin = max(margin_abs, Decimal("0.03") * rev_opt)
+        destination = (
+            rejected
+            if margin_value < min_profit_threshold - safety_margin
+            else kept
+        )
+        destination.append(recipe.recipe_id)
+
+    audited = _sample_audit_recipe_ids(rejected, audit_fraction, rng)
+    item_ids = _collect_funnel_item_ids(
+        (*kept, *audited), graph, name_to_item_id
+    )
     return FunnelSelection(
         tuple(kept),
         tuple(rejected),
         tuple(sorted(audited)),
-        tuple(sorted(item_ids)),
+        item_ids,
         margins,
     )
-
 
 def select_actionable_opportunities(
     recipes: Sequence[CraftingRecipe],
