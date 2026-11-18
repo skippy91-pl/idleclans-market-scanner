@@ -540,6 +540,24 @@ class PriceFunnelTests(unittest.TestCase):
         self.assertEqual(cost(1), Decimal(10))
         self.assertEqual(cost(1), Decimal(10))
 
+    def test_explicit_unpriced_product_or_input_fails_open(self) -> None:
+        product_mismatch = CraftingRecipe(
+            "product-mismatch", "Output", Decimal(1),
+            (RecipeIngredient("Input", 1),), output_item_id=3,
+        )
+        input_mismatch = CraftingRecipe(
+            "input-mismatch", "Output", Decimal(1),
+            (RecipeIngredient("Input", 1, item_id=3),), output_item_id=1,
+        )
+        names = {"Input": 2, "Output": 1}
+        prices = {1: latest(1, 10, 20), 2: latest(2, 10, 8)}
+        for recipe in (product_mismatch, input_mismatch):
+            result = build_price_funnel(
+                [recipe], names, prices, tax_rate=Decimal(0)
+            )
+            self.assertEqual(result.kept_recipe_ids, (recipe.recipe_id,))
+            self.assertEqual(result.rejected_recipe_ids, ())
+
     def test_missing_latest_id_fails_open_and_only_collects_known_dag_ids(self) -> None:
         recipe = CraftingRecipe(
             "unresolved", "Output", Decimal(1),
