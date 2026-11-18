@@ -261,6 +261,9 @@ class CraftingAlertRankingTests(unittest.TestCase):
                 alert.resolve_tax_rate(snapshot_path, None)
 
 class CraftingAlertCliTests(unittest.TestCase):
+    def test_top_n_cli_rejects_values_above_five(self):
+        with self.assertRaises(SystemExit):
+            alert.build_parser().parse_args(["--top-n", "6"])
     def test_skip_fetch_reads_existing_snapshot_and_does_not_call_fetcher(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
