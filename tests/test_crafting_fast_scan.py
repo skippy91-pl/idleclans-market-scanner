@@ -222,7 +222,7 @@ class SQLiteMarketCacheTests(unittest.TestCase):
             inflight_count = connection.execute(
                 "SELECT COUNT(*) FROM inflight WHERE item_id=8"
             ).fetchone()[0]
-        self.assertEqual(inflight_count, 0))
+        self.assertEqual(inflight_count, 0)
 
     def test_cache_write_and_release_errors_fail_open(self) -> None:
         with patch.object(
