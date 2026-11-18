@@ -31,7 +31,18 @@ from idleclans_market_flipper.crafting_arbitrage import (
     CraftingVariantResult,
     OrderBooks,
     evaluate_recipes,
+    evaluate_recipes_multi_batch,
 )
+from idleclans_market_flipper.crafting_discord import (
+    _chunk_embeds,
+    _discord_ranking_key,
+    _format_gp,
+    _format_pct,
+    _format_qty,
+    build_crafting_depth_payloads,
+    send_crafting_depth_payloads,
+)
+from idleclans_market_flipper.discord import DiscordDeliveryError
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 from idleclans_market_flipper.crafting_sensitivity import evaluate_recipe_sensitivity
 
@@ -111,7 +122,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--skip-empty",
         action="store_true",
-        help="do not post to Discord when no opportunity passes V3.1 filters",
+        help="do not post to Discord when no report rows are available",
+    )
+    parser.add_argument(
+        "--depth-embeds",
+        action="store_true",
+        help=(
+            "send GREEN/YELLOW/RED Discord embeds for batches 50/100/500 "
+            "instead of the legacy V3.1 text report"
+        ),
     )
     parser.add_argument(
         "--dry-run",
@@ -341,6 +360,36 @@ def main(argv: list[str] | None = None) -> int:
 
             books = load_snapshot(args.snapshot)
             tax_rate = resolve_tax_rate(args.snapshot, args.tax_rate)
+            if args.depth_embeds:
+                batch_results = evaluate_recipes_multi_batch(
+                    recipes,
+                    books,
+                    batch_sizes=(50, 100, 500),
+                    tax_rate=tax_rate,
+                )
+                payloads = build_crafting_depth_payloads(
+                    batch_results,
+                    tax_rate=tax_rate,
+                )
+                if args.dry_run:
+                    print(json.dumps(payloads, ensure_ascii=False, indent=2))
+                    return 0
+                if args.skip_empty and not any(batch_results.values()):
+                    print("No crafting depth rows; Discord notification skipped.")
+                    return 0
+                webhook_url = get_webhook_url()
+                if not webhook_url:
+                    raise ValueError(
+                        "Missing DISCORD_CRAFTING_WEBHOOK_URL and DISCORD_WEBHOOK_URL"
+                    )
+                send_crafting_depth_payloads(session, webhook_url, payloads)
+                row_count = sum(len(rows) for rows in batch_results.values())
+                print(
+                    "Discord crafting depth report sent: "
+                    f"{row_count} recipe/batch rows in {len(payloads)} messages."
+                )
+                return 0
+
             results = evaluate_recipes(
                 recipes,
                 books,
@@ -385,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
         OSError,
         MarketApiError,
         requests.RequestException,
+        DiscordDeliveryError,
         TypeError,
         ValueError,
     ) as exc:
