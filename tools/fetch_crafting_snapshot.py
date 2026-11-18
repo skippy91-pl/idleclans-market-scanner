@@ -175,7 +175,7 @@ class _RequestPacer:
         """Wait from completion of the previous HTTP response to the next request."""
         if self.last_response_completed_at is None or self.request_delay == 0:
             return
-        target_delay = self.request_delay * random.uniform(
+        target_delay = self.request_delay * random.SystemRandom().uniform(
             1 - self.request_jitter,
             1 + self.request_jitter,
         )
