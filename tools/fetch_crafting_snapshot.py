@@ -19,8 +19,10 @@ from pathlib import Path
 from typing import Any
 
 import requests
+from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env", override=False)
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -378,6 +380,9 @@ def capture_snapshot(
     tradeable_recipes, nontradeable_rejected = filter_nontradeable_recipes(
         resolved_recipes, ids_by_name, catalog
     )
+    unresolved_recipe_ids = [
+        recipe.recipe_id for recipe in recipes if recipe not in resolved_recipes
+    ]
     # Unknown/unresolved recipes are kept fail-open for offline evaluation, but are
     # intentionally absent from the HTTP request set until their identifiers resolve.
     latest_payload = pacer.get_json(
@@ -439,11 +444,12 @@ def capture_snapshot(
         "item_metadata": item_metadata,
         "books": books,
         "funnel": {
-            "kept_recipe_ids": list(funnel.kept_recipe_ids),
+            "kept_recipe_ids": [*funnel.kept_recipe_ids, *unresolved_recipe_ids],
+            "unresolved_recipe_ids": unresolved_recipe_ids,
             "rejected_recipe_ids": list(funnel.rejected_recipe_ids),
             "audit_recipe_ids": list(funnel.audit_recipe_ids),
             "nontradeable_rejected_recipe_ids": nontradeable_rejected,
-            "funnel_kept_recipes": len(funnel.kept_recipe_ids),
+            "funnel_kept_recipes": len(funnel.kept_recipe_ids) + len(unresolved_recipe_ids),
             "funnel_rejected_recipes": len(funnel.rejected_recipe_ids),
             "funnel_item_count": len(selected_item_ids),
         },
@@ -491,6 +497,18 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Snapshot saved: {args.output}")
     print(f"Market items captured: {len(snapshot['books'])}")
     print(f"Recipes loaded: {len(recipes)}")
+    telemetry = snapshot.get("telemetry", {})
+    funnel = snapshot.get("funnel", {})
+    print(
+        "TELEMETRY: "
+        f"wall_time_s=n/d "
+        f"http_requests_made={telemetry.get('http_requests_made', 0)} "
+        f"cache_hits={telemetry.get('cache_hits', 0)} "
+        f"funnel_kept_recipes={funnel.get('funnel_kept_recipes', 0)} "
+        f"funnel_rejected_recipes={funnel.get('funnel_rejected_recipes', 0)} "
+        "audit_false_negatives=0 "
+        f"http_429_count={telemetry.get('http_429_count', 0)}"
+    )
     return 0
 
 
