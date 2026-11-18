@@ -857,6 +857,26 @@ class ActionableSelectionTests(unittest.TestCase):
         )
         self.assertEqual(result, [])
 
+    def test_stale_expanded_legs_do_not_block_a_fresh_direct_path(self) -> None:
+        bar = CraftingRecipe(
+            "bar", "Bar", Decimal(1), (RecipeIngredient("Ore", 1),)
+        )
+        sword = CraftingRecipe(
+            "sword", "Sword", Decimal(1), (RecipeIngredient("Bar", 1),)
+        )
+        graph = validate_recipe_graph([bar, sword])
+        books = {
+            "Ore": book(1, 1),
+            "Bar": book(2, 2),
+            "Sword": book(3, 10),
+        }
+        books["Ore"]["fetched_at"] = 700
+        result = select_actionable_opportunities(
+            [sword], graph, books, tax_rate=Decimal(0), now=1000
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].path, "direct")
+
     def test_stale_recipe_books_are_rejected_before_depth_evaluation(self) -> None:
         recipe = CraftingRecipe(
             "stale", "Stale item", Decimal(1),
