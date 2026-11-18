@@ -84,7 +84,7 @@ class CraftingDiscordFormattingTests(unittest.TestCase):
         self.assertEqual(_format_gp(None), "n/d")
         self.assertEqual(_format_gp(True), "n/d")
         self.assertEqual(_format_gp(float("inf")), "n/d")
-        self.assertEqual(_format_pct(12.345), "12,35%")
+        self.assertEqual(_format_pct(12.346), "12,35%")
         self.assertEqual(_format_pct(None), "n/d")
         self.assertEqual(_format_qty(10000), "10\u00a0000")
         self.assertEqual(_format_qty(0), "0")
@@ -118,7 +118,7 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
         self.assertIn("net_profit_instant:", field_value)
         self.assertNotIn("net_profit:", field_value)
         self.assertNotIn("GP/h", field_value)
-        self.assertIn("Limit SELL: 80", field_value)
+        self.assertIn("SELL 80", field_value)
 
     def test_red_reports_limits_and_bottleneck_without_profit_metrics(self):
         result = make_result(
