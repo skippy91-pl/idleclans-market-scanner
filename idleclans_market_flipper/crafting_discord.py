@@ -604,8 +604,8 @@ def build_actionable_profit_payloads(
     run_at: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build one mobile-friendly TOP-N embed containing only positive GREEN quotes."""
-    if isinstance(top_n, bool) or not isinstance(top_n, int) or top_n < 1:
-        raise ValueError("top_n must be a positive integer")
+    if isinstance(top_n, bool) or not isinstance(top_n, int) or not 1 <= top_n <= 5:
+        raise ValueError("top_n must be an integer between 1 and 5")
     rate = _as_decimal(tax_rate)
     if rate is None or not Decimal("0") <= rate <= Decimal("1"):
         raise ValueError("tax_rate must be a finite fraction in the range 0..1")
