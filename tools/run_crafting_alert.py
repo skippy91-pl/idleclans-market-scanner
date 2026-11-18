@@ -34,17 +34,12 @@ from idleclans_market_flipper.crafting_arbitrage import (
     evaluate_recipes_multi_batch,
 )
 from idleclans_market_flipper.crafting_discord import (
-    _chunk_embeds,
-    _discord_ranking_key,
-    _format_gp,
-    _format_pct,
-    _format_qty,
     build_crafting_depth_payloads,
     send_crafting_depth_payloads,
 )
-from idleclans_market_flipper.discord import DiscordDeliveryError
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 from idleclans_market_flipper.crafting_sensitivity import evaluate_recipe_sensitivity
+from idleclans_market_flipper.discord import DiscordDeliveryError
 
 DEFAULT_SNAPSHOT_PATH = Path("/tmp/ic_crafting_snapshot.json")  # noqa: S108
 DISCORD_TIMEOUT_SECONDS = 10
