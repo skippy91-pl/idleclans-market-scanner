@@ -28,18 +28,17 @@ for import_path in (ROOT, TOOLS_DIR):
 from fetch_crafting_snapshot import capture_snapshot, write_snapshot
 
 from idleclans_market_flipper.api import MarketApiError
-from idleclans_market_flipper.crafting_fast_scan import (
-    DEFAULT_CACHE_PATH,
-    ActionableOpportunity,
-    SQLiteMarketCache,
-    select_actionable_opportunities,
-)
 from idleclans_market_flipper.crafting_arbitrage import (
     CraftingArbitrageResult,
     CraftingVariantResult,
     OrderBooks,
     evaluate_recipes,
     evaluate_recipes_multi_batch,
+)
+from idleclans_market_flipper.crafting_fast_scan import (
+    DEFAULT_CACHE_PATH,
+    SQLiteMarketCache,
+    select_actionable_opportunities,
 )
 from idleclans_market_flipper.crafting_discord import (
     build_actionable_profit_payloads,
