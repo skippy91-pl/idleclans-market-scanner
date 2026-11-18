@@ -293,15 +293,43 @@ def _chunk_embeds(
         group = groups[status]
         if not group:
             continue
-        page_count = (len(group) + max_per_embed - 1) // max_per_embed
-        for page_index, offset in enumerate(
-            range(0, len(group), max_per_embed), start=1
-        ):
-            chunk = group[offset : offset + max_per_embed]
-            fields = [
-                _render_result_field(result, offset + index + 1, status)
-                for index, result in enumerate(chunk)
-            ]
+
+        chunks: list[list[dict[str, Any]]] = []
+        current_fields: list[dict[str, Any]] = []
+        for rank, result in enumerate(group, start=1):
+            field = _render_result_field(result, rank, status)
+            candidate_fields = [*current_fields, field]
+            candidate_page = len(chunks) + 1
+            candidate_embed = {
+                "title": (
+                    f"Crafting depth · batch {batch_size} · {status} "
+                    f"({candidate_page}/{len(group)})"
+                ),
+                "description": summary,
+                "color": _STATUS_COLOURS[status],
+                "fields": candidate_fields,
+                "footer": {
+                    "text": (
+                        f"Partia {batch_size} · {status} · "
+                        f"strona {candidate_page}/{len(group)}"
+                    )
+                },
+            }
+            exceeds_fields = len(candidate_fields) > max_per_embed
+            exceeds_characters = (
+                _embed_character_count(candidate_embed) > MAX_EMBED_CHARACTERS
+            )
+            if current_fields and (exceeds_fields or exceeds_characters):
+                chunks.append(current_fields)
+                current_fields = [field]
+            else:
+                current_fields = candidate_fields
+
+        if current_fields:
+            chunks.append(current_fields)
+
+        page_count = len(chunks)
+        for page_index, fields in enumerate(chunks, start=1):
             embed = {
                 "title": (
                     f"Crafting depth · batch {batch_size} · {status} "
