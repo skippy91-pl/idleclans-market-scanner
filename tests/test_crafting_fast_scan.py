@@ -635,6 +635,10 @@ class PriceFunnelTests(unittest.TestCase):
             [recipe], names, prices, tax_rate=Decimal(0), audit_fraction=0
         )
         self.assertEqual(no_audit.audit_recipe_ids, ())
+        random_audit = build_price_funnel(
+            [recipe], names, prices, tax_rate=Decimal(0), audit_fraction=0.10
+        )
+        self.assertEqual(len(random_audit.audit_recipe_ids), 1)
         empty = build_price_funnel([], {}, {}, tax_rate=Decimal(0), audit_fraction=0)
         self.assertEqual(empty.kept_recipe_ids, ())
         self.assertEqual(empty.item_ids, ())
