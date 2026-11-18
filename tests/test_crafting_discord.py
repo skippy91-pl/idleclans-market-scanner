@@ -1,8 +1,11 @@
 """Unit tests for safe multi-batch Crafting Discord embeds."""
 
 import unittest
+from dataclasses import replace
 from decimal import Decimal
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+
+import requests
 
 from idleclans_market_flipper.crafting_arbitrage import (
     CraftingArbitrageResult,
@@ -12,11 +15,18 @@ from idleclans_market_flipper.crafting_discord import (
     BATCH_SIZES,
     MAX_EMBED_CHARACTERS,
     MAX_EMBEDS_PER_MESSAGE,
+    _as_decimal,
     _chunk_embeds,
     _discord_ranking_key,
+    _embed_character_count,
     _format_gp,
     _format_pct,
     _format_qty,
+    _render_result_field,
+    _safe_int,
+    _status,
+    _validate_discord_payload,
+    _validate_embed,
     build_crafting_depth_payloads,
     send_crafting_depth_payloads,
 )
@@ -78,6 +88,48 @@ def make_result(
 
 
 class CraftingDiscordFormattingTests(unittest.TestCase):
+    def test_decimal_parser_covers_supported_and_rejected_value_types(self):
+        self.assertEqual(_as_decimal(Decimal("1.25")), Decimal("1.25"))
+        self.assertEqual(_as_decimal(1.25), Decimal("1.25"))
+        self.assertEqual(_as_decimal(125), Decimal("125"))
+        self.assertEqual(_as_decimal("12.5"), Decimal("12.5"))
+        self.assertIsNone(_as_decimal("not-a-number"))
+        self.assertIsNone(_as_decimal(object()))
+        self.assertIsNone(_as_decimal(True))
+        self.assertIsNone(_as_decimal(Decimal("NaN")))
+        self.assertIsNone(_as_decimal(float("nan")))
+
+    def test_safe_int_and_ranking_handle_missing_metrics_and_bad_limits(self):
+        green = replace(
+            make_result("missing_green", "GREEN"),
+            gp_per_hour=None,
+            net_profit=None,
+        )
+        yellow = replace(
+            make_result("missing_yellow", "YELLOW"),
+            q_max_instant=True,
+            net_profit_instant=None,
+        )
+        red = replace(
+            make_result("missing_red", "RED"),
+            q_max_buy=None,
+            q_max_sell=False,
+        )
+
+        self.assertEqual(_safe_int(None), 0)
+        self.assertEqual(_safe_int(True), 0)
+        self.assertEqual(_safe_int(12), 12)
+        self.assertEqual(_status(green), "GREEN")
+        self.assertEqual(_status(yellow), "YELLOW")
+        self.assertEqual(_status(red), "RED")
+        self.assertEqual(len(sorted([yellow, red, green], key=_discord_ranking_key)), 3)
+
+    def test_decimal_parser_and_numeric_formatters_do_not_confuse_missing_with_zero(self):
+        self.assertEqual(_format_gp("0"), "0 GP")
+        self.assertEqual(_format_pct(Decimal("0")), "0%")
+        self.assertEqual(_format_gp("bad"), "n/d")
+        self.assertEqual(_format_pct(float("nan")), "n/d")
+
     def test_formatters_handle_values_and_missing_or_invalid_inputs(self):
         self.assertEqual(_format_gp(12345), "12\u00a0345 GP")
         self.assertEqual(_format_gp(12345.5), "12\u00a0345,5 GP")
@@ -246,6 +298,144 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
             payloads,
         )
         self.assertEqual(session.post.call_count, len(payloads))
+
+    def test_rendering_truncates_long_untrusted_names_bottlenecks_and_reasons(self):
+        result = replace(
+            make_result("long_recipe", "RED", reason="r" * 500),
+            output_name="",
+            bottleneck_item="B" * 300,
+            bottleneck_side=None,
+        )
+        rendered = _render_result_field(result, 1, "RED")
+
+        self.assertLessEqual(len(rendered["name"]), 256)
+        self.assertLessEqual(len(rendered["value"]), 1024)
+        self.assertTrue(rendered["name"].startswith("1. long_recipe"))
+        self.assertIn("n/d", rendered["value"])
+        self.assertIn("…", rendered["value"])
+
+    def test_chunking_splits_long_rows_to_respect_embed_character_budget(self):
+        rows = [
+            replace(
+                make_result(f"recipe_{index}", "RED", reason="R" * 240),
+                output_name="Long output name " * 12,
+                bottleneck_item="B" * 180,
+            )
+            for index in range(12)
+        ]
+        embeds = _chunk_embeds(rows, batch_size=50, tax_rate=0.01)
+
+        self.assertGreater(len(embeds), 1)
+        for embed in embeds:
+            self.assertLessEqual(len(embed["fields"]), 12)
+            self.assertLessEqual(_embed_character_count(embed), MAX_EMBED_CHARACTERS)
+
+    def test_embed_validation_rejects_every_discord_text_and_field_limit(self):
+        valid_field = {"name": "n", "value": "v"}
+        invalid_embeds = [
+            ({"title": "t" * 257}, "title"),
+            ({"description": "d" * 4097}, "description"),
+            ({"fields": "not-a-list"}, "fields"),
+            ({"fields": [valid_field] * 26}, "25 fields"),
+            ({"fields": ["not-an-object"]}, "objects"),
+            ({"fields": [{"name": "", "value": "v"}]}, "cannot be empty"),
+            ({"fields": [{"name": "n", "value": ""}]}, "cannot be empty"),
+            ({"fields": [{"name": "n" * 257, "value": "v"}]}, "field name"),
+            ({"fields": [{"name": "n", "value": "v" * 1025}]}, "field value"),
+            ({"footer": {"text": "f" * 2049}}, "footer"),
+            (
+                {
+                    "title": "t" * 256,
+                    "description": "d" * 4096,
+                    "footer": {"text": "f" * 2048},
+                },
+                "6000-character",
+            ),
+        ]
+        for embed, message in invalid_embeds:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    _validate_embed(embed)
+
+    def test_embed_character_counter_handles_optional_author_footer_and_fields(self):
+        embed = {
+            "title": "title",
+            "description": "desc",
+            "footer": {"text": "footer"},
+            "author": {"name": "author"},
+            "fields": [{"name": "field", "value": "value"}, "skip"],
+        }
+        self.assertEqual(_embed_character_count(embed), 5 + 4 + 6 + 6 + 5 + 5)
+        self.assertEqual(
+            _embed_character_count({"title": "x", "description": "y", "fields": "skip"}),
+            2,
+        )
+
+    def test_payload_validation_rejects_empty_oversized_and_malformed_messages(self):
+        invalid_payloads = [
+            ({"embeds": []}, "1 and 10"),
+            ({"embeds": "not-a-list"}, "1 and 10"),
+            ({"embeds": [{}] * 11}, "1 and 10"),
+            ({"embeds": ["not-an-object"]}, "objects"),
+            (
+                {"embeds": [{"description": "x" * 4000}, {"description": "y" * 4000}]},
+                "6000-character",
+            ),
+        ]
+        for payload, message in invalid_payloads:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    _validate_discord_payload(payload)
+
+    def test_builder_chunks_by_ten_embed_message_limit(self):
+        tiny_embed = {
+            "title": "t",
+            "description": "d",
+            "fields": [],
+            "footer": {"text": "f"},
+        }
+        with patch(
+            "idleclans_market_flipper.crafting_discord._chunk_embeds",
+            return_value=[tiny_embed] * 11,
+        ):
+            payloads = build_crafting_depth_payloads(
+                {size: [] for size in BATCH_SIZES},
+                tax_rate=Decimal("0.01"),
+            )
+
+        self.assertEqual([len(payload["embeds"]) for payload in payloads], [10, 10, 10, 3])
+
+    def test_sender_validates_all_payloads_before_first_post(self):
+        session = MagicMock()
+        payloads = [
+            {"embeds": [{"title": "valid"}]},
+            {"embeds": []},
+        ]
+        with self.assertRaisesRegex(ValueError, "1 and 10"):
+            send_crafting_depth_payloads(
+                session,
+                "https://discord.com/api/webhooks/test/token",
+                payloads,
+            )
+        session.post.assert_not_called()
+
+    def test_sender_stops_after_first_http_failure(self):
+        session = MagicMock()
+        first_response = MagicMock()
+        first_response.raise_for_status.side_effect = requests.HTTPError("rate limited")
+        session.post.return_value = first_response
+        payloads = [
+            {"embeds": [{"title": "one"}]},
+            {"embeds": [{"title": "two"}]},
+        ]
+
+        with self.assertRaises(requests.HTTPError):
+            send_crafting_depth_payloads(
+                session,
+                "https://discord.com/api/webhooks/test/token",
+                payloads,
+            )
+        session.post.assert_called_once()
 
     def test_sender_rejects_noncanonical_webhook_before_post(self):
         session = MagicMock()
