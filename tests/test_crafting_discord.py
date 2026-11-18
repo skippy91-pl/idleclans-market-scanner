@@ -480,7 +480,7 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
             embed
             for payload in payloads
             for embed in payload["embeds"]
-            if "batch 50" in embed["title"]
+            if "· batch 50 ·" in embed["title"]
         ]
         self.assertEqual(len(embeds), 1)
         self.assertIn("RED", embeds[0]["title"])
