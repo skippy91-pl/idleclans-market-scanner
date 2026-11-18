@@ -440,9 +440,11 @@ class ActionableDiscordTests(unittest.TestCase):
         self.assertEqual(len(embeds), 1)
         self.assertEqual(len(embeds[0]["fields"]), 5)
         self.assertTrue(embeds[0]["title"].startswith("📊 Idle Clans"))
+        self.assertIn("Czas przebiegu:", embeds[0]["description"])
         self.assertIn("Zrób teraz:", embeds[0]["fields"][0]["value"])
         self.assertIn("Wyłóż:", embeds[0]["fields"][0]["value"])
         self.assertIn("Krok po kroku:", embeds[0]["fields"][0]["value"])
+        self.assertIn("× Potion 0", embeds[0]["fields"][0]["value"])
         rendered = json.dumps(embeds, ensure_ascii=False)
         for technical in ("bottleneck_side", "zero_buyable_qty", "delta: n/a", "item_id"):
             self.assertNotIn(technical, rendered)
