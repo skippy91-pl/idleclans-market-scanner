@@ -15,6 +15,7 @@ import time
 import unicodedata
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +37,6 @@ from idleclans_market_flipper.core import (
     parse_depth_payload,
     parse_market_settings,
 )
-from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 from idleclans_market_flipper.crafting_fast_scan import (
     DEFAULT_CACHE_PATH,
     INGREDIENT_TTL_SECONDS,
@@ -47,6 +47,7 @@ from idleclans_market_flipper.crafting_fast_scan import (
     filter_nontradeable_recipes,
     parse_latest_prices,
 )
+from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 
 DEFAULT_OUTPUT_PATH = Path("/tmp/ic_crafting_snapshot.json")  # noqa: S108 - required operator-selected snapshot location
 DEFAULT_TIMEOUT_SECONDS = 15
@@ -283,7 +284,7 @@ def _fetch_books(
     for name in sorted(item_ids):
         item_id = item_ids[name]
 
-        def fetch() -> dict[str, Any]:
+        def fetch(item_id: int = item_id) -> dict[str, Any]:
             payload = pacer.get_json(
                 session,
                 base_url=base_url,
