@@ -20,6 +20,7 @@ from idleclans_market_flipper.crafting_discord import (
     build_crafting_depth_payloads,
     send_crafting_depth_payloads,
 )
+from idleclans_market_flipper.discord import DiscordDeliveryError
 
 
 def make_result(
@@ -251,7 +252,7 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
         payloads = build_crafting_depth_payloads(
             {size: [] for size in BATCH_SIZES}, tax_rate=Decimal("0.01")
         )
-        with self.assertRaises(Exception):
+        with self.assertRaises(DiscordDeliveryError):
             send_crafting_depth_payloads(
                 session, "http://example.com/webhook", payloads
             )
