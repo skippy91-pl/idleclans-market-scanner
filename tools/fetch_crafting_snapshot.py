@@ -471,6 +471,7 @@ def write_snapshot(path: Path, snapshot: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """Capture a snapshot and report failures without leaving a partial success."""
+    run_started = time.perf_counter()
     args = build_parser().parse_args(argv)
     if args.request_delay == 0:
         print(
@@ -492,6 +493,12 @@ def main(argv: list[str] | None = None) -> int:
         write_snapshot(args.output, snapshot)
     except (OSError, MarketApiError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        print(
+            "TELEMETRY: "
+            f"wall_time_s={time.perf_counter() - run_started:.2f} "
+            "http_requests_made=n/d cache_hits=n/d funnel_kept_recipes=n/d "
+            "funnel_rejected_recipes=n/d audit_false_negatives=n/d http_429_count=n/d"
+        )
         return 2
 
     print(f"Snapshot saved: {args.output}")
@@ -501,7 +508,7 @@ def main(argv: list[str] | None = None) -> int:
     funnel = snapshot.get("funnel", {})
     print(
         "TELEMETRY: "
-        f"wall_time_s=n/d "
+        f"wall_time_s={time.perf_counter() - run_started:.2f} "
         f"http_requests_made={telemetry.get('http_requests_made', 0)} "
         f"cache_hits={telemetry.get('cache_hits', 0)} "
         f"funnel_kept_recipes={funnel.get('funnel_kept_recipes', 0)} "
