@@ -353,9 +353,11 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
             ),
         ]
         for embed, message in invalid_embeds:
-            with self.subTest(message=message):
-                with self.assertRaisesRegex(ValueError, message):
-                    _validate_embed(embed)
+            with (
+                self.subTest(message=message),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                _validate_embed(embed)
 
     def test_embed_character_counter_handles_optional_author_footer_and_fields(self):
         embed = {
@@ -383,9 +385,11 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
             ),
         ]
         for payload, message in invalid_payloads:
-            with self.subTest(message=message):
-                with self.assertRaisesRegex(ValueError, message):
-                    _validate_discord_payload(payload)
+            with (
+                self.subTest(message=message),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                _validate_discord_payload(payload)
 
     def test_builder_chunks_by_ten_embed_message_limit(self):
         tiny_embed = {
