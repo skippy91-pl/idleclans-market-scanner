@@ -25,10 +25,6 @@ from idleclans_market_flipper.api import (
     MarketApiError,
     capture_market_flipper_snapshot,
 )
-from idleclans_market_flipper.crafting_fast_scan import (
-    DEFAULT_CACHE_PATH,
-    SQLiteMarketCache,
-)
 from idleclans_market_flipper.discord import (
     DEFAULT_RECOMMENDATION_QUANTITY,
     DISCORD_WEBHOOK_ENV,
@@ -126,7 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
         "scan", help="Read market settings/activity and a bounded number of order books"
     )
     scan.add_argument("--base-url", default=DEFAULT_BASE_URL)
-    scan.add_argument("--cache-db", default=os.getenv("IDLECLANS_CACHE_DB", str(DEFAULT_CACHE_PATH)), help="shared SQLite WAL cache and global request limiter")
+    scan.add_argument("--cache-db", default=os.getenv("IDLECLANS_CACHE_DB", "/var/lib/idleclans/cache.sqlite"), help="shared SQLite WAL cache and global request limiter")
     scan.add_argument(
         "--limit",
         type=int,
@@ -240,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "scan":
+            from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
+
             if args.timeout <= 0:
                 parser.error("--timeout must be positive")
             if not 1 <= args.discord_max_items <= 10:
