@@ -20,8 +20,6 @@ sys.path.insert(0, str(ROOT))
 import requests
 from dotenv import load_dotenv
 
-load_dotenv(ROOT / ".env", override=False)
-
 from idleclans_market_flipper.api import (
     DEFAULT_BASE_URL,
     MarketApiError,
@@ -48,6 +46,8 @@ from idleclans_market_flipper.notification_state import (
     mark_notifications_sent,
     prepare_notification_candidates,
 )
+
+load_dotenv(ROOT / ".env", override=False)
 
 
 
@@ -123,7 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
         "scan", help="Read market settings/activity and a bounded number of order books"
     )
     scan.add_argument("--base-url", default=DEFAULT_BASE_URL)
-    scan.add_argument("--cache-db", default=str(DEFAULT_CACHE_PATH), help="shared SQLite WAL cache and global request limiter")
+    scan.add_argument("--cache-db", default=os.getenv("IDLECLANS_CACHE_DB", str(DEFAULT_CACHE_PATH)), help="shared SQLite WAL cache and global request limiter")
     scan.add_argument(
         "--limit",
         type=int,
