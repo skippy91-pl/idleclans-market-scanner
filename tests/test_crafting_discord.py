@@ -201,7 +201,7 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
 
     def test_all_batches_are_split_by_discord_embed_and_aggregate_character_limits(self):
         rows = [make_result(f"recipe_{index}", "GREEN") for index in range(168)]
-        batch_results = {size: rows for size in BATCH_SIZES}
+        batch_results = dict.fromkeys(BATCH_SIZES, rows)
         payloads = build_crafting_depth_payloads(
             batch_results, tax_rate=Decimal("0.01")
         )
