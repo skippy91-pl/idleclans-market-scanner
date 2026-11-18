@@ -139,6 +139,23 @@ class SQLiteMarketCacheTests(unittest.TestCase):
         self.assertFalse(hit)
         self.assertEqual(len(calls), 2)
 
+    def test_read_ignores_malformed_and_wrong_schema_cache_rows(self) -> None:
+        self.cache._immediate(
+            lambda connection: connection.execute(
+                "INSERT INTO book_cache VALUES (?,?,?,?,?,?)",
+                (20, CACHE_PARAMS_HASH, 1000.0, "[]", CACHE_SCHEMA_VERSION, "test"),
+            )
+        )
+        self.assertIsNone(self.cache._read(20, 75))
+        self.cache._immediate(
+            lambda connection: connection.execute(
+                "INSERT INTO book_cache VALUES (?,?,?,?,?,?)",
+                (21, CACHE_PARAMS_HASH, 1000.0, "{}", CACHE_SCHEMA_VERSION + 1, "test"),
+            )
+        )
+        self.assertIsNone(self.cache._read(21, 75))
+        self.assertTrue(self.cache._available)
+
     def test_write_guard_rejects_older_fetched_at(self) -> None:
         self.cache._write(4, 1002.0, {"value": "new"}, "test")
         self.cache._write(4, 1001.0, {"value": "old"}, "test")
@@ -201,6 +218,11 @@ class SQLiteMarketCacheTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "429"):
             self.cache.get_or_fetch(8, fail, ttl_seconds=75)
         self.assertIsNone(self.cache._read(8, 240))
+        with sqlite3.connect(self.path) as connection:
+            inflight_count = connection.execute(
+                "SELECT COUNT(*) FROM inflight WHERE item_id=8"
+            ).fetchone()[0]
+        self.assertEqual(inflight_count, 0))
 
     def test_cache_write_and_release_errors_fail_open(self) -> None:
         with patch.object(
