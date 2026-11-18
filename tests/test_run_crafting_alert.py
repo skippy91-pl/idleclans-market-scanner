@@ -264,6 +264,34 @@ class CraftingAlertCliTests(unittest.TestCase):
     def test_top_n_cli_rejects_values_above_five(self):
         with self.assertRaises(SystemExit):
             alert.build_parser().parse_args(["--top-n", "6"])
+
+    def test_zero_actionable_opportunities_skip_discord_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            recipes_path, snapshot_path = write_cli_inputs(Path(directory))
+            session = fake_session()
+            stdout = io.StringIO()
+            with (
+                patch.object(alert.requests, "Session", return_value=session),
+                patch.dict(os.environ, {}, clear=True),
+                contextlib.redirect_stdout(stdout),
+            ):
+                status = alert.main(
+                    [
+                        "--recipes",
+                        str(recipes_path),
+                        "--snapshot",
+                        str(snapshot_path),
+                        "--skip-fetch",
+                    ]
+                )
+
+            self.assertEqual(status, 0)
+            self.assertIn(
+                "INFO: 0 actionable opportunities, skipping Discord notification",
+                stdout.getvalue(),
+            )
+            session.post.assert_not_called()
+            session.get.assert_not_called()
     def test_skip_fetch_reads_existing_snapshot_and_does_not_call_fetcher(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
