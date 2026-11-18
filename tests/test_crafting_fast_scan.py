@@ -555,6 +555,14 @@ class PriceFunnelTests(unittest.TestCase):
             max_passes=5,
         )
         self.assertIsNone(no_ask(100))
+        missing_child = CraftingRecipe(
+            "missing-child", "Output", Decimal(1),
+            (RecipeIngredient("No name", 1),), output_item_id=1,
+        )
+        missing_child_cost = _cost_opt_factory(
+            [missing_child], {"Output": 1}, {1: latest(1, 10, 20)}, max_passes=5
+        )
+        self.assertEqual(missing_child_cost(1), Decimal(10))
 
         recipes = []
         names = {}
@@ -584,9 +592,17 @@ class PriceFunnelTests(unittest.TestCase):
             "input-mismatch", "Output", Decimal(1),
             (RecipeIngredient("Input", 1, item_id=3),), output_item_id=1,
         )
+        product_bid_missing = CraftingRecipe(
+            "product-bid-missing", "Output", Decimal(1),
+            (RecipeIngredient("Input", 1),), output_item_id=3,
+        )
         names = {"Input": 2, "Output": 1}
-        prices = {1: latest(1, 10, 20), 2: latest(2, 10, 8)}
-        for recipe in (product_mismatch, input_mismatch):
+        prices = {
+            1: latest(1, 10, 20),
+            2: latest(2, 10, 8),
+            3: LatestPrice(3, Decimal(5), 10, None, 10),
+        }
+        for recipe in (product_mismatch, input_mismatch, product_bid_missing):
             result = build_price_funnel(
                 [recipe], names, prices, tax_rate=Decimal(0)
             )
@@ -761,6 +777,23 @@ class ActionableSelectionTests(unittest.TestCase):
         self.assertEqual(result[0].q_opt, 400)
         self.assertEqual(result[0].quote.flag, "GREEN")
 
+    def test_zero_orderbook_liquidity_produces_no_actionable_batch(self) -> None:
+        recipe = CraftingRecipe(
+            "empty", "Empty item", Decimal(1),
+            (RecipeIngredient("Input", 1),),
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {
+            "Input": book(1, 1, ask_qty=0, bid_qty=0),
+            "Empty item": book(2, 5, ask_qty=0, bid_qty=0),
+        }
+        self.assertEqual(
+            select_actionable_opportunities(
+                [recipe], graph, books, tax_rate=Decimal(0), now=1000
+            ),
+            [],
+        )
+
     def test_unbounded_orderbook_capacity_is_capped_by_max_batch(self) -> None:
         recipe = CraftingRecipe(
             "bundle", "Arrow bundle", Decimal(1),
@@ -825,7 +858,13 @@ class ActionableSelectionTests(unittest.TestCase):
         self.assertEqual(result, [])
 
     def test_books_fresh_rejects_missing_invalid_stale_and_future_timestamps(self) -> None:
+        self.assertTrue(_books_fresh([], {}, now=1000, max_age_seconds=180))
         self.assertFalse(_books_fresh(["Input"], {}, now=1000, max_age_seconds=180))
+        self.assertFalse(
+            _books_fresh(
+                ["Input"], {"Input": None}, now=1000, max_age_seconds=180
+            )
+        )
         for fetched_at in (None, "invalid", 700, 1006):
             with self.subTest(fetched_at=fetched_at):
                 self.assertFalse(
