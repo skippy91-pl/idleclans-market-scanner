@@ -370,7 +370,7 @@ class ActionableSelectionTests(unittest.TestCase):
         self.assertLess(quotes[0].net_profit or Decimal(0), Decimal(0))
         self.assertGreater(quotes[1].net_profit or Decimal(0), Decimal(0))
         result = select_actionable_opportunities(
-            [plate], graph, books, tax_rate=Decimal(0), now=1000
+            [plate], graph, books, tax_rate=Decimal(0), max_batch=1, now=1000
         )
         self.assertEqual(result[0].path, "expanded")
         self.assertEqual(result[0].requirements, {"Ore": 1})
