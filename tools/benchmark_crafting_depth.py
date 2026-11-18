@@ -67,9 +67,18 @@ def _direct_tradeable(
     recipes: dict[str, Any],
     books: dict[str, Any],
 ) -> bool:
-    for item in (*_input_items(result, recipes), result.output_name):
+    """Include only recipes whose direct inputs have a tradable, visible ask book.
+
+    The falsification denominator is the direct-feasible recipe class. Missing
+    books and HTTP-200 empty books must not be counted as RED_buy observations.
+    Output bid depth is measured separately by S(n), so it is not part of this
+    denominator.
+    """
+    for item in _input_items(result, recipes):
         book = books.get(item)
-        if isinstance(book, dict) and book.get("tradeable") is False:
+        if not isinstance(book, dict) or book.get("tradeable") is False:
+            return False
+        if not book.get("sell_levels"):
             return False
     return True
 
