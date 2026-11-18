@@ -586,11 +586,11 @@ class PriceFunnelTests(unittest.TestCase):
     def test_explicit_unpriced_product_or_input_fails_open(self) -> None:
         product_mismatch = CraftingRecipe(
             "product-mismatch", "Output", Decimal(1),
-            (RecipeIngredient("Input", 1),), output_item_id=3,
+            (RecipeIngredient("Input", 1),), output_item_id=5,
         )
         input_mismatch = CraftingRecipe(
             "input-mismatch", "Output", Decimal(1),
-            (RecipeIngredient("Input", 1, item_id=3),), output_item_id=1,
+            (RecipeIngredient("Input", 1, item_id=4),), output_item_id=1,
         )
         product_bid_missing = CraftingRecipe(
             "product-bid-missing", "Output", Decimal(1),
