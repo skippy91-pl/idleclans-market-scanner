@@ -25,7 +25,7 @@ To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment
 | `tools/market_flipper.py` | CLI Market Flipper: skan i dziennik ręcznych ofert | JSON na stdout lub `--output`; lokalny SQLite journal/state | Skan GET-only; Discord POST tylko z `scan --discord`; journal offline |
 | `tools/fetch_crafting_snapshot.py` | Jednorazowe pobranie ksiąg wymaganych przez katalog receptur | Katalog JSON → snapshot JSON `books` | GET-only; zapisuje wskazany plik, bez DB i webhooków |
 | `tools/crafting_arbitrage.py` | Offline wycena receptur i ranking wariantów | Katalog JSON + snapshot JSON → tabela lub JSON | Offline; bez HTTP, DB i webhooków |
-| `tools/run_crafting_alert.py` | Pipeline Crafting V3/V3.1 i opcjonalny raport Discord | Katalog + snapshot (lub fetch) → tekst Discord/stdout | GET, jeśli nie `--skip-fetch`/ `--dry-run`; Discord POST bez `--dry-run` |
+| `tools/run_crafting_alert.py` | Pipeline Crafting V3/V3.1 oraz raport głębokości wielopartiowej | Katalog + snapshot (lub fetch) → tekst V3.1 lub embedy Discord/stdout | GET, jeśli nie `--skip-fetch`/ `--dry-run`; Discord POST bez `--dry-run` |
 | `tools/analyze_flipper_thresholds.py` | Offline analiza progów Market Flipper | Jedna lub wiele migawek → JSON/Markdown/CSV | Offline; nie otwiera DB ani sieci |
 | `tools/replay_market_ranking.py` | Offline replay rankingu i eksperymentalnej analizy depth | Zamrożona migawka JSON → raport JSON | Offline; raport na stdout i opcjonalny plik |
 | `tools/capture_market_depth_snapshot.py` | Zbieranie snapshotu rynku i depth do analizy | API rynku → katalog i ZIP z manifestem/odpowiedziami | GET-only; nie używa DB, nie wysyła alertów i nie składa ofert |
@@ -216,6 +216,34 @@ python tools/run_crafting_alert.py --skip-fetch --snapshot /tmp/ic_crafting_snap
 | `--dry-run` | wyłączone | Użyj istniejącego snapshotu, nie wykonuj HTTP ani webhooka |
 
 Pipeline ocenia receptury, wymaga odporności V3.1, dodatniego net profit i GP/h >= `--min-gph`, rankuje warianty po GP/h i zysku netto. Wysyła maks. 2000 znaków w polu `content`. Preferuje `DISCORD_CRAFTING_WEBHOOK_URL`, z fallbackiem do `DISCORD_WEBHOOK_URL`. Bez `--dry-run` i bez webhooka kończy błędem. `--skip-fetch` sam w sobie nie wyłącza POST; do testu bez skutków sieciowych użyj `--dry-run`.
+
+#### Raport głębokości 50/100/500 — embedy Discord
+
+Nowy tryb jest jawnie opt-in; dotychczasowy raport tekstowy V3.1 pozostaje zachowaniem domyślnym:
+
+```bash
+python tools/run_crafting_alert.py \
+  --skip-fetch \
+  --snapshot /tmp/ic_crafting_snapshot.json \
+  --depth-embeds \
+  --dry-run
+
+python tools/run_crafting_alert.py \
+  --skip-fetch \
+  --snapshot /tmp/ic_crafting_snapshot.json \
+  --depth-embeds
+```
+
+- `--depth-embeds` wycenia pełny katalog niezależnie dla partii `50`, `100` i `500` przez `evaluate_recipes_multi_batch()`, na tej samej migawce i stawce podatku. Nie wywołuje ponownie API dla poszczególnych partii.
+- Wyniki są prezentowane w sekcjach statusu `GREEN`, `YELLOW`, `RED`. Ranking wewnątrz statusu jest deterministyczny: GREEN według GP/h i zysku netto, YELLOW według natychmiastowego limitu i `net_profit_instant`, RED według limitów wykonalności.
+- **GREEN**: pokazuje ścieżkę, `net_profit`, GP/h, ROI, limity BUY/SELL/instant i bottleneck. Przy czasie craftingu równym zero GP/h jest jawnie prezentowane jako `n/d (instant_craft)`.
+- **YELLOW**: pokazuje wyłącznie `gross_instant`, `net_profit_instant`, limity BUY/SELL/instant i bottleneck. Nie publikuje głównego `net_profit` ani `gp_per_hour`, ponieważ sprzedaż całej partii po widocznych BID nie jest wykonalna.
+- **RED**: pokazuje przyczynę, bottleneck i limity BUY/SELL/instant. Nie publikuje wartości zysku, przychodu ani GP/h.
+- Formatery `_format_gp`, `_format_pct`, `_format_qty` zachowują rozróżnienie wartości nieobecnej od zera. Niepoprawny lub nieznany status jest prezentowany fail-closed jako RED.
+- `_chunk_embeds(..., max_per_embed=12)` domyślnie tworzy maksymalnie 12 pól receptur na embed. Walidacja obejmuje limity nazwy pola (256), wartości pola (1024), tytułu (256), opisu (4096), stopki (2048), 25 pól/embed, 10 embedów/wiadomość i 6000 znaków łącznie na wiadomość.
+- Wyniki dłuższe niż jedna wiadomość są dzielone na kolejne payloady. Wysyłka jest sekwencyjna i zatrzymuje się po pierwszym błędzie. `allowed_mentions` jest wyłączone.
+- `--dry-run` w tym trybie wypisuje komplet payloadów JSON i nie wykonuje GET ani POST. Bez `--dry-run` wysyłka wymaga `DISCORD_CRAFTING_WEBHOOK_URL` lub fallbacku `DISCORD_WEBHOOK_URL`. Samo `--skip-fetch` nie wyłącza POST.
+- Tryb pozostaje raportem diagnostycznym. Nie składa ofert, nie zapisuje do SQLite i nie zmienia rankingu produkcyjnego.
 
 ## 5. Narzędzia analizy i diagnostyki
 

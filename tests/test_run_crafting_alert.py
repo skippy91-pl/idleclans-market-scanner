@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -422,6 +423,114 @@ class CraftingAlertCliTests(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stderr)
             self.assertIn("Sample product", completed.stdout)
 
+
+    def test_depth_embeds_dry_run_renders_all_three_batches_without_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            recipes_path, snapshot_path = write_cli_inputs(root)
+            session = fake_session()
+            stdout = io.StringIO()
+            with (
+                patch.object(alert.requests, "Session", return_value=session),
+                patch.dict(os.environ, {}, clear=True),
+                contextlib.redirect_stdout(stdout),
+            ):
+                status = alert.main(
+                    [
+                        "--recipes",
+                        str(recipes_path),
+                        "--snapshot",
+                        str(snapshot_path),
+                        "--depth-embeds",
+                        "--dry-run",
+                    ]
+                )
+
+            self.assertEqual(status, 0)
+            payloads = json.loads(stdout.getvalue())
+            self.assertTrue(payloads)
+            titles = [
+                embed["title"]
+                for payload in payloads
+                for embed in payload["embeds"]
+            ]
+            for batch_size in (50, 100, 500):
+                self.assertTrue(
+                    any(f"batch {batch_size}" in title for title in titles)
+                )
+            session.get.assert_not_called()
+            session.post.assert_not_called()
+
+
+
+    def test_depth_embeds_skips_post_when_every_full_batch_result_normalizes_to_red(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            recipes_path, snapshot_path = write_cli_inputs(root)
+            recipes = alert.load_recipes(recipes_path)
+            books = alert.load_snapshot(snapshot_path)
+            seed = evaluate_recipes(
+                recipes,
+                books,
+                50,
+                tax_rate=Decimal("0.01"),
+            )[0]
+            raw_yellow = replace(
+                seed,
+                flag="YELLOW",
+                q_max_buy=100,
+                q_max_sell=0,
+                q_max_instant=0,
+                bottleneck_side="sell",
+                reason="insufficient_bid:Sample product",
+            )
+            batch_results = {
+                50: [replace(raw_yellow, target_crafts=50)],
+                100: [replace(raw_yellow, target_crafts=100)],
+                500: [replace(raw_yellow, target_crafts=500)],
+            }
+            session = fake_session()
+            stdout = io.StringIO()
+
+            with (
+                patch.object(alert.requests, "Session", return_value=session),
+                patch.object(
+                    alert,
+                    "evaluate_recipes_multi_batch",
+                    return_value=batch_results,
+                ),
+                patch.dict(
+                    os.environ,
+                    {
+                        "DISCORD_CRAFTING_WEBHOOK_URL": (
+                            "https://discord.com/api/webhooks/test/token"
+                        )
+                    },
+                    clear=True,
+                ),
+                contextlib.redirect_stdout(stdout),
+            ):
+                status = alert.main(
+                    [
+                        "--recipes",
+                        str(recipes_path),
+                        "--snapshot",
+                        str(snapshot_path),
+                        "--skip-fetch",
+                        "--depth-embeds",
+                    ]
+                )
+
+            self.assertEqual(status, 0)
+            self.assertIn(
+                "INFO: 0 qualifying recipes, skipping Discord notification",
+                stdout.getvalue(),
+            )
+            session.post.assert_not_called()
+            self.assertEqual(
+                [len(batch_results[size]) for size in (50, 100, 500)],
+                [1, 1, 1],
+            )
 
 if __name__ == "__main__":
     unittest.main()
