@@ -665,6 +665,28 @@ class ActionableSelectionTests(unittest.TestCase):
         self.assertEqual(result[0].q_opt, 400)
         self.assertEqual(result[0].quote.flag, "GREEN")
 
+    def test_unbounded_orderbook_capacity_is_capped_by_max_batch(self) -> None:
+        recipe = CraftingRecipe(
+            "bundle", "Arrow bundle", Decimal(1),
+            (RecipeIngredient("Wood", 1),), output_qty=2,
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {
+            "Wood": book(
+                1, 1, ask_qty=MAX_UNBOUNDED_CRAFTS,
+                bid_qty=MAX_UNBOUNDED_CRAFTS,
+            ),
+            "Arrow bundle": book(
+                2, 5, ask_qty=MAX_UNBOUNDED_CRAFTS,
+                bid_qty=MAX_UNBOUNDED_CRAFTS * 2,
+            ),
+        }
+        result = select_actionable_opportunities(
+            [recipe], graph, books, tax_rate=Decimal(0), max_batch=500, now=1000
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].q_opt, 500)
+
     def test_expanded_path_wins_when_direct_buy_is_unprofitable(self) -> None:
         ingot = CraftingRecipe(
             "ingot", "Ingot", Decimal(2), (RecipeIngredient("Ore", 1),)
