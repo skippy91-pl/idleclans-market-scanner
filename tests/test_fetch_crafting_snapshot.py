@@ -211,6 +211,11 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         with (
             patch.object(fetch_crafting_snapshot.requests, "Session", return_value=session),
             patch.object(fetch_crafting_snapshot.time, "sleep"),
+            patch.object(
+                fetch_crafting_snapshot.SQLiteMarketCache,
+                "acquire_request_slot",
+                return_value=True,
+            ),
             patch.object(fetch_crafting_snapshot, "BOOK_RETRY_DELAY_SECONDS", 0.001),
             contextlib.redirect_stdout(stdout),
             contextlib.redirect_stderr(stderr),
@@ -221,6 +226,8 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
                     str(RECIPES_PATH),
                     "--output",
                     str(output_path),
+                    "--cache-db",
+                    str(output_path.with_suffix(".cache.sqlite")),
                     *(cli_args or []),
                 ]
             )
