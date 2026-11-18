@@ -525,7 +525,7 @@ def build_price_funnel(
             kept.append(recipe.recipe_id)
 
     sample_size = min(len(rejected), int(len(rejected) * audit_fraction + (0.999999 if audit_fraction else 0)))
-    sampler = rng or random.Random()
+    sampler = rng or random.SystemRandom()
     audited = sampler.sample(rejected, sample_size) if sample_size else []
     item_ids: set[int] = set()
     for recipe_id in (*kept, *audited):
