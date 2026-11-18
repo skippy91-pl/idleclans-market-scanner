@@ -10,6 +10,7 @@ import json
 import math
 import os
 import sys
+import time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, cast
@@ -26,6 +27,12 @@ for import_path in (ROOT, TOOLS_DIR):
 from fetch_crafting_snapshot import capture_snapshot, write_snapshot
 
 from idleclans_market_flipper.api import MarketApiError
+from idleclans_market_flipper.crafting_fast_scan import (
+    DEFAULT_CACHE_PATH,
+    ActionableOpportunity,
+    SQLiteMarketCache,
+    select_actionable_opportunities,
+)
 from idleclans_market_flipper.crafting_arbitrage import (
     CraftingArbitrageResult,
     CraftingVariantResult,
@@ -34,6 +41,7 @@ from idleclans_market_flipper.crafting_arbitrage import (
     evaluate_recipes_multi_batch,
 )
 from idleclans_market_flipper.crafting_discord import (
+    build_actionable_profit_payloads,
     build_crafting_depth_payloads,
     is_qualifying_crafting_result,
     send_crafting_depth_payloads,
@@ -120,6 +128,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="do not post to Discord when no report rows are available",
     )
+    parser.add_argument("--top-n", type=_positive_int, default=5, help="maximum actionable opportunities in the Discord alert (default: 5)")
+    parser.add_argument("--max-batch", type=_positive_int, default=500, help="maximum output units per actionable recipe batch (default: 500)")
+    parser.add_argument("--cache-db", type=Path, default=DEFAULT_CACHE_PATH, help="shared SQLite WAL cache path (default: /var/lib/idleclans/cache.sqlite)")
+    parser.add_argument("--legacy-report", action="store_true", help="use the previous V3.1 text report instead of the default actionable TOP-N embed")
     parser.add_argument(
         "--depth-embeds",
         action="store_true",
@@ -345,17 +357,45 @@ def main(argv: list[str] | None = None) -> int:
     """Run one snapshot valuation and optionally send its Discord report."""
     args = build_parser().parse_args(argv)
     load_environment()
+    run_started = time.perf_counter()
+    snapshot_document: dict[str, Any] = {}
+
+    def emit_telemetry(audit_false_negatives: int = 0) -> None:
+        telemetry = snapshot_document.get("telemetry", {})
+        funnel = snapshot_document.get("funnel", {})
+        if not isinstance(telemetry, dict):
+            telemetry = {}
+        if not isinstance(funnel, dict):
+            funnel = {}
+        print(
+            "TELEMETRY: "
+            f"wall_time_s={time.perf_counter() - run_started:.2f} "
+            f"http_requests_made={int(telemetry.get('http_requests_made', 0) or 0)} "
+            f"cache_hits={int(telemetry.get('cache_hits', 0) or 0)} "
+            f"funnel_kept_recipes={int(funnel.get('funnel_kept_recipes', len(funnel.get('kept_recipe_ids', []))) or 0)} "
+            f"funnel_rejected_recipes={int(funnel.get('funnel_rejected_recipes', len(funnel.get('rejected_recipe_ids', []))) or 0)} "
+            f"audit_false_negatives={audit_false_negatives} "
+            f"http_429_count={int(telemetry.get('http_429_count', 0) or 0)}"
+        )
 
     try:
         recipes = load_recipes(args.recipes)
         with requests.Session() as session:
             session.headers["User-Agent"] = USER_AGENT
             if not args.skip_fetch and not args.dry_run:
-                snapshot = capture_snapshot(recipes, session)
-                write_snapshot(args.snapshot, snapshot)
+                cache = SQLiteMarketCache(args.cache_db)
+                snapshot_document = capture_snapshot(recipes, session, cache=cache)
+                write_snapshot(args.snapshot, snapshot_document)
+            else:
+                snapshot_document = json.loads(args.snapshot.read_text(encoding="utf-8"))
+                if not isinstance(snapshot_document, dict):
+                    raise ValueError("snapshot must be a JSON object")
 
             books = load_snapshot(args.snapshot)
             tax_rate = resolve_tax_rate(args.snapshot, args.tax_rate)
+            if args.depth_embeds and args.legacy_report:
+                raise ValueError("--depth-embeds and --legacy-report cannot be combined")
+
             if args.depth_embeds:
                 batch_results = evaluate_recipes_multi_batch(
                     recipes,
@@ -363,12 +403,10 @@ def main(argv: list[str] | None = None) -> int:
                     batch_sizes=(50, 100, 500),
                     tax_rate=tax_rate,
                 )
-                payloads = build_crafting_depth_payloads(
-                    batch_results,
-                    tax_rate=tax_rate,
-                )
+                payloads = build_crafting_depth_payloads(batch_results, tax_rate=tax_rate)
                 if args.dry_run:
                     print(json.dumps(payloads, ensure_ascii=False, indent=2))
+                    emit_telemetry()
                     return 0
                 qualifying_count = sum(
                     is_qualifying_crafting_result(result)
@@ -377,6 +415,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 if qualifying_count == 0:
                     print("INFO: 0 qualifying recipes, skipping Discord notification")
+                    emit_telemetry()
                     return 0
                 webhook_url = get_webhook_url()
                 if not webhook_url:
@@ -389,6 +428,72 @@ def main(argv: list[str] | None = None) -> int:
                     "Discord crafting depth report sent: "
                     f"{row_count} recipe/batch rows in {len(payloads)} messages."
                 )
+                emit_telemetry()
+                return 0
+
+            if not args.legacy_report:
+                funnel = snapshot_document.get("funnel", {})
+                if not isinstance(funnel, dict):
+                    funnel = {}
+                kept_ids = funnel.get("kept_recipe_ids")
+                audit_ids = funnel.get("audit_recipe_ids", [])
+                recipe_by_id = {recipe.recipe_id: recipe for recipe in recipes}
+                # Old snapshots have no funnel; evaluate the complete catalogue (fail-open).
+                candidates = (
+                    [recipe_by_id[key] for key in kept_ids if key in recipe_by_id]
+                    if isinstance(kept_ids, list)
+                    else recipes
+                )
+                audited = (
+                    [recipe_by_id[key] for key in audit_ids if key in recipe_by_id]
+                    if isinstance(audit_ids, list)
+                    else []
+                )
+                opportunities = select_actionable_opportunities(
+                    candidates,
+                    recipe_by_id,
+                    books,
+                    tax_rate=tax_rate,
+                    top_n=args.top_n,
+                    max_batch=args.max_batch,
+                )
+                audit_opportunities = select_actionable_opportunities(
+                    audited,
+                    recipe_by_id,
+                    books,
+                    tax_rate=tax_rate,
+                    top_n=max(1, len(audited)),
+                    max_batch=args.max_batch,
+                ) if audited else []
+                audit_false_negatives = len(audit_opportunities)
+                scan_seconds = time.perf_counter() - run_started
+                payloads = build_actionable_profit_payloads(
+                    opportunities,
+                    tax_rate=tax_rate,
+                    scan_seconds=scan_seconds,
+                    top_n=args.top_n,
+                )
+                if not opportunities:
+                    print("INFO: 0 actionable opportunities, skipping Discord notification")
+                    if args.dry_run:
+                        print("[]")
+                    emit_telemetry(audit_false_negatives)
+                    return 0
+                if args.dry_run:
+                    print(json.dumps(payloads, ensure_ascii=False, indent=2))
+                    emit_telemetry(audit_false_negatives)
+                    return 0
+                webhook_url = get_webhook_url()
+                if not webhook_url:
+                    raise ValueError(
+                        "Missing DISCORD_CRAFTING_WEBHOOK_URL and DISCORD_WEBHOOK_URL"
+                    )
+                send_crafting_depth_payloads(session, webhook_url, payloads)
+                print(
+                    "Discord actionable report sent: "
+                    f"{len(opportunities)} opportunities (TOP {args.top_n})."
+                )
+                emit_telemetry(audit_false_negatives)
                 return 0
 
             results = evaluate_recipes(
@@ -430,6 +535,7 @@ def main(argv: list[str] | None = None) -> int:
             send_discord_message(session, webhook_url, message)
 
         print(f"Discord report sent: {len(opportunities)} qualifying variants.")
+        emit_telemetry()
         return 0
     except (
         OSError,
@@ -440,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
         ValueError,
     ) as exc:
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        emit_telemetry()
         return 2
 
 
