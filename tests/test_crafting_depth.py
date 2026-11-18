@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, getcontext
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from idleclans_market_flipper import crafting_arbitrage
@@ -40,6 +41,7 @@ from idleclans_market_flipper.crafting_recipes import (
     load_recipes,
     validate_recipe_graph,
 )
+from tools.benchmark_crafting_depth import _direct_tradeable, _metrics
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE = ROOT / "data" / "crafting_recipes.json"
@@ -201,6 +203,28 @@ class LiquidityAndFlagTests(unittest.TestCase):
         }
         self.assertEqual(q_max_buy_direct(recipe, books), (7, "Ore"))
 
+    def test_zero_ask_depth_remains_in_direct_feasible_denominator(self) -> None:
+        books = {
+            "Raw": make_book(asks=[(10, 0)]),
+            "Finished": make_book(),
+        }
+        self.assertEqual(q_max_buy_direct(self.recipe, books), (0, "Raw"))
+
+        row = SimpleNamespace(
+            recipe_id="sample",
+            output_name="Finished",
+            direct_q_max_buy=0,
+            direct_q_max_sell=100,
+            direct_delta_pct=None,
+        )
+        self.assertTrue(
+            _direct_tradeable(row, {"sample": self.recipe}, books)
+        )
+        metrics = _metrics([row], {"sample": self.recipe}, books, batch_size=1)
+        self.assertEqual(metrics["eligible_direct_recipes"], 1)
+        self.assertEqual(metrics["B_pct"], 100.0)
+        self.assertEqual(metrics["decision"], "GO")
+
     def test_qmax_sell_honors_output_qty_one_thousand(self) -> None:
         arrow = sample_recipe(output_qty=1000, inputs=(RecipeIngredient("Iron bar", 1),))
         books = {
@@ -279,6 +303,26 @@ class LiquidityAndFlagTests(unittest.TestCase):
             )
             if via_predicates == "GREEN":
                 self.assertLessEqual(q, min(q_buy, q_sell))
+
+    def test_sell_side_is_bottleneck_when_sell_capacity_is_lower(self) -> None:
+        books = {
+            "Raw": make_book(asks=[(10, 1000)]),
+            "Finished": make_book(bids=[(20, 1)]),
+        }
+        quote = evaluate_depth_path(
+            self.recipe, self.graph, books, 1, "direct", Decimal("0.01")
+        )
+        self.assertLess(quote.q_max_sell, quote.q_max_buy)
+        self.assertEqual(quote.bottleneck_side, "sell")
+        self.assertEqual(quote.bottleneck_item, self.recipe.output_name)
+
+    def test_gp_per_hour_uses_decimal_intermediate_before_float_conversion(self) -> None:
+        profit = Decimal("1.234567890123456789")
+        total_time = Decimal("7.25")
+        hourly, status = compute_gp_per_hour(profit, total_time)
+        expected = float(Decimal(profit) * Decimal(3600) / Decimal(total_time))
+        self.assertEqual(status, "ok")
+        self.assertEqual(hourly, expected)
 
     def test_qmax_expanded_binary_search_and_intermediate_output_yield(self) -> None:
         intermediate = CraftingRecipe(
@@ -583,6 +627,32 @@ class MultiBatchCompatibilityTests(unittest.TestCase):
             self.assertIsNotNone(row.direct_total_time_seconds)
             self.assertIsNotNone(row.expanded_total_time_seconds)
             self.assertEqual(row.expanded_leaf_requirements, {"Raw": batch * 2})
+
+    def test_multi_batch_public_result_enforces_yellow_and_red_profit_contracts(self) -> None:
+        recipe = sample_recipe()
+
+        yellow_books = {
+            "Raw": make_book(asks=[(10, 100)]),
+            "Finished": make_book(bids=[(20, 1)]),
+        }
+        yellow = evaluate_recipes_multi_batch(
+            [recipe], yellow_books, (2,), tax_rate=Decimal("0.01")
+        )[2][0]
+        self.assertEqual(yellow.flag, "YELLOW")
+        self.assertIsNone(yellow.net_profit)
+        self.assertIsNotNone(yellow.net_profit_instant)
+
+        red_books = {
+            "Raw": make_book(asks=[(10, 1)]),
+            "Finished": make_book(bids=[(20, 100)]),
+        }
+        red = evaluate_recipes_multi_batch(
+            [recipe], red_books, (1,), tax_rate=Decimal("0.01")
+        )[1][0]
+        self.assertEqual(red.flag, "RED")
+        self.assertIsNone(red.best_path)
+        self.assertIsNone(red.net_profit)
+        self.assertIsNone(red.gp_per_hour)
 
     def test_legacy_result_has_new_optional_fields_defaulted_to_none(self) -> None:
         recipe = sample_recipe()
