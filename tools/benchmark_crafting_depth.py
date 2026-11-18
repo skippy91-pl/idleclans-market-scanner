@@ -78,7 +78,7 @@ def _direct_tradeable(
         book = books.get(item)
         if not isinstance(book, dict) or book.get("tradeable") is False:
             return False
-        if not book.get("sell_levels"):
+        if not book.get("sell_levels") and not book.get("buy_levels"):
             return False
     return True
 
