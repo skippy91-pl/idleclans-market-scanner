@@ -20,6 +20,8 @@ sys.path.insert(0, str(ROOT))
 import requests
 from dotenv import load_dotenv
 
+load_dotenv(ROOT / ".env", override=False)
+
 from idleclans_market_flipper.api import (
     DEFAULT_BASE_URL,
     MarketApiError,
