@@ -214,6 +214,7 @@ class CraftingAlertRankingTests(unittest.TestCase):
                         "--snapshot",
                         str(snapshot_path),
                         "--skip-fetch",
+                        "--legacy-report",
                         "--dry-run",
                         "--mode",
                         "both",
@@ -279,6 +280,7 @@ class CraftingAlertCliTests(unittest.TestCase):
                         "--snapshot",
                         str(snapshot_path),
                         "--skip-fetch",
+                        "--legacy-report",
                         "--dry-run",
                     ]
                 )
@@ -308,6 +310,7 @@ class CraftingAlertCliTests(unittest.TestCase):
                         "--snapshot",
                         str(snapshot_path),
                         "--skip-fetch",
+                        "--legacy-report",
                         "--skip-empty",
                     ]
                 )
@@ -334,6 +337,7 @@ class CraftingAlertCliTests(unittest.TestCase):
                         str(recipes_path),
                         "--snapshot",
                         str(snapshot_path),
+                        "--legacy-report",
                         "--dry-run",
                     ]
                 )
@@ -412,6 +416,7 @@ class CraftingAlertCliTests(unittest.TestCase):
                     str(recipes_path),
                     "--snapshot",
                     str(snapshot_path),
+                    "--legacy-report",
                     "--dry-run",
                 ],
                 cwd=root,
