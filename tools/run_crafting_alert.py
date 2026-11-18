@@ -35,16 +35,16 @@ from idleclans_market_flipper.crafting_arbitrage import (
     evaluate_recipes,
     evaluate_recipes_multi_batch,
 )
-from idleclans_market_flipper.crafting_fast_scan import (
-    DEFAULT_CACHE_PATH,
-    SQLiteMarketCache,
-    select_actionable_opportunities,
-)
 from idleclans_market_flipper.crafting_discord import (
     build_actionable_profit_payloads,
     build_crafting_depth_payloads,
     is_qualifying_crafting_result,
     send_crafting_depth_payloads,
+)
+from idleclans_market_flipper.crafting_fast_scan import (
+    DEFAULT_CACHE_PATH,
+    SQLiteMarketCache,
+    select_actionable_opportunities,
 )
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 from idleclans_market_flipper.crafting_sensitivity import evaluate_recipe_sensitivity
