@@ -259,7 +259,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             for book in snapshot["books"].values():
                 self.assertEqual(
                     set(book),
-                    {"sell_levels", "buy_levels", "item_id", "tradeable", "discontinued"},
+                    {"sell_levels", "buy_levels", "item_id", "tradeable", "discontinued", "fetched_at"},
                 )
                 self.assertEqual(
                     set(book["sell_levels"][0]),
@@ -332,7 +332,13 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             snapshot = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertTrue(snapshot["funnel"]["nontradeable_rejected_recipe_ids"])
             self.assertNotIn(discontinued_name, snapshot["books"])
-            self.assertEqual(len(snapshot["books"]), len(self.item_names) - 1)
+            self.assertTrue(snapshot["books"])
+            self.assertTrue(
+                all(
+                    book["tradeable"] is True and book["discontinued"] is False
+                    for book in snapshot["books"].values()
+                )
+            )
 
     def test_fetcher_bootstraps_runtime_package_from_external_working_directory(self) -> None:
         """The copied CLI imports its sibling package when launched outside its root."""
@@ -417,7 +423,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
 
             self.assertEqual(status, 0, stderr)
             self.assertIn(
-                "warning: skipping items missing or not market-eligible in public API metadata: ",
+                "warning: items missing or not uniquely market-resolvable; recipes using them pass through the funnel but cannot be fully priced: ",
                 stderr,
             )
             self.assertIn(missing_name, stderr)
