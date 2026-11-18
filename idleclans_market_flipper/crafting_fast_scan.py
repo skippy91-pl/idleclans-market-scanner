@@ -204,11 +204,9 @@ class SQLiteMarketCache:
         if not self._available:
             return False
         while True:
-            now = self.clock()
-
-            def reserve(
-                connection: sqlite3.Connection, timestamp: float = now
-            ) -> tuple[bool, float]:
+            def reserve(connection: sqlite3.Connection) -> tuple[bool, float]:
+                # Timestamp only after BEGIN IMMEDIATE acquires the global write lock.
+                timestamp = self.clock()
                 connection.execute(
                     "DELETE FROM req_log WHERE ts <= ?",
                     (timestamp - GLOBAL_WINDOW_SECONDS,),
