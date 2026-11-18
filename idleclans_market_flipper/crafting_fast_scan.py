@@ -205,13 +205,24 @@ class SQLiteMarketCache:
         while True:
             now = self.clock()
 
-            def reserve(connection: sqlite3.Connection) -> tuple[bool, float]:
-                connection.execute("DELETE FROM req_log WHERE ts <= ?", (now - GLOBAL_WINDOW_SECONDS,))
-                count, oldest = connection.execute("SELECT COUNT(*), MIN(ts) FROM req_log").fetchone()
+            def reserve(
+                connection: sqlite3.Connection, timestamp: float = now
+            ) -> tuple[bool, float]:
+                connection.execute(
+                    "DELETE FROM req_log WHERE ts <= ?",
+                    (timestamp - GLOBAL_WINDOW_SECONDS,),
+                )
+                count, oldest = connection.execute(
+                    "SELECT COUNT(*), MIN(ts) FROM req_log"
+                ).fetchone()
                 if int(count) < GLOBAL_REQUEST_LIMIT:
-                    connection.execute("INSERT INTO req_log(ts) VALUES (?)", (now,))
+                    connection.execute(
+                        "INSERT INTO req_log(ts) VALUES (?)", (timestamp,)
+                    )
                     return True, 0.0
-                return False, max(0.01, float(oldest) + GLOBAL_WINDOW_SECONDS - now)
+                return False, max(
+                    0.01, float(oldest) + GLOBAL_WINDOW_SECONDS - timestamp
+                )
 
             try:
                 reserved, delay = self._immediate(reserve)
