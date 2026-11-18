@@ -47,7 +47,6 @@ from idleclans_market_flipper.notification_state import (
     prepare_notification_candidates,
 )
 
-load_dotenv(ROOT / ".env")
 
 
 def parse_quantities(value: str) -> tuple[int, ...]:
