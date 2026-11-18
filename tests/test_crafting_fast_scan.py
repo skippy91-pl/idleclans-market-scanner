@@ -857,6 +857,24 @@ class ActionableSelectionTests(unittest.TestCase):
         )
         self.assertEqual(result, [])
 
+    def test_stale_recipe_books_are_rejected_before_depth_evaluation(self) -> None:
+        recipe = CraftingRecipe(
+            "stale", "Stale item", Decimal(1),
+            (RecipeIngredient("Input", 1),),
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {"Input": book(1, 1), "Stale item": book(2, 5)}
+        for cached_book in books.values():
+            cached_book.pop("fetched_at", None)
+        with patch(
+            "idleclans_market_flipper.crafting_fast_scan.evaluate_depth_path"
+        ) as evaluate:
+            result = select_actionable_opportunities(
+                [recipe], graph, books, tax_rate=Decimal(0), now=1000
+            )
+        self.assertEqual(result, [])
+        evaluate.assert_not_called()
+
     def test_books_fresh_rejects_missing_invalid_stale_and_future_timestamps(self) -> None:
         self.assertTrue(_books_fresh([], {}, now=1000, max_age_seconds=180))
         self.assertFalse(_books_fresh(["Input"], {}, now=1000, max_age_seconds=180))
