@@ -142,7 +142,22 @@ class FakeSession:
             })
         if url.endswith("/api/Items/metadata"):
             return FakeResponse(self.metadata)
+        if url.endswith("/api/PlayerMarket/items/prices/latest"):
+            return FakeResponse({
+                "items": [
+                    {
+                        "itemId": item_id,
+                        "lowestSellPrice": 1,
+                        "lowestPriceVolume": 10000,
+                        "highestBuyPrice": 100000,
+                        "highestPriceVolume": 10000,
+                    }
+                    for item_id in self.item_ids
+                ]
+            })
 
+        if "/comprehensive/" not in url:
+            raise AssertionError(f"Unexpected API URL: {url}")
         item_id = int(url.rsplit("/", maxsplit=1)[-1])
         if item_id not in self.item_ids:
             raise AssertionError(f"Unexpected market item ID: {item_id}")
@@ -196,6 +211,11 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         with (
             patch.object(fetch_crafting_snapshot.requests, "Session", return_value=session),
             patch.object(fetch_crafting_snapshot.time, "sleep"),
+            patch.object(
+                fetch_crafting_snapshot.SQLiteMarketCache,
+                "acquire_request_slot",
+                return_value=True,
+            ),
             patch.object(fetch_crafting_snapshot, "BOOK_RETRY_DELAY_SECONDS", 0.001),
             contextlib.redirect_stdout(stdout),
             contextlib.redirect_stderr(stderr),
@@ -206,6 +226,8 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
                     str(RECIPES_PATH),
                     "--output",
                     str(output_path),
+                    "--cache-db",
+                    str(output_path.with_suffix(".cache.sqlite")),
                     *(cli_args or []),
                 ]
             )
@@ -225,12 +247,12 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertTrue(output_path.is_file())
             self.assertIn("Market items captured:", stdout)
             self.assertEqual(session.headers["User-Agent"], fetch_crafting_snapshot.USER_AGENT)
-            self.assertEqual(len(session.calls), len(self.item_names) + 2)
+            self.assertEqual(len(session.calls), len(self.item_names) + 3)
             self.assertTrue(session.calls[0][0].endswith("/api/Configuration/market-settings"))
             self.assertTrue(session.calls[1][0].endswith("/api/Items/metadata"))
             self.assertTrue(
                 all("/api/PlayerMarket/items/prices/latest/comprehensive/" in url
-                    for url, _ in session.calls[2:])
+                    for url, _ in session.calls[3:])
             )
             self.assertTrue(all(timeout == 15 for _, timeout in session.calls))
 
@@ -244,7 +266,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             for book in snapshot["books"].values():
                 self.assertEqual(
                     set(book),
-                    {"sell_levels", "buy_levels", "item_id", "tradeable", "discontinued"},
+                    {"sell_levels", "buy_levels", "item_id", "tradeable", "discontinued", "fetched_at"},
                 )
                 self.assertEqual(
                     set(book["sell_levels"][0]),
@@ -314,14 +336,16 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             status, _, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 0, stderr)
-            self.assertIn(
-                "warning: skipping items missing or not market-eligible in public API metadata: ",
-                stderr,
-            )
-            self.assertIn(discontinued_name, stderr)
             snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertTrue(snapshot["funnel"]["nontradeable_rejected_recipe_ids"])
             self.assertNotIn(discontinued_name, snapshot["books"])
-            self.assertEqual(len(snapshot["books"]), len(self.item_names) - 1)
+            self.assertTrue(snapshot["books"])
+            self.assertTrue(
+                all(
+                    book["tradeable"] is True and book["discontinued"] is False
+                    for book in snapshot["books"].values()
+                )
+            )
 
     def test_fetcher_bootstraps_runtime_package_from_external_working_directory(self) -> None:
         """The copied CLI imports its sibling package when launched outside its root."""
@@ -381,7 +405,8 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertIn("Pine log", snapshot["books"])
             requested_ids = {
                 int(url.rsplit("/", maxsplit=1)[-1])
-                for url, _ in session.calls[2:]
+                for url, _ in session.calls
+                if "/comprehensive/" in url
             }
             self.assertIn(832, requested_ids)
             self.assertIn(834, requested_ids)
@@ -405,15 +430,27 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
 
             self.assertEqual(status, 0, stderr)
             self.assertIn(
-                "warning: skipping items missing or not market-eligible in public API metadata: ",
+                "warning: items missing or not uniquely market-resolvable; recipes using them pass through the funnel but cannot be fully priced: ",
                 stderr,
             )
             self.assertIn(missing_name, stderr)
             self.assertTrue(output_path.exists())
             snapshot = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertNotIn(missing_name, snapshot["books"])
-            self.assertEqual(len(snapshot["books"]), len(self.item_names) - 1)
-            self.assertEqual(len(session.calls), len(self.item_names) + 1)
+            self.assertGreater(len(snapshot["books"]), 0)
+            self.assertLess(len(snapshot["books"]), len(self.item_names))
+            self.assertEqual(len(session.calls), len(snapshot["books"]) + 3)
+            unresolved_recipe_ids = {
+                recipe.recipe_id
+                for recipe in self.recipes
+                if recipe.output_name == missing_name
+                or any(ingredient.name == missing_name for ingredient in recipe.inputs)
+            }
+            self.assertTrue(
+                unresolved_recipe_ids.issubset(
+                    set(snapshot["funnel"]["kept_recipe_ids"])
+                )
+            )
 
     def test_ambiguous_metadata_name_is_skipped_without_blocking_other_books(self) -> None:
         recipe = CraftingRecipe(

@@ -46,6 +46,7 @@ def get_json(
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     max_attempts: int = MAX_REQUEST_ATTEMPTS,
     timing: dict[str, str] | None = None,
+    request_limiter: Any | None = None,
 ) -> Any:
     """GET one endpoint with bounded retries; never sends writes or credentials.
 
@@ -59,8 +60,15 @@ def get_json(
     for attempt in range(1, max_attempts + 1):
         response = None
         try:
+            if request_limiter is not None:
+                request_limiter.acquire_request_slot()
             response = session.get(url, timeout=timeout)
             response.raise_for_status()
+            status_code = getattr(response, "status_code", 200)
+            if isinstance(status_code, int) and status_code != 200:
+                raise MarketApiError(
+                    f"GET {path} returned HTTP {status_code}; expected HTTP 200."
+                )
             if timing is not None:
                 timing.update(
                     {
@@ -95,6 +103,7 @@ def capture_market_flipper_snapshot(
     undercut_ticks: int = 1,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     request_pause_seconds: float = 0.15,
+    request_limiter: Any | None = None,
 ) -> dict[str, Any]:
     """Capture a bounded read-only sample and rank by passive top-of-book economics."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -110,15 +119,18 @@ def capture_market_flipper_snapshot(
         path=settings_endpoint,
         timeout=timeout,
         timing=settings_timing,
+        request_limiter=request_limiter,
     )
     metadata_payload = get_json(
-        session, base_url=base_url, path="/api/Items/metadata", timeout=timeout
+        session, base_url=base_url, path="/api/Items/metadata", timeout=timeout,
+        request_limiter=request_limiter,
     )
     summary_payload = get_json(
         session,
         base_url=base_url,
         path="/api/PlayerMarket/items/prices/summary?period=1d",
         timeout=timeout,
+        request_limiter=request_limiter,
     )
 
     settings = parse_market_settings(settings_payload)
@@ -160,6 +172,7 @@ def capture_market_flipper_snapshot(
                 base_url=base_url,
                 path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
                 timeout=timeout,
+                request_limiter=request_limiter,
             )
             depth = parse_depth_payload(payload, expected_item_id=item_id)
             candidates.append(

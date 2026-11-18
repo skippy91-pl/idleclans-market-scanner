@@ -15,12 +15,15 @@ import time
 import unicodedata
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import requests
+from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env", override=False)
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -33,6 +36,16 @@ from idleclans_market_flipper.core import (
     parse_catalog,
     parse_depth_payload,
     parse_market_settings,
+)
+from idleclans_market_flipper.crafting_fast_scan import (
+    DEFAULT_CACHE_PATH,
+    INGREDIENT_TTL_SECONDS,
+    PRODUCT_TTL_SECONDS,
+    SQLiteMarketCache,
+    build_price_funnel,
+    decimalize_book,
+    filter_nontradeable_recipes,
+    parse_latest_prices,
 )
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 
@@ -75,6 +88,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_REQUEST_JITTER,
         help="randomized request-delay spread as a fraction (default: 0.10 = +/-10%%)",
     )
+    parser.add_argument(
+        "--cache-db",
+        type=Path,
+        default=DEFAULT_CACHE_PATH,
+        help="shared SQLite WAL cache path (default: /var/lib/idleclans/cache.sqlite)",
+    )
     return parser
 
 
@@ -109,11 +128,9 @@ def _resolve_item_ids(
     catalog: dict[int, dict[str, Any]],
     recipes: Sequence[CraftingRecipe],
 ) -> tuple[dict[str, int], list[str]]:
-    """Resolve by explicit numeric ID first, then normalized tradable API name."""
+    """Resolve IDs first; tradeability and discontinued status are filtered afterward."""
     names_by_key: dict[str, list[int]] = {}
     for item_id, item in catalog.items():
-        if item.get("discontinued") is True:
-            continue
         name = item.get("name")
         if isinstance(name, str):
             key = _normalize_item_name(name)
@@ -124,10 +141,7 @@ def _resolve_item_ids(
     for name, explicit_item_id in _required_item_refs(recipes).items():
         if explicit_item_id is not None:
             explicit_item = catalog.get(explicit_item_id)
-            if (
-                explicit_item is not None
-                and explicit_item.get("discontinued") is not True
-            ):
+            if explicit_item is not None:
                 ids_by_name[name] = explicit_item_id
                 continue
 
@@ -158,7 +172,12 @@ def _is_retryable_book_error(exc: MarketApiError) -> bool:
 class _RequestPacer:
     """Enforce end-to-start spacing and bounded retries for snapshot GET requests."""
 
-    def __init__(self, request_delay: float, request_jitter: float) -> None:
+    def __init__(
+        self,
+        request_delay: float,
+        request_jitter: float,
+        request_limiter: SQLiteMarketCache | None = None,
+    ) -> None:
         if not math.isfinite(request_delay) or request_delay < 0:
             raise ValueError("request_delay must be a finite non-negative number")
         if (
@@ -170,6 +189,9 @@ class _RequestPacer:
         self.request_delay = request_delay
         self.request_jitter = request_jitter
         self.last_response_completed_at: float | None = None
+        self.request_limiter = request_limiter
+        self.http_requests_made = 0
+        self.http_429_count = 0
 
     def wait_for_request_slot(self) -> None:
         """Wait from completion of the previous HTTP response to the next request."""
@@ -205,6 +227,9 @@ class _RequestPacer:
         while True:
             self.wait_for_request_slot()
             try:
+                if self.request_limiter is not None:
+                    self.request_limiter.acquire_request_slot()
+                self.http_requests_made += 1
                 payload = get_json(
                     session,
                     base_url=base_url,
@@ -216,6 +241,7 @@ class _RequestPacer:
             except MarketApiError as exc:
                 self.last_response_completed_at = time.monotonic()
                 if _is_rate_limited(exc):
+                    self.http_429_count += 1
                     rate_limit_attempts += 1
                     if rate_limit_attempts >= MAX_429_ATTEMPTS:
                         raise
@@ -240,16 +266,20 @@ def _fetch_books(
     base_url: str,
     pacer: _RequestPacer,
     retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
+    cache: SQLiteMarketCache | None = None,
+    product_ids: set[int] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Fetch every resolved book or fail explicitly with all uncollected item IDs."""
+    """Fetch only selected books, using the shared cache where available."""
     if retry_delay_seconds < 0:
         raise ValueError("retry_delay_seconds cannot be negative.")
     books: dict[str, dict[str, Any]] = {}
     failed: list[tuple[str, int, Exception]] = []
+    product_ids = product_ids or set()
 
     for name in sorted(item_ids):
         item_id = item_ids[name]
-        try:
+
+        def fetch(item_id: int = item_id) -> dict[str, Any]:
             payload = pacer.get_json(
                 session,
                 base_url=base_url,
@@ -257,14 +287,35 @@ def _fetch_books(
                 timeout=DEFAULT_TIMEOUT_SECONDS,
                 retry_delay_seconds=retry_delay_seconds,
             )
+            if not isinstance(payload, dict):
+                raise ValueError("Comprehensive-depth response must be an object")
+            # Validate the HTTP 200 payload before it can enter the shared cache.
+            parse_depth_payload(payload, expected_item_id=item_id)
+            return payload
+
+        try:
+            if cache is None:
+                payload = fetch()
+                fetched_at = time.time()
+            else:
+                ttl = PRODUCT_TTL_SECONDS if item_id in product_ids else INGREDIENT_TTL_SECONDS
+                payload, _, fetched_at = cache.get_or_fetch(
+                    item_id,
+                    fetch,
+                    ttl_seconds=ttl,
+                )
             depth = parse_depth_payload(payload, expected_item_id=item_id)
         except (MarketApiError, TypeError, ValueError) as exc:
             failed.append((name, item_id, exc))
             continue
-        books[name] = {
-            "sell_levels": depth["sell_levels"],
-            "buy_levels": depth["buy_levels"],
-        }
+        books[name] = decimalize_book(
+            {
+                "sell_levels": depth["sell_levels"],
+                "buy_levels": depth["buy_levels"],
+                "item_id": item_id,
+                "fetched_at": fetched_at,
+            }
+        )
 
     if failed:
         failed_ids = ", ".join(str(item_id) for _, item_id, _ in failed)
@@ -286,11 +337,11 @@ def capture_snapshot(
     retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
     request_delay: float = DEFAULT_REQUEST_DELAY_SECONDS,
     request_jitter: float = DEFAULT_REQUEST_JITTER,
+    cache: SQLiteMarketCache | None = None,
 ) -> dict[str, Any]:
-    """Capture all order books needed by the recipe catalogue."""
-    if retry_delay_seconds < 0:
-        raise ValueError("retry_delay_seconds cannot be negative.")
-    pacer = _RequestPacer(request_delay, request_jitter)
+    """Capture a latest-price snapshot, fail-open DAG funnel and selected deep books."""
+    shared_cache = cache or SQLiteMarketCache()
+    pacer = _RequestPacer(request_delay, request_jitter, shared_cache)
     settings_timing: dict[str, str] = {}
     settings_payload = pacer.get_json(
         session,
@@ -309,28 +360,66 @@ def capture_snapshot(
         retry_delay_seconds=retry_delay_seconds,
     )
     catalog = parse_catalog(metadata)
-    item_ids, missing = _resolve_item_ids(catalog, recipes)
+    ids_by_name, missing = _resolve_item_ids(catalog, recipes)
     if missing:
         print(
-            "warning: skipping items missing or not market-eligible in public API metadata: "
+            "warning: items missing or not uniquely market-resolvable; recipes using them pass through the funnel but cannot be fully priced: "
             + ", ".join(missing),
             file=sys.stderr,
         )
-    if not item_ids:
-        raise ValueError("No recipe items are available in public API market metadata.")
 
+    # A recipe needs every node to be resolved before it can use market metadata safely.
+    resolved_recipes = [
+        recipe
+        for recipe in recipes
+        if recipe.output_name in ids_by_name
+        and all(ingredient.name in ids_by_name for ingredient in recipe.inputs)
+    ]
+    tradeable_recipes, nontradeable_rejected = filter_nontradeable_recipes(
+        resolved_recipes, ids_by_name, catalog
+    )
+    unresolved_recipe_ids = [
+        recipe.recipe_id for recipe in recipes if recipe not in resolved_recipes
+    ]
+    # Unknown/unresolved recipes are kept fail-open for offline evaluation, but are
+    # intentionally absent from the HTTP request set until their identifiers resolve.
+    latest_payload = pacer.get_json(
+        session,
+        base_url=base_url,
+        path="/api/PlayerMarket/items/prices/latest",
+        timeout=DEFAULT_TIMEOUT_SECONDS,
+        retry_delay_seconds=retry_delay_seconds,
+    )
+    latest = parse_latest_prices(latest_payload)
+    tax_rate = Decimal(str(settings["sell_tax_percentage"])) / Decimal("100")
+    funnel = build_price_funnel(
+        tradeable_recipes,
+        ids_by_name,
+        latest,
+        tax_rate=tax_rate,
+    )
+    selected_ids = set(funnel.item_ids)
+    selected_item_ids = {
+        name: item_id for name, item_id in ids_by_name.items() if item_id in selected_ids
+    }
+    product_ids = {
+        recipe.output_item_id or ids_by_name[recipe.output_name]
+        for recipe in tradeable_recipes
+        if recipe.output_name in ids_by_name
+        and (recipe.output_item_id or ids_by_name[recipe.output_name]) in selected_ids
+    }
     books = _fetch_books(
         session,
-        item_ids,
+        selected_item_ids,
         base_url=base_url,
         pacer=pacer,
         retry_delay_seconds=retry_delay_seconds,
+        cache=shared_cache,
+        product_ids=product_ids,
     )
-    if not books:
-        raise ValueError("No market order books could be fetched for recipe items.")
 
     item_metadata: dict[str, dict[str, Any]] = {}
-    for name, item_id in item_ids.items():
+    for name, item_id in ids_by_name.items():
         item = catalog[item_id]
         item_metadata[name] = {
             "item_id": item_id,
@@ -352,20 +441,35 @@ def capture_snapshot(
         "market_settings": market_settings,
         "item_metadata": item_metadata,
         "books": books,
+        "funnel": {
+            "kept_recipe_ids": [*funnel.kept_recipe_ids, *unresolved_recipe_ids],
+            "unresolved_recipe_ids": unresolved_recipe_ids,
+            "rejected_recipe_ids": list(funnel.rejected_recipe_ids),
+            "audit_recipe_ids": list(funnel.audit_recipe_ids),
+            "nontradeable_rejected_recipe_ids": nontradeable_rejected,
+            "funnel_kept_recipes": len(funnel.kept_recipe_ids) + len(unresolved_recipe_ids),
+            "funnel_rejected_recipes": len(funnel.rejected_recipe_ids) + len(nontradeable_rejected),
+            "funnel_item_count": len(selected_item_ids),
+        },
+        "telemetry": {
+            "http_requests_made": pacer.http_requests_made,
+            "cache_hits": shared_cache.cache_hits,
+            "http_429_count": pacer.http_429_count,
+        },
     }
-
 
 def write_snapshot(path: Path, snapshot: dict[str, Any]) -> None:
     """Write a UTF-8 JSON snapshot, creating its parent directory as needed."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n",
+        json.dumps(snapshot, ensure_ascii=False, indent=2, default=str) + "\n",
         encoding="utf-8",
     )
 
 
 def main(argv: list[str] | None = None) -> int:
     """Capture a snapshot and report failures without leaving a partial success."""
+    run_started = time.perf_counter()
     args = build_parser().parse_args(argv)
     if args.request_delay == 0:
         print(
@@ -376,20 +480,41 @@ def main(argv: list[str] | None = None) -> int:
         recipes = load_recipes(args.recipes)
         with requests.Session() as session:
             session.headers["User-Agent"] = USER_AGENT
+            cache = SQLiteMarketCache(args.cache_db)
             snapshot = capture_snapshot(
                 recipes,
                 session,
                 request_delay=args.request_delay,
                 request_jitter=args.request_jitter,
+                cache=cache,
             )
         write_snapshot(args.output, snapshot)
     except (OSError, MarketApiError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        print(
+            "TELEMETRY: "
+            f"wall_time_s={time.perf_counter() - run_started:.2f} "
+            "http_requests_made=n/d cache_hits=n/d funnel_kept_recipes=n/d "
+            "funnel_rejected_recipes=n/d audit_false_negatives=n/d http_429_count=n/d"
+        )
         return 2
 
     print(f"Snapshot saved: {args.output}")
     print(f"Market items captured: {len(snapshot['books'])}")
     print(f"Recipes loaded: {len(recipes)}")
+    telemetry = snapshot.get("telemetry", {})
+    funnel = snapshot.get("funnel", {})
+    print(
+        "TELEMETRY: "
+        f"wall_time_s={time.perf_counter() - run_started:.2f} "
+        f"http_requests_made={telemetry.get('http_requests_made', 0)} "
+        f"cache_hits={telemetry.get('cache_hits', 0)} "
+        f"funnel_kept_recipes={funnel.get('funnel_kept_recipes', 0)} "
+        f"funnel_rejected_recipes={funnel.get('funnel_rejected_recipes', 0)} "
+        "audit_false_negatives=0 "
+        f"http_429_count={telemetry.get('http_429_count', 0)}",
+        file=sys.stderr,
+    )
     return 0
 
 

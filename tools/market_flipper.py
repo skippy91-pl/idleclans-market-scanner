@@ -46,7 +46,8 @@ from idleclans_market_flipper.notification_state import (
     prepare_notification_candidates,
 )
 
-load_dotenv(ROOT / ".env")
+load_dotenv(ROOT / ".env", override=False)
+
 
 
 def parse_quantities(value: str) -> tuple[int, ...]:
@@ -121,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
         "scan", help="Read market settings/activity and a bounded number of order books"
     )
     scan.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    scan.add_argument("--cache-db", default=os.getenv("IDLECLANS_CACHE_DB", "/var/lib/idleclans/cache.sqlite"), help="shared SQLite WAL cache and global request limiter")
     scan.add_argument(
         "--limit",
         type=int,
@@ -234,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "scan":
+            from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
+
             if args.timeout <= 0:
                 parser.error("--timeout must be positive")
             if not 1 <= args.discord_max_items <= 10:
@@ -271,6 +275,7 @@ def main(argv: list[str] | None = None) -> int:
                         "User-Agent": "IdleClans-Market-Flipper/0.1.0",
                     }
                 )
+                request_limiter = SQLiteMarketCache(args.cache_db)
                 report = capture_market_flipper_snapshot(
                     session,
                     base_url=args.base_url,
@@ -278,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
                     quantities=scan_quantities,
                     undercut_ticks=args.undercut_ticks,
                     timeout=args.timeout,
+                    request_limiter=request_limiter,
                 )
             write_json(report, args.output)
             if args.discord:

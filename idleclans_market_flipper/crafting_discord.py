@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import requests
 
 from idleclans_market_flipper.crafting_arbitrage import CraftingArbitrageResult
+from idleclans_market_flipper.crafting_fast_scan import ActionableOpportunity
 from idleclans_market_flipper.discord import (
     DISCORD_TIMEOUT_SECONDS,
     validate_webhook_url,
@@ -544,3 +546,99 @@ def send_crafting_depth_payloads(
             timeout=DISCORD_TIMEOUT_SECONDS,
         )
         response.raise_for_status()
+
+
+def _actionable_recipe_field(
+    opportunity: ActionableOpportunity,
+    rank: int,
+) -> dict[str, Any]:
+    """Render one concise, practical crafting card without internal diagnostics."""
+    recipe_name = " ".join(opportunity.recipe.output_name.split())
+    route = "przerób od zera" if opportunity.path == "expanded" else "z półproduktów"
+    field_name = _truncate(
+        f"🟢 {rank}. {recipe_name} ({route})",
+        MAX_FIELD_NAME,
+    )
+    buy_steps = ", ".join(
+        f"{_format_qty(quantity)}× {name}"
+        for name, quantity in opportunity.requirements.items()
+    ) or "brak składników"
+    intermediate_steps = [
+        f"wytwórz {_format_qty(count)}× {name}"
+        for name, count in opportunity.intermediate_steps
+    ]
+    intermediate_steps.append(
+        f"wytwórz {_format_qty(opportunity.crafts)} razy "
+        f"({_format_qty(opportunity.q_opt)}× {recipe_name})"
+    )
+    steps = " → ".join(
+        [f"Kup {buy_steps}", *intermediate_steps, "sprzedaj na BID"]
+    )
+    hourly = (
+        "n/d (instant craft)"
+        if opportunity.quote.gp_per_hour is None
+        else f"{_format_gp(opportunity.quote.gp_per_hour)}/h"
+    )
+    lines = [
+        f"Zrób teraz: {_format_qty(opportunity.q_opt)} szt. (zejdzie od ręki na BID)",
+        (
+            f"Wyłóż: {_format_gp(opportunity.invested_gp)} → "
+            f"Zarobisz na czysto: +{_format_gp(opportunity.net_profit)} "
+            f"(+{_format_pct(opportunity.quote.roi_pct)}) • {hourly}"
+        ),
+        f"Krok po kroku: {_truncate(steps, 900)}",
+    ]
+    return {
+        "name": field_name,
+        "value": _truncate("\n".join(lines), MAX_FIELD_VALUE),
+        "inline": False,
+    }
+
+
+def build_actionable_profit_payloads(
+    opportunities: Sequence[ActionableOpportunity],
+    *,
+    tax_rate: Decimal | float,
+    scan_seconds: float,
+    top_n: int = 5,
+    run_at: str | None = None,
+) -> list[dict[str, Any]]:
+    """Build one mobile-friendly TOP-N embed containing only positive GREEN quotes."""
+    if isinstance(top_n, bool) or not isinstance(top_n, int) or not 1 <= top_n <= 5:
+        raise ValueError("top_n must be an integer between 1 and 5")
+    rate = _as_decimal(tax_rate)
+    if rate is None or not Decimal("0") <= rate <= Decimal("1"):
+        raise ValueError("tax_rate must be a finite fraction in the range 0..1")
+    if not math.isfinite(scan_seconds) or scan_seconds < 0:
+        raise ValueError("scan_seconds must be a finite non-negative number")
+    selected = [
+        opportunity
+        for opportunity in opportunities
+        if opportunity.quote.flag == "GREEN" and opportunity.net_profit > 0
+    ][:top_n]
+    if not selected:
+        return []
+    fields = [
+        _actionable_recipe_field(opportunity, rank)
+        for rank, opportunity in enumerate(selected, start=1)
+    ]
+    run_timestamp = (
+        run_at.strip()
+        if isinstance(run_at, str) and run_at.strip()
+        else datetime.now(UTC).isoformat(timespec="seconds")
+    )
+    embed = {
+        "title": f"📊 Idle Clans — Najlepsze okazje craftingowe (TOP {len(selected)})",
+        "description": (
+            f"Czas przebiegu: {run_timestamp} · "
+            f"Podatek: {_format_pct(rate * Decimal('100'))} · "
+            f"Czas skanu: {scan_seconds:.1f} s · "
+            f"Model: zakup ASK i natychmiastowa sprzedaż BID"
+        ),
+        "color": _STATUS_COLOURS["GREEN"],
+        "fields": fields,
+    }
+    _validate_embed(embed)
+    payload = {"embeds": [embed], "allowed_mentions": {"parse": []}}
+    _validate_discord_payload(payload)
+    return [payload]
