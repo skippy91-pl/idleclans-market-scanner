@@ -314,6 +314,7 @@ class SQLiteMarketCacheTests(unittest.TestCase):
                     None,
                     {"price": "bad", "quantity": 1},
                     {"price": 1, "quantity": True},
+                    {"price": 1, "quantity": None},
                     {"price": 1, "quantity": "not-an-int"},
                     {"price": 1, "quantity": 0},
                     {"price": "2.5", "quantity": "3"},
@@ -437,6 +438,7 @@ class PriceFunnelTests(unittest.TestCase):
             None,
             {},
             {"itemId": "not-an-id"},
+            {"itemId": True, "lowestSellPrice": 1},
             {"itemId": 0, "lowestSellPrice": 1},
             {
                 "itemId": 7,
@@ -515,6 +517,21 @@ class PriceFunnelTests(unittest.TestCase):
         cost = _cost_opt_factory(recipes, names, prices, max_passes=5)
         self.assertEqual(cost(1), Decimal(10))
         self.assertEqual(cost(1), Decimal(10))
+
+    def test_missing_latest_id_fails_open_and_only_collects_known_dag_ids(self) -> None:
+        recipe = CraftingRecipe(
+            "unresolved", "Output", Decimal(1),
+            (RecipeIngredient("Missing input", 1),),
+        )
+        result = build_price_funnel(
+            [recipe],
+            {"Output": 2},
+            {2: latest(2, 10, 20)},
+            tax_rate=Decimal(0),
+        )
+        self.assertEqual(result.kept_recipe_ids, ("unresolved",))
+        self.assertEqual(result.rejected_recipe_ids, ())
+        self.assertEqual(result.item_ids, (2,))
 
     def test_cycle_in_recipe_dag_uses_market_asks_without_recursing_forever(self) -> None:
         recipe_a = CraftingRecipe(
