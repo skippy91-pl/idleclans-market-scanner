@@ -67,6 +67,14 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _top_n(value: str) -> int:
+    """Restrict the actionable Discord alert to at most five recipes."""
+    number = _positive_int(value)
+    if number > 5:
+        raise argparse.ArgumentTypeError("must be between 1 and 5")
+    return number
+
+
 def _tax_rate(value: str) -> Decimal:
     """Parse a fractional tax rate without introducing binary-float arithmetic."""
     try:
@@ -128,7 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="do not post to Discord when no report rows are available",
     )
-    parser.add_argument("--top-n", type=_positive_int, default=5, help="maximum actionable opportunities in the Discord alert (default: 5)")
+    parser.add_argument("--top-n", type=_top_n, default=5, help="maximum actionable opportunities in the Discord alert (default: 5)")
     parser.add_argument("--max-batch", type=_positive_int, default=500, help="maximum output units per actionable recipe batch (default: 500)")
     parser.add_argument("--cache-db", type=Path, default=Path(os.getenv("IDLECLANS_CACHE_DB", str(DEFAULT_CACHE_PATH))), help="shared SQLite WAL cache path (default: /var/lib/idleclans/cache.sqlite)")
     parser.add_argument("--legacy-report", action="store_true", help="use the previous V3.1 text report instead of the default actionable TOP-N embed")
