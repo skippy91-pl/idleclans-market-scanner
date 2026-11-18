@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -567,8 +568,8 @@ def _actionable_recipe_field(
         for name, count in opportunity.intermediate_steps
     ]
     intermediate_steps.append(
-        f"wytwórz {_format_qty(opportunity.crafts)} partii {recipe_name} "
-        f"({_format_qty(opportunity.q_opt)} szt.)"
+        f"wytwórz {_format_qty(opportunity.crafts)} razy "
+        f"({_format_qty(opportunity.q_opt)}× {recipe_name})"
     )
     steps = " → ".join(
         [f"Kup {buy_steps}", *intermediate_steps, "sprzedaj na BID"]
@@ -600,6 +601,7 @@ def build_actionable_profit_payloads(
     tax_rate: Decimal | float,
     scan_seconds: float,
     top_n: int = 5,
+    run_at: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build one mobile-friendly TOP-N embed containing only positive GREEN quotes."""
     if isinstance(top_n, bool) or not isinstance(top_n, int) or top_n < 1:
@@ -620,9 +622,15 @@ def build_actionable_profit_payloads(
         _actionable_recipe_field(opportunity, rank)
         for rank, opportunity in enumerate(selected, start=1)
     ]
+    run_timestamp = (
+        run_at.strip()
+        if isinstance(run_at, str) and run_at.strip()
+        else datetime.now(UTC).isoformat(timespec="seconds")
+    )
     embed = {
         "title": f"📊 Idle Clans — Najlepsze okazje craftingowe (TOP {len(selected)})",
         "description": (
+            f"Czas przebiegu: {run_timestamp} · "
             f"Podatek: {_format_pct(rate * Decimal('100'))} · "
             f"Czas skanu: {scan_seconds:.1f} s · "
             f"Model: zakup ASK i natychmiastowa sprzedaż BID"
