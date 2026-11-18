@@ -8,7 +8,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
+
+from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI_PATH = ROOT / "tools" / "market_flipper.py"
@@ -148,6 +150,10 @@ class MarketFlipperCliTests(unittest.TestCase):
             quantities=(2, 4),
             undercut_ticks=0,
             timeout=15,
+            request_limiter=ANY,
+        )
+        self.assertIsInstance(
+            scan.call_args.kwargs["request_limiter"], SQLiteMarketCache
         )
         write.assert_called_once_with(report, None)
 
