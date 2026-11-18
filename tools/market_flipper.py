@@ -25,7 +25,10 @@ from idleclans_market_flipper.api import (
     MarketApiError,
     capture_market_flipper_snapshot,
 )
-from idleclans_market_flipper.crafting_fast_scan import DEFAULT_CACHE_PATH, SQLiteMarketCache
+from idleclans_market_flipper.crafting_fast_scan import (
+    DEFAULT_CACHE_PATH,
+    SQLiteMarketCache,
+)
 from idleclans_market_flipper.discord import (
     DEFAULT_RECOMMENDATION_QUANTITY,
     DISCORD_WEBHOOK_ENV,
