@@ -682,6 +682,86 @@ class ActionableSelectionTests(unittest.TestCase):
         )
         self.assertEqual(result, [])
 
+    def test_books_fresh_rejects_missing_invalid_stale_and_future_timestamps(self) -> None:
+        self.assertFalse(_books_fresh(["Input"], {}, now=1000, max_age_seconds=180))
+        for fetched_at in (None, "invalid", 700, 1006):
+            with self.subTest(fetched_at=fetched_at):
+                self.assertFalse(
+                    _books_fresh(
+                        ["Input"],
+                        {"Input": {"fetched_at": fetched_at}},
+                        now=1000,
+                        max_age_seconds=180,
+                    )
+                )
+        self.assertTrue(
+            _books_fresh(
+                ["Input"],
+                {"Input": {"fetched_at": 820}},
+                now=1000,
+                max_age_seconds=180,
+            )
+        )
+
+    def test_invalid_selection_limits_and_too_small_output_batch(self) -> None:
+        recipe = CraftingRecipe(
+            "bundle", "Arrow bundle", Decimal(1),
+            (RecipeIngredient("Wood", 1),), output_qty=2,
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {
+            "Wood": book(1, 1),
+            "Arrow bundle": book(2, 5),
+        }
+        with self.assertRaises(ValueError):
+            select_actionable_opportunities(
+                [recipe], graph, books, tax_rate=Decimal(0), top_n=0
+            )
+        with self.assertRaises(ValueError):
+            select_actionable_opportunities(
+                [recipe], graph, books, tax_rate=Decimal(0), max_batch=0
+            )
+        self.assertEqual(
+            select_actionable_opportunities(
+                [recipe], graph, books, tax_rate=Decimal(0), max_batch=1
+            ),
+            [],
+        )
+
+    def test_instant_craft_sort_uses_net_profit_when_hourly_rate_is_missing(self) -> None:
+        recipe = CraftingRecipe(
+            "instant", "Instant item", Decimal(1),
+            (RecipeIngredient("Input", 1),),
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {
+            "Input": book(1, 1),
+            "Instant item": book(2, 5),
+        }
+        selected = select_actionable_opportunities(
+            [recipe], graph, books, tax_rate=Decimal(0), now=1000
+        )
+        self.assertEqual(len(selected), 1)
+        base = selected[0]
+        instant_quote = replace(
+            base.quote, gp_per_hour=None, net_profit=Decimal(12)
+        )
+        richer_instant_quote = replace(
+            base.quote, gp_per_hour=None, net_profit=Decimal(20)
+        )
+        timed_quote = replace(
+            base.quote, gp_per_hour=Decimal(50), net_profit=Decimal(10)
+        )
+        instant = replace(base, quote=instant_quote)
+        richer_instant = replace(base, quote=richer_instant_quote)
+        timed = replace(base, quote=timed_quote)
+        self.assertEqual(
+            _quote_score(instant_quote),
+            (Decimal("-Infinity"), Decimal(12)),
+        )
+        self.assertLess(_opportunity_sort_key(richer_instant), _opportunity_sort_key(instant))
+        self.assertLess(_opportunity_sort_key(timed), _opportunity_sort_key(instant))
+
     def test_no_profit_and_non_green_quotes_are_not_actionable(self) -> None:
         recipe = CraftingRecipe(
             "loss", "Loss item", Decimal(1),
