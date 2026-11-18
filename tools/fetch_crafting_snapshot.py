@@ -131,8 +131,6 @@ def _resolve_item_ids(
     """Resolve by explicit numeric ID first, then normalized tradable API name."""
     names_by_key: dict[str, list[int]] = {}
     for item_id, item in catalog.items():
-        if item.get("discontinued") is True:
-            continue
         name = item.get("name")
         if isinstance(name, str):
             key = _normalize_item_name(name)
@@ -143,10 +141,7 @@ def _resolve_item_ids(
     for name, explicit_item_id in _required_item_refs(recipes).items():
         if explicit_item_id is not None:
             explicit_item = catalog.get(explicit_item_id)
-            if (
-                explicit_item is not None
-                and explicit_item.get("discontinued") is not True
-            ):
+            if explicit_item is not None:
                 ids_by_name[name] = explicit_item_id
                 continue
 
