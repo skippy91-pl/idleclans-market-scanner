@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Offline falsification benchmark for multi-batch crafting depth valuation."""
+"""Offline comparison of direct and expanded crafting costs across batch sizes."""
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
-import statistics
 import sys
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -15,30 +17,32 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from idleclans_market_flipper.crafting_arbitrage import (  # noqa: E402
-    CraftingArbitrageResult,
-    evaluate_recipes_multi_batch,
+from idleclans_market_flipper.crafting_depth import (  # noqa: E402
+    evaluate_depth_path,
+    q_max_buy_direct,
 )
-from idleclans_market_flipper.crafting_recipes import load_recipes  # noqa: E402
+from idleclans_market_flipper.crafting_recipes import (  # noqa: E402
+    CraftingRecipe,
+    load_recipes,
+)
 
-BATCH_SIZES = (1, 10, 50, 100, 500)
-BENCHMARK_RECIPES = (
-    "bronze_bar",
-    "mahogany_plank",
-    "steel_platebody",
-    "astronomical_bar",
-    "otherworldly_bar",
-    "astronomical_arrow",
-    "potion_of_ascension",
-    "dragonfire_potion",
-    "diamond_arcane_ring",
-    "citadel_platebody",
+BATCH_SIZES = (50, 100, 500)
+DELTA_THRESHOLD = Decimal("0.02")
+GO_THRESHOLD_PCT = Decimal("20")
+CSV_FIELDS = (
+    "recipe_id",
+    "n",
+    "direct_feasible",
+    "cost_direct",
+    "expanded_feasible",
+    "cost_expanded",
+    "savings_pct",
+    "expanded_win",
 )
-DELTA_THRESHOLD_PCT = 2.0
-GO_THRESHOLD_PCT = 20.0
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build arguments for a one-snapshot, offline benchmark."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", type=Path, required=True)
     parser.add_argument(
@@ -46,219 +50,230 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=ROOT / "data" / "crafting_recipes.json",
     )
-    parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    parser.add_argument("--json", action="store_true", help="emit the full report as JSON")
+    parser.add_argument(
+        "--json-out",
+        type=Path,
+        help="write the full report, including every recipe/batch comparison, to JSON",
+    )
+    parser.add_argument(
+        "--csv-out",
+        type=Path,
+        help="write the complete per-recipe comparison table to CSV",
+    )
     return parser
 
 
 def load_snapshot(path: Path) -> dict[str, Any]:
+    """Load and minimally validate the immutable market snapshot."""
     document: Any = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(document, dict) or not isinstance(document.get("books"), dict):
         raise ValueError("snapshot must contain an object-valued books field")
     return document
 
 
-def _input_items(result: CraftingArbitrageResult, recipes: dict[str, Any]) -> tuple[str, ...]:
-    recipe = recipes[result.recipe_id]
-    return tuple(dict.fromkeys(item.name for item in recipe.inputs))
-
-
-def _direct_tradeable(
-    result: CraftingArbitrageResult,
-    recipes: dict[str, Any],
-    books: dict[str, Any],
-) -> bool:
-    """Include recipes whose direct inputs have an existing tradable order book.
-
-    A zero-depth ask side is still an existing market book and remains in the
-    direct-feasible denominator. Only missing books, non-tradeable items, or
-    completely empty HTTP-200 books are excluded. Output bid depth is measured
-    separately by S(n), so it is not part of this denominator.
-    """
-    for item in _input_items(result, recipes):
-        book = books.get(item)
-        if not isinstance(book, dict) or book.get("tradeable") is False:
-            return False
-        if not book.get("sell_levels") and not book.get("buy_levels"):
-            return False
-    return True
-
-
-def _status(
-    result: CraftingArbitrageResult,
-    recipes: dict[str, Any],
-    books: dict[str, Any],
-) -> str:
-    for item in _input_items(result, recipes):
-        book = books.get(item)
-        if book is None or (
-            not book.get("sell_levels") and not book.get("buy_levels")
-        ):
-            return "NO_BOOK"
-        if book.get("tradeable") is False:
-            return "NO_BOOK"
-    return result.direct_flag or "RED"
-
-
-def _metrics(
-    results: list[CraftingArbitrageResult],
-    recipes: dict[str, Any],
-    books: dict[str, Any],
+def _direct_feasible(
+    recipe: CraftingRecipe,
+    books: Mapping[str, Mapping[str, Any]],
     batch_size: int,
-) -> dict[str, float | int | str | None]:
-    eligible = [
-        result for result in results
-        if _direct_tradeable(result, recipes, books)
-    ]
-    binding = 0
-    deltas: list[float] = []
-    yellow_sell = 0
+) -> bool:
+    """Require every direct input to be tradable and fully covered by visible asks."""
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer")
 
-    for result in eligible:
-        q_buy = result.direct_q_max_buy or 0
-        q_sell = result.direct_q_max_sell or 0
-        red_buy = batch_size > q_buy
-        delta = result.direct_delta_pct
-        if red_buy or (delta is not None and delta >= DELTA_THRESHOLD_PCT):
-            binding += 1
-        if not red_buy and delta is not None:
-            deltas.append(delta)
-        if batch_size > q_sell:
-            yellow_sell += 1
+    for ingredient in recipe.inputs:
+        book = books.get(ingredient.name)
+        if not isinstance(book, Mapping) or book.get("tradeable") is not True:
+            return False
+        levels = book.get("sell_levels")
+        if (
+            not isinstance(levels, Sequence)
+            or isinstance(levels, (str, bytes))
+            or not levels
+        ):
+            return False
 
-    denominator = len(eligible)
-    b_pct = binding / denominator * 100 if denominator else 0.0
-    m_pct = statistics.median(deltas) if deltas else None
-    s_pct = yellow_sell / denominator * 100 if denominator else 0.0
-    go = b_pct >= GO_THRESHOLD_PCT or (m_pct is not None and m_pct >= DELTA_THRESHOLD_PCT)
+    q_max_buy, _ = q_max_buy_direct(recipe, books)
+    return q_max_buy >= batch_size
+
+
+def _decimal_string(value: Decimal | None) -> str | None:
+    """Serialize Decimal values without passing through binary floating point."""
+    return format(value, "f") if value is not None else None
+
+
+def _comparison_row(
+    recipe: CraftingRecipe,
+    graph: Mapping[str, CraftingRecipe],
+    books: Mapping[str, Mapping[str, Any]],
+    batch_size: int,
+    tax_rate: Decimal,
+) -> dict[str, Any]:
+    """Compare the two complete input baskets and retain only Decimal economics."""
+    direct = evaluate_depth_path(
+        recipe, graph, books, batch_size, "direct", tax_rate
+    )
+    expanded = evaluate_depth_path(
+        recipe, graph, books, batch_size, "expanded", tax_rate
+    )
+    direct_feasible = _direct_feasible(recipe, books, batch_size)
+    expanded_feasible = expanded.flag != "RED"
+
+    savings_ratio: Decimal | None = None
+    if (
+        direct.cost_depth is not None
+        and expanded.cost_depth is not None
+        and direct.cost_depth != 0
+    ):
+        savings_ratio = (
+            direct.cost_depth - expanded.cost_depth
+        ) / direct.cost_depth
+
+    expanded_win = (
+        direct_feasible
+        and expanded_feasible
+        and direct.cost_depth is not None
+        and expanded.cost_depth is not None
+        and savings_ratio is not None
+        and savings_ratio >= DELTA_THRESHOLD
+    )
+
     return {
+        "recipe_id": recipe.recipe_id,
         "n": batch_size,
-        "eligible_direct_recipes": denominator,
-        "B_pct": b_pct,
-        "M_pct": m_pct,
-        "S_pct": s_pct,
-        "decision": "GO" if go else "NO-GO",
+        "direct_feasible": direct_feasible,
+        "cost_direct": _decimal_string(direct.cost_depth),
+        "expanded_feasible": expanded_feasible,
+        "cost_expanded": _decimal_string(expanded.cost_depth),
+        "savings_pct": (
+            _decimal_string(savings_ratio * Decimal("100"))
+            if savings_ratio is not None
+            else None
+        ),
+        "expanded_win": expanded_win,
     }
 
 
-def _benchmark_rows(
-    results: list[CraftingArbitrageResult],
-    recipes: dict[str, Any],
-    books: dict[str, Any],
-    batch_size: int,
-) -> list[dict[str, Any]]:
-    by_id = {result.recipe_id: result for result in results}
-    rows: list[dict[str, Any]] = []
-    for recipe_id in BENCHMARK_RECIPES:
-        result = by_id.get(recipe_id)
-        if result is None:
-            rows.append({"recipe_id": recipe_id, "status": "MISSING_RECIPE"})
-            continue
-        rows.append({
-            "recipe_id": recipe_id,
-            "status": _status(result, recipes, books),
-            "flag_direct": result.direct_flag,
-            "q_max_buy": result.direct_q_max_buy,
-            "q_max_sell": result.direct_q_max_sell,
-            "q_max_instant": result.direct_q_max_instant,
-            "bottleneck_item": result.direct_bottleneck_item,
-            "bottleneck_side": result.direct_bottleneck_side,
-            "C_depth": result.direct_depth_cost,
-            "C_top1": result.direct_top1_cost,
-            "Delta_pct": result.direct_delta_pct,
-            "flag_expanded": result.expanded_flag,
-            "q_max_buy_expanded": result.expanded_q_max_buy,
-            "q_max_sell_expanded": result.expanded_q_max_sell,
-            "q_max_instant_expanded": result.expanded_q_max_instant,
-            "bottleneck_item_expanded": result.expanded_bottleneck_item,
-            "bottleneck_side_expanded": result.expanded_bottleneck_side,
-            "C_depth_expanded": result.expanded_depth_cost,
-            "C_top1_expanded": result.expanded_top1_cost,
-            "Delta_pct_expanded": result.expanded_delta_pct,
-            "total_time_direct_seconds": result.direct_total_time_seconds,
-            "total_time_expanded_seconds": result.expanded_total_time_seconds,
-            "expanded_leaf_requirements": result.expanded_leaf_requirements,
-        })
-    return rows
+def _metrics(rows: Sequence[Mapping[str, Any]], batch_size: int) -> dict[str, Any]:
+    """Calculate B(n) solely from direct-feasible recipes and expanded wins."""
+    batch_rows = [row for row in rows if row["n"] == batch_size]
+    eligible = [row for row in batch_rows if row["direct_feasible"] is True]
+    denominator = len(eligible)
+    wins = sum(row["expanded_win"] is True for row in eligible)
+
+    if denominator:
+        fraction = Fraction(wins, denominator)
+        ratio = Decimal(wins) / Decimal(denominator)
+        percentage = ratio * Decimal("100")
+        decision = "GO" if percentage >= GO_THRESHOLD_PCT else "NO-GO"
+    else:
+        fraction = None
+        ratio = None
+        percentage = None
+        decision = "NOT_EVALUABLE"
+
+    return {
+        "n": batch_size,
+        "direct_feasible": denominator,
+        "expanded_wins": wins,
+        "B_fraction": str(fraction) if fraction is not None else None,
+        "B_ratio": _decimal_string(ratio),
+        "B_pct": _decimal_string(percentage),
+        "decision": decision,
+    }
 
 
 def run_benchmark(snapshot_path: Path, recipes_path: Path) -> dict[str, Any]:
+    """Evaluate all catalogue recipes at n=50, 100 and 500 on one snapshot."""
     snapshot = load_snapshot(snapshot_path)
-    recipes_list = load_recipes(recipes_path)
-    recipe_graph = {recipe.recipe_id: recipe for recipe in recipes_list}
+    recipes = load_recipes(recipes_path)
+    graph = {recipe.recipe_id: recipe for recipe in recipes}
     books = snapshot["books"]
+
     settings = snapshot.get("market_settings", {})
     tax_percent = settings.get("sellTaxPercentage")
     if tax_percent is None:
         raise ValueError("snapshot has no market_settings.sellTaxPercentage")
     tax_rate = Decimal(str(tax_percent)) / Decimal("100")
-    evaluations = evaluate_recipes_multi_batch(
-        recipes_list, books, BATCH_SIZES, tax_rate=tax_rate
-    )
+
+    rows = [
+        _comparison_row(recipe, graph, books, batch_size, tax_rate)
+        for batch_size in BATCH_SIZES
+        for recipe in sorted(recipes, key=lambda item: item.recipe_id)
+    ]
     return {
         "snapshot_captured_at_utc": snapshot.get("captured_at_utc"),
         "market_settings_fetched_at": settings.get("fetched_at"),
         "tax_rate": str(tax_rate),
-        "catalogue_recipes": len(recipes_list),
-        "benchmark_recipes": {
-            str(batch): _benchmark_rows(evaluations[batch], recipe_graph, books, batch)
-            for batch in BATCH_SIZES
-        },
+        "catalogue_recipes": len(recipes),
+        "batch_sizes": list(BATCH_SIZES),
+        "delta_threshold_ratio": str(DELTA_THRESHOLD),
+        "delta_threshold_pct": str(DELTA_THRESHOLD * Decimal("100")),
+        "recipe_results": rows,
         "falsification_metrics": [
-            _metrics(evaluations[batch], recipe_graph, books, batch)
-            for batch in BATCH_SIZES
+            _metrics(rows, batch_size) for batch_size in BATCH_SIZES
         ],
     }
 
 
+def write_json_report(path: Path, result: dict[str, Any]) -> None:
+    """Write the full report as deterministic, UTF-8 JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def write_csv_report(path: Path, result: dict[str, Any]) -> None:
+    """Write every recipe/batch row using the agreed audit columns."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
+        writer.writeheader()
+        writer.writerows(result["recipe_results"])
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Run the offline benchmark and optionally export its complete raw table."""
     args = build_parser().parse_args(argv)
     try:
         result = run_benchmark(args.snapshot, args.recipes)
+        if args.json_out is not None:
+            write_json_report(args.json_out, result)
+        if args.csv_out is not None:
+            write_csv_report(args.csv_out, result)
     except (OSError, TypeError, ValueError) as exc:
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
+
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
-    print("Crafting depth falsification benchmark (offline, one snapshot)")
+    print("Crafting depth benchmark: expanded vs direct (one offline snapshot)")
     print(
         f"Recipes: {result['catalogue_recipes']} | tax: "
-        f"{float(result['tax_rate']) * 100:.2f}% | "
+        f"{Decimal(result['tax_rate']) * Decimal('100')}% | "
         f"snapshot: {result['snapshot_captured_at_utc']}"
     )
-    print("\n10 benchmark recipes (direct path)")
-    for batch, rows in result["benchmark_recipes"].items():
-        print(f"\nn={batch}")
-        for row in rows:
-            if "C_depth" not in row:
-                print(f"  {row['recipe_id']}: {row['status']}")
-                continue
-            print(
-                f"  {row['recipe_id']}: {row['status']} "
-                f"q_buy={row['q_max_buy']} q_instant={row['q_max_instant']} "
-                f"bottleneck={row['bottleneck_item']}:{row['bottleneck_side']} "
-                f"C_depth={row['C_depth']} C_top1={row['C_top1']} "
-                f"Delta={row['Delta_pct']} | "
-                f"expanded={row['flag_expanded']} "
-                f"q_buy={row['q_max_buy_expanded']} "
-                f"q_instant={row['q_max_instant_expanded']} "
-                f"bottleneck={row['bottleneck_item_expanded']}:"
-                f"{row['bottleneck_side_expanded']} "
-                f"Delta={row['Delta_pct_expanded']} "
-                f"time={row['total_time_expanded_seconds']}s "
-                f"leaves={row['expanded_leaf_requirements']}"
-            )
-    print("\nCatalog falsification metrics (direct path)")
-    print(" n | eligible | B(n) | M(n) | S(n) | verdict")
+    print(f"Delta threshold: {result['delta_threshold_pct']}% savings (expanded vs direct)")
+    print("\n n | direct_feasible | expanded_wins | B(n) | verdict")
     for row in result["falsification_metrics"]:
-        median_label = "n/a" if row["M_pct"] is None else f"{row['M_pct']:.2f}%"
-        print(
-            f"{row['n']:>3} | {row['eligible_direct_recipes']:>8} | "
-            f"{row['B_pct']:>5.1f}% | {median_label:>7} | "
-            f"{row['S_pct']:>5.1f}% | {row['decision']}"
+        ratio = row["B_fraction"] or "n/a"
+        percentage = (
+            f"{row['B_pct']}%" if row["B_pct"] is not None else "n/a"
         )
-    print("\nGO threshold: B(50) >= 20% OR M(50) >= 2%.")
+        print(
+            f"{row['n']:>3} | {row['direct_feasible']:>15} | "
+            f"{row['expanded_wins']:>13} | {ratio} = {percentage} | "
+            f"{row['decision']}"
+        )
+    if args.json_out is not None:
+        print(f"JSON audit data saved: {args.json_out}")
+    if args.csv_out is not None:
+        print(f"CSV audit data saved: {args.csv_out}")
+    print("\nGO threshold: B(50) >= 20%.")
     return 0
 
 
