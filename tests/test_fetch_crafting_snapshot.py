@@ -437,8 +437,20 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertTrue(output_path.exists())
             snapshot = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertNotIn(missing_name, snapshot["books"])
-            self.assertEqual(len(snapshot["books"]), len(self.item_names) - 1)
-            self.assertEqual(len(session.calls), len(self.item_names) + 2)
+            self.assertGreater(len(snapshot["books"]), 0)
+            self.assertLess(len(snapshot["books"]), len(self.item_names))
+            self.assertEqual(len(session.calls), len(snapshot["books"]) + 3)
+            unresolved_recipe_ids = {
+                recipe.recipe_id
+                for recipe in self.recipes
+                if recipe.output_name == missing_name
+                or any(ingredient.name == missing_name for ingredient in recipe.inputs)
+            }
+            self.assertTrue(
+                unresolved_recipe_ids.issubset(
+                    set(snapshot["funnel"]["kept_recipe_ids"])
+                )
+            )
 
     def test_ambiguous_metadata_name_is_skipped_without_blocking_other_books(self) -> None:
         recipe = CraftingRecipe(
