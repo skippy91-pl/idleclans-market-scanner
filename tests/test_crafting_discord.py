@@ -12,7 +12,6 @@ from idleclans_market_flipper.crafting_arbitrage import (
     CraftingVariantResult,
     evaluate_recipes_multi_batch,
 )
-from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
 from idleclans_market_flipper.crafting_discord import (
     BATCH_SIZES,
     MAX_EMBED_CHARACTERS,
@@ -31,6 +30,10 @@ from idleclans_market_flipper.crafting_discord import (
     _validate_embed,
     build_crafting_depth_payloads,
     send_crafting_depth_payloads,
+)
+from idleclans_market_flipper.crafting_recipes import (
+    CraftingRecipe,
+    RecipeIngredient,
 )
 from idleclans_market_flipper.discord import DiscordDeliveryError
 
