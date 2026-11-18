@@ -211,6 +211,11 @@ class LiquidityAndFlagTests(unittest.TestCase):
             "Finished": make_book(),
         }
         self.assertEqual(q_max_buy_direct(self.recipe, books), (0, "Raw"))
+        quote = evaluate_depth_path(
+            self.recipe, self.graph, books, 1, "direct", Decimal("0.01")
+        )
+        self.assertEqual(quote.flag, "RED")
+        self.assertEqual(quote.reason, "insufficient_ask:Raw")
 
         row = SimpleNamespace(
             recipe_id="sample",
