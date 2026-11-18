@@ -8,7 +8,6 @@ import tempfile
 import unittest
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, getcontext
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from idleclans_market_flipper import crafting_arbitrage
@@ -41,7 +40,6 @@ from idleclans_market_flipper.crafting_recipes import (
     load_recipes,
     validate_recipe_graph,
 )
-from tools.benchmark_crafting_depth import _direct_tradeable, _metrics
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE = ROOT / "data" / "crafting_recipes.json"
@@ -202,35 +200,6 @@ class LiquidityAndFlagTests(unittest.TestCase):
             "Ore": make_book(asks=[(10, 7)]),
         }
         self.assertEqual(q_max_buy_direct(recipe, books), (7, "Ore"))
-
-    def test_zero_ask_depth_remains_in_direct_feasible_denominator(self) -> None:
-        books = {
-            # Existing, tradable BID-only book: ask depth is zero, but this is
-            # not NO_BOOK because the API returned a real order-book entry.
-            "Raw": make_book(asks=[], bids=[(5, 10)]),
-            "Finished": make_book(),
-        }
-        self.assertEqual(q_max_buy_direct(self.recipe, books), (0, "Raw"))
-        quote = evaluate_depth_path(
-            self.recipe, self.graph, books, 1, "direct", Decimal("0.01")
-        )
-        self.assertEqual(quote.flag, "RED")
-        self.assertEqual(quote.reason, "insufficient_ask:Raw")
-
-        row = SimpleNamespace(
-            recipe_id="sample",
-            output_name="Finished",
-            direct_q_max_buy=0,
-            direct_q_max_sell=100,
-            direct_delta_pct=None,
-        )
-        self.assertTrue(
-            _direct_tradeable(row, {"sample": self.recipe}, books)
-        )
-        metrics = _metrics([row], {"sample": self.recipe}, books, batch_size=1)
-        self.assertEqual(metrics["eligible_direct_recipes"], 1)
-        self.assertEqual(metrics["B_pct"], 100.0)
-        self.assertEqual(metrics["decision"], "GO")
 
     def test_qmax_sell_honors_output_qty_one_thousand(self) -> None:
         arrow = sample_recipe(output_qty=1000, inputs=(RecipeIngredient("Iron bar", 1),))

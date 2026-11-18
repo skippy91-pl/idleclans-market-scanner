@@ -521,12 +521,12 @@ jobs:
             tools/market_flipper.py \
             "$VPS_USER@$VPS_HOST:$release/tools/"
           rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
-            tools/crafting_arbitrage.py tools/fetch_crafting_snapshot.py tools/run_crafting_alert.py \
+            tools/crafting_arbitrage.py tools/fetch_crafting_snapshot.py tools/run_crafting_alert.py tools/benchmark_crafting_depth.py \
             "$VPS_USER@$VPS_HOST:$release/tools/"
           rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
             data/crafting_recipes.json \
             "$VPS_USER@$VPS_HOST:$release/data/"
-          ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py' '$release/tools/market_flipper.py' '$release/tools/crafting_arbitrage.py' '$release/tools/fetch_crafting_snapshot.py' '$release/tools/run_crafting_alert.py' '$release/idleclans_market_flipper/'*.py && python3 -m json.tool '$release/data/crafting_recipes.json' >/dev/null"
+          ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py' '$release/tools/market_flipper.py' '$release/tools/crafting_arbitrage.py' '$release/tools/fetch_crafting_snapshot.py' '$release/tools/run_crafting_alert.py' '$release/tools/benchmark_crafting_depth.py' '$release/idleclans_market_flipper/'*.py && python3 -m json.tool '$release/data/crafting_recipes.json' >/dev/null"
       - name: Back up active database and install scripts with rollback
         run: |
           ssh "$VPS_USER@$VPS_HOST" "python3 - '${GITHUB_SHA}'" <<'PY'
@@ -553,6 +553,7 @@ jobs:
               'tools/crafting_arbitrage.py',
               'tools/fetch_crafting_snapshot.py',
               'tools/run_crafting_alert.py',
+              'tools/benchmark_crafting_depth.py',
               'data/crafting_recipes.json',
           )
           original_files = {name: (project / name).is_file() for name in file_names}
@@ -598,6 +599,7 @@ jobs:
               release / 'tools' / 'crafting_arbitrage.py',
               release / 'tools' / 'fetch_crafting_snapshot.py',
               release / 'tools' / 'run_crafting_alert.py',
+              release / 'tools' / 'benchmark_crafting_depth.py',
               release / 'data' / 'crafting_recipes.json',
               release / package_name / '__init__.py',
           )
@@ -628,6 +630,7 @@ jobs:
                   (release / 'tools' / 'crafting_arbitrage.py', project / 'tools' / 'crafting_arbitrage.py'),
                   (release / 'tools' / 'fetch_crafting_snapshot.py', project / 'tools' / 'fetch_crafting_snapshot.py'),
                   (release / 'tools' / 'run_crafting_alert.py', project / 'tools' / 'run_crafting_alert.py'),
+                  (release / 'tools' / 'benchmark_crafting_depth.py', project / 'tools' / 'benchmark_crafting_depth.py'),
                   (release / 'data' / 'crafting_recipes.json', project / 'data' / 'crafting_recipes.json'),
               )
               for directory_name in ('tools', 'data'):
@@ -649,6 +652,7 @@ jobs:
                   'crafting_arbitrage.py',
                   'fetch_crafting_snapshot.py',
                   'run_crafting_alert.py',
+                  'benchmark_crafting_depth.py',
               ):
                   subprocess.run(
                       [str(runtime_python), str(project / 'tools' / script_name), '--help'],
@@ -664,7 +668,7 @@ jobs:
 
               print(f'Backup directory: {backup_dir}')
               print(f'SQLite integrity (read-only check): {integrity}')
-              print('Installed tested scanner, analyzer, Market Flipper package and four Crafting runtime files.')
+              print('Installed tested scanner, analyzer, Market Flipper package and five Crafting runtime files.')
               print('Database, scanner state, cron, .env, logs, other tools/data files and systemd services were not modified.')
           except Exception as exc:
               print(f'Deployment failed: {exc!r}. Rolling back installed code only; live SQLite database was not modified.')
