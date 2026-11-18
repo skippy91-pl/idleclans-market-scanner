@@ -1,7 +1,7 @@
 """Regression tests for the offline crafting depth benchmark denominator."""
 
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 
 from tools.benchmark_crafting_depth import _direct_tradeable
 
