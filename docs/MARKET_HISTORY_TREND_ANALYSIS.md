@@ -20,6 +20,31 @@ Narzędzie utworzy trzy pliki w katalogu wyjściowym:
 
 Dla oryginalnego CSV.GZ można wskazać bezpośrednio plik skompresowany. Narzędzie nie pobiera API, nie czyta SQLite i nie wysyła webhooków.
 
+## Zależność offline
+
+Polars jest zależnością opcjonalną i nie należy do produkcyjnego `requirements.txt`.
+W środowisku używanym do lokalnej analizy zainstaluj ją osobno:
+
+~~~bash
+python -m pip install -r requirements-offline.txt
+~~~
+
+Wczytywanie CSV/CSV.GZ korzysta z `polars.scan_csv`, jawnych typów kolumn,
+filtrowania walidacyjnego i deduplikacji po `(item_id, timestamp)` z zachowaniem
+ostatniej obserwacji. Potok jest materializowany przez `collect(engine="streaming")`.
+Brak Polars powoduje czytelny komunikat instalacyjny; produkcyjny VPS nie wymaga
+tej zależności.
+
+## Deduplikacja rekordów
+
+Wcześniejszy parser odrzucał plik przez `ValueError`, gdy napotkał powtórzony
+klucz `(item_id, timestamp_utc)`. Aktualny potok Polars celowo zmienia tę
+politykę: `unique(subset=["item_id", "timestamp"], keep="last")` zachowuje
+ostatni wiersz dla danego przedmiotu i timestampu. W praktyce późniejsza
+obserwacja zastępuje wcześniejszą, a raportowane metryki są liczone na zbiorze
+po deduplikacji. Jest to świadoma zmiana kontraktu wejściowego, a nie
+równoważne zachowanie starego parsera.
+
 ## Metodologia
 
 - 13 tygodni to dokładne porównanie timestampu końcowego ze timestampem o 91 dni wcześniejszym.

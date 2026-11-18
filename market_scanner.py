@@ -11,6 +11,11 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
+from idleclans_market_flipper.sqlite_utils import (
+    connect_sqlite,
+    reclaim_incremental_space,
+)
+
 PROJECT_DIR = Path(__file__).resolve().parent
 load_dotenv(PROJECT_DIR / ".env")
 
@@ -33,7 +38,7 @@ DEPTH_REQUEST_TIMEOUT_SECONDS = 5
 
 def init_db():
     """Inicjalizuje bazę SQLite."""
-    with sqlite3.connect(DB_FILE) as conn:
+    with connect_sqlite(DB_FILE) as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS price_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,10 +79,13 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_market_depth_observed_item
             ON market_depth_snapshots (observed_at_utc, item_id)
         """)
-        conn.execute("""
+        deleted_snapshots = conn.execute("""
             DELETE FROM market_depth_snapshots
             WHERE julianday(observed_at_utc) < julianday('now', '-30 days')
-        """)
+        """).rowcount
+    if deleted_snapshots > 0:
+        with connect_sqlite(DB_FILE) as maintenance_conn:
+            reclaim_incremental_space(maintenance_conn)
 
 
 def save_snapshot_to_db(market_data, volumes):
@@ -101,20 +109,27 @@ def save_snapshot_to_db(market_data, volumes):
 
             records.append((int(item_id), now_iso, lowest, average, volume))
 
-        with sqlite3.connect(DB_FILE) as conn:
+        with connect_sqlite(DB_FILE) as conn:
             conn.executemany("""
                 INSERT INTO price_history
                     (item_id, timestamp, lowest_sell, avg_24h, volume_24h)
                 VALUES (?, ?, ?, ?, ?)
             """, records)
-            conn.execute("""
+            deleted_history_rows = conn.execute("""
                 DELETE FROM price_history
                 WHERE julianday(timestamp) < julianday('now', '-30 days')
-            """)
-
-        print(f"💾 Zapisano migawkę rynku: {len(records)} rekordów.")
+            """).rowcount
     except Exception as exc:
         print(f"⚠️ Błąd zapisu do SQLite: {type(exc).__name__}: {exc}")
+        return
+
+    # Maintenance is deliberately outside the INSERT error handler: a failed
+    # checkpoint must not be reported as a failed snapshot write.
+    if deleted_history_rows > 0:
+        with connect_sqlite(DB_FILE) as maintenance_conn:
+            reclaim_incremental_space(maintenance_conn)
+
+    print(f"💾 Zapisano migawkę rynku: {len(records)} rekordów.")
 
 
 def is_positive_number(value):
@@ -250,7 +265,7 @@ def save_market_depth_snapshots(records):
     column_sql = ", ".join(columns)
 
     try:
-        with sqlite3.connect(DB_FILE) as conn:
+        with connect_sqlite(DB_FILE) as conn:
             conn.executemany(
                 f"INSERT INTO market_depth_snapshots ({column_sql}) VALUES ({placeholders})",
                 rows,
