@@ -142,7 +142,22 @@ class FakeSession:
             })
         if url.endswith("/api/Items/metadata"):
             return FakeResponse(self.metadata)
+        if url.endswith("/api/PlayerMarket/items/prices/latest"):
+            return FakeResponse({
+                "items": [
+                    {
+                        "itemId": item_id,
+                        "lowestSellPrice": 1,
+                        "lowestPriceVolume": 10000,
+                        "highestBuyPrice": 100000,
+                        "highestPriceVolume": 10000,
+                    }
+                    for item_id in self.item_ids
+                ]
+            })
 
+        if "/comprehensive/" not in url:
+            raise AssertionError(f"Unexpected API URL: {url}")
         item_id = int(url.rsplit("/", maxsplit=1)[-1])
         if item_id not in self.item_ids:
             raise AssertionError(f"Unexpected market item ID: {item_id}")
@@ -225,12 +240,12 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertTrue(output_path.is_file())
             self.assertIn("Market items captured:", stdout)
             self.assertEqual(session.headers["User-Agent"], fetch_crafting_snapshot.USER_AGENT)
-            self.assertEqual(len(session.calls), len(self.item_names) + 2)
+            self.assertEqual(len(session.calls), len(self.item_names) + 3)
             self.assertTrue(session.calls[0][0].endswith("/api/Configuration/market-settings"))
             self.assertTrue(session.calls[1][0].endswith("/api/Items/metadata"))
             self.assertTrue(
                 all("/api/PlayerMarket/items/prices/latest/comprehensive/" in url
-                    for url, _ in session.calls[2:])
+                    for url, _ in session.calls[3:])
             )
             self.assertTrue(all(timeout == 15 for _, timeout in session.calls))
 
@@ -381,7 +396,8 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             self.assertIn("Pine log", snapshot["books"])
             requested_ids = {
                 int(url.rsplit("/", maxsplit=1)[-1])
-                for url, _ in session.calls[2:]
+                for url, _ in session.calls
+                if "/comprehensive/" in url
             }
             self.assertIn(832, requested_ids)
             self.assertIn(834, requested_ids)
@@ -413,7 +429,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             snapshot = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertNotIn(missing_name, snapshot["books"])
             self.assertEqual(len(snapshot["books"]), len(self.item_names) - 1)
-            self.assertEqual(len(session.calls), len(self.item_names) + 1)
+            self.assertEqual(len(session.calls), len(self.item_names) + 2)
 
     def test_ambiguous_metadata_name_is_skipped_without_blocking_other_books(self) -> None:
         recipe = CraftingRecipe(
