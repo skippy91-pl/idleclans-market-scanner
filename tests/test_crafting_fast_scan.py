@@ -201,6 +201,149 @@ class SQLiteMarketCacheTests(unittest.TestCase):
             self.cache.get_or_fetch(8, fail, ttl_seconds=75)
         self.assertIsNone(self.cache._read(8, 240))
 
+    def test_cache_write_and_release_errors_fail_open(self) -> None:
+        with patch.object(
+            self.cache, "_write", side_effect=sqlite3.OperationalError("locked")
+        ):
+            payload, hit, _ = self.cache.get_or_fetch(
+                9, lambda: {"sell_levels": [], "buy_levels": []}, ttl_seconds=75
+            )
+        self.assertEqual(payload["sell_levels"], [])
+        self.assertFalse(hit)
+        self.assertFalse(self.cache._available)
+
+        release_cache = SQLiteMarketCache(
+            Path(self.temp.name) / "release.sqlite",
+            clock=self.clock.now,
+            sleeper=self.clock.sleep,
+        )
+        with patch.object(
+            release_cache, "_release", side_effect=sqlite3.OperationalError("locked")
+        ):
+            release_cache.get_or_fetch(
+                10, lambda: {"sell_levels": [], "buy_levels": []}, ttl_seconds=75
+            )
+        self.assertFalse(release_cache._available)
+
+    def test_cache_read_and_claim_errors_fail_open(self) -> None:
+        read_cache = SQLiteMarketCache(
+            Path(self.temp.name) / "read.sqlite",
+            clock=self.clock.now,
+            sleeper=self.clock.sleep,
+        )
+        with patch.object(
+            read_cache, "_connect", side_effect=sqlite3.DatabaseError("corrupt")
+        ):
+            payload, hit, _ = read_cache.get_or_fetch(
+                11, lambda: {"ok": "read-fallback"}, ttl_seconds=75
+            )
+        self.assertEqual(payload, {"ok": "read-fallback"})
+        self.assertFalse(hit)
+        self.assertFalse(read_cache._available)
+
+        claim_cache = SQLiteMarketCache(
+            Path(self.temp.name) / "claim.sqlite",
+            clock=self.clock.now,
+            sleeper=self.clock.sleep,
+        )
+        with patch.object(
+            claim_cache, "_claim", side_effect=sqlite3.OperationalError("locked")
+        ):
+            payload, hit, _ = claim_cache.get_or_fetch(
+                12, lambda: {"ok": "claim-fallback"}, ttl_seconds=75
+            )
+        self.assertEqual(payload, {"ok": "claim-fallback"})
+        self.assertFalse(hit)
+        self.assertFalse(claim_cache._available)
+
+    def test_cache_waiter_reads_peer_result_or_falls_back_after_lease_polls(self) -> None:
+        peer_payload = {"sell_levels": [], "buy_levels": []}
+        with (
+            patch.object(self.cache, "_claim", return_value=(False, 1001.0)),
+            patch.object(
+                self.cache, "_read", side_effect=[None, (peer_payload, 1000.0)]
+            ),
+        ):
+            payload, hit, stamp = self.cache.get_or_fetch(
+                13, lambda: self.fail("peer cache should avoid a duplicate fetch"),
+                ttl_seconds=75,
+            )
+        self.assertTrue(hit)
+        self.assertEqual(payload, peer_payload)
+        self.assertEqual(stamp, 1000.0)
+
+        with (
+            patch.object(self.cache, "_claim", return_value=(False, 1012.0)),
+            patch.object(self.cache, "_read", return_value=None),
+            patch.object(self.cache, "sleeper") as sleep,
+        ):
+            payload, hit, _ = self.cache.get_or_fetch(
+                14, lambda: {"ok": "lease-timeout-fallback"}, ttl_seconds=75
+            )
+        self.assertEqual(payload, {"ok": "lease-timeout-fallback"})
+        self.assertFalse(hit)
+        self.assertEqual(sleep.call_count, 64)
+
+    def test_limiter_database_error_fails_open_without_repeated_attempts(self) -> None:
+        with patch.object(
+            self.cache, "_immediate", side_effect=sqlite3.OperationalError("locked")
+        ):
+            self.assertFalse(self.cache.acquire_request_slot())
+        self.assertFalse(self.cache._available)
+        self.assertFalse(self.cache.acquire_request_slot())
+
+    def test_immediate_transaction_rolls_back_failed_operation(self) -> None:
+        def fail(connection):
+            connection.execute("INSERT INTO req_log(ts) VALUES (123)")
+            raise RuntimeError("rollback")
+
+        with self.assertRaisesRegex(RuntimeError, "rollback"):
+            self.cache._immediate(fail)
+        with sqlite3.connect(self.path) as connection:
+            count = connection.execute("SELECT COUNT(*) FROM req_log").fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_decimal_boundary_rejects_invalid_prices_and_book_levels(self) -> None:
+        for invalid in (None, True, "not-a-price", Decimal("Infinity"), Decimal("-1")):
+            self.assertIsNone(as_decimal(invalid))
+        normalized = decimalize_book(
+            {
+                "sell_levels": "not-a-list",
+                "buy_levels": [
+                    None,
+                    {"price": "bad", "quantity": 1},
+                    {"price": 1, "quantity": True},
+                    {"price": 1, "quantity": "not-an-int"},
+                    {"price": 1, "quantity": 0},
+                    {"price": "2.5", "quantity": "3"},
+                ],
+                "fetched_at": 1000.0,
+                "metadata": "preserved",
+            }
+        )
+        self.assertEqual(normalized["sell_levels"], [])
+        self.assertEqual(
+            normalized["buy_levels"],
+            [{"price": Decimal("2.5"), "quantity": 3}],
+        )
+        self.assertEqual(normalized["metadata"], "preserved")
+
+    def test_empty_legacy_book_shape_uses_negative_cache_ttl(self) -> None:
+        calls = []
+
+        def fetch():
+            calls.append(1)
+            return {"sell_levels": [], "buy_levels": []}
+
+        self.cache.get_or_fetch(15, fetch, ttl_seconds=240)
+        self.clock.value += 59
+        _, hit, _ = self.cache.get_or_fetch(15, fetch, ttl_seconds=240)
+        self.assertTrue(hit)
+        self.clock.value += 2
+        _, hit, _ = self.cache.get_or_fetch(15, fetch, ttl_seconds=240)
+        self.assertFalse(hit)
+        self.assertEqual(len(calls), 2)
+
     def test_price_parser_and_decimal_boundary(self) -> None:
         parsed = parse_latest_prices(
             {
