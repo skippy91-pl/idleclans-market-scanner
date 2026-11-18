@@ -64,6 +64,11 @@ def get_json(
                 request_limiter.acquire_request_slot()
             response = session.get(url, timeout=timeout)
             response.raise_for_status()
+            status_code = getattr(response, "status_code", 200)
+            if isinstance(status_code, int) and status_code != 200:
+                raise MarketApiError(
+                    f"GET {path} returned HTTP {status_code}; expected HTTP 200."
+                )
             if timing is not None:
                 timing.update(
                     {
