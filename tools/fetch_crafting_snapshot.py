@@ -142,7 +142,7 @@ def _resolve_item_ids(
 
 def _is_rate_limited(exc: MarketApiError) -> bool:
     """Recognize an HTTP 429 wrapped by the shared GET-only API client."""
-    return re.search(r"\\b429\\b", str(exc)) is not None
+    return re.search(r"\b429\b", str(exc)) is not None
 
 
 def _is_retryable_book_error(exc: MarketApiError) -> bool:
