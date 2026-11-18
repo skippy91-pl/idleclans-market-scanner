@@ -205,7 +205,9 @@ class LiquidityAndFlagTests(unittest.TestCase):
 
     def test_zero_ask_depth_remains_in_direct_feasible_denominator(self) -> None:
         books = {
-            "Raw": make_book(asks=[(10, 0)]),
+            # Existing, tradable BID-only book: ask depth is zero, but this is
+            # not NO_BOOK because the API returned a real order-book entry.
+            "Raw": make_book(asks=[], bids=[(5, 10)]),
             "Finished": make_book(),
         }
         self.assertEqual(q_max_buy_direct(self.recipe, books), (0, "Raw"))
