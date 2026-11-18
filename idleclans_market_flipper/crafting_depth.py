@@ -298,7 +298,7 @@ def compute_gp_per_hour(
         raise ValueError("total_craft_time_seconds < 0 — DAG validation error")
     if total_time == 0:
         return None, "instant_craft"
-    hourly = profit * Decimal("3600") / total_time
+    hourly = Decimal(profit) * Decimal(3600) / Decimal(total_time)
     return float(hourly), "ok"
 
 
