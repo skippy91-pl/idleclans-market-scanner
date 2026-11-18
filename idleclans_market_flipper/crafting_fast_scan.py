@@ -19,6 +19,7 @@ from uuid import uuid4
 from idleclans_market_flipper.crafting_depth import (
     MAX_UNBOUNDED_CRAFTS,
     DepthPathEvaluation,
+    PathMode,
     evaluate_depth_path,
 )
 from idleclans_market_flipper.crafting_recipes import (
@@ -63,7 +64,7 @@ def decimalize_book(book: Mapping[str, Any]) -> dict[str, Any]:
                 continue
             price = as_decimal(row.get("price"))
             quantity = row.get("quantity")
-            if price is None or isinstance(quantity, bool):
+            if price is None or quantity is None or isinstance(quantity, bool):
                 continue
             try:
                 units = int(quantity)
@@ -563,7 +564,8 @@ def select_actionable_opportunities(
         if output_limit < 1:
             continue
         limits: dict[str, int] = {}
-        for path in ("direct", "expanded"):
+        paths: tuple[PathMode, PathMode] = ("direct", "expanded")
+        for path in paths:
             first = evaluate_depth_path(recipe, graph, books, 1, path, tax_rate)
             limits[path] = min(
                 output_limit,
@@ -571,7 +573,7 @@ def select_actionable_opportunities(
             )
         chosen: ActionableOpportunity | None = None
         for crafts in range(max(limits.values(), default=0), 0, -1):
-            quotes: list[tuple[str, DepthPathEvaluation, Mapping[str, int]]] = []
+            quotes: list[tuple[PathMode, DepthPathEvaluation, dict[str, int]]] = []
             for path in ("direct", "expanded"):
                 if crafts > limits[path]:
                     continue
