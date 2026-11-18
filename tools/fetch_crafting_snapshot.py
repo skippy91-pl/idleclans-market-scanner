@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import random
+import re
 import sys
 import time
 import unicodedata
@@ -35,10 +38,13 @@ from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recip
 
 DEFAULT_OUTPUT_PATH = Path("/tmp/ic_crafting_snapshot.json")  # noqa: S108 - required operator-selected snapshot location
 DEFAULT_TIMEOUT_SECONDS = 15
-REQUEST_PAUSE_SECONDS = 0.15
+DEFAULT_REQUEST_DELAY_SECONDS = 1.35
+DEFAULT_REQUEST_JITTER = 0.10
 BOOK_RETRY_ATTEMPTS = 3
 BOOK_RETRY_DELAY_SECONDS = 0.5
-RETRYABLE_HTTP_STATUSES = (429, 500, 502, 503, 504)
+MAX_429_ATTEMPTS = 5
+RATE_LIMIT_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0, 16.0)
+RETRYABLE_HTTP_STATUSES = (500, 502, 503, 504)
 USER_AGENT = "IdleClansMarketScanner-CraftingSnapshot/1.0"
 
 
@@ -56,6 +62,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=DEFAULT_OUTPUT_PATH,
         help="destination JSON file (default: /tmp/ic_crafting_snapshot.json)",
+    )
+    parser.add_argument(
+        "--request-delay",
+        type=float,
+        default=DEFAULT_REQUEST_DELAY_SECONDS,
+        help="end-to-start delay between HTTP responses and the next request (seconds)",
+    )
+    parser.add_argument(
+        "--request-jitter",
+        type=float,
+        default=DEFAULT_REQUEST_JITTER,
+        help="randomized request-delay spread as a fraction (default: 0.10 = +/-10%%)",
     )
     return parser
 
@@ -122,8 +140,13 @@ def _resolve_item_ids(
     return ids_by_name, sorted(unresolved)
 
 
+def _is_rate_limited(exc: MarketApiError) -> bool:
+    """Recognize an HTTP 429 wrapped by the shared GET-only API client."""
+    return re.search(r"\\b429\\b", str(exc)) is not None
+
+
 def _is_retryable_book_error(exc: MarketApiError) -> bool:
-    """Recognize transient HTTP and network failures wrapped by the API client."""
+    """Recognize transient non-429 HTTP and network failures."""
     message = str(exc)
     return (
         "Timeout" in message
@@ -132,50 +155,128 @@ def _is_retryable_book_error(exc: MarketApiError) -> bool:
     )
 
 
+class _RequestPacer:
+    """Enforce end-to-start spacing and bounded retries for snapshot GET requests."""
+
+    def __init__(self, request_delay: float, request_jitter: float) -> None:
+        if not math.isfinite(request_delay) or request_delay < 0:
+            raise ValueError("request_delay must be a finite non-negative number")
+        if (
+            not math.isfinite(request_jitter)
+            or request_jitter < 0
+            or request_jitter > 1
+        ):
+            raise ValueError("request_jitter must be a finite number in the range 0..1")
+        self.request_delay = request_delay
+        self.request_jitter = request_jitter
+        self.last_response_completed_at: float | None = None
+
+    def wait_for_request_slot(self) -> None:
+        """Wait from completion of the previous HTTP response to the next request."""
+        if self.last_response_completed_at is None or self.request_delay == 0:
+            return
+        target_delay = self.request_delay * random.uniform(
+            1 - self.request_jitter,
+            1 + self.request_jitter,
+        )
+        # End-to-start means the clock starts when the previous response is complete,
+        # not when its request was sent.
+        elapsed = time.monotonic() - self.last_response_completed_at
+        remaining = target_delay - elapsed
+        if remaining > 0:
+            time.sleep(remaining)
+
+    def get_json(
+        self,
+        session: requests.Session,
+        *,
+        base_url: str,
+        path: str,
+        timeout: int = DEFAULT_TIMEOUT_SECONDS,
+        timing: dict[str, str] | None = None,
+        retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
+    ) -> Any:
+        """Issue one GET at a time, retrying 429 with the specified exponential backoff."""
+        if retry_delay_seconds < 0:
+            raise ValueError("retry_delay_seconds cannot be negative")
+        rate_limit_attempts = 0
+        transient_attempts = 0
+
+        while True:
+            self.wait_for_request_slot()
+            try:
+                payload = get_json(
+                    session,
+                    base_url=base_url,
+                    path=path,
+                    timeout=timeout,
+                    max_attempts=1,
+                    timing=timing,
+                )
+            except MarketApiError as exc:
+                self.last_response_completed_at = time.monotonic()
+                if _is_rate_limited(exc):
+                    rate_limit_attempts += 1
+                    if rate_limit_attempts >= MAX_429_ATTEMPTS:
+                        raise
+                    time.sleep(RATE_LIMIT_BACKOFF_SECONDS[rate_limit_attempts - 1])
+                    continue
+                if _is_retryable_book_error(exc):
+                    transient_attempts += 1
+                    if transient_attempts >= BOOK_RETRY_ATTEMPTS:
+                        raise
+                    if retry_delay_seconds:
+                        time.sleep(retry_delay_seconds)
+                    continue
+                raise
+            self.last_response_completed_at = time.monotonic()
+            return payload
+
+
 def _fetch_books(
     session: requests.Session,
     item_ids: dict[str, int],
     *,
     base_url: str,
+    pacer: _RequestPacer,
     retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
-) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """Fetch each book independently, retrying transient failures before skipping."""
+) -> dict[str, dict[str, Any]]:
+    """Fetch every resolved book or fail explicitly with all uncollected item IDs."""
     if retry_delay_seconds < 0:
         raise ValueError("retry_delay_seconds cannot be negative.")
     books: dict[str, dict[str, Any]] = {}
-    failed: list[str] = []
-    for index, name in enumerate(sorted(item_ids)):
-        if index:
-            time.sleep(REQUEST_PAUSE_SECONDS)
+    failed: list[tuple[str, int, Exception]] = []
+
+    for name in sorted(item_ids):
         item_id = item_ids[name]
-        depth = None
-        for attempt in range(1, BOOK_RETRY_ATTEMPTS + 1):
-            try:
-                payload = get_json(
-                    session,
-                    base_url=base_url,
-                    path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
-                    timeout=DEFAULT_TIMEOUT_SECONDS,
-                    max_attempts=1,
-                )
-                depth = parse_depth_payload(payload, expected_item_id=item_id)
-                break
-            except MarketApiError as exc:
-                if not _is_retryable_book_error(exc) or attempt == BOOK_RETRY_ATTEMPTS:
-                    break
-                if retry_delay_seconds:
-                    time.sleep(retry_delay_seconds)
-            except (TypeError, ValueError):
-                break
-        if depth is None:
-            failed.append(name)
+        try:
+            payload = pacer.get_json(
+                session,
+                base_url=base_url,
+                path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+                retry_delay_seconds=retry_delay_seconds,
+            )
+            depth = parse_depth_payload(payload, expected_item_id=item_id)
+        except (MarketApiError, TypeError, ValueError) as exc:
+            failed.append((name, item_id, exc))
             continue
         books[name] = {
             "sell_levels": depth["sell_levels"],
             "buy_levels": depth["buy_levels"],
         }
-    return books, failed
 
+    if failed:
+        failed_ids = ", ".join(str(item_id) for _, item_id, _ in failed)
+        details = "; ".join(
+            f"{name} (item_id={item_id}): {type(exc).__name__}: {exc}"
+            for name, item_id, exc in failed
+        )
+        raise MarketApiError(
+            "Failed to capture a complete market snapshot; "
+            f"uncollected item_id(s): {failed_ids}. Details: {details}"
+        )
+    return books
 
 def capture_snapshot(
     recipes: Sequence[CraftingRecipe],
@@ -183,22 +284,29 @@ def capture_snapshot(
     *,
     base_url: str = DEFAULT_BASE_URL,
     retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
+    request_delay: float = DEFAULT_REQUEST_DELAY_SECONDS,
+    request_jitter: float = DEFAULT_REQUEST_JITTER,
 ) -> dict[str, Any]:
     """Capture all order books needed by the recipe catalogue."""
+    if retry_delay_seconds < 0:
+        raise ValueError("retry_delay_seconds cannot be negative.")
+    pacer = _RequestPacer(request_delay, request_jitter)
     settings_timing: dict[str, str] = {}
-    settings_payload = get_json(
+    settings_payload = pacer.get_json(
         session,
         base_url=base_url,
         path="/api/Configuration/market-settings",
         timeout=DEFAULT_TIMEOUT_SECONDS,
         timing=settings_timing,
+        retry_delay_seconds=retry_delay_seconds,
     )
     settings = parse_market_settings(settings_payload)
-    metadata = get_json(
+    metadata = pacer.get_json(
         session,
         base_url=base_url,
         path="/api/Items/metadata",
         timeout=DEFAULT_TIMEOUT_SECONDS,
+        retry_delay_seconds=retry_delay_seconds,
     )
     catalog = parse_catalog(metadata)
     item_ids, missing = _resolve_item_ids(catalog, recipes)
@@ -211,16 +319,13 @@ def capture_snapshot(
     if not item_ids:
         raise ValueError("No recipe items are available in public API market metadata.")
 
-    books, failed = _fetch_books(
-        session, item_ids, base_url=base_url,
+    books = _fetch_books(
+        session,
+        item_ids,
+        base_url=base_url,
+        pacer=pacer,
         retry_delay_seconds=retry_delay_seconds,
     )
-    if failed:
-        print(
-            "warning: skipping items whose market books could not be fetched: "
-            + ", ".join(failed),
-            file=sys.stderr,
-        )
     if not books:
         raise ValueError("No market order books could be fetched for recipe items.")
 
@@ -262,11 +367,21 @@ def write_snapshot(path: Path, snapshot: dict[str, Any]) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Capture a snapshot and report failures without leaving a partial success."""
     args = build_parser().parse_args(argv)
+    if args.request_delay == 0:
+        print(
+            "WARNING: --request-delay=0 disables rate limiting; only for testing",
+            file=sys.stderr,
+        )
     try:
         recipes = load_recipes(args.recipes)
         with requests.Session() as session:
             session.headers["User-Agent"] = USER_AGENT
-            snapshot = capture_snapshot(recipes, session)
+            snapshot = capture_snapshot(
+                recipes,
+                session,
+                request_delay=args.request_delay,
+                request_jitter=args.request_jitter,
+            )
         write_snapshot(args.output, snapshot)
     except (OSError, MarketApiError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
