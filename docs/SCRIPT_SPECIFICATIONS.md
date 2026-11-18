@@ -175,7 +175,7 @@ python tools/fetch_crafting_snapshot.py --recipes data/crafting_recipes.json --o
 - `--request-delay`: opóźnienie end-to-start między zakończeniem poprzedniej odpowiedzi HTTP a wysłaniem następnego żądania; domyślnie `1.35` s. Wartość `0` jest dozwolona wyłącznie do testów i wypisuje jawne ostrzeżenie o wyłączeniu rate limitingu.
 - `--request-jitter`: losowy rozrzut opóźnienia; domyślnie `0.10`, czyli przedział `[delay × 0.9, delay × 1.1]`.
 - Pobiera `GET /api/Items/metadata`, rozwiązuje ID przedmiotów najpierw po jawnych ID katalogowych, potem po jednoznacznej znormalizowanej nazwie, odrzuca pozycje non-tradeable/discontinued i pobiera comprehensive books dla rozwiązanych ID.
-- Domyślny timeout: 15 s. HTTP 429 jest ponawiane maksymalnie 5 razy łącznie z wykładniczym backoffem `1, 2, 4, 8, 16` s. Pozostałe przejściowe błędy sieciowe mają do 3 prób.
+- Domyślny timeout: 15 s. HTTP 429 ma maksymalnie 5 prób łącznie (pierwsze żądanie i do 4 retry), z wykładniczym backoffem `1, 2, 4, 8` s między tymi próbami. Pozostałe przejściowe błędy sieciowe mają do 3 prób.
 - Po wyczerpaniu prób lub błędzie parsowania księgi skrypt przerywa zapis snapshotu i zgłasza wszystkie niepobrane `item_id`; błąd transportu nie jest pomijany ani zamieniany w pustą księgę. Pozycje nierozwiązane w metadata są raportowane osobno, ponieważ nie mają ID do odpytania.
 - Wyjście ma `captured_at_utc`, `source: idleclans_public_api_get_only` i mapę `books`. Skrypt nie używa DB ani webhooka.
 
