@@ -16,11 +16,16 @@ from unittest.mock import MagicMock, patch
 import requests
 
 from idleclans_market_flipper.api import MarketApiError, get_json
-from idleclans_market_flipper.crafting_depth import MAX_UNBOUNDED_CRAFTS, evaluate_depth_path
+from idleclans_market_flipper.crafting_depth import (
+    MAX_UNBOUNDED_CRAFTS,
+    evaluate_depth_path,
+)
 from idleclans_market_flipper.crafting_discord import build_actionable_profit_payloads
 from idleclans_market_flipper.crafting_fast_scan import (
     GLOBAL_REQUEST_LIMIT,
     ActionableOpportunity,
+    CACHE_PARAMS_HASH,
+    CACHE_SCHEMA_VERSION,
     LatestPrice,
     _books_fresh,
     _cost_opt_factory,
