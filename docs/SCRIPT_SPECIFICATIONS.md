@@ -172,9 +172,28 @@ python tools/fetch_crafting_snapshot.py --recipes data/crafting_recipes.json --o
 
 - `--recipes`: katalog receptur; domyślnie `data/crafting_recipes.json`.
 - `--output`: plik snapshotu; domyślnie `/tmp/ic_crafting_snapshot.json`.
+- `--request-delay`: opóźnienie end-to-start między zakończeniem poprzedniej odpowiedzi HTTP a wysłaniem następnego żądania; domyślnie `1.35` s. Wartość `0` jest dozwolona wyłącznie do testów i wypisuje jawne ostrzeżenie o wyłączeniu rate limitingu.
+- `--request-jitter`: losowy rozrzut opóźnienia; domyślnie `0.10`, czyli przedział `[delay × 0.9, delay × 1.1]`.
 - Pobiera `GET /api/Items/metadata`, rozwiązuje ID przedmiotów najpierw po jawnych ID katalogowych, potem po jednoznacznej znormalizowanej nazwie, odrzuca pozycje non-tradeable/discontinued i pobiera comprehensive books dla rozwiązanych ID.
-- Domyślny timeout: 15 s. Księga ma do 3 prób dla błędów przejściowych; pomiędzy kolejnymi pozycjami jest krótka pauza. Brakujące i nieudane pozycje są raportowane jako ostrzeżenia; nieudana pozycja nie jest podstawiana ceną 0.
+- Domyślny timeout: 15 s. HTTP 429 jest ponawiane maksymalnie 5 razy łącznie z wykładniczym backoffem `1, 2, 4, 8, 16` s. Pozostałe przejściowe błędy sieciowe mają do 3 prób.
+- Po wyczerpaniu prób lub błędzie parsowania księgi skrypt przerywa zapis snapshotu i zgłasza wszystkie niepobrane `item_id`; błąd transportu nie jest pomijany ani zamieniany w pustą księgę. Pozycje nierozwiązane w metadata są raportowane osobno, ponieważ nie mają ID do odpytania.
 - Wyjście ma `captured_at_utc`, `source: idleclans_public_api_get_only` i mapę `books`. Skrypt nie używa DB ani webhooka.
+
+### 4.7 Benchmark offline: `tools/benchmark_crafting_depth.py`
+
+```bash
+python tools/benchmark_crafting_depth.py \
+  --snapshot /tmp/ic_crafting_snapshot_full284.json \
+  --json-out /tmp/crafting-depth-benchmark.json \
+  --csv-out /tmp/crafting-depth-benchmark.csv
+```
+
+- Narzędzie diagnostyczne offline do ręcznego uruchamiania przez operatora; wymaga ręcznie wgranego snapshotu JSON. Nie wykonuje HTTP ani nie wysyła powiadomień.
+- Domyślnie wykorzystuje pełny `data/crafting_recipes.json` i liczy partie `n = 50, 100, 500`.
+- `direct_feasible(n)` wymaga dla każdego bezpośredniego składnika statusu `tradeable=true`, niepustej strony ASK oraz wystarczającej łącznej podaży ASK na pełne `n`.
+- `expanded_wins(n)` wymaga wykonalnej ścieżki expanded (`flag != RED`) i oszczędności względem pełnego kosztu direct co najmniej 2%. `B(n) = expanded_wins(n) / direct_feasible(n)`; werdykt GO wymaga `B(50) >= 20%`.
+- `--json-out` zapisuje metadane, podsumowania i kompletną listę per `recipe_id/n`; `--csv-out` zapisuje kolumny `recipe_id`, `n`, `direct_feasible`, `cost_direct`, `expanded_feasible`, `cost_expanded`, `savings_pct`, `expanded_win`. Koszty i procent oszczędności pozostają serializowane z wartości Decimal.
+- Skrypt jest kopiowany do katalogu `tools/` podczas deployu, ale nie wchodzi w skład harmonogramu produkcyjnego: nie dodawać go do cron ani systemd.
 
 ### 4.7 Pipeline alertu: `tools/run_crafting_alert.py`
 
