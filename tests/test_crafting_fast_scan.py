@@ -154,7 +154,14 @@ class SQLiteMarketCacheTests(unittest.TestCase):
             )
         )
         self.assertIsNone(self.cache._read(21, 75))
-        self.assertTrue(self.cache._available)
+        self.cache._immediate(
+            lambda connection: connection.execute(
+                "INSERT INTO book_cache VALUES (?,?,?,?,?,?)",
+                (22, CACHE_PARAMS_HASH, 1000.0, "{bad-json", CACHE_SCHEMA_VERSION, "test"),
+            )
+        )
+        self.assertIsNone(self.cache._read(22, 75))
+        self.assertFalse(self.cache._available)
 
     def test_write_guard_rejects_older_fetched_at(self) -> None:
         self.cache._write(4, 1002.0, {"value": "new"}, "test")
@@ -351,6 +358,7 @@ class SQLiteMarketCacheTests(unittest.TestCase):
             [{"price": Decimal("2.5"), "quantity": 3}],
         )
         self.assertEqual(normalized["metadata"], "preserved")
+        self.assertEqual(as_decimal(1.25), Decimal("1.25"))
 
     def test_empty_legacy_book_shape_uses_negative_cache_ttl(self) -> None:
         calls = []
