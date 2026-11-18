@@ -10,6 +10,10 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
+from unittest.mock import MagicMock
+
+import requests
 
 from idleclans_market_flipper.api import MarketApiError, get_json
 from idleclans_market_flipper.crafting_depth import evaluate_depth_path
@@ -268,14 +272,12 @@ class HttpStatusContractTests(unittest.TestCase):
             def json() -> dict[str, str]:
                 return {"unexpected": "created"}
 
-        class Session:
-            @staticmethod
-            def get(url: str, *, timeout: int) -> Response:
-                return Response()
+        session = MagicMock()
+        session.get.return_value = Response()
 
         with self.assertRaisesRegex(MarketApiError, "expected HTTP 200"):
             get_json(
-                Session(),
+                cast(requests.Session, session),
                 base_url="https://query.example",
                 path="/api/PlayerMarket/items/prices/latest/comprehensive/42",
                 max_attempts=1,
