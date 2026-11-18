@@ -477,6 +477,11 @@ def main(argv: list[str] | None = None) -> int:
                     tax_rate=tax_rate,
                     scan_seconds=scan_seconds,
                     top_n=args.top_n,
+                    run_at=(
+                        snapshot_document.get("captured_at_utc")
+                        if isinstance(snapshot_document.get("captured_at_utc"), str)
+                        else None
+                    ),
                 )
                 if not opportunities:
                     print("INFO: 0 actionable opportunities, skipping Discord notification")
