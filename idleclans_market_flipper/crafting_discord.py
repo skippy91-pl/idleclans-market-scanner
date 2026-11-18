@@ -88,7 +88,11 @@ def _safe_int(value: object) -> int:
 
 def _status(result: CraftingArbitrageResult) -> str:
     status = result.flag
-    return status if status in _STATUS_ORDER else "RED"
+    return (
+        status
+        if isinstance(status, str) and status in _STATUS_ORDER
+        else "RED"
+    )
 
 
 def _sort_decimal(value: object) -> Decimal:
