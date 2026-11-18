@@ -329,12 +329,8 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             status, _, stderr = self._run_fetcher(session, output_path)
 
             self.assertEqual(status, 0, stderr)
-            self.assertIn(
-                "warning: skipping items missing or not market-eligible in public API metadata: ",
-                stderr,
-            )
-            self.assertIn(discontinued_name, stderr)
             snapshot = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertTrue(snapshot["funnel"]["nontradeable_rejected_recipe_ids"])
             self.assertNotIn(discontinued_name, snapshot["books"])
             self.assertEqual(len(snapshot["books"]), len(self.item_names) - 1)
 
