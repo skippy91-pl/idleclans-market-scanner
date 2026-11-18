@@ -557,7 +557,11 @@ def build_price_funnel(
         raise ValueError("tax_rate must be between zero and one")
     if not Decimal("0") <= audit_fraction <= Decimal("1"):
         raise ValueError("audit_fraction must be between zero and one")
-    if isinstance(max_passes, bool) or not isinstance(max_passes, int) or not 1 <= max_passes <= 5:
+    if (
+        isinstance(max_passes, bool)
+        or not isinstance(max_passes, int)
+        or not 1 <= max_passes <= 5
+    ):
         raise ValueError("max_passes must be an integer between 1 and 5")
 
     graph = {recipe.recipe_id: recipe for recipe in recipes}
