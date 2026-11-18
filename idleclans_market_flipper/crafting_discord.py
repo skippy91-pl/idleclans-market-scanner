@@ -86,13 +86,35 @@ def _safe_int(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def _is_zero_buyable_yellow(result: CraftingArbitrageResult) -> bool:
+    """Detect a raw YELLOW quote with no executable instant-craft quantity."""
+    quantity = result.q_max_instant
+    return (
+        result.flag == "YELLOW"
+        and isinstance(quantity, int)
+        and not isinstance(quantity, bool)
+        and quantity == 0
+    )
+
+
 def _status(result: CraftingArbitrageResult) -> str:
     status = result.flag
-    return (
-        status
-        if isinstance(status, str) and status in _STATUS_ORDER
-        else "RED"
-    )
+    if not isinstance(status, str) or status not in _STATUS_ORDER:
+        return "RED"
+    if _is_zero_buyable_yellow(result):
+        return "RED"
+    return status
+
+
+def is_qualifying_crafting_result(result: CraftingArbitrageResult) -> bool:
+    """Return whether one normalized result qualifies for a Discord notification."""
+    status = _status(result)
+    if status == "GREEN":
+        profit = _as_decimal(result.net_profit)
+        return profit is not None and profit > 0
+    if status == "YELLOW":
+        return _safe_int(result.q_max_instant) > 0
+    return False
 
 
 def _sort_decimal(value: object) -> Decimal:
@@ -145,6 +167,21 @@ def _bottleneck_text(result: CraftingArbitrageResult) -> str:
     return f"{_truncate(item, 180)} ({side})"
 
 
+def _sell_bid_limit_text(result: CraftingArbitrageResult) -> str | None:
+    """Render the output BID bottleneck explicitly once the buy side covers a batch."""
+    threshold = max(50, _safe_int(result.target_crafts))
+    if (
+        result.bottleneck_side != "sell"
+        or _safe_int(result.q_max_buy) < threshold
+    ):
+        return None
+    item = _truncate(" ".join((result.bottleneck_item or "n/d").split()), 180)
+    return (
+        f"sprzedaż BID limit: {_format_qty(result.q_max_sell)} "
+        f"(wąskie gardło: {item})"
+    )
+
+
 def _render_result_field(
     result: CraftingArbitrageResult,
     rank: int,
@@ -153,55 +190,70 @@ def _render_result_field(
     name = " ".join((result.output_name or result.recipe_id).split())
     field_name = _truncate(f"{rank}. {name}", MAX_FIELD_NAME)
     path = result.best_path if result.best_path in {"direct", "expanded"} else "n/d"
-    lines: list[str]
+    delta = "n/a" if result.delta_pct is None else _format_pct(result.delta_pct)
+    sell_bid_limit = _sell_bid_limit_text(result)
+    if sell_bid_limit is None:
+        common_limit_lines = [
+            (
+                "Limity craftów: "
+                f"BUY {_format_qty(result.q_max_buy)} · "
+                f"SELL {_format_qty(result.q_max_sell)} · "
+                f"instant {_format_qty(result.q_max_instant)}"
+            ),
+            f"Wąskie gardło: {_bottleneck_text(result)}",
+        ]
+        red_limit_lines = [
+            f"Limit BUY: {_format_qty(result.q_max_buy)} craftów",
+            f"Limit SELL: {_format_qty(result.q_max_sell)} craftów",
+            f"Limit instant: {_format_qty(result.q_max_instant)} craftów",
+            f"Wąskie gardło: {_bottleneck_text(result)}",
+        ]
+    else:
+        common_limit_lines = [
+            f"Limit BUY: {_format_qty(result.q_max_buy)} craftów",
+            f"Limit instant: {_format_qty(result.q_max_instant)} craftów",
+            sell_bid_limit,
+        ]
+        red_limit_lines = common_limit_lines
 
     if status == "GREEN":
         if result.gp_per_hour_status == "instant_craft":
-            hourly = "n/d (instant_craft)"
+            hourly = "n/a (instant craft)"
         else:
             hourly = _format_gp(result.gp_per_hour)
             if hourly != "n/d":
                 hourly += "/h"
         lines = [
             f"Ścieżka: {path}",
+            f"delta: {delta}",
             f"net_profit: {_format_gp(result.net_profit)}",
             f"GP/h: {hourly}",
             f"ROI: {_format_pct(result.roi_pct)}",
-            (
-                "Limity craftów: "
-                f"BUY {_format_qty(result.q_max_buy)} · "
-                f"SELL {_format_qty(result.q_max_sell)} · "
-                f"instant {_format_qty(result.q_max_instant)}"
-            ),
-            f"Wąskie gardło: {_bottleneck_text(result)}",
+            *common_limit_lines,
         ]
     elif status == "YELLOW":
         lines = [
             f"Ścieżka: {path}",
+            f"delta: {delta}",
             f"gross_instant: {_format_gp(result.gross_instant)}",
             f"net_profit_instant: {_format_gp(result.net_profit_instant)}",
-            (
-                "Limity craftów: "
-                f"BUY {_format_qty(result.q_max_buy)} · "
-                f"SELL {_format_qty(result.q_max_sell)} · "
-                f"instant {_format_qty(result.q_max_instant)}"
-            ),
-            f"Wąskie gardło: {_bottleneck_text(result)}",
+            *common_limit_lines,
             "Stan YELLOW: zakup wejść pokryty, natychmiastowa sprzedaż niepełna.",
         ]
     else:
-        reason = " ".join((result.reason or "brak pełnej wykonalności").split())
+        reason = (
+            "zero_buyable_qty"
+            if _is_zero_buyable_yellow(result)
+            else " ".join((result.reason or "brak pełnej wykonalności").split())
+        )
         lines = [
-            f"Limit BUY: {_format_qty(result.q_max_buy)} craftów",
-            f"Limit SELL: {_format_qty(result.q_max_sell)} craftów",
-            f"Limit instant: {_format_qty(result.q_max_instant)} craftów",
-            f"Wąskie gardło: {_bottleneck_text(result)}",
+            f"delta: {delta}",
+            *red_limit_lines,
             f"Powód: {_truncate(reason, 240)}",
         ]
 
     field_value = _truncate("\n".join(lines), MAX_FIELD_VALUE)
     return {"name": field_name, "value": field_value, "inline": False}
-
 
 def _embed_character_count(embed: Mapping[str, Any]) -> int:
     total = len(str(embed.get("title", ""))) + len(str(embed.get("description", "")))
