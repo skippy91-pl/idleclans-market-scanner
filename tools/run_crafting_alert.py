@@ -512,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.crafts,
                 tax_rate=tax_rate,
             )
-            opportunities = rank_opportunities(
+            legacy_opportunities = rank_opportunities(
                 results,
                 recipes,
                 books,
@@ -522,7 +522,7 @@ def main(argv: list[str] | None = None) -> int:
                 min_gph=args.min_gph,
             )
             message = format_discord_message(
-                opportunities,
+                legacy_opportunities,
                 crafts=args.crafts,
                 mode=args.mode,
                 tax_rate=tax_rate,
@@ -534,7 +534,7 @@ def main(argv: list[str] | None = None) -> int:
                 emit_telemetry()
                 return 0
 
-            if args.skip_empty and not opportunities:
+            if args.skip_empty and not legacy_opportunities:
                 print("No V3.1 opportunities; Discord notification skipped.")
                 emit_telemetry()
                 return 0
@@ -546,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             send_discord_message(session, webhook_url, message)
 
-        print(f"Discord report sent: {len(opportunities)} qualifying variants.")
+        print(f"Discord report sent: {len(legacy_opportunities)} qualifying variants.")
         emit_telemetry()
         return 0
     except (
