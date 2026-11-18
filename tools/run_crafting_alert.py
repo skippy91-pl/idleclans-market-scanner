@@ -35,6 +35,7 @@ from idleclans_market_flipper.crafting_arbitrage import (
 )
 from idleclans_market_flipper.crafting_discord import (
     build_crafting_depth_payloads,
+    is_qualifying_crafting_result,
     send_crafting_depth_payloads,
 )
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
@@ -369,8 +370,13 @@ def main(argv: list[str] | None = None) -> int:
                 if args.dry_run:
                     print(json.dumps(payloads, ensure_ascii=False, indent=2))
                     return 0
-                if args.skip_empty and not any(batch_results.values()):
-                    print("No crafting depth rows; Discord notification skipped.")
+                qualifying_count = sum(
+                    is_qualifying_crafting_result(result)
+                    for rows in batch_results.values()
+                    for result in rows
+                )
+                if qualifying_count == 0:
+                    print("INFO: 0 qualifying recipes, skipping Discord notification")
                     return 0
                 webhook_url = get_webhook_url()
                 if not webhook_url:
