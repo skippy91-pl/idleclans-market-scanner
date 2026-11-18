@@ -375,7 +375,8 @@ def main(argv: list[str] | None = None) -> int:
             f"funnel_kept_recipes={int(funnel.get('funnel_kept_recipes', len(funnel.get('kept_recipe_ids', []))) or 0)} "
             f"funnel_rejected_recipes={int(funnel.get('funnel_rejected_recipes', len(funnel.get('rejected_recipe_ids', []))) or 0)} "
             f"audit_false_negatives={audit_false_negatives} "
-            f"http_429_count={int(telemetry.get('http_429_count', 0) or 0)}"
+            f"http_429_count={int(telemetry.get('http_429_count', 0) or 0)}",
+            file=sys.stderr,
         )
 
     try:
