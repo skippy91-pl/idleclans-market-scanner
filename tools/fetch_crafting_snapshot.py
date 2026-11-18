@@ -128,7 +128,7 @@ def _resolve_item_ids(
     catalog: dict[int, dict[str, Any]],
     recipes: Sequence[CraftingRecipe],
 ) -> tuple[dict[str, int], list[str]]:
-    """Resolve by explicit numeric ID first, then normalized tradable API name."""
+    """Resolve IDs first; tradeability and discontinued status are filtered afterward."""
     names_by_key: dict[str, list[int]] = {}
     for item_id, item in catalog.items():
         name = item.get("name")
