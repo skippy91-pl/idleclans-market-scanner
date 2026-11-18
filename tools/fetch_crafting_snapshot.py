@@ -294,6 +294,8 @@ def _fetch_books(
             )
             if not isinstance(payload, dict):
                 raise ValueError("Comprehensive-depth response must be an object")
+            # Validate the HTTP 200 payload before it can enter the shared cache.
+            parse_depth_payload(payload, expected_item_id=item_id)
             return payload
 
         try:
