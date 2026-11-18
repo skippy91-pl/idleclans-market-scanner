@@ -448,7 +448,7 @@ def capture_snapshot(
             "audit_recipe_ids": list(funnel.audit_recipe_ids),
             "nontradeable_rejected_recipe_ids": nontradeable_rejected,
             "funnel_kept_recipes": len(funnel.kept_recipe_ids) + len(unresolved_recipe_ids),
-            "funnel_rejected_recipes": len(funnel.rejected_recipe_ids),
+            "funnel_rejected_recipes": len(funnel.rejected_recipe_ids) + len(nontradeable_rejected),
             "funnel_item_count": len(selected_item_ids),
         },
         "telemetry": {
