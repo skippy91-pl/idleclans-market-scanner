@@ -297,10 +297,14 @@ class LiquidityAndFlagTests(unittest.TestCase):
             via_predicates = (
                 "RED" if q > q_buy else "YELLOW" if q > q_sell else "GREEN"
             )
-            self.assertEqual(
-                classify_flag(self.recipe, q, books, G=self.graph, path="direct"),
-                via_predicates,
+            via_qmax = classify_flag(
+                self.recipe, q, books, G=self.graph, path="direct"
             )
+            self.assertEqual(via_qmax, via_predicates)
+            full_quote = evaluate_depth_path(
+                self.recipe, self.graph, books, q, "direct", Decimal("0.01")
+            )
+            self.assertEqual(full_quote.flag, via_predicates)
             if via_predicates == "GREEN":
                 self.assertLessEqual(q, min(q_buy, q_sell))
 
