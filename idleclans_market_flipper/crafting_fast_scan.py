@@ -621,6 +621,16 @@ def select_actionable_opportunities(
         limits: dict[str, int] = {}
         paths: tuple[PathMode, PathMode] = ("direct", "expanded")
         for path in paths:
+            required_once = expand_recipe_inputs(
+                recipe.recipe_id, graph, 1, expand_intermediates=path == "expanded"
+            )
+            if not _books_fresh(
+                (*required_once.keys(), recipe.output_name),
+                books,
+                now=current_time,
+                max_age_seconds=max_book_age_seconds,
+            ):
+                continue
             first = evaluate_depth_path(recipe, graph, books, 1, path, tax_rate)
             limits[path] = min(
                 output_limit,
@@ -629,19 +639,12 @@ def select_actionable_opportunities(
         chosen: ActionableOpportunity | None = None
         for crafts in range(max(limits.values(), default=0), 0, -1):
             quotes: list[tuple[PathMode, DepthPathEvaluation, dict[str, int]]] = []
-            for path in ("direct", "expanded"):
-                if crafts > limits[path]:
+            for path in paths:
+                if path not in limits or crafts > limits[path]:
                     continue
                 requirements = expand_recipe_inputs(
                     recipe.recipe_id, graph, crafts, expand_intermediates=path == "expanded"
                 )
-                if not _books_fresh(
-                    (*requirements.keys(), recipe.output_name),
-                    books,
-                    now=current_time,
-                    max_age_seconds=max_book_age_seconds,
-                ):
-                    continue
                 quote = evaluate_depth_path(recipe, graph, books, crafts, path, tax_rate)
                 if quote.flag == "GREEN" and quote.net_profit is not None and quote.net_profit > 0:
                     quotes.append((path, quote, requirements))
