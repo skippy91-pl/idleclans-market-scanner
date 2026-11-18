@@ -259,9 +259,8 @@ class SQLiteMarketCache:
         return None
 
     def _claim(self, item_id: int, owner: str) -> tuple[bool, float]:
-        now = self.clock()
-
         def claim(connection: sqlite3.Connection) -> tuple[bool, float]:
+            now = self.clock()
             row = connection.execute(
                 "SELECT owner,lease_until FROM inflight WHERE item_id=? AND params_hash=?",
                 (item_id, CACHE_PARAMS_HASH),
