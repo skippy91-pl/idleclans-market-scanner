@@ -1,0 +1,478 @@
+"""Regression tests for the Stage 3 fast Crafting scan and actionable reports."""
+
+from __future__ import annotations
+
+import json
+import random
+import sqlite3
+import tempfile
+import unittest
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+
+from idleclans_market_flipper.crafting_depth import evaluate_depth_path
+from idleclans_market_flipper.crafting_discord import build_actionable_profit_payloads
+from idleclans_market_flipper.crafting_fast_scan import (
+    CACHE_PARAMS_HASH,
+    GLOBAL_REQUEST_LIMIT,
+    ActionableOpportunity,
+    LatestPrice,
+    SQLiteMarketCache,
+    as_decimal,
+    build_price_funnel,
+    decimalize_book,
+    filter_nontradeable_recipes,
+    parse_latest_prices,
+    select_actionable_opportunities,
+)
+from idleclans_market_flipper.crafting_recipes import (
+    CraftingRecipe,
+    RecipeIngredient,
+    validate_recipe_graph,
+)
+
+
+def book(ask: int, bid: int, *, ask_qty: int = 1000, bid_qty: int = 1000, fetched_at: float = 1000.0):
+    return {
+        "sell_levels": [{"price": Decimal(ask), "quantity": ask_qty}],
+        "buy_levels": [{"price": Decimal(bid), "quantity": bid_qty}],
+        "fetched_at": fetched_at,
+    }
+
+
+def latest(item_id: int, ask: int | None, bid: int | None, *, ask_volume: int = 1000, bid_volume: int = 1000):
+    return LatestPrice(
+        item_id,
+        Decimal(ask) if ask is not None else None,
+        ask_volume if ask is not None else None,
+        Decimal(bid) if bid is not None else None,
+        bid_volume if bid is not None else None,
+    )
+
+
+class FakeClock:
+    def __init__(self, value: float = 1000.0) -> None:
+        self.value = value
+
+    def now(self) -> float:
+        return self.value
+
+    def sleep(self, seconds: float) -> None:
+        self.value += seconds
+
+
+class SQLiteMarketCacheTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.clock = FakeClock()
+        self.path = Path(self.temp.name) / "cache.sqlite"
+        self.cache = SQLiteMarketCache(
+            self.path,
+            clock=self.clock.now,
+            sleeper=self.clock.sleep,
+        )
+
+    def test_initializes_wal_schema_and_required_tables(self) -> None:
+        with sqlite3.connect(self.path) as connection:
+            journal = connection.execute("PRAGMA journal_mode").fetchone()[0]
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+        self.assertEqual(journal.lower(), "wal")
+        self.assertTrue({"book_cache", "inflight", "req_log"}.issubset(tables))
+
+    def test_product_ttl_returns_cache_hit_then_expires(self) -> None:
+        calls = []
+        fetch = lambda: calls.append(1) or {"sell_levels": [{"price": 2, "quantity": 3}], "buy_levels": []}
+        first, hit, stamp = self.cache.get_or_fetch(1, fetch, ttl_seconds=75)
+        self.assertFalse(hit)
+        self.assertEqual(stamp, 1000.0)
+        self.clock.value += 74
+        second, hit, stamp = self.cache.get_or_fetch(1, fetch, ttl_seconds=75)
+        self.assertTrue(hit)
+        self.assertEqual(first, second)
+        self.assertEqual(len(calls), 1)
+        self.clock.value += 2
+        self.cache.get_or_fetch(1, fetch, ttl_seconds=75)
+        self.assertEqual(len(calls), 2)
+
+    def test_ingredient_ttl_remains_fresh_for_240_seconds(self) -> None:
+        calls = []
+        fetch = lambda: calls.append(1) or {"sell_levels": [{"price": 3, "quantity": 2}], "buy_levels": []}
+        self.cache.get_or_fetch(2, fetch, ttl_seconds=240)
+        self.clock.value += 239
+        _, hit, _ = self.cache.get_or_fetch(2, fetch, ttl_seconds=240)
+        self.assertTrue(hit)
+        self.assertEqual(len(calls), 1)
+
+    def test_empty_book_uses_sixty_second_negative_ttl(self) -> None:
+        calls = []
+        fetch = lambda: calls.append(1) or {
+            "lowestSellPricesWithVolume": [],
+            "highestBuyPricesWithVolume": [],
+        }
+        self.cache.get_or_fetch(3, fetch, ttl_seconds=240)
+        self.clock.value += 59
+        _, hit, _ = self.cache.get_or_fetch(3, fetch, ttl_seconds=240)
+        self.assertTrue(hit)
+        self.clock.value += 2
+        _, hit, _ = self.cache.get_or_fetch(3, fetch, ttl_seconds=240)
+        self.assertFalse(hit)
+        self.assertEqual(len(calls), 2)
+
+    def test_write_guard_rejects_older_fetched_at(self) -> None:
+        self.cache._write(4, 1002.0, {"value": "new"}, "test")
+        self.cache._write(4, 1001.0, {"value": "old"}, "test")
+        cached = self.cache._read(4, 240)
+        self.assertIsNotNone(cached)
+        self.assertEqual(cached[0]["value"], "new")
+
+    def test_single_flight_lease_blocks_then_expires_after_twelve_seconds(self) -> None:
+        claimed, until = self.cache._claim(5, "worker-a")
+        self.assertTrue(claimed)
+        self.assertEqual(until, 1012.0)
+        claimed, until = self.cache._claim(5, "worker-b")
+        self.assertFalse(claimed)
+        self.assertEqual(until, 1012.0)
+        self.clock.value += 12.1
+        claimed, _ = self.cache._claim(5, "worker-b")
+        self.assertTrue(claimed)
+
+    def test_global_sliding_window_never_keeps_more_than_45_slots(self) -> None:
+        for _ in range(GLOBAL_REQUEST_LIMIT):
+            self.assertTrue(self.cache.acquire_request_slot())
+        self.assertEqual(
+            sqlite3.connect(self.path).execute("SELECT COUNT(*) FROM req_log").fetchone()[0],
+            GLOBAL_REQUEST_LIMIT,
+        )
+        self.assertTrue(self.cache.acquire_request_slot())
+        with sqlite3.connect(self.path) as connection:
+            count = connection.execute("SELECT COUNT(*) FROM req_log").fetchone()[0]
+        self.assertEqual(count, 1)
+        self.assertGreaterEqual(self.clock.value, 1060.0)
+
+    def test_database_path_failure_fails_open_to_direct_fetch(self) -> None:
+        blocker = Path(self.temp.name) / "not-a-directory"
+        blocker.write_text("occupied", encoding="utf-8")
+        cache = SQLiteMarketCache(blocker / "cache.sqlite")
+        calls = []
+        payload, hit, stamp = cache.get_or_fetch(
+            6, lambda: calls.append(True) or {"ok": True}, ttl_seconds=75
+        )
+        self.assertEqual(payload, {"ok": True})
+        self.assertFalse(hit)
+        self.assertEqual(len(calls), 1)
+
+    def test_corrupt_database_fails_open_to_direct_fetch(self) -> None:
+        broken = Path(self.temp.name) / "broken.sqlite"
+        broken.write_text("not a sqlite database", encoding="utf-8")
+        cache = SQLiteMarketCache(broken)
+        calls = []
+        result, hit, _ = cache.get_or_fetch(
+            7, lambda: calls.append(True) or {"status": 200}, ttl_seconds=75
+        )
+        self.assertEqual(result, {"status": 200})
+        self.assertFalse(hit)
+        self.assertEqual(len(calls), 1)
+
+    def test_failed_fetch_is_never_cached(self) -> None:
+        def fail():
+            raise RuntimeError("HTTP 429")
+
+        with self.assertRaisesRegex(RuntimeError, "429"):
+            self.cache.get_or_fetch(8, fail, ttl_seconds=75)
+        self.assertIsNone(self.cache._read(8, 240))
+
+    def test_price_parser_and_decimal_boundary(self) -> None:
+        parsed = parse_latest_prices(
+            {
+                "items": [
+                    {
+                        "itemId": 123,
+                        "lowestSellPrice": 12.5,
+                        "lowestPriceVolume": 7,
+                        "highestBuyPrice": "11.25",
+                        "highestPriceVolume": 8,
+                    }
+                ]
+            }
+        )
+        self.assertEqual(parsed[123].ask, Decimal("12.5"))
+        self.assertEqual(parsed[123].bid, Decimal("11.25"))
+        self.assertEqual(as_decimal(0), None)
+        self.assertEqual(as_decimal(float("nan")), None)
+        self.assertEqual(parse_latest_prices({"unexpected": []}), {})
+
+    def test_decimalize_book_converts_prices_and_preserves_metadata(self) -> None:
+        normalized = decimalize_book(
+            {
+                "sell_levels": [{"price": 1.25, "quantity": 2}],
+                "buy_levels": [{"price": "1.20", "quantity": 3}],
+                "fetched_at": 1000.0,
+                "item_id": 12,
+            }
+        )
+        self.assertEqual(normalized["sell_levels"][0]["price"], Decimal("1.25"))
+        self.assertEqual(normalized["buy_levels"][0]["price"], Decimal("1.20"))
+        self.assertEqual(normalized["item_id"], 12)
+
+    def test_nontradeable_filter_removes_recipe_but_keeps_shared_tradeable_item(self) -> None:
+        shared = CraftingRecipe("shared", "Shared item", Decimal(1), ())
+        blocked = CraftingRecipe(
+            "blocked",
+            "Blocked output",
+            Decimal(1),
+            (RecipeIngredient("Untradeable", 1),),
+        )
+        valid = CraftingRecipe(
+            "valid",
+            "Valid output",
+            Decimal(1),
+            (RecipeIngredient("Shared item", 1),),
+        )
+        names = {"Shared item": 10, "Untradeable": 11, "Valid output": 12, "Blocked output": 13}
+        catalog = {
+            10: {"tradeable": True},
+            11: {"tradeable": False},
+            12: {"tradeable": True},
+            13: {"tradeable": True},
+        }
+        allowed, rejected = filter_nontradeable_recipes(
+            [shared, blocked, valid], names, catalog
+        )
+        self.assertEqual([recipe.recipe_id for recipe in allowed], ["shared", "valid"])
+        self.assertEqual(rejected, ["blocked"])
+
+
+class PriceFunnelTests(unittest.TestCase):
+    def test_expanded_cost_opt_keeps_recipe_when_direct_ingredient_ask_is_loss_making(self) -> None:
+        ingot = CraftingRecipe(
+            "ingot", "Ingot", Decimal(1), (RecipeIngredient("Ore", 1),)
+        )
+        plate = CraftingRecipe(
+            "plate", "Plate", Decimal(2), (RecipeIngredient("Ingot", 1),)
+        )
+        recipes = [ingot, plate]
+        names = {"Ore": 1, "Ingot": 2, "Plate": 3}
+        prices = {
+            1: latest(1, 10, 9),
+            2: latest(2, 100, 90),
+            3: latest(3, 25, 20),
+        }
+        result = build_price_funnel(
+            recipes,
+            names,
+            prices,
+            tax_rate=Decimal(0),
+            margin_abs=Decimal(1),
+        )
+        self.assertIn("plate", result.kept_recipe_ids)
+        self.assertGreater(result.margin_by_recipe["plate"], Decimal(0))
+
+    def test_output_qty_greater_than_one_is_included_in_optimistic_revenue(self) -> None:
+        potion = CraftingRecipe(
+            "potion", "Potion bundle", Decimal(1),
+            (RecipeIngredient("Herb", 2),), output_qty=3,
+        )
+        names = {"Herb": 1, "Potion bundle": 2}
+        prices = {1: latest(1, 5, 4), 2: latest(2, 6, 4)}
+        result = build_price_funnel(
+            [potion], names, prices, tax_rate=Decimal(0), margin_abs=Decimal(1)
+        )
+        self.assertEqual(result.margin_by_recipe["potion"], Decimal(2))
+        self.assertEqual(result.kept_recipe_ids, ("potion",))
+
+    def test_missing_and_zero_latest_values_fail_open(self) -> None:
+        recipe = CraftingRecipe(
+            "test", "Finished item", Decimal(1),
+            (RecipeIngredient("Input", 1),),
+        )
+        names = {"Input": 1, "Finished item": 2}
+        incomplete = {
+            1: latest(1, 10, 8),
+            2: latest(2, None, 0),
+        }
+        missing = {1: latest(1, 10, 8)}
+        for prices in (incomplete, missing):
+            result = build_price_funnel(
+                [recipe], names, prices, tax_rate=Decimal("0.01")
+            )
+            self.assertEqual(result.kept_recipe_ids, ("test",))
+            self.assertEqual(result.rejected_recipe_ids, ())
+
+    def test_audit_sample_rounds_up_to_ten_percent_and_collects_dag_items(self) -> None:
+        recipes = [
+            CraftingRecipe(
+                f"recipe-{index}", f"Product {index}", Decimal(1),
+                (RecipeIngredient("Ore", 1),),
+            )
+            for index in range(10)
+        ]
+        names = {"Ore": 1, **{f"Product {index}": index + 2 for index in range(10)}}
+        prices = {1: latest(1, 100, 90)}
+        prices.update({index + 2: latest(index + 2, 100, 1) for index in range(10)})
+        result = build_price_funnel(
+            recipes, names, prices, tax_rate=Decimal(0),
+            audit_fraction=0.10, rng=random.Random(7),
+        )
+        self.assertEqual(len(result.rejected_recipe_ids), 10)
+        self.assertEqual(len(result.audit_recipe_ids), 1)
+        self.assertIn(1, result.item_ids)
+
+
+class ActionableSelectionTests(unittest.TestCase):
+    def test_largest_green_batch_accounts_for_output_qty(self) -> None:
+        recipe = CraftingRecipe(
+            "bundle", "Arrow bundle", Decimal(2),
+            (RecipeIngredient("Wood", 1),), output_qty=2,
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {
+            "Wood": book(1, 1, ask_qty=200, bid_qty=200),
+            "Arrow bundle": book(2, 5, ask_qty=500, bid_qty=400),
+        }
+        result = select_actionable_opportunities(
+            [recipe], graph, books, tax_rate=Decimal(0),
+            top_n=5, max_batch=500, now=1000,
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].crafts, 200)
+        self.assertEqual(result[0].q_opt, 400)
+        self.assertEqual(result[0].quote.flag, "GREEN")
+
+    def test_expanded_path_wins_when_direct_buy_is_unprofitable(self) -> None:
+        ingot = CraftingRecipe(
+            "ingot", "Ingot", Decimal(2), (RecipeIngredient("Ore", 1),)
+        )
+        plate = CraftingRecipe(
+            "plate", "Plate", Decimal(3), (RecipeIngredient("Ingot", 1),)
+        )
+        graph = validate_recipe_graph([ingot, plate])
+        books = {
+            "Ore": book(10, 9),
+            "Ingot": book(100, 90),
+            "Plate": book(15, 20),
+        }
+        quotes = [
+            evaluate_depth_path(plate, graph, books, 1, path, Decimal(0))
+            for path in ("direct", "expanded")
+        ]
+        self.assertLess(quotes[0].net_profit or Decimal(0), Decimal(0))
+        self.assertGreater(quotes[1].net_profit or Decimal(0), Decimal(0))
+        result = select_actionable_opportunities(
+            [plate], graph, books, tax_rate=Decimal(0), now=1000
+        )
+        self.assertEqual(result[0].path, "expanded")
+        self.assertEqual(result[0].requirements, {"Ore": 1})
+        self.assertEqual(result[0].intermediate_steps, (("Ingot", 1),))
+
+    def test_stale_book_older_than_180_seconds_is_excluded(self) -> None:
+        recipe = CraftingRecipe(
+            "stale", "Stale output", Decimal(1),
+            (RecipeIngredient("Input", 1),),
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {
+            "Input": book(1, 1, fetched_at=700),
+            "Stale output": book(2, 5, fetched_at=1000),
+        }
+        result = select_actionable_opportunities(
+            [recipe], graph, books, tax_rate=Decimal(0), now=1000
+        )
+        self.assertEqual(result, [])
+
+    def test_no_profit_and_non_green_quotes_are_not_actionable(self) -> None:
+        recipe = CraftingRecipe(
+            "loss", "Loss item", Decimal(1),
+            (RecipeIngredient("Input", 1),),
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {
+            "Input": book(10, 9),
+            "Loss item": book(2, 1),
+        }
+        result = select_actionable_opportunities(
+            [recipe], graph, books, tax_rate=Decimal(0), now=1000
+        )
+        self.assertEqual(result, [])
+
+
+class ActionableDiscordTests(unittest.TestCase):
+    def _opportunity(self, name: str = "Test potion", profit: int = 80) -> ActionableOpportunity:
+        recipe = CraftingRecipe(
+            f"recipe-{name}", name, Decimal(2),
+            (RecipeIngredient("Herb", 2),), output_qty=2,
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {
+            "Herb": book(10, 8),
+            name: book(30, 50),
+        }
+        result = select_actionable_opportunities(
+            [recipe], graph, books, tax_rate=Decimal(0), now=1000
+        )
+        self.assertTrue(result)
+        if profit != 80:
+            quote = replace(result[0].quote, net_profit=Decimal(profit))
+            return replace(result[0], quote=quote)
+        return result[0]
+
+    def test_one_embed_top_five_has_actionable_steps_and_no_technical_fields(self) -> None:
+        opportunities = [
+            self._opportunity(f"Potion {index}", 100 - index)
+            for index in range(7)
+        ]
+        payloads = build_actionable_profit_payloads(
+            opportunities, tax_rate=Decimal("0.01"), scan_seconds=3.2, top_n=5
+        )
+        self.assertEqual(len(payloads), 1)
+        embeds = payloads[0]["embeds"]
+        self.assertEqual(len(embeds), 1)
+        self.assertEqual(len(embeds[0]["fields"]), 5)
+        self.assertTrue(embeds[0]["title"].startswith("📊 Idle Clans"))
+        self.assertIn("Zrób teraz:", embeds[0]["fields"][0]["value"])
+        self.assertIn("Wyłóż:", embeds[0]["fields"][0]["value"])
+        self.assertIn("Krok po kroku:", embeds[0]["fields"][0]["value"])
+        rendered = json.dumps(embeds, ensure_ascii=False)
+        for technical in ("bottleneck_side", "zero_buyable_qty", "delta: n/a", "item_id"):
+            self.assertNotIn(technical, rendered)
+
+    def test_zero_opportunities_produce_no_discord_payload(self) -> None:
+        self.assertEqual(
+            build_actionable_profit_payloads(
+                [], tax_rate=Decimal(0), scan_seconds=1.0
+            ),
+            [],
+        )
+
+    def test_yellow_and_red_opportunities_are_hidden(self) -> None:
+        green = self._opportunity("Green potion")
+        yellow = replace(
+            green,
+            quote=replace(green.quote, flag="YELLOW"),
+        )
+        red = replace(
+            green,
+            quote=replace(green.quote, flag="RED"),
+        )
+        payloads = build_actionable_profit_payloads(
+            [green, yellow, red], tax_rate=Decimal(0), scan_seconds=1.0
+        )
+        self.assertEqual(len(payloads), 1)
+        self.assertEqual(len(payloads[0]["embeds"][0]["fields"]), 1)
+        self.assertIn("Green potion", payloads[0]["embeds"][0]["fields"][0]["name"])
+
+    def test_top_n_parameter_is_validated(self) -> None:
+        with self.assertRaises(ValueError):
+            build_actionable_profit_payloads(
+                [], tax_rate=Decimal(0), scan_seconds=1.0, top_n=0
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
