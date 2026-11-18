@@ -25,6 +25,7 @@ from idleclans_market_flipper.api import (
     MarketApiError,
     capture_market_flipper_snapshot,
 )
+from idleclans_market_flipper.crafting_fast_scan import DEFAULT_CACHE_PATH, SQLiteMarketCache
 from idleclans_market_flipper.discord import (
     DEFAULT_RECOMMENDATION_QUANTITY,
     DISCORD_WEBHOOK_ENV,
@@ -121,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
         "scan", help="Read market settings/activity and a bounded number of order books"
     )
     scan.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    scan.add_argument("--cache-db", default=str(DEFAULT_CACHE_PATH), help="shared SQLite WAL cache and global request limiter")
     scan.add_argument(
         "--limit",
         type=int,
@@ -271,6 +273,7 @@ def main(argv: list[str] | None = None) -> int:
                         "User-Agent": "IdleClans-Market-Flipper/0.1.0",
                     }
                 )
+                request_limiter = SQLiteMarketCache(args.cache_db)
                 report = capture_market_flipper_snapshot(
                     session,
                     base_url=args.base_url,
@@ -278,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
                     quantities=scan_quantities,
                     undercut_ticks=args.undercut_ticks,
                     timeout=args.timeout,
+                    request_limiter=request_limiter,
                 )
             write_json(report, args.output)
             if args.discord:
