@@ -333,7 +333,11 @@ class PriceFunnelTests(unittest.TestCase):
             2: latest(2, None, 0),
         }
         missing = {1: latest(1, 10, 8)}
-        for prices in (incomplete, missing):
+        zero_price = {
+            1: latest(1, 10, 8),
+            2: latest(2, 6, 0),
+        }
+        for prices in (incomplete, missing, zero_price):
             result = build_price_funnel(
                 [recipe], names, prices, tax_rate=Decimal("0.01")
             )
