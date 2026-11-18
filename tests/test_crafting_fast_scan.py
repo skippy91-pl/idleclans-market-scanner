@@ -431,6 +431,103 @@ class HttpStatusContractTests(unittest.TestCase):
 
 
 class PriceFunnelTests(unittest.TestCase):
+    def test_latest_parser_accepts_wrappers_and_skips_invalid_rows(self) -> None:
+        rows = [
+            None,
+            {},
+            {"itemId": "not-an-id"},
+            {"itemId": 0, "lowestSellPrice": 1},
+            {
+                "itemId": 7,
+                "lowestSellPrice": 0,
+                "lowestPriceVolume": 10,
+                "highestBuyPrice": 5,
+                "highestPriceVolume": 10,
+            },
+            {
+                "itemId": 8,
+                "lowestSellPrice": "1.25",
+                "lowestPriceVolume": "4",
+                "highestBuyPrice": "2.50",
+                "highestPriceVolume": "3",
+            },
+        ]
+        for payload in (rows, {"items": rows}, {"data": rows}, {"prices": rows}):
+            parsed = parse_latest_prices(payload)
+            self.assertEqual(set(parsed), {7, 8})
+            self.assertIsNone(parsed[7].ask)
+            self.assertFalse(parsed[7].complete)
+            self.assertEqual(parsed[8].ask, Decimal("1.25"))
+            self.assertEqual(parsed[8].bid, Decimal("2.50"))
+            self.assertTrue(parsed[8].complete)
+        self.assertEqual(parse_latest_prices({"items": None}), {})
+
+    def test_nontradeable_product_and_discontinued_input_are_rejected(self) -> None:
+        recipes = [
+            CraftingRecipe(
+                "bad-output", "Bad output", Decimal(1),
+                (RecipeIngredient("Input", 1),), output_item_id=2,
+            ),
+            CraftingRecipe(
+                "old-input", "New output", Decimal(1),
+                (RecipeIngredient("Old input", 1),), output_item_id=4,
+            ),
+            CraftingRecipe(
+                "unknown", "Unknown output", Decimal(1),
+                (RecipeIngredient("Unknown", 1),), output_item_id=5,
+            ),
+        ]
+        names = {
+            "Input": 1, "Bad output": 2, "Old input": 3,
+            "New output": 4, "Unknown": 999, "Unknown output": 5,
+        }
+        catalog = {
+            1: {"tradeable": True},
+            2: {"tradeable": False},
+            3: {"tradeable": True, "discontinued": True},
+            4: {"tradeable": True},
+            5: {"tradeable": True},
+        }
+        eligible, rejected = filter_nontradeable_recipes(recipes, names, catalog)
+        self.assertEqual([recipe.recipe_id for recipe in eligible], ["unknown"])
+        self.assertEqual(rejected, ["bad-output", "old-input"])
+
+    def test_cycle_in_recipe_dag_uses_market_asks_without_recursing_forever(self) -> None:
+        recipe_a = CraftingRecipe(
+            "a", "A", Decimal(1), (RecipeIngredient("B", 1),), output_item_id=1
+        )
+        recipe_b = CraftingRecipe(
+            "b", "B", Decimal(1), (RecipeIngredient("A", 1),), output_item_id=2
+        )
+        result = build_price_funnel(
+            [recipe_a, recipe_b],
+            {"A": 1, "B": 2},
+            {1: latest(1, 10, 20), 2: latest(2, 10, 20)},
+            tax_rate=Decimal(0),
+        )
+        self.assertEqual(set(result.kept_recipe_ids), {"a", "b"})
+
+    def test_funnel_validates_rates_and_handles_empty_or_disabled_audit(self) -> None:
+        recipe = CraftingRecipe(
+            "loss", "Loss", Decimal(1), (RecipeIngredient("Ore", 1),)
+        )
+        names = {"Ore": 1, "Loss": 2}
+        prices = {1: latest(1, 100, 1), 2: latest(2, 100, 1)}
+        for kwargs in (
+            {"tax_rate": Decimal("-0.1")},
+            {"tax_rate": Decimal(0), "audit_fraction": 1.1},
+            {"tax_rate": Decimal(0), "max_passes": 0},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                build_price_funnel([recipe], names, prices, **kwargs)
+        no_audit = build_price_funnel(
+            [recipe], names, prices, tax_rate=Decimal(0), audit_fraction=0
+        )
+        self.assertEqual(no_audit.audit_recipe_ids, ())
+        empty = build_price_funnel([], {}, {}, tax_rate=Decimal(0), audit_fraction=0)
+        self.assertEqual(empty.kept_recipe_ids, ())
+        self.assertEqual(empty.item_ids, ())
+
     def test_expanded_cost_opt_keeps_recipe_when_direct_ingredient_ask_is_loss_making(self) -> None:
         ingot = CraftingRecipe(
             "ingot", "Ingot", Decimal(1), (RecipeIngredient("Ore", 1),)
