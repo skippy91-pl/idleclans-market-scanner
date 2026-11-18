@@ -247,6 +247,105 @@ def _validate_embed(embed: Mapping[str, Any]) -> None:
         raise ValueError("Discord embed exceeds the 6000-character aggregate limit")
 
 
+def _build_status_embed(
+    *,
+    batch_size: int,
+    status: str,
+    summary: str,
+    page_index: int,
+    page_count: int,
+    fields: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Build one Discord embed for a single batch and status page."""
+    return {
+        "title": (
+            f"Crafting depth · batch {batch_size} · {status} "
+            f"({page_index}/{page_count})"
+        ),
+        "description": summary,
+        "color": _STATUS_COLOURS[status],
+        "fields": fields,
+        "footer": {
+            "text": (
+                f"Partia {batch_size} · {status} · "
+                f"strona {page_index}/{page_count}"
+            )
+        },
+    }
+
+
+def _split_status_fields(
+    group: Sequence[CraftingArbitrageResult],
+    *,
+    batch_size: int,
+    status: str,
+    summary: str,
+    max_per_embed: int,
+) -> list[list[dict[str, Any]]]:
+    """Split a status group by both recipe-field count and embed characters."""
+    chunks: list[list[dict[str, Any]]] = []
+    current_fields: list[dict[str, Any]] = []
+    for rank, result in enumerate(group, start=1):
+        field = _render_result_field(result, rank, status)
+        candidate_fields = [*current_fields, field]
+        candidate_embed = _build_status_embed(
+            batch_size=batch_size,
+            status=status,
+            summary=summary,
+            page_index=len(chunks) + 1,
+            page_count=len(group),
+            fields=candidate_fields,
+        )
+        exceeds_fields = len(candidate_fields) > max_per_embed
+        exceeds_characters = (
+            _embed_character_count(candidate_embed) > MAX_EMBED_CHARACTERS
+        )
+        if current_fields and (exceeds_fields or exceeds_characters):
+            chunks.append(current_fields)
+            current_fields = [field]
+        else:
+            current_fields = candidate_fields
+
+    if current_fields:
+        chunks.append(current_fields)
+    return chunks
+
+
+def _build_status_embeds(
+    group: Sequence[CraftingArbitrageResult],
+    *,
+    batch_size: int,
+    status: str,
+    summary: str,
+    max_per_embed: int,
+) -> list[dict[str, Any]]:
+    """Render every page for one status and validate final page metadata."""
+    if not group:
+        return []
+    chunks = _split_status_fields(
+        group,
+        batch_size=batch_size,
+        status=status,
+        summary=summary,
+        max_per_embed=max_per_embed,
+    )
+    page_count = len(chunks)
+    embeds = [
+        _build_status_embed(
+            batch_size=batch_size,
+            status=status,
+            summary=summary,
+            page_index=page_index,
+            page_count=page_count,
+            fields=fields,
+        )
+        for page_index, fields in enumerate(chunks, start=1)
+    ]
+    for embed in embeds:
+        _validate_embed(embed)
+    return embeds
+
+
 def _chunk_embeds(
     results: Sequence[CraftingArbitrageResult],
     *,
@@ -268,11 +367,10 @@ def _chunk_embeds(
         raise ValueError("tax_rate must be a finite fraction in the range 0..1")
 
     ordered = sorted(results, key=_discord_ranking_key)
-    groups = {
-        status: [result for result in ordered if _status(result) == status]
-        for status in ("GREEN", "YELLOW", "RED")
+    counts = {
+        status: sum(1 for result in ordered if _status(result) == status)
+        for status in _STATUS_ORDER
     }
-    counts = {status: len(group) for status, group in groups.items()}
     summary = (
         f"Receptury: {len(ordered)} · GREEN: {counts['GREEN']} · "
         f"YELLOW: {counts['YELLOW']} · RED: {counts['RED']} · "
@@ -288,66 +386,23 @@ def _chunk_embeds(
         _validate_embed(embed)
         return [embed]
 
-    embeds: list[dict[str, Any]] = []
-    for status in ("GREEN", "YELLOW", "RED"):
-        group = groups[status]
-        if not group:
-            continue
-
-        chunks: list[list[dict[str, Any]]] = []
-        current_fields: list[dict[str, Any]] = []
-        for rank, result in enumerate(group, start=1):
-            field = _render_result_field(result, rank, status)
-            candidate_fields = [*current_fields, field]
-            candidate_page = len(chunks) + 1
-            candidate_embed = {
-                "title": (
-                    f"Crafting depth · batch {batch_size} · {status} "
-                    f"({candidate_page}/{len(group)})"
-                ),
-                "description": summary,
-                "color": _STATUS_COLOURS[status],
-                "fields": candidate_fields,
-                "footer": {
-                    "text": (
-                        f"Partia {batch_size} · {status} · "
-                        f"strona {candidate_page}/{len(group)}"
-                    )
-                },
-            }
-            exceeds_fields = len(candidate_fields) > max_per_embed
-            exceeds_characters = (
-                _embed_character_count(candidate_embed) > MAX_EMBED_CHARACTERS
-            )
-            if current_fields and (exceeds_fields or exceeds_characters):
-                chunks.append(current_fields)
-                current_fields = [field]
-            else:
-                current_fields = candidate_fields
-
-        if current_fields:
-            chunks.append(current_fields)
-
-        page_count = len(chunks)
-        for page_index, fields in enumerate(chunks, start=1):
-            embed = {
-                "title": (
-                    f"Crafting depth · batch {batch_size} · {status} "
-                    f"({page_index}/{page_count})"
-                ),
-                "description": summary,
-                "color": _STATUS_COLOURS[status],
-                "fields": fields,
-                "footer": {
-                    "text": (
-                        f"Partia {batch_size} · {status} · "
-                        f"strona {page_index}/{page_count}"
-                    )
-                },
-            }
-            _validate_embed(embed)
-            embeds.append(embed)
-    return embeds
+    groups = {
+        status: [
+            result for result in ordered if _status(result) == status
+        ]
+        for status in ("GREEN", "YELLOW", "RED")
+    }
+    return [
+        embed
+        for status in ("GREEN", "YELLOW", "RED")
+        for embed in _build_status_embeds(
+            groups[status],
+            batch_size=batch_size,
+            status=status,
+            summary=summary,
+            max_per_embed=max_per_embed,
+        )
+    ]
 
 
 def _validate_discord_payload(payload: Mapping[str, Any]) -> None:
