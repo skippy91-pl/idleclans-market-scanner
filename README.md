@@ -47,6 +47,7 @@ Repozytorium zawiera trzy niezależne obszary:
 - `python tools/crafting_arbitrage.py --snapshot SNAPSHOT.json` — offline ranking receptur, opcjonalnie `--sensitivity` i `--json`.
 - `python tools/run_crafting_alert.py` — analiza V3.1 i jawny raport Discord; `--dry-run` nie wykonuje HTTP ani webhooka.
 - `python tools/analyze_flipper_thresholds.py` — offline analiza wielu migawek Market Flippera.
+- `python tools/analyze_market_history_trends.py --input HISTORY.csv.gz --output-dir REPORT` — offline analiza historii; opcjonalny Polars instalowany przez `pip install -r requirements-offline.txt`.
 - `python tools/replay_market_ranking.py` — offline replay rankingu i eksperymentalna analiza głębokości.
 - `python tools/capture_market_depth_snapshot.py` / `python tools/analyze_market_depth_pilot.py` — zbieranie i offline analiza snapshotów depth.
 
