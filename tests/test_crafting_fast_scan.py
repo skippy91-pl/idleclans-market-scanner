@@ -11,7 +11,7 @@ from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import requests
 
@@ -22,6 +22,9 @@ from idleclans_market_flipper.crafting_fast_scan import (
     GLOBAL_REQUEST_LIMIT,
     ActionableOpportunity,
     LatestPrice,
+    _books_fresh,
+    _opportunity_sort_key,
+    _quote_score,
     SQLiteMarketCache,
     as_decimal,
     build_price_funnel,
