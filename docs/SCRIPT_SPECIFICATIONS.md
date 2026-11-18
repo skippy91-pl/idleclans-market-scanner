@@ -195,7 +195,7 @@ python tools/benchmark_crafting_depth.py \
 - `--json-out` zapisuje metadane, podsumowania i kompletną listę per `recipe_id/n`; `--csv-out` zapisuje kolumny `recipe_id`, `n`, `direct_feasible`, `cost_direct`, `expanded_feasible`, `cost_expanded`, `savings_pct`, `expanded_win`. Koszty i procent oszczędności pozostają serializowane z wartości Decimal.
 - Skrypt jest kopiowany do katalogu `tools/` podczas deployu, ale nie wchodzi w skład harmonogramu produkcyjnego: nie dodawać go do cron ani systemd.
 
-### 4.7 Pipeline alertu: `tools/run_crafting_alert.py`
+### 4.8 Pipeline alertu: `tools/run_crafting_alert.py`
 
 ```bash
 python tools/run_crafting_alert.py --dry-run
