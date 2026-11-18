@@ -22,10 +22,10 @@ from idleclans_market_flipper.crafting_depth import (
 )
 from idleclans_market_flipper.crafting_discord import build_actionable_profit_payloads
 from idleclans_market_flipper.crafting_fast_scan import (
-    GLOBAL_REQUEST_LIMIT,
-    ActionableOpportunity,
     CACHE_PARAMS_HASH,
     CACHE_SCHEMA_VERSION,
+    GLOBAL_REQUEST_LIMIT,
+    ActionableOpportunity,
     LatestPrice,
     _books_fresh,
     _cost_opt_factory,
