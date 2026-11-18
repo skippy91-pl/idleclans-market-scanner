@@ -103,9 +103,11 @@ class LatestPrice:
     def complete(self) -> bool:
         return (
             self.ask is not None
+            and self.ask > 0
             and self.ask_volume is not None
             and self.ask_volume > 0
             and self.bid is not None
+            and self.bid > 0
             and self.bid_volume is not None
             and self.bid_volume > 0
         )
