@@ -686,9 +686,17 @@ def _attach_selected_path(
         base,
         max_producible_crafts=selected.q_max_instant,
         bottleneck_item=selected.bottleneck_item,
-        net_profit=_as_float(selected.net_profit),
+        # Keep the public headline contract hard even if a path evaluator
+        # accidentally populates a diagnostic value for an infeasible path.
+        net_profit=(
+            _as_float(selected.net_profit)
+            if selected.flag == "GREEN"
+            else None
+        ),
         roi_pct=_as_float(selected.roi_pct),
-        gp_per_hour=selected.gp_per_hour,
+        gp_per_hour=(
+            None if is_red else selected.gp_per_hour
+        ),
         feasible=selected.flag == "GREEN",
         reason=selected.reason,
         best_path=None if is_red else selected.path,
