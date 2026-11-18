@@ -10,7 +10,9 @@ import requests
 from idleclans_market_flipper.crafting_arbitrage import (
     CraftingArbitrageResult,
     CraftingVariantResult,
+    evaluate_recipes_multi_batch,
 )
+from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
 from idleclans_market_flipper.crafting_discord import (
     BATCH_SIZES,
     MAX_EMBED_CHARACTERS,
@@ -170,7 +172,10 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
         self.assertIn("net_profit_instant:", field_value)
         self.assertNotIn("net_profit:", field_value)
         self.assertNotIn("GP/h", field_value)
-        self.assertIn("SELL 80", field_value)
+        self.assertIn(
+            "sprzedaż BID limit: 80 (wąskie gardło: Iron bar)",
+            field_value,
+        )
 
     def test_red_reports_limits_and_bottleneck_without_profit_metrics(self):
         result = make_result(
@@ -203,7 +208,7 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
         field_value = embeds[0]["fields"][0]["value"]
 
         self.assertIn("net_profit: 500 GP", field_value)
-        self.assertIn("GP/h: n/d (instant_craft)", field_value)
+        self.assertIn("GP/h: n/a (instant craft)", field_value)
         self.assertIn("ROI: 500%", field_value)
 
     def test_default_chunk_size_is_12_fields_and_discord_field_limits_hold(self):
@@ -452,6 +457,144 @@ class CraftingDiscordEmbedTests(unittest.TestCase):
             )
         session.post.assert_not_called()
 
+
+
+    def test_e1_zero_buyable_yellow_is_rendered_red_without_instant_profit(self):
+        result = make_result(
+            "zero_sell",
+            "YELLOW",
+            q_max_buy=100,
+            q_max_sell=0,
+            q_max_instant=0,
+        )
+
+        self.assertEqual(_status(result), "RED")
+        payloads = build_crafting_depth_payloads(
+            {50: [result], 100: [], 500: []},
+            tax_rate=Decimal("0.01"),
+        )
+        embeds = [
+            embed
+            for payload in payloads
+            for embed in payload["embeds"]
+            if "batch 50" in embed["title"]
+        ]
+        self.assertEqual(len(embeds), 1)
+        self.assertIn("RED", embeds[0]["title"])
+        rendered = "\n".join(
+            field["value"] for field in embeds[0].get("fields", [])
+        )
+        self.assertIn("zero_buyable_qty", rendered)
+        self.assertNotIn("gross_instant", rendered)
+        self.assertNotIn("net_profit_instant", rendered)
+
+    def test_e2_zero_top1_cost_renders_delta_not_applicable(self):
+        result = replace(
+            make_result("zero_top1", "YELLOW"),
+            top1_cost=0.0,
+            delta_pct=None,
+        )
+
+        rendered = _render_result_field(result, 1, "YELLOW")
+
+        self.assertIn("delta: n/a", rendered["value"])
+
+    def test_e3_real_output_depth_boundary_normalizes_to_red(self):
+        recipe = CraftingRecipe(
+            "large_output",
+            "Large output",
+            1.0,
+            (RecipeIngredient("Iron bar", 1),),
+            output_qty=1000,
+        )
+        books = {
+            "Iron bar": {
+                "sell_levels": [{"price": 10, "quantity": 5000}],
+                "buy_levels": [{"price": 9, "quantity": 5000}],
+            },
+            "Large output": {
+                "sell_levels": [{"price": 30, "quantity": 5000}],
+                "buy_levels": [{"price": 25, "quantity": 500}],
+            },
+        }
+        result = evaluate_recipes_multi_batch(
+            [recipe],
+            books,
+            batch_sizes=(50,),
+            tax_rate=Decimal("0.01"),
+        )[50][0]
+
+        self.assertEqual(result.q_max_sell, 0)
+        self.assertEqual(result.q_max_instant, 0)
+        self.assertEqual(result.flag, "YELLOW")
+
+        payloads = build_crafting_depth_payloads(
+            {50: [result], 100: [], 500: []},
+            tax_rate=Decimal("0.01"),
+        )
+        batch_embed = next(
+            embed
+            for payload in payloads
+            for embed in payload["embeds"]
+            if "batch 50" in embed["title"]
+        )
+        self.assertIn("RED", batch_embed["title"])
+        rendered = "\n".join(
+            field["value"] for field in batch_embed.get("fields", [])
+        )
+        self.assertIn("zero_buyable_qty", rendered)
+        self.assertNotIn("gross_instant", rendered)
+
+    def test_e4_missing_gph_green_is_last_green_then_sorted_by_profit(self):
+        finite_gph = make_result(
+            "finite_gph",
+            "GREEN",
+            gp_per_hour=10.0,
+            net_profit=10.0,
+        )
+        instant_high = make_result(
+            "instant_high",
+            "GREEN",
+            gp_per_hour=None,
+            net_profit=300.0,
+            gp_per_hour_status="instant_craft",
+        )
+        instant_low = make_result(
+            "instant_low",
+            "GREEN",
+            gp_per_hour=None,
+            net_profit=100.0,
+            gp_per_hour_status="instant_craft",
+        )
+        yellow = make_result("yellow_after_green", "YELLOW", q_max_instant=20)
+
+        ordered = sorted(
+            [instant_low, yellow, instant_high, finite_gph],
+            key=_discord_ranking_key,
+        )
+
+        self.assertEqual(
+            [row.recipe_id for row in ordered],
+            ["finite_gph", "instant_high", "instant_low", "yellow_after_green"],
+        )
+        rendered = _render_result_field(instant_high, 1, "GREEN")
+        self.assertIn("GP/h: n/a (instant craft)", rendered["value"])
+
+    def test_e5_sell_bottleneck_uses_exact_bid_limit_wording(self):
+        result = make_result(
+            "sell_limited",
+            "YELLOW",
+            q_max_buy=100,
+            q_max_sell=20,
+            q_max_instant=20,
+        )
+
+        rendered = _render_result_field(result, 1, "YELLOW")
+
+        self.assertIn(
+            "sprzedaż BID limit: 20 (wąskie gardło: Iron bar)",
+            rendered["value"],
+        )
 
 if __name__ == "__main__":
     unittest.main()
