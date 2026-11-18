@@ -102,14 +102,20 @@ def _scaled_snapshot(
     return scaled
 
 
-def _scenario_tax(scenario: SensitivityScenario, tax_rate: float) -> float:
-    """Select the scenario tax override or the caller's default rate."""
-    return float(scenario.tax_rate_override) if scenario.tax_rate_override is not None else tax_rate
+def _scenario_tax(
+    scenario: SensitivityScenario, tax_rate: Decimal | float
+) -> Decimal:
+    """Select the scenario tax override or preserve the caller's Decimal rate."""
+    return (
+        scenario.tax_rate_override
+        if scenario.tax_rate_override is not None
+        else Decimal(str(tax_rate))
+    )
 
 
 def _scenario_result(
     recipe_id: str, recipes: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target_crafts: int, tax_rate: float, undercut_ticks: int,
+    target_crafts: int, tax_rate: Decimal | float, undercut_ticks: int,
     expand_intermediates: bool, inputs: set[str], scenario: SensitivityScenario,
 ) -> ScenarioResult:
     """Evaluate one scenario on its own copied order-book snapshot."""
@@ -139,7 +145,7 @@ def _validate_scenarios(scenarios: Sequence[SensitivityScenario]) -> None:
 
 def _evaluate_scenarios(
     recipe_id: str, recipes: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target: int, tax_rate: float, ticks: int, expand: bool,
+    target: int, tax_rate: Decimal | float, ticks: int, expand: bool,
     inputs: set[str], scenarios: Sequence[SensitivityScenario],
 ) -> tuple[ScenarioResult, ...]:
     """Evaluate every scenario against an independent derived snapshot."""
@@ -160,7 +166,7 @@ def _is_resilient(results: tuple[ScenarioResult, ...]) -> bool:
 
 def evaluate_recipe_sensitivity(
     recipe_id: str, recipes: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target_crafts: int = 1, *, tax_rate: float = 0.01, undercut_ticks: int = 1,
+    target_crafts: int = 1, *, tax_rate: Decimal | float = 0.01, undercut_ticks: int = 1,
     expand_intermediates: bool = True, scenarios: Sequence[SensitivityScenario] | None = None,
 ) -> RecipeSensitivityReport:
     """Evaluate price shocks through V3 without mutating the frozen snapshot."""

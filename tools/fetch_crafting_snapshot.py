@@ -26,7 +26,11 @@ from idleclans_market_flipper.api import (
     MarketApiError,
     get_json,
 )
-from idleclans_market_flipper.core import parse_catalog, parse_depth_payload
+from idleclans_market_flipper.core import (
+    parse_catalog,
+    parse_depth_payload,
+    parse_market_settings,
+)
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 
 DEFAULT_OUTPUT_PATH = Path("/tmp/ic_crafting_snapshot.json")  # noqa: S108 - required operator-selected snapshot location
@@ -90,7 +94,7 @@ def _resolve_item_ids(
     """Resolve by explicit numeric ID first, then normalized tradable API name."""
     names_by_key: dict[str, list[int]] = {}
     for item_id, item in catalog.items():
-        if item.get("tradeable") is False or item.get("discontinued") is True:
+        if item.get("discontinued") is True:
             continue
         name = item.get("name")
         if isinstance(name, str):
@@ -104,7 +108,6 @@ def _resolve_item_ids(
             explicit_item = catalog.get(explicit_item_id)
             if (
                 explicit_item is not None
-                and explicit_item.get("tradeable") is not False
                 and explicit_item.get("discontinued") is not True
             ):
                 ids_by_name[name] = explicit_item_id
@@ -135,11 +138,11 @@ def _fetch_books(
     *,
     base_url: str,
     retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
-) -> tuple[dict[str, dict[str, list[dict[str, float]]]], list[str]]:
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """Fetch each book independently, retrying transient failures before skipping."""
     if retry_delay_seconds < 0:
         raise ValueError("retry_delay_seconds cannot be negative.")
-    books: dict[str, dict[str, list[dict[str, float]]]] = {}
+    books: dict[str, dict[str, Any]] = {}
     failed: list[str] = []
     for index, name in enumerate(sorted(item_ids)):
         if index:
@@ -182,6 +185,15 @@ def capture_snapshot(
     retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
 ) -> dict[str, Any]:
     """Capture all order books needed by the recipe catalogue."""
+    settings_timing: dict[str, str] = {}
+    settings_payload = get_json(
+        session,
+        base_url=base_url,
+        path="/api/Configuration/market-settings",
+        timeout=DEFAULT_TIMEOUT_SECONDS,
+        timing=settings_timing,
+    )
+    settings = parse_market_settings(settings_payload)
     metadata = get_json(
         session,
         base_url=base_url,
@@ -211,9 +223,29 @@ def capture_snapshot(
         )
     if not books:
         raise ValueError("No market order books could be fetched for recipe items.")
+
+    item_metadata: dict[str, dict[str, Any]] = {}
+    for name, item_id in item_ids.items():
+        item = catalog[item_id]
+        item_metadata[name] = {
+            "item_id": item_id,
+            "tradeable": item.get("tradeable"),
+            "discontinued": item.get("discontinued"),
+        }
+        if name in books:
+            books[name].update(item_metadata[name])
+
+    market_settings = {
+        "sellTaxPercentage": settings["sell_tax_percentage"],
+        "maxOfferSlotsFree": settings.get("max_offer_slots_free"),
+        "maxOfferSlotsPremium": settings.get("max_offer_slots_premium"),
+        "fetched_at": settings_timing["response_received_at_utc"],
+    }
     return {
         "captured_at_utc": datetime.now(UTC).isoformat(),
         "source": "idleclans_public_api_get_only",
+        "market_settings": market_settings,
+        "item_metadata": item_metadata,
         "books": books,
     }
 

@@ -1,11 +1,22 @@
 """Deterministic crafting valuations against an immutable order-book snapshot."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
-from math import isfinite
-from typing import Literal
+from dataclasses import dataclass, field, replace
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, getcontext
+from typing import Any, Literal
 
+from idleclans_market_flipper.crafting_depth import (
+    DepthPathEvaluation,
+    classify_flag,
+    compute_gp_per_hour,
+    cost_and_fill,
+    evaluate_depth_path,
+    q_max_buy_direct,
+    q_max_buy_expanded,
+    q_max_sell,
+    revenue_instant,
+    tax,
+)
 from idleclans_market_flipper.crafting_recipes import (
     CraftingRecipe,
     _expanded_recipe_plan,
@@ -14,8 +25,30 @@ from idleclans_market_flipper.crafting_recipes import (
 )
 
 type PriceLevel = tuple[Decimal, Decimal]
-type OrderBook = Mapping[str, Sequence[Mapping[str, float]]]
+type OrderBook = Mapping[str, Any]
 type OrderBooks = Mapping[str, OrderBook]
+
+getcontext().prec = 28
+getcontext().rounding = ROUND_HALF_EVEN
+
+__all__ = [
+    "CraftingArbitrageResult",
+    "CraftingVariantResult",
+    "OrderBooks",
+    "classify_flag",
+    "compute_gp_per_hour",
+    "cost_and_fill",
+    "evaluate_recipe",
+    "evaluate_recipes",
+    "evaluate_recipes_multi_batch",
+    "q_max_buy_direct",
+    "q_max_buy_expanded",
+    "q_max_sell",
+    "revenue_instant",
+    "tax",
+]
+
+
 type VariantMode = Literal["instant", "passive"]
 
 
@@ -57,7 +90,7 @@ class _PathEvaluation:
     bottleneck_item: str | None
     instant: CraftingVariantResult
     passive: CraftingVariantResult
-    total_craft_time_seconds: float
+    total_craft_time_seconds: Decimal
 
 
 @dataclass(frozen=True)
@@ -85,6 +118,38 @@ class CraftingArbitrageResult:
     total_craft_time_seconds: float | None = None
     expanded_instant: CraftingVariantResult | None = None
     direct_instant: CraftingVariantResult | None = None
+    flag: Literal["GREEN", "YELLOW", "RED"] | None = None
+    gp_per_hour_status: Literal["ok", "instant_craft"] | None = None
+    bottleneck_side: Literal["buy", "sell"] | None = None
+    q_max_buy: int | None = None
+    q_max_sell: int | None = None
+    q_max_instant: int | None = None
+    gross_instant: float | None = None
+    net_profit_instant: float | None = None
+    depth_cost: float | None = None
+    top1_cost: float | None = None
+    delta_pct: float | None = None
+    direct_flag: Literal["GREEN", "YELLOW", "RED"] | None = None
+    expanded_flag: Literal["GREEN", "YELLOW", "RED"] | None = None
+    direct_q_max_buy: int | None = None
+    expanded_q_max_buy: int | None = None
+    direct_q_max_sell: int | None = None
+    expanded_q_max_sell: int | None = None
+    direct_q_max_instant: int | None = None
+    expanded_q_max_instant: int | None = None
+    direct_bottleneck_item: str | None = None
+    expanded_bottleneck_item: str | None = None
+    direct_bottleneck_side: Literal["buy", "sell"] | None = None
+    expanded_bottleneck_side: Literal["buy", "sell"] | None = None
+    direct_depth_cost: float | None = None
+    direct_top1_cost: float | None = None
+    expanded_depth_cost: float | None = None
+    expanded_top1_cost: float | None = None
+    direct_delta_pct: float | None = None
+    expanded_delta_pct: float | None = None
+    direct_total_time_seconds: float | None = None
+    expanded_total_time_seconds: float | None = None
+    expanded_leaf_requirements: dict[str, int] | None = None
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -95,14 +160,20 @@ def _decimal(value: object) -> Decimal | None:
         number = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         return None
-    return number if number.is_finite() and number > 0 else None
+    return number if number.is_finite() and number >= 0 else None
 
 
-def _tax(value: float) -> Decimal:
-    """Validate the fractional sale-tax rate (0.01 means one percent)."""
-    if isinstance(value, bool) or not isfinite(value) or not 0 <= value <= 1:
+def _tax(value: Decimal | float) -> Decimal:
+    """Validate and normalize the fractional seller tax rate."""
+    if isinstance(value, bool):
         raise ValueError("tax_rate must be finite and in the range 0..1")
-    return Decimal(str(value))
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError("tax_rate must be finite and in the range 0..1") from exc
+    if not number.is_finite() or not Decimal("0") <= number <= Decimal("1"):
+        raise ValueError("tax_rate must be finite and in the range 0..1")
+    return number
 
 
 def _levels(
@@ -164,12 +235,15 @@ def _requirements(
 
 def _expanded_craft_metrics(
     recipe_id: str, graph: Mapping[str, CraftingRecipe], target_crafts: int,
-) -> tuple[float, Decimal]:
+) -> tuple[Decimal, Decimal]:
     """Sum stage time and fees using aggregated craft counts for the recipe DAG."""
     craft_counts, _ = _expanded_recipe_plan(recipe_id, graph, target_crafts)
     total_time = sum(
-        craft_count * graph[key].craft_time_seconds
-        for key, craft_count in craft_counts.items()
+        (
+            Decimal(str(graph[key].craft_time_seconds)) * craft_count
+            for key, craft_count in craft_counts.items()
+        ),
+        Decimal("0"),
     )
     total_fee = sum(
         (
@@ -244,7 +318,7 @@ def _capacity(
 
 def _metrics(
     cost: Decimal, gross: Decimal, tax: Decimal, fee: Decimal,
-    total_craft_time_seconds: float,
+    total_craft_time_seconds: Decimal | float,
 ) -> tuple[Decimal, Decimal, Decimal | None, float, float | None]:
     """Calculate tax, net profit, ROI and GP/hour for the complete path."""
     tax_cost = gross * tax
@@ -252,8 +326,8 @@ def _metrics(
     capital = cost + fee
     roi = profit / capital * Decimal("100") if capital > 0 else None
     hourly = (
-        float(profit) * 3600.0 / total_craft_time_seconds
-        if total_craft_time_seconds > 0
+        float(profit * Decimal("3600") / Decimal(str(total_craft_time_seconds)))
+        if Decimal(str(total_craft_time_seconds)) > 0
         else None
     )
     return fee, tax_cost, roi, float(profit), hourly
@@ -263,7 +337,7 @@ def _variant(
     mode: VariantMode, cost: Decimal | None, gross: Decimal | None,
     sale_price: Decimal | None, input_quantity: int, tax: Decimal,
     feasible: bool, reason: str | None, fee: Decimal,
-    total_craft_time_seconds: float,
+    total_craft_time_seconds: Decimal | float,
 ) -> CraftingVariantResult:
     """Build an immutable quote and omit PnL metrics for incomplete fills."""
     if feasible and cost is not None and gross is not None:
@@ -286,7 +360,7 @@ def _variant(
 def _instant_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
     target: int, tax: Decimal, maximum: int, bottleneck: str | None,
-    cache: _EvaluationCache, fee: Decimal, total_craft_time_seconds: float,
+    cache: _EvaluationCache, fee: Decimal, total_craft_time_seconds: Decimal | float,
 ) -> CraftingVariantResult:
     """Sweep ingredient asks and finished-item bids for the requested batch."""
     cost, input_complete, missing = Decimal("0"), True, None
@@ -337,7 +411,7 @@ def _passive_sell_price(
 def _passive_quote(
     recipe: CraftingRecipe, requirements: Mapping[str, int], books: OrderBooks,
     target: int, tax: Decimal, ticks: int, cache: _EvaluationCache,
-    fee: Decimal, total_craft_time_seconds: float,
+    fee: Decimal, total_craft_time_seconds: Decimal | float,
 ) -> CraftingVariantResult:
     """Price passive ingredient bids and a passive finished-item ask at ±ticks."""
     cost, reason = Decimal("0"), None
@@ -359,7 +433,7 @@ def _passive_quote(
     )
 
 
-def _validate_request(target: int, ticks: int, tax_rate: float) -> Decimal:
+def _validate_request(target: int, ticks: int, tax_rate: Decimal | float) -> Decimal:
     """Reject invalid batch, tick and fractional tax inputs before any valuation."""
     if isinstance(target, bool) or not isinstance(target, int) or target <= 0:
         raise ValueError("target_crafts must be a positive integer")
@@ -394,7 +468,7 @@ def _evaluate_path(
     if expand:
         total_time, fee = _expanded_craft_metrics(recipe_id, graph, target)
     else:
-        total_time = target * recipe.craft_time_seconds
+        total_time = Decimal(str(recipe.craft_time_seconds)) * target
         fee = Decimal(str(recipe.crafting_fee)) * target
     instant = _instant_quote(
         recipe, needed, books, target, tax, maximum, bottleneck, cache,
@@ -451,7 +525,8 @@ def _build_arbitrage_result(
         recipe.recipe_id, recipe.output_name, target,
         selected.max_producible_crafts, selected.bottleneck_item,
         instant, passive, instant.net_profit, instant.roi_pct, instant.gp_per_hour,
-        instant.feasible, instant.reason, best_path, total_time,
+        instant.feasible, instant.reason, best_path,
+        float(total_time) if total_time is not None else None,
         expanded_instant, direct_instant,
     )
 
@@ -474,7 +549,7 @@ def _evaluate_validated_recipe(
         raise ValueError("output_qty must be a positive integer")
     if (
         isinstance(recipe.crafting_fee, bool)
-        or not isinstance(recipe.crafting_fee, int)
+        or not isinstance(recipe.crafting_fee, (int, Decimal))
         or recipe.crafting_fee < 0
     ):
         raise ValueError("crafting_fee must be a non-negative integer")
@@ -512,7 +587,7 @@ def _evaluate_validated_recipe(
 
 def evaluate_recipe(
     recipe_id: str, recipes: Mapping[str, CraftingRecipe], books: OrderBooks,
-    target_crafts: int = 1, *, tax_rate: float = 0.01, undercut_ticks: int = 1,
+    target_crafts: int = 1, *, tax_rate: Decimal | float = 0.01, undercut_ticks: int = 1,
     expand_intermediates: bool = True,
     path_mode: Literal["auto", "expanded", "direct"] = "auto",
 ) -> CraftingArbitrageResult:
@@ -539,7 +614,7 @@ def _ranking_key(result: CraftingArbitrageResult) -> tuple[float, float, str]:
 
 def evaluate_recipes(
     recipes: Sequence[CraftingRecipe], books: OrderBooks, target_crafts: int = 1,
-    *, tax_rate: float = 0.01, undercut_ticks: int = 1,
+    *, tax_rate: Decimal | float = 0.01, undercut_ticks: int = 1,
     expand_intermediates: bool = True,
     path_mode: Literal["auto", "expanded", "direct"] = "auto",
 ) -> list[CraftingArbitrageResult]:
@@ -556,3 +631,186 @@ def evaluate_recipes(
         for key in graph
     ]
     return sorted(results, key=_ranking_key)
+
+
+
+def _select_depth_path(
+    direct: DepthPathEvaluation,
+    expanded: DepthPathEvaluation,
+) -> DepthPathEvaluation:
+    """Prefer fully executable paths, then highest feasible throughput."""
+    candidates = (expanded, direct)
+    green = [quote for quote in candidates if quote.flag == "GREEN"]
+    yellow = [quote for quote in candidates if quote.flag == "YELLOW"]
+    if green:
+        return max(
+            green,
+            key=lambda quote: (
+                quote.gp_per_hour if quote.gp_per_hour is not None else float("-inf"),
+                quote.net_profit if quote.net_profit is not None else Decimal("-Infinity"),
+                quote.path == "expanded",
+            ),
+        )
+    if yellow:
+        return max(
+            yellow,
+            key=lambda quote: (
+                quote.q_max_instant,
+                quote.net_profit_instant
+                if quote.net_profit_instant is not None
+                else Decimal("-Infinity"),
+                quote.path == "expanded",
+            ),
+        )
+    return max(
+        candidates,
+        key=lambda quote: (
+            quote.q_max_instant,
+            quote.q_max_buy,
+            quote.path == "expanded",
+        ),
+    )
+
+
+def _as_float(value: Decimal | None) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _attach_selected_path(
+    base: CraftingArbitrageResult,
+    selected: DepthPathEvaluation,
+) -> CraftingArbitrageResult:
+    """Set headline fields while preserving the legacy result's default shape."""
+    is_red = selected.flag == "RED"
+    return replace(
+        base,
+        max_producible_crafts=selected.q_max_instant,
+        bottleneck_item=selected.bottleneck_item,
+        # Keep the public headline contract hard even if a path evaluator
+        # accidentally populates a diagnostic value for an infeasible path.
+        net_profit=(
+            _as_float(selected.net_profit)
+            if selected.flag == "GREEN"
+            else None
+        ),
+        roi_pct=_as_float(selected.roi_pct),
+        gp_per_hour=(
+            None if is_red else selected.gp_per_hour
+        ),
+        feasible=selected.flag == "GREEN",
+        reason=selected.reason,
+        best_path=None if is_red else selected.path,
+        total_craft_time_seconds=(
+            float(selected.total_time) if not is_red else None
+        ),
+        flag=selected.flag,
+        gp_per_hour_status=selected.gp_per_hour_status,
+        bottleneck_side=selected.bottleneck_side,
+        q_max_buy=selected.q_max_buy,
+        q_max_sell=selected.q_max_sell,
+        q_max_instant=selected.q_max_instant,
+        gross_instant=float(selected.gross_instant),
+        net_profit_instant=_as_float(selected.net_profit_instant),
+        depth_cost=_as_float(selected.cost_depth),
+        top1_cost=_as_float(selected.cost_top1),
+        delta_pct=_as_float(selected.delta_pct),
+    )
+
+
+def _attach_path_diagnostics(
+    result: CraftingArbitrageResult,
+    direct: DepthPathEvaluation,
+    expanded: DepthPathEvaluation,
+    expanded_leaves: Mapping[str, int],
+) -> CraftingArbitrageResult:
+    """Attach independent direct/expanded flag and bottleneck diagnostics."""
+    return replace(
+        result,
+        direct_flag=direct.flag,
+        expanded_flag=expanded.flag,
+        direct_q_max_buy=direct.q_max_buy,
+        expanded_q_max_buy=expanded.q_max_buy,
+        direct_q_max_sell=direct.q_max_sell,
+        expanded_q_max_sell=expanded.q_max_sell,
+        direct_q_max_instant=direct.q_max_instant,
+        expanded_q_max_instant=expanded.q_max_instant,
+        direct_bottleneck_item=direct.bottleneck_item,
+        expanded_bottleneck_item=expanded.bottleneck_item,
+        direct_bottleneck_side=direct.bottleneck_side,
+        expanded_bottleneck_side=expanded.bottleneck_side,
+        direct_depth_cost=_as_float(direct.cost_depth),
+        direct_top1_cost=_as_float(direct.cost_top1),
+        expanded_depth_cost=_as_float(expanded.cost_depth),
+        expanded_top1_cost=_as_float(expanded.cost_top1),
+        direct_delta_pct=_as_float(direct.delta_pct),
+        expanded_delta_pct=_as_float(expanded.delta_pct),
+        direct_total_time_seconds=float(direct.total_time),
+        expanded_total_time_seconds=float(expanded.total_time),
+        expanded_leaf_requirements=dict(expanded_leaves),
+    )
+
+
+def _evaluate_multi_batch_recipe(
+    recipe: CraftingRecipe,
+    graph: Mapping[str, CraftingRecipe],
+    books: OrderBooks,
+    batch_size: int,
+    tax_rate: Decimal,
+    undercut_ticks: int,
+) -> CraftingArbitrageResult:
+    """Evaluate both paths once for one recipe and attach compatibility metrics."""
+    direct = evaluate_depth_path(
+        recipe, graph, books, batch_size, "direct", tax_rate
+    )
+    expanded = evaluate_depth_path(
+        recipe, graph, books, batch_size, "expanded", tax_rate
+    )
+    selected = _select_depth_path(direct, expanded)
+    base = evaluate_recipe(
+        recipe.recipe_id,
+        graph,
+        books,
+        batch_size,
+        tax_rate=tax_rate,
+        undercut_ticks=undercut_ticks,
+        path_mode=selected.path,
+    )
+    with_selected = _attach_selected_path(base, selected)
+    expanded_leaves = _expanded_recipe_plan(recipe.recipe_id, graph, batch_size)[1]
+    return _attach_path_diagnostics(
+        with_selected, direct, expanded, expanded_leaves
+    )
+
+
+def evaluate_recipes_multi_batch(
+    recipes: Sequence[CraftingRecipe],
+    books: OrderBooks,
+    batch_sizes: Sequence[int] = (1, 10, 50, 100, 500),
+    *,
+    tax_rate: Decimal | float = Decimal("0.01"),
+    undercut_ticks: int = 1,
+) -> dict[int, list[CraftingArbitrageResult]]:
+    """Evaluate a batch grid against one immutable snapshot; no API calls are made."""
+    if not batch_sizes:
+        raise ValueError("batch_sizes must contain at least one positive integer")
+    if any(
+        isinstance(size, bool) or not isinstance(size, int) or size < 1
+        for size in batch_sizes
+    ):
+        raise ValueError("batch_sizes must contain positive integers")
+    if len(set(batch_sizes)) != len(batch_sizes):
+        raise ValueError("batch_sizes must not contain duplicates")
+    tax_value = _validate_request(1, undercut_ticks, tax_rate)
+    graph = validate_recipe_graph(recipes)
+    return {
+        batch_size: sorted(
+            [
+                _evaluate_multi_batch_recipe(
+                    recipe, graph, books, batch_size, tax_value, undercut_ticks
+                )
+                for recipe in graph.values()
+            ],
+            key=_ranking_key,
+        )
+        for batch_size in batch_sizes
+    }

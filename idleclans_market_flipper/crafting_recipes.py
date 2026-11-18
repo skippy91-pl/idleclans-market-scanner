@@ -4,6 +4,7 @@ import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -23,10 +24,10 @@ class CraftingRecipe:
 
     recipe_id: str
     output_name: str
-    craft_time_seconds: float
+    craft_time_seconds: Decimal
     inputs: tuple[RecipeIngredient, ...]
     output_qty: int = 1
-    crafting_fee: int = 0
+    crafting_fee: Decimal = Decimal("0")
     save_rate: float = 0.0
     output_item_id: int | None = None
     skill: str | None = None
@@ -76,6 +77,19 @@ def _nonnegative_float(value: Any, field: str) -> float:
     return number
 
 
+def _nonnegative_decimal(value: Any, field: str) -> Decimal:
+    """Parse a finite non-negative JSON number without binary-float arithmetic."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        raise ValueError(f"{field} must be a finite non-negative number")
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be a finite non-negative number") from exc
+    if not number.is_finite() or number < 0:
+        raise ValueError(f"{field} must be a finite non-negative number")
+    return number
+
+
 def _save_rate(value: Any) -> float:
     rate = _finite_float(value, "save_rate")
     if not 0.0 <= rate < 1.0:
@@ -99,10 +113,10 @@ def _parse_recipe(raw: Any) -> CraftingRecipe:
     return CraftingRecipe(
         recipe_id=_text(raw.get("recipe_id"), "recipe_id"),
         output_name=_text(raw.get("output_name"), "output_name"),
-        craft_time_seconds=_nonnegative_float(raw.get("craft_time_seconds"), "craft_time_seconds"),
+        craft_time_seconds=_nonnegative_decimal(raw.get("craft_time_seconds"), "craft_time_seconds"),
         inputs=tuple(_parse_ingredient(item) for item in raw["inputs"]),
         output_qty=_positive_int(raw.get("output_qty", 1), "output_qty"),
-        crafting_fee=_nonnegative_int(raw.get("crafting_fee", 0), "crafting_fee"),
+        crafting_fee=_nonnegative_decimal(raw.get("crafting_fee", 0), "crafting_fee"),
         save_rate=_save_rate(raw.get("save_rate", 0.0)),
         output_item_id=_optional_item_id(raw.get("output_item_id"), "output_item_id"),
         skill=_optional_text(raw.get("skill"), "skill"),
@@ -134,8 +148,8 @@ def _validate_recipe(recipe: CraftingRecipe) -> None:
     _text(recipe.recipe_id, "recipe_id")
     _text(recipe.output_name, "output_name")
     _positive_int(recipe.output_qty, "output_qty")
-    _nonnegative_float(recipe.craft_time_seconds, "craft_time_seconds")
-    _nonnegative_int(recipe.crafting_fee, "crafting_fee")
+    _nonnegative_decimal(recipe.craft_time_seconds, "craft_time_seconds")
+    _nonnegative_decimal(recipe.crafting_fee, "crafting_fee")
     _save_rate(recipe.save_rate)
     if recipe.output_item_id is not None:
         _nonnegative_int(recipe.output_item_id, "output_item_id")
