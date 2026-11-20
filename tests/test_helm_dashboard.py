@@ -17,6 +17,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
+from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
 from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
@@ -156,11 +157,28 @@ class HelmStorageAndSizingTests(unittest.TestCase):
             "path": "direct",
             "market_books": {},
         }
-        with patch(
-            "tools.helm_dashboard._crafting_quote",
-            side_effect=lambda row, quantity: (
-                Decimal(quantity) * Decimal("30"),
-                Decimal(quantity) * Decimal("10"),
+        with (
+            patch(
+                "tools.helm_dashboard._crafting_quote",
+                side_effect=lambda row, quantity: (
+                    Decimal(quantity) * Decimal("30"),
+                    Decimal(quantity) * Decimal("10"),
+                ),
+            ),
+            patch(
+                "tools.helm_dashboard._crafting_optimal_candidates",
+                return_value={1, 2},
+            ),
+            patch(
+                "tools.helm_dashboard._crafting_catalog",
+                return_value={
+                    "fixture-recipe": CraftingRecipe(
+                        recipe_id="fixture-recipe",
+                        output_name="Fixture output",
+                        craft_time_seconds=Decimal("1"),
+                        inputs=(RecipeIngredient(name="Fixture input", qty=1),),
+                    )
+                },
             ),
         ):
             result = calculate_c_lite(opportunity, account)
@@ -187,12 +205,84 @@ class HelmStorageAndSizingTests(unittest.TestCase):
             profits = {1: Decimal("15"), 2: Decimal("25"), 3: Decimal("10")}
             return Decimal(quantity) * Decimal("10"), profits[quantity]
 
-        with patch("tools.helm_dashboard._crafting_quote", side_effect=quote):
+        with (
+            patch("tools.helm_dashboard._crafting_quote", side_effect=quote),
+            patch(
+                "tools.helm_dashboard._crafting_optimal_candidates",
+                return_value={1, 2, 3},
+            ),
+            patch(
+                "tools.helm_dashboard._crafting_catalog",
+                return_value={
+                    "fixture-recipe": CraftingRecipe(
+                        recipe_id="fixture-recipe",
+                        output_name="Fixture output",
+                        craft_time_seconds=Decimal("1"),
+                        inputs=(RecipeIngredient(name="Fixture input", qty=1),),
+                    )
+                },
+            ),
+        ):
             result = calculate_c_lite(opportunity, account)
         self.assertEqual(result["max_qty"], 3)
         self.assertEqual(result["optimal_qty"], 2)
         self.assertEqual(Decimal(result["optimal_invested_gp"]), Decimal("20"))
         self.assertEqual(Decimal(result["optimal_net_profit_gp"]), Decimal("25"))
+
+    def test_crafting_c_lite_150k_uses_only_market_depth_breakpoints(self) -> None:
+        account = update_account(
+            "main", budget_gp="150000", free_slots=6, db_path=self.helm_db
+        )
+        recipe = CraftingRecipe(
+            recipe_id="large-depth-fixture",
+            output_name="Crafted output",
+            craft_time_seconds=Decimal("1"),
+            inputs=(RecipeIngredient(name="Raw input", qty=1),),
+            output_qty=1,
+        )
+        graph = {recipe.recipe_id: recipe}
+        opportunity = {
+            "scanner": "crafting",
+            "max_qty": 150_000,
+            "sell_tax_percentage": "0",
+            "recipe_id": recipe.recipe_id,
+            "path": "direct",
+            "market_books": {
+                "Raw input": {
+                    "sell_levels": [
+                        {"price": "1", "quantity": "50000"},
+                        {"price": "2", "quantity": "100000"},
+                    ],
+                    "buy_levels": [],
+                },
+                "Crafted output": {
+                    "sell_levels": [],
+                    "buy_levels": [
+                        {"price": "3", "quantity": "50000"},
+                        {"price": "1", "quantity": "100000"},
+                    ],
+                },
+            },
+        }
+
+        def quote(_row: dict[str, object], quantity: int) -> tuple[Decimal, Decimal]:
+            profit = (
+                Decimal(quantity) * Decimal("2")
+                if quantity <= 50_000
+                else Decimal(100_000 - quantity)
+            )
+            return Decimal(quantity), profit
+
+        with (
+            patch("tools.helm_dashboard._crafting_catalog", return_value=graph),
+            patch("tools.helm_dashboard._crafting_quote", side_effect=quote) as quote_mock,
+        ):
+            result = calculate_c_lite(opportunity, account)
+
+        self.assertEqual(result["max_qty"], 150_000)
+        self.assertEqual(result["optimal_qty"], 50_000)
+        self.assertEqual(Decimal(result["optimal_net_profit_gp"]), Decimal("100000"))
+        self.assertLessEqual(quote_mock.call_count, 24)
 
     def test_scan_telemetry_can_be_updated_without_creating_a_second_run(self) -> None:
         run_id = save_scan_run(
