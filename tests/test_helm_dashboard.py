@@ -28,7 +28,9 @@ from tools.helm_dashboard_storage import (
     init_helm_storage,
     list_accounts,
     save_scan_run,
+    recent_scan_runs,
     update_account,
+    update_scan_run_metrics,
 )
 
 
@@ -115,6 +117,26 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         self.assertEqual(Decimal(result["invested_gp"]), Decimal("60"))
         self.assertEqual(Decimal(result["net_profit_gp"]), Decimal("20"))
         self.assertTrue(result["sizable"])
+
+
+    def test_scan_telemetry_can_be_updated_without_creating_a_second_run(self) -> None:
+        run_id = save_scan_run(
+            "crafting",
+            metrics={"wall_time_s": "1.25", "http_requests_made": 4},
+            opportunities=[],
+            db_path=self.helm_db,
+            captured_at="2026-11-20T08:00:00+00:00",
+        )
+        updated = update_scan_run_metrics(
+            run_id,
+            {"wall_time_s": "12.5"},
+            db_path=self.helm_db,
+        )
+        self.assertTrue(updated)
+        rows = recent_scan_runs(self.helm_db, limit=10)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["metrics"]["wall_time_s"], "12.5")
+        self.assertEqual(rows[0]["metrics"]["http_requests_made"], 4)
 
     def test_cache_telemetry_reads_real_rolling_request_log(self) -> None:
         SQLiteMarketCache(self.cache_db)
