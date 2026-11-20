@@ -503,6 +503,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
                     snapshot,
                     "--cache-db",
                     cache_db,
+                    "--helm-store",
                 ],
                 cwd=ROOT,
                 env=env,
@@ -591,11 +592,11 @@ async def refresh_state() -> dict[str, Any]:
 
 @app.get("/api/status")
 async def status() -> dict[str, Any]:
-    _, _, cache_db, history_db = _paths()
+    helm_db, _, cache_db, history_db = _paths()
     return {
         "cache": cache_telemetry(cache_db),
         "market_history": market_history_status(history_db),
         "services": systemd_unit_status(),
-        "scan_runs": recent_scan_runs(limit=10),
+        "scan_runs": recent_scan_runs(helm_db, limit=10),
         "refresh": _refresh_state.copy(),
     }
