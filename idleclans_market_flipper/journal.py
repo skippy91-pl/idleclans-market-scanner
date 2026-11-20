@@ -724,7 +724,7 @@ def close_helm_cycle(
                 str(actual_received),
                 str(cost),
                 str(realized_profit),
-                str(roi),
+                str(roi) if roi is not None else None,
                 str(slot_hours),
                 str(gp_per_hour) if gp_per_hour is not None else None,
                 str(deviation),
