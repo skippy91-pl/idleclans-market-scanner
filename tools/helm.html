@@ -132,7 +132,7 @@
         const account=(data.accounts||[]).find(x=>x.account_id===accountId);
         const row=add(box,"div","row");
         add(row,"strong","",account?account.label:accountId);
-        add(row,"span","pill",sizing.sizable?"C-lite OK":"Brak budżetu / głębokości");
+        add(row,"span","pill",sizing.profitable?"C-lite OK":(sizing.sizable?"Maks. ilość stratna · zmniejsz":"Brak budżetu / głębokości"));
         kv(box,"Maks. ilość",fmt(sizing.max_qty)+" "+(sizing.quantity_kind==="crafts"?"craftów":"szt."));
         kv(box,"Wymagany kapitał",fmt(sizing.invested_gp)+" GP");
         kv(box,"Prognoza zysku netto",fmt(sizing.net_profit_gp)+" GP");
