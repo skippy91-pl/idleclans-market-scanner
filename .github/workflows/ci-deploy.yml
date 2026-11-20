@@ -91,7 +91,7 @@ jobs:
           coverage report --include="idleclans_market_flipper/crafting_depth.py" -m
           coverage report --include="idleclans_market_flipper/*" --fail-under=96
       - name: Compile production modules
-        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
+        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py idleclans_market_flipper/*.py
 
   ssh-smoke-test:
     name: Safe SSH connectivity test
@@ -566,6 +566,7 @@ jobs:
               'tools/fetch_crafting_snapshot.py',
               'tools/run_crafting_alert.py',
               'tools/benchmark_crafting_depth.py',
+              'tools/__init__.py',
               'tools/helm_dashboard.py',
               'tools/helm_dashboard_server.py',
               'tools/helm_dashboard_storage.py',
@@ -618,6 +619,7 @@ jobs:
               release / 'tools' / 'fetch_crafting_snapshot.py',
               release / 'tools' / 'run_crafting_alert.py',
               release / 'tools' / 'benchmark_crafting_depth.py',
+              release / 'tools' / '__init__.py',
               release / 'tools' / 'helm_dashboard.py',
               release / 'tools' / 'helm_dashboard_server.py',
               release / 'tools' / 'helm_dashboard_storage.py',
@@ -655,6 +657,7 @@ jobs:
                   (release / 'tools' / 'fetch_crafting_snapshot.py', project / 'tools' / 'fetch_crafting_snapshot.py'),
                   (release / 'tools' / 'run_crafting_alert.py', project / 'tools' / 'run_crafting_alert.py'),
                   (release / 'tools' / 'benchmark_crafting_depth.py', project / 'tools' / 'benchmark_crafting_depth.py'),
+                  (release / 'tools' / '__init__.py', project / 'tools' / '__init__.py'),
                   (release / 'tools' / 'helm_dashboard.py', project / 'tools' / 'helm_dashboard.py'),
                   (release / 'tools' / 'helm_dashboard_server.py', project / 'tools' / 'helm_dashboard_server.py'),
                   (release / 'tools' / 'helm_dashboard_storage.py', project / 'tools' / 'helm_dashboard_storage.py'),
