@@ -20,6 +20,7 @@ if str(ROOT) in sys.path:
 sys.path.insert(0, str(ROOT))
 
 import requests
+from requests import PreparedRequest, Response
 from dotenv import load_dotenv
 
 from idleclans_market_flipper.api import (
@@ -61,9 +62,9 @@ class CountingSession(requests.Session):
         self.http_requests_made = 0
         self.http_429_count = 0
 
-    def request(self, method: str, url: str, **kwargs: Any) -> requests.Response:
+    def send(self, request: PreparedRequest, **kwargs: Any) -> Response:
         self.http_requests_made += 1
-        response = super().request(method, url, **kwargs)
+        response = super().send(request, **kwargs)
         if response.status_code == 429:
             self.http_429_count += 1
         return response
