@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import time
@@ -395,8 +396,12 @@ def systemd_unit_status(units: tuple[str, ...] | None = None) -> list[dict[str, 
         if not unit or "/" in unit or unit.startswith("-"):
             continue
         try:
-            completed = subprocess.run(  # noqa: S603,S607
-                ["systemctl", "show", "--property=ActiveState", "--value", unit],
+            systemctl_path = shutil.which("systemctl")
+            if systemctl_path is None:
+                results.append({"unit": unit, "active_state": "unknown"})
+                continue
+            completed = subprocess.run(  # noqa: S603
+                [systemctl_path, "show", "--property=ActiveState", "--value", unit],
                 check=False,
                 capture_output=True,
                 text=True,
