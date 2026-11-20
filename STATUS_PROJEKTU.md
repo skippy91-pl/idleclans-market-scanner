@@ -13,7 +13,7 @@
 | Gałąź główna | `main` |
 | HEAD | `9c981d3096b693d105005d7f6dceaa35a4219ccf` |
 | Commit | `feat(crafting): actionable TOP-5 alerts and fast shared scan (#80)` |
-| Otwarte Pull Requesty | 0, stan sprawdzony 2026-11-20 |
+| Otwarte Pull Requesty | 1 (PR #81), stan sprawdzony 2026-11-20 |
 | PR #71 | Scalony squash |
 | PR #72 | Scalony squash |
 | PR #80 | Scalony squash — Actionable TOP-5 Crafting Alert, wspólny cache WAL i limiter 45 req/min |
@@ -50,6 +50,13 @@ main
 - PR #80 został scalony; ostatni potwierdzony przebieg CI dla jego zmian: run #605 — **success**, coverage pakietu `idleclans_market_flipper/*`: **96%**.
 - Nie deklarujemy wdrożenia SHA `9c981d3`: potwierdzenie run #455 dotyczy starszego SHA `09fce9f` z 2026-11-16.
 - Nie wykonano nowego wdrożenia ani zmian konfiguracji VPS w ramach synchronizacji dokumentacji.
+
+### Stage 4 — PR do odbioru
+
+- [PR #81 — HELM private Tailscale dashboard](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) — **open**, branch `feat/stage4-helm-dashboard`, base `main`.
+- Zakres obejmuje 4-widokowy dashboard, C-lite dla 3 kont, dodatkowy ledger cykli, pasywny zapis skanów, telemetry, Tailscale bind i jednostkę systemd.
+- CI dla bieżącego HEAD PR nie został potwierdzony w chwili aktualizacji. Nie deklarujemy PASS bez runu Actions.
+- Brak wdrożenia na VPS i brak zmian firewall/Tailscale ACL.
 
 ### Ostatnie potwierdzone wdrożenie — historyczne
 
@@ -132,7 +139,7 @@ Podstawowa komenda regresji: `python -m unittest discover -s tests -v`. Pełny z
 
 ## 7. Następny punkt pracy
 
-1. **Etap 4 — HELM:** branch `feat/stage4-helm-dashboard` został utworzony z aktualnego `main` `9c981d3`. Prace są w toku; branch nie jest scalony ani wdrożony.
+1. **Etap 4 — HELM:** [PR #81](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) jest otwarty do odbioru z branchu `feat/stage4-helm-dashboard`, utworzonego z `main` `9c981d3`. CI dla aktualnego HEAD nie jest jeszcze potwierdzony; branch nie jest scalony ani wdrożony.
 2. Utrzymać działanie CLI Crafting Alert i Market Flipper niezależnie od procesu dashboardu.
 3. Rozwijać analizę rzeczywistych cykli BUY → SELL wyłącznie na podstawie ręcznie zarejestrowanych rozliczeń.
 4. Nie zmieniać rankingu produkcyjnego ani progu 8% bez nowego eksperymentu i osobnej zgody operatora.
@@ -145,5 +152,6 @@ Podstawowa komenda regresji: `python -m unittest discover -s tests -v`. Pełny z
 - [Instrukcja Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md)
 - [Projekt i ograniczenia Market Flipper](docs/MARKET_FLIPPER_DESIGN.md)
 - [Kontrakt API rynku](docs/MARKET_API_CONTRACT.md)
+- [HELM — dashboard i operacje](docs/HELM_DASHBOARD.md)
 - [Katalog receptur](docs/crafting-recipe-catalog.md)
 - [Wyniki 7-dniowego pilotażu market-depth](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md)
