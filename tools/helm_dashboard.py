@@ -12,8 +12,8 @@ import tempfile
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from functools import lru_cache
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -24,7 +24,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from idleclans_market_flipper.crafting_depth import PathMode, evaluate_depth_path
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
-
 from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
