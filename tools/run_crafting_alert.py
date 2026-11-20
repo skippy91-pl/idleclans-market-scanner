@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import math
 import os
 import sys
 import time
+from urllib.parse import urlsplit
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, cast
@@ -139,6 +141,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--top-n", type=_top_n, default=5, help="maximum actionable opportunities in the Discord alert (default: 5)")
     parser.add_argument("--max-batch", type=_positive_int, default=500, help="maximum output units per actionable recipe batch (default: 500)")
     parser.add_argument("--cache-db", type=Path, default=Path(os.getenv("IDLECLANS_CACHE_DB", str(DEFAULT_CACHE_PATH))), help="shared SQLite WAL cache path (default: /var/lib/idleclans/cache.sqlite)")
+    parser.add_argument("--helm-store", action="store_true", help="persist this scan result to the local HELM dashboard database")
     parser.add_argument("--legacy-report", action="store_true", help="use the previous V3.1 text report instead of the default actionable TOP-N embed")
     parser.add_argument(
         "--depth-embeds",
@@ -361,6 +364,80 @@ def send_discord_message(
     response.raise_for_status()
 
 
+def _persist_helm_crafting_run(opportunities: list[Any], snapshot: dict[str, Any], tax_rate: Decimal, wall_time_s: float) -> None:
+    """Persist actionable scanner output without making a second game API request."""
+    try:
+        from tools.helm_dashboard_storage import save_scan_run
+
+        telemetry = snapshot.get("telemetry", {})
+        funnel = snapshot.get("funnel", {})
+        if not isinstance(telemetry, dict):
+            telemetry = {}
+        if not isinstance(funnel, dict):
+            funnel = {}
+        rows: list[dict[str, Any]] = []
+        for opportunity in opportunities:
+            quote = opportunity.quote
+            crafts = max(1, int(opportunity.crafts))
+            invested = (quote.cost_depth or Decimal("0")) + quote.fee
+            rows.append({
+                "item_id": opportunity.recipe.output_item_id,
+                "name": opportunity.recipe.output_name,
+                "recipe_id": opportunity.recipe.recipe_id,
+                "path": opportunity.path,
+                "quantity_kind": "crafts",
+                "max_qty": int(quote.q_max_instant),
+                "scan_crafts": crafts,
+                "output_qty_each": int(opportunity.recipe.output_qty),
+                "unit_cost_gp": str(invested / Decimal(crafts)),
+                "unit_net_profit_gp": str(quote.net_profit / Decimal(crafts)),
+                "sell_tax_percentage": str(tax_rate * Decimal("100")),
+                "visible_depth_basis": "current_snapshot_full_batch",
+            })
+        metrics = {
+            "wall_time_s": str(Decimal(str(wall_time_s))),
+            "http_requests_made": int(telemetry.get("http_requests_made", 0) or 0),
+            "cache_hits": int(telemetry.get("cache_hits", 0) or 0),
+            "funnel_kept": int(funnel.get("funnel_kept_recipes", 0) or 0),
+            "funnel_rejected": int(funnel.get("funnel_rejected_recipes", 0) or 0),
+            "http_429_count": int(telemetry.get("http_429_count", 0) or 0),
+        }
+        run_id = save_scan_run("crafting", metrics=metrics, opportunities=rows, db_path=os.getenv("HELM_DB_PATH", "/var/lib/idleclans/helm.sqlite"))
+        print(f"HELM: saved crafting run {run_id}", file=sys.stderr)
+    except Exception as exc:  # Dashboard storage must not stop the scanner.
+        print(f"HELM: scan result was not stored ({type(exc).__name__})", file=sys.stderr)
+
+
+def _validated_helm_base_url() -> str | None:
+    """Allow a Discord link only when it points to a literal Tailscale IP."""
+    value = os.getenv("HELM_BASE_URL", "").strip()
+    if not value:
+        return None
+    try:
+        parsed = urlsplit(value)
+        address = ipaddress.ip_address(parsed.hostname or "")
+        network = ipaddress.ip_network("100.64.0.0/10") if address.version == 4 else ipaddress.ip_network("fd7a:115c:a1e0::/48")
+        if parsed.scheme not in {"http", "https"} or address not in network or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
+            return None
+        return value.rstrip("/")
+    except ValueError:
+        return None
+
+
+def _add_helm_link(payloads: list[dict[str, Any]]) -> None:
+    """Attach an optional HELM title URL and footer to each actionable embed."""
+    base_url = _validated_helm_base_url()
+    if not base_url:
+        return
+    for payload in payloads:
+        embeds = payload.get("embeds")
+        if isinstance(embeds, list):
+            for embed in embeds:
+                if isinstance(embed, dict):
+                    embed["url"] = base_url
+                    embed["footer"] = {"text": f"HELM dashboard: {base_url}"}
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one snapshot valuation and optionally send its Discord report."""
     load_environment()
@@ -481,6 +558,8 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     print(f"AUDIT_FN: count={audit_false_negatives} recipe_ids={audited_ids}")
                 scan_seconds = time.perf_counter() - run_started
+                if args.helm_store:
+                    _persist_helm_crafting_run(opportunities, snapshot_document, tax_rate, scan_seconds)
                 payloads = build_actionable_profit_payloads(
                     opportunities,
                     tax_rate=tax_rate,
@@ -493,6 +572,8 @@ def main(argv: list[str] | None = None) -> int:
                     ),
                 )
                 if not opportunities:
+                    if args.helm_store:
+                        _persist_helm_crafting_run(opportunities, snapshot_document, tax_rate, scan_seconds)
                     print("INFO: 0 actionable opportunities, skipping Discord notification")
                     if args.dry_run:
                         print("[]")
@@ -507,6 +588,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError(
                         "Missing DISCORD_CRAFTING_WEBHOOK_URL and DISCORD_WEBHOOK_URL"
                     )
+                _add_helm_link(payloads)
                 send_crafting_depth_payloads(session, webhook_url, payloads)
                 print(
                     "Discord actionable report sent: "
