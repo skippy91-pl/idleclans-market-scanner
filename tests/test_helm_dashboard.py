@@ -14,13 +14,13 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
     get_helm_cycle,
     mark_stale_helm_cycles,
 )
-from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from tools.helm_dashboard import app, calculate_c_lite
 from tools.helm_dashboard_server import resolve_bind_host
 from tools.helm_dashboard_storage import (
@@ -266,6 +266,21 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(closed.status_code, 200, closed.text)
         self.assertEqual(closed.json()["status"], "CLOSED_FULL")
         self.assertEqual(Decimal(closed.json()["realized_profit_gp"]), Decimal("30.00"))
+
+
+    def test_dashboard_reads_market_history_database_read_only(self) -> None:
+        with sqlite3.connect(self.history_db) as connection:
+            connection.execute("CREATE TABLE price_history(timestamp TEXT NOT NULL)")
+            connection.execute(
+                "INSERT INTO price_history(timestamp) VALUES (?)",
+                ("2026-11-20T08:00:00+00:00",),
+            )
+        response = self.client.get("/api/dashboard")
+        self.assertEqual(response.status_code, 200)
+        history = response.json()["market_history"]
+        self.assertEqual(history["status"], "ok")
+        self.assertEqual(history["price_history_rows"], 1)
+        self.assertEqual(history["last_price_at"], "2026-11-20T08:00:00+00:00")
 
     def test_non_tailnet_client_is_rejected(self) -> None:
         outside = TestClient(app, client=("127.0.0.1", 12345))
