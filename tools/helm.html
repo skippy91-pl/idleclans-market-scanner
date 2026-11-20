@@ -158,6 +158,175 @@
     if(button.dataset.tab==="vault") loadVault();
   }));
 
+
+  const svgNamespace="http://www.w3.org/2000/svg";
+  function svgElement(parent,name,attributes={},value) {
+    const node=document.createElementNS(svgNamespace,name);
+    for(const [key,attribute] of Object.entries(attributes))node.setAttribute(key,String(attribute));
+    if(value!==undefined)node.textContent=String(value);
+    parent.append(node);
+    return node;
+  }
+  function renderVaultFilters() {
+    const periods=[["7d","7D"],["30d","30D"],["90d","90D"],["all","Całość"]];
+    const accounts=[["all","Wszystkie"],["main","Konto 1"],["alt1","Konto 2"],["alt2","Konto 3"]];
+    const periodRoot=$("#vaultPeriods");periodRoot.replaceChildren();
+    for(const [value,label] of periods){
+      const button=add(periodRoot,"button",vaultPeriod===value?"active":"",label);
+      button.type="button";button.addEventListener("click",()=>{vaultPeriod=value;renderVaultFilters();loadVault();});
+    }
+    const accountRoot=$("#vaultAccounts");accountRoot.replaceChildren();
+    for(const [value,label] of accounts){
+      const button=add(accountRoot,"button",vaultAccount===value?"active":"",label);
+      button.type="button";button.addEventListener("click",()=>{vaultAccount=value;renderVaultFilters();loadVault();});
+    }
+  }
+  function vaultSvgFrame(title,description) {
+    const svg=document.createElementNS(svgNamespace,"svg");
+    svg.setAttribute("viewBox","0 0 720 250");svg.setAttribute("class","vault-chart");
+    svg.setAttribute("role","img");svg.setAttribute("aria-label",title+". "+description);
+    svgElement(svg,"title",{},title);svgElement(svg,"desc",{},description);
+    return svg;
+  }
+  function renderCumulativeChart(series) {
+    const card=add($("#vaultContent"),"article","card vault-chart-card");
+    add(card,"h2","","Cumulative Net PnL GP");
+    add(card,"div","small","Skumulowany wynik rzeczywisty i skumulowana prognoza skanera");
+    const svg=vaultSvgFrame("Cumulative Net PnL GP","Linia ciągła oznacza zysk rzeczywisty, przerywana oznacza prognozę");
+    const values=series.flatMap(row=>[Number(row.cumulative_net_gp),Number(row.cumulative_expected_gp)]);
+    const rawMin=Math.min(0,...values),rawMax=Math.max(0,...values);
+    const span=Math.max(1,rawMax-rawMin),min=rawMin-span*.12,max=rawMax+span*.16;
+    const left=68,top=22,width=606,height=172;
+    const xAt=index=>series.length<2?left+width/2:left+index*width/(series.length-1);
+    const yAt=value=>top+height-(value-min)/(max-min)*height;
+    for(let tick=0;tick<=4;tick++){
+      const value=min+(max-min)*tick/4,y=yAt(value);
+      svgElement(svg,"line",{x1:left,y1:y,x2:left+width,y2:y,stroke:"#304457","stroke-width":"1"});
+      svgElement(svg,"text",{x:left-9,y:y+4,"text-anchor":"end",fill:"#8ea1b5","font-size":"11"},fmt(String(Math.round(value*100)/100)));
+    }
+    const zeroY=yAt(0);
+    svgElement(svg,"line",{x1:left,y1:zeroY,x2:left+width,y2:zeroY,stroke:"#71879b","stroke-width":"1.2"});
+    const netPath=series.map((row,index)=>(index===0?"M":"L")+xAt(index).toFixed(2)+","+yAt(Number(row.cumulative_net_gp)).toFixed(2)).join(" ");
+    const expectedPath=series.map((row,index)=>(index===0?"M":"L")+xAt(index).toFixed(2)+","+yAt(Number(row.cumulative_expected_gp)).toFixed(2)).join(" ");
+    svgElement(svg,"path",{d:expectedPath,fill:"none",stroke:"#83bfe5","stroke-width":"2.5","stroke-dasharray":"7 5","stroke-linejoin":"round"});
+    svgElement(svg,"path",{d:netPath,fill:"none",stroke:"#75dfb2","stroke-width":"3","stroke-linejoin":"round","stroke-linecap":"round"});
+    const labelIndexes=[0,Math.floor((series.length-1)/2),series.length-1].filter((value,index,array)=>array.indexOf(value)===index);
+    for(const index of labelIndexes){
+      const x=xAt(index);
+      svgElement(svg,"text",{x,y:top+height+24,"text-anchor":index===0?"start":index===series.length-1?"end":"middle",fill:"#8ea1b5","font-size":"11"},series[index].date.slice(5));
+    }
+    const peakIndex=series.reduce((best,row,index)=>Number(row.cumulative_net_gp)>Number(series[best].cumulative_net_gp)?index:best,0);
+    const peak=series[peakIndex];
+    const peakY=Math.max(15,yAt(Number(peak.cumulative_net_gp))-10);
+    svgElement(svg,"circle",{cx:xAt(peakIndex),cy:yAt(Number(peak.cumulative_net_gp)),r:"4.5",fill:"#75dfb2",stroke:"#101721","stroke-width":"2"});
+    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,xAt(peakIndex))),y:peakY,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#b8f4d5","font-size":"11","font-weight":"700"},"Szczyt: "+fmt(peak.cumulative_net_gp)+" GP");
+    card.append(svg);
+    const legend=add(card,"div","vault-legend");
+    const actual=add(legend,"span");const actualLine=add(actual,"i");actualLine.style.borderTopColor="#75dfb2";actual.append(document.createTextNode("Zysk netto"));
+    const forecast=add(legend,"span");const forecastLine=add(forecast,"i expected");forecastLine.style.borderTopColor="#83bfe5";forecast.append(document.createTextNode("Prognoza skanera"));
+  }
+  function renderDailyChart(series) {
+    const card=add($("#vaultContent"),"article","card vault-chart-card");
+    add(card,"h2","","Daily Net PnL GP");
+    add(card,"div","small","Dzienny zysk netto: zielony powyżej zera, czerwony poniżej zera");
+    const svg=vaultSvgFrame("Daily Net PnL GP","Dzienny zysk netto. Zielone słupki są dodatnie, czerwone ujemne");
+    const values=series.map(row=>Number(row.daily_net_gp));
+    const rawMin=Math.min(0,...values),rawMax=Math.max(0,...values);
+    const span=Math.max(1,rawMax-rawMin),min=rawMin-span*.12,max=rawMax+span*.12;
+    const left=68,top=18,width=606,height=176;
+    const yAt=value=>top+height-(value-min)/(max-min)*height;
+    for(let tick=0;tick<=4;tick++){
+      const value=min+(max-min)*tick/4,y=yAt(value);
+      svgElement(svg,"line",{x1:left,y1:y,x2:left+width,y2:y,stroke:"#304457","stroke-width":"1"});
+      svgElement(svg,"text",{x:left-9,y:y+4,"text-anchor":"end",fill:"#8ea1b5","font-size":"11"},fmt(String(Math.round(value*100)/100)));
+    }
+    const zeroY=yAt(0),step=width/Math.max(1,series.length),barWidth=Math.min(34,Math.max(4,step*.56));
+    svgElement(svg,"line",{x1:left,y1:zeroY,x2:left+width,y2:zeroY,stroke:"#a8bac9","stroke-width":"1.4"});
+    series.forEach((row,index)=>{
+      const value=Number(row.daily_net_gp),x=left+step*index+(step-barWidth)/2;
+      const barTop=value>=0?yAt(value):zeroY;
+      const barHeight=Math.max(1,Math.abs(yAt(value)-zeroY));
+      svgElement(svg,"rect",{x,y:barTop,width:barWidth,height:barHeight,rx:"3",fill:value>=0?"#63d7a2":"#ff8585",opacity:"0.92"});
+    });
+    const labelIndexes=[0,Math.floor((series.length-1)/2),series.length-1].filter((value,index,array)=>array.indexOf(value)===index);
+    for(const index of labelIndexes){
+      const x=left+step*(index+.5);
+      svgElement(svg,"text",{x,y:top+height+24,"text-anchor":index===0?"start":index===series.length-1?"end":"middle",fill:"#8ea1b5","font-size":"11"},series[index].date.slice(5));
+    }
+    card.append(svg);
+  }
+  function renderVault(data) {
+    const root=$("#vaultContent");root.replaceChildren();
+    const kpi=data.kpi||{},operational=data.operational_counts||{};
+    const metrics=[
+      ["Netto zysk",fmt(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
+      ["Koszt",fmt(kpi.total_cost_gp)+" GP","Koszt faktyczny; historycznie prognozowany"],
+      ["Przychód",fmt(kpi.total_revenue_gp)+" GP","Faktyczny wpływ GP netto"],
+      ["Weighted ROI",fmt(kpi.weighted_roi_pct)+"%","Zysk / łączny koszt"],
+      ["GP / slot-hour",fmt(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
+      ["Śr. czas cyklu",fmt(kpi.avg_cycle_hours)+" h","Czas zegarowy cyklu"],
+      ["Zamknięte",fmt(kpi.closed_count),"Cykle FULL + PARTIAL"],
+      ["Win rate",fmt(kpi.win_rate_pct)+"%","Udział cykli z dodatnim zyskiem"],
+      ["Forecast accuracy",fmt(kpi.forecast_accuracy_pct)+"%","Zysk rzeczywisty / prognozowany"]
+    ];
+    const kpis=add(root,"div","vault-kpis");
+    for(const [label,value,note] of metrics){
+      const card=add(kpis,"article","vault-kpi");
+      add(card,"div","small",label);add(card,"div","metric",value);add(card,"div","small",note);
+    }
+    const operations=add(root,"div","vault-ops");
+    add(operations,"span","pill","Otwarte / aktywne: "+fmt(operational.open_count));
+    add(operations,"span","pill","Pominięte (SKIPPED): "+fmt(operational.skipped_count));
+    if(Number(kpi.closed_count||0)===0){
+      add(root,"div","empty","Skarbiec jest jeszcze pusty. Wykresy i ranking wypełnią się po zamknięciu pierwszego cyklu w Ledger cykli.");
+      return;
+    }
+    renderCumulativeChart(data.daily_series||[]);
+    renderDailyChart(data.daily_series||[]);
+    const sourceTitle=add(root,"h2","","CRAFTING vs FLIPPER");sourceTitle.style.marginTop="18px";
+    const sourceGrid=add(root,"div","grid");
+    for(const name of ["CRAFTING","FLIPPER"]){
+      const values=(data.by_source||{})[name]||{};
+      const card=add(sourceGrid,"article","card");
+      const header=add(card,"div","row");add(header,"strong","",name);add(header,"span","pill",fmt(values.cycles_count)+" cykli");
+      kv(card,"Zysk netto",fmt(values.net_profit_gp)+" GP");kv(card,"Weighted ROI",fmt(values.weighted_roi_pct)+"%");
+      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt(values.avg_gp_per_slot_hour));
+    }
+    const accountTitle=add(root,"h2","","Konta 1–3");accountTitle.style.marginTop="18px";
+    const accountGrid=add(root,"div","grid");
+    for(const account of data.by_account||[]){
+      const card=add(accountGrid,"article","card");
+      add(card,"strong","",account.label||account.account_id);
+      kv(card,"Zysk netto",fmt(account.net_profit_gp)+" GP");kv(card,"Cykle",fmt(account.cycles_count));
+      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt(account.avg_gp_per_slot_hour));
+    }
+    const itemsTitle=add(root,"h2","","Ranking TOP przedmiotów");itemsTitle.style.marginTop="18px";
+    const itemsCard=add(root,"article","card"),tableWrap=add(itemsCard,"div","vault-table-wrap");
+    const table=add(tableWrap,"table","vault-table"),thead=add(table,"thead"),header=add(thead,"tr");
+    for(const label of ["Przedmiot","Cykle","Ilość","Zysk netto","ROI","GP / slot-hour"])add(header,"th","",label);
+    const tbody=add(table,"tbody");
+    for(const item of data.top_items||[]){
+      const row=add(tbody,"tr");
+      add(row,"td","",item.item_name+" · #"+(item.item_id===null?"n/d":item.item_id));
+      add(row,"td","",fmt(item.cycles_count));add(row,"td","",fmt(item.total_qty));
+      add(row,"td","",fmt(item.net_profit_gp)+" GP");add(row,"td","",fmt(item.weighted_roi_pct)+"%");
+      add(row,"td","vault-rate",fmt(item.avg_gp_per_slot_hour));
+    }
+    if(!(data.top_items||[]).length){
+      const row=add(tbody,"tr");add(row,"td","","Brak danych przedmiotów");
+    }
+  }
+  async function loadVault() {
+    const root=$("#vaultContent");if(!root)return;
+    try{
+      const query=new URLSearchParams({period:vaultPeriod,account_id:vaultAccount});
+      const data=await api("/api/analytics?"+query.toString());
+      renderVault(data);
+    }catch(error){
+      root.replaceChildren();add(root,"div","empty","Nie udało się pobrać analityki: "+error.message);
+    }
+  }
+
   function renderOpportunities(data) {
     const root=$("#opportunityList"); root.replaceChildren();
     if(!data.opportunities.length){add(root,"div","empty","Brak zapisanych okazji. Odśwież skan, aby pobrać aktualne wyniki.");return;}
@@ -324,8 +493,9 @@
     }catch(error){alert(error.message);}
     finally{button.disabled=false;button.textContent="Odśwież skan teraz";await load();}
   });
-  load();
-  window.setInterval(load,15000);
+  renderVaultFilters();
+  load();loadVault();
+  window.setInterval(()=>{load();if($("#vault").classList.contains("active"))loadVault();},15000);
 })();
 </script>
 </body>
