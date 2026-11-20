@@ -10,8 +10,8 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import UTC, datetime, timedelta
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
@@ -665,9 +665,20 @@ def _build_analytics(
         account_key = str(row["account_id"])
         item_id = int(row["item_id"]) if row["item_id"] is not None else None
         item_name = str(row["item_name"])
-        def add_to_group(group: dict[str, Any]) -> None:
+        _analytics_add_cycle(
+            totals,
+            cost=cost,
+            revenue=revenue,
+            profit=profit,
+            forecast=forecast,
+            slot_hours=slot_hours,
+            cycle_hours=cycle_hours,
+            quantity=quantity,
+        )
+        source_group = source_groups.get(source)
+        if source_group is not None:
             _analytics_add_cycle(
-                group,
+                source_group,
                 cost=cost,
                 revenue=revenue,
                 profit=profit,
@@ -676,16 +687,29 @@ def _build_analytics(
                 cycle_hours=cycle_hours,
                 quantity=quantity,
             )
-
-        add_to_group(totals)
-        source_group = source_groups.get(source)
-        if source_group is not None:
-            add_to_group(source_group)
         if account_key in account_groups:
-            add_to_group(account_groups[account_key])
+            _analytics_add_cycle(
+                account_groups[account_key],
+                cost=cost,
+                revenue=revenue,
+                profit=profit,
+                forecast=forecast,
+                slot_hours=slot_hours,
+                cycle_hours=cycle_hours,
+                quantity=quantity,
+            )
         item_key = (item_id, item_name)
         item_group = item_groups.setdefault(item_key, _analytics_empty_group())
-        add_to_group(item_group)
+        _analytics_add_cycle(
+            item_group,
+            cost=cost,
+            revenue=revenue,
+            profit=profit,
+            forecast=forecast,
+            slot_hours=slot_hours,
+            cycle_hours=cycle_hours,
+            quantity=quantity,
+        )
 
         day_key = closed_at.date().isoformat()
         day_values = daily.setdefault(
