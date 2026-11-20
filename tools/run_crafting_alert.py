@@ -572,8 +572,6 @@ def main(argv: list[str] | None = None) -> int:
                     ),
                 )
                 if not opportunities:
-                    if args.helm_store:
-                        _persist_helm_crafting_run(opportunities, snapshot_document, tax_rate, scan_seconds)
                     print("INFO: 0 actionable opportunities, skipping Discord notification")
                     if args.dry_run:
                         print("[]")
