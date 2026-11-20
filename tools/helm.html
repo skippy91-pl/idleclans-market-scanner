@@ -142,16 +142,23 @@
         const account=(data.accounts||[]).find(x=>x.account_id===accountId);
         const row=add(box,"div","row");
         add(row,"strong","",account?account.label:accountId);
-        add(row,"span","pill",sizing.profitable?"C-lite OK":(sizing.sizable?"Maks. ilość stratna · zmniejsz":"Brak budżetu / głębokości"));
-        kv(box,"Maks. ilość",fmt(sizing.max_qty)+" "+(sizing.quantity_kind==="crafts"?"craftów":"szt."));
-        kv(box,"Wymagany kapitał",fmt(sizing.invested_gp)+" GP");
-        kv(box,"Prognoza zysku netto",fmt(sizing.net_profit_gp)+" GP");
+        add(row,"span","pill",sizing.profitable?"C-lite OK":(sizing.sizable?"Brak dodatniego wolumenu po podatku":"Brak budżetu / głębokości"));
+        const quantityUnit=sizing.quantity_kind==="crafts"?"craftów":"szt.";
+        kv(box,"Optymalny wolumen",fmt(sizing.optimal_qty)+" "+quantityUnit);
+        kv(box,"Maks. ilość (budżet / księga)",fmt(sizing.max_qty)+" "+quantityUnit);
+        kv(box,"Wymagany kapitał",fmt(sizing.optimal_invested_gp)+" GP");
+        kv(box,"Prognoza zysku netto",fmt(sizing.optimal_net_profit_gp)+" GP");
+        if(sizing.optimal_qty===0 && sizing.sizable){
+          add(box,"div","small","Księga nie ma dodatniego wolumenu po podatku.");
+        }else if(sizing.optimal_qty>0 && sizing.optimal_qty<sizing.max_qty){
+          kv(box,"Zysk przy maks. ilości",fmt(sizing.max_net_profit_gp)+" GP");
+        }
         kv(box,"Wolne sloty",fmt(sizing.free_slots));
         const controls=add(box,"div","fields");
-        const quantity=add(controls,"input");quantity.type="number";quantity.min="1";quantity.max=String(sizing.max_qty);quantity.value=String(Math.max(1,sizing.max_qty));quantity.setAttribute("aria-label","Ilość");
+        const quantity=add(controls,"input");quantity.type="number";quantity.min="1";quantity.max=String(sizing.max_qty);quantity.value=String(sizing.optimal_qty);quantity.setAttribute("aria-label","Ilość");
         const slots=add(controls,"input");slots.type="number";slots.min="1";slots.max=String(Math.max(1,sizing.free_slots));slots.value="1";slots.setAttribute("aria-label","Sloty do rezerwacji");
         const button=add(box,"button","primary","Biorę na "+(account?account.label.split(" — ")[0]:accountId));
-        button.disabled=!sizing.sizable;
+        button.disabled=!sizing.profitable;
         button.addEventListener("click",async()=>{
           button.disabled=true;
           try{

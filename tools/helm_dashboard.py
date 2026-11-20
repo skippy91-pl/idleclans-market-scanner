@@ -214,6 +214,61 @@ def _max_sweep_qty(
     }
 
 
+def _optimal_sweep_quote(
+    asks: list[dict[str, Any]],
+    bids: list[dict[str, Any]],
+    max_qty: int,
+    tax_percentage: Decimal,
+) -> tuple[int, Decimal, Decimal, Decimal] | None:
+    """Return the largest strictly profitable volume with maximum total net profit.
+
+    Ask prices are consumed from low to high and bid prices from high to low.
+    Therefore marginal after-tax profit per unit is non-increasing by quantity.
+    Total profit is piecewise linear, so its maximum is attained at a book-depth
+    boundary (or the first unit after one); checking those exact breakpoints is
+    sufficient and avoids iterating through every unit in a deep book.
+    """
+    if max_qty < 1:
+        return None
+
+    candidates = {1, max_qty}
+    for levels, reverse in ((asks, False), (bids, True)):
+        cumulative = 0
+        ordered = sorted(
+            levels,
+            key=lambda row: _positive_decimal(row.get("price"), "price"),
+            reverse=reverse,
+        )
+        for level in ordered:
+            amount = _decimal(level.get("quantity"), "quantity")
+            units = int(amount)
+            if amount != Decimal(units) or units < 0:
+                raise ValueError("order-book quantities must be non-negative integers")
+            cumulative += units
+            for candidate in (cumulative, cumulative + 1):
+                if 1 <= candidate <= max_qty:
+                    candidates.add(candidate)
+
+    best: tuple[int, Decimal, Decimal, Decimal] | None = None
+    tax_multiplier = Decimal("1") - tax_percentage / Decimal("100")
+    for quantity in sorted(candidates):
+        cost = _sweep_cost(asks, quantity)
+        gross_revenue = _sweep_revenue(bids, quantity)
+        if cost is None or gross_revenue is None:
+            continue
+        net_revenue = gross_revenue * tax_multiplier
+        profit = net_revenue - cost
+        if profit <= 0:
+            continue
+        if (
+            best is None
+            or profit > best[3]
+            or (profit == best[3] and quantity > best[0])
+        ):
+            best = (quantity, cost, net_revenue, profit)
+    return best
+
+
 def calculate_c_lite(
     opportunity: dict[str, Any],
     account: dict[str, Any],
@@ -228,10 +283,18 @@ def calculate_c_lite(
         "budget_gp": str(budget),
         "free_slots": free_slots,
         "max_qty": 0,
+        "optimal_qty": 0,
+        "max_invested_gp": "0",
+        "max_net_profit_gp": "0",
+        "max_net_revenue_gp": "0",
+        "optimal_invested_gp": "0",
+        "optimal_net_profit_gp": "0",
+        "optimal_net_revenue_gp": "0",
         "invested_gp": "0",
         "net_profit_gp": "0",
         "net_revenue_gp": "0",
         "sizable": False,
+        "profitable": False,
     }
     if free_slots < 1 or budget <= 0:
         return base
@@ -266,29 +329,75 @@ def calculate_c_lite(
                 high = middle - 1
         if best is None:
             return base
-        quantity, invested, profit = best
+        quantity, max_invested, max_profit = best
+        optimal: tuple[int, Decimal, Decimal] | None = None
+        for candidate_quantity in range(1, quantity + 1):
+            quote = _crafting_quote(opportunity, candidate_quantity)
+            if quote is None:
+                continue
+            candidate_invested, candidate_profit = quote
+            if candidate_invested > budget or candidate_profit <= 0:
+                continue
+            if (
+                optimal is None
+                or candidate_profit > optimal[2]
+                or (
+                    candidate_profit == optimal[2]
+                    and candidate_quantity > optimal[0]
+                )
+            ):
+                optimal = (candidate_quantity, candidate_invested, candidate_profit)
+
+        optimal_qty = optimal[0] if optimal is not None else 0
+        optimal_invested = optimal[1] if optimal is not None else Decimal("0")
+        optimal_profit = optimal[2] if optimal is not None else Decimal("0")
+        optimal_revenue = optimal_invested + optimal_profit
+        max_revenue = max_invested + max_profit
         return {
             **base,
             "max_qty": quantity,
+            "optimal_qty": optimal_qty,
             "quantity_kind": "crafts",
             "output_qty": int(opportunity.get("output_qty_each", 1)),
-            "invested_gp": str(invested),
-            "net_profit_gp": str(profit),
-            "net_revenue_gp": str(invested + profit),
+            "max_invested_gp": str(max_invested),
+            "max_net_profit_gp": str(max_profit),
+            "max_net_revenue_gp": str(max_revenue),
+            "optimal_invested_gp": str(optimal_invested),
+            "optimal_net_profit_gp": str(optimal_profit),
+            "optimal_net_revenue_gp": str(optimal_revenue),
+            "invested_gp": str(optimal_invested),
+            "net_profit_gp": str(optimal_profit),
+            "net_revenue_gp": str(optimal_revenue),
             "sizable": quantity > 0,
-            "profitable": profit > 0,
+            "profitable": optimal is not None,
         }
 
     asks = opportunity.get("visible_ask_levels")
     bids = opportunity.get("visible_bid_levels")
     if isinstance(asks, list) and isinstance(bids, list):
         sized = _max_sweep_qty(asks, bids, budget, tax_percentage)
+        max_quantity = int(sized["max_qty"])
+        optimal = _optimal_sweep_quote(asks, bids, max_quantity, tax_percentage)
+        optimal_quantity = optimal[0] if optimal is not None else 0
+        optimal_cost = optimal[1] if optimal is not None else Decimal("0")
+        optimal_revenue = optimal[2] if optimal is not None else Decimal("0")
+        optimal_profit = optimal[3] if optimal is not None else Decimal("0")
         return {
             **base,
-            **sized,
+            "max_qty": max_quantity,
+            "optimal_qty": optimal_quantity,
             "quantity_kind": "units",
-            "sizable": int(sized["max_qty"]) > 0,
-            "profitable": int(sized["max_qty"]) > 0 and _decimal(sized["net_profit_gp"], "net profit") > 0,
+            "max_invested_gp": sized["invested_gp"],
+            "max_net_profit_gp": sized["net_profit_gp"],
+            "max_net_revenue_gp": sized["net_revenue_gp"],
+            "optimal_invested_gp": str(optimal_cost),
+            "optimal_net_profit_gp": str(optimal_profit),
+            "optimal_net_revenue_gp": str(optimal_revenue),
+            "invested_gp": str(optimal_cost),
+            "net_profit_gp": str(optimal_profit),
+            "net_revenue_gp": str(optimal_revenue),
+            "sizable": max_quantity > 0,
+            "profitable": optimal is not None,
         }
 
     unit_cost = _positive_decimal(opportunity.get("unit_cost_gp"), "unit market cost")
@@ -299,15 +408,26 @@ def calculate_c_lite(
         return base
     invested = unit_cost * quantity
     profit = unit_profit * quantity
+    optimal_quantity = quantity if profit > 0 else 0
+    optimal_invested = invested if optimal_quantity else Decimal("0")
+    optimal_profit = profit if optimal_quantity else Decimal("0")
+    optimal_revenue = optimal_invested + optimal_profit
     return {
         **base,
         "max_qty": quantity,
+        "optimal_qty": optimal_quantity,
         "quantity_kind": "units",
-        "invested_gp": str(invested),
-        "net_profit_gp": str(profit),
-        "net_revenue_gp": str(invested + profit),
+        "max_invested_gp": str(invested),
+        "max_net_profit_gp": str(profit),
+        "max_net_revenue_gp": str(invested + profit),
+        "optimal_invested_gp": str(optimal_invested),
+        "optimal_net_profit_gp": str(optimal_profit),
+        "optimal_net_revenue_gp": str(optimal_revenue),
+        "invested_gp": str(optimal_invested),
+        "net_profit_gp": str(optimal_profit),
+        "net_revenue_gp": str(optimal_revenue),
         "sizable": quantity > 0,
-        "profitable": profit > 0,
+        "profitable": optimal_quantity > 0,
     }
 
 

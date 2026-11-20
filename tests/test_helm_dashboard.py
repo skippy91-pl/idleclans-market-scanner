@@ -91,12 +91,57 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         alt1 = calculate_c_lite(opportunity, accounts["alt1"])
         alt2 = calculate_c_lite(opportunity, accounts["alt2"])
         self.assertEqual(main["max_qty"], 10)
+        self.assertEqual(main["optimal_qty"], 10)
         self.assertEqual(Decimal(main["invested_gp"]), Decimal("100"))
         self.assertEqual(Decimal(main["net_profit_gp"]), Decimal("42.50"))
         self.assertEqual(alt1["max_qty"], 3)
+        self.assertEqual(alt1["optimal_qty"], 3)
         self.assertEqual(Decimal(alt1["net_profit_gp"]), Decimal("12.75"))
         self.assertEqual(alt2["max_qty"], 4)
+        self.assertEqual(alt2["optimal_qty"], 4)
         self.assertEqual(Decimal(alt2["net_profit_gp"]), Decimal("17.00"))
+
+    def test_flipper_c_lite_selects_profit_peak_before_loss_making_book_depth(self) -> None:
+        account = update_account(
+            "main", budget_gp="100000", free_slots=6, db_path=self.helm_db
+        )
+        opportunity = {
+            "scanner": "flipper",
+            "sell_tax_percentage": "5",
+            "visible_ask_levels": [
+                {"price": "10", "quantity": "200"},
+                {"price": "15", "quantity": "800"},
+            ],
+            "visible_bid_levels": [
+                {"price": "20", "quantity": "200"},
+                {"price": "10", "quantity": "800"},
+            ],
+        }
+        result = calculate_c_lite(opportunity, account)
+        self.assertEqual(result["max_qty"], 1000)
+        self.assertEqual(result["optimal_qty"], 200)
+        self.assertEqual(Decimal(result["optimal_invested_gp"]), Decimal("2000"))
+        self.assertEqual(Decimal(result["optimal_net_profit_gp"]), Decimal("1800"))
+        self.assertEqual(Decimal(result["max_net_profit_gp"]), Decimal("-2600"))
+        self.assertTrue(result["sizable"])
+        self.assertTrue(result["profitable"])
+
+    def test_flipper_c_lite_reports_no_positive_after_tax_volume(self) -> None:
+        account = update_account(
+            "main", budget_gp="100", free_slots=6, db_path=self.helm_db
+        )
+        opportunity = {
+            "scanner": "flipper",
+            "sell_tax_percentage": "5",
+            "visible_ask_levels": [{"price": "10", "quantity": "5"}],
+            "visible_bid_levels": [{"price": "9", "quantity": "5"}],
+        }
+        result = calculate_c_lite(opportunity, account)
+        self.assertEqual(result["max_qty"], 5)
+        self.assertEqual(result["optimal_qty"], 0)
+        self.assertEqual(result["optimal_net_profit_gp"], "0")
+        self.assertTrue(result["sizable"])
+        self.assertFalse(result["profitable"])
 
     def test_crafting_c_lite_uses_exact_decimal_quote_for_budget_limit(self) -> None:
         account = update_account(
@@ -119,10 +164,34 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         ):
             result = calculate_c_lite(opportunity, account)
         self.assertEqual(result["max_qty"], 2)
+        self.assertEqual(result["optimal_qty"], 2)
         self.assertEqual(Decimal(result["invested_gp"]), Decimal("60"))
         self.assertEqual(Decimal(result["net_profit_gp"]), Decimal("20"))
         self.assertTrue(result["sizable"])
 
+    def test_crafting_c_lite_selects_highest_profit_quantity_not_maximum_quantity(self) -> None:
+        account = update_account(
+            "main", budget_gp="100", free_slots=6, db_path=self.helm_db
+        )
+        opportunity = {
+            "scanner": "crafting",
+            "max_qty": 3,
+            "sell_tax_percentage": "5",
+            "recipe_id": "fixture-recipe",
+            "path": "direct",
+            "market_books": {},
+        }
+
+        def quote(_row: dict[str, object], quantity: int) -> tuple[Decimal, Decimal]:
+            profits = {1: Decimal("15"), 2: Decimal("25"), 3: Decimal("10")}
+            return Decimal(quantity) * Decimal("10"), profits[quantity]
+
+        with patch("tools.helm_dashboard._crafting_quote", side_effect=quote):
+            result = calculate_c_lite(opportunity, account)
+        self.assertEqual(result["max_qty"], 3)
+        self.assertEqual(result["optimal_qty"], 2)
+        self.assertEqual(Decimal(result["optimal_invested_gp"]), Decimal("20"))
+        self.assertEqual(Decimal(result["optimal_net_profit_gp"]), Decimal("25"))
 
     def test_scan_telemetry_can_be_updated_without_creating_a_second_run(self) -> None:
         run_id = save_scan_run(
@@ -540,6 +609,63 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(Decimal(closed.json()["realized_profit_gp"]), Decimal("20.00"))
 
 
+
+    def test_flipper_dashboard_sizing_defaults_to_optimum_and_keeps_close_validation(self) -> None:
+        save_scan_run(
+            "flipper",
+            metrics={"wall_time_s": "1.0", "http_requests_made": 1},
+            opportunities=[
+                {
+                    "item_id": 8,
+                    "name": "Redwood plank",
+                    "scanner": "flipper",
+                    "sell_tax_percentage": "5",
+                    "visible_ask_levels": [
+                        {"price": "10", "quantity": "1"},
+                        {"price": "15", "quantity": "4"},
+                    ],
+                    "visible_bid_levels": [
+                        {"price": "20", "quantity": "1"},
+                        {"price": "10", "quantity": "4"},
+                    ],
+                }
+            ],
+            db_path=self.helm_db,
+            captured_at="2026-11-20T08:01:00+00:00",
+        )
+        dashboard = self.client.get("/api/dashboard").json()
+        sizing = dashboard["opportunities"][0]["sizing"]["main"]
+        self.assertEqual(sizing["max_qty"], 5)
+        self.assertEqual(sizing["optimal_qty"], 1)
+        self.assertEqual(Decimal(sizing["optimal_net_profit_gp"]), Decimal("9"))
+
+        opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
+        unprofitable = self.client.post(
+            "/api/cycles",
+            json={
+                "opportunity_id": opportunity_id,
+                "account_id": "main",
+                "quantity": sizing["max_qty"],
+                "reserved_slots": 1,
+            },
+        )
+        self.assertEqual(unprofitable.status_code, 422)
+        self.assertEqual(
+            unprofitable.json()["detail"],
+            "Selected quantity is not profitable after tax",
+        )
+
+        profitable = self.client.post(
+            "/api/cycles",
+            json={
+                "opportunity_id": opportunity_id,
+                "account_id": "main",
+                "quantity": sizing["optimal_qty"],
+                "reserved_slots": 1,
+            },
+        )
+        self.assertEqual(profitable.status_code, 200, profitable.text)
+        self.assertEqual(profitable.json()["quantity"], sizing["optimal_qty"])
 
     def test_refresh_rejects_parallel_jobs(self) -> None:
         started = Event()
