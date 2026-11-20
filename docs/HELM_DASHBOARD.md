@@ -61,7 +61,7 @@ Przycisk odświeżenia uruchamia istniejące programy CLI jako procesy potomne:
 2. run_crafting_alert.py --skip-fetch --dry-run --helm-store wylicza TOP-5 ze snapshotu bez ponownego pobrania i bez Discord POST.
 3. market_flipper.py scan --helm-store wykonuje swój dotychczasowy skan GET-only i używa tej samej bazy limitera.
 
-Wywołania są sekwencyjne. Wspólny limiter nadal kontroluje 45 żądań na 60 sekund i mechanizm single-flight cache. Panel odrzuca równoległy drugi przebieg kodem HTTP 409. Nie wprowadzono dodatkowych endpointów API gry ani logiki automatycznego handlu. Wyniki skanów są zapisywane do osobnej bazy helm.sqlite; istniejące CLI zachowują samodzielność.
+Wywołania są sekwencyjne. Wspólny limiter nadal kontroluje 45 żądań na 60 sekund i mechanizm single-flight cache. Panel odrzuca równoległy drugi przebieg kodem HTTP 409. Nie wprowadzono dodatkowych endpointów API gry ani logiki automatycznego handlu. Wyniki skanów są zapisywane do osobnej bazy helm.sqlite. Normalne przebiegi CLI (cron/systemd) zapisują wyniki pasywnie, gdy w środowisku ustawiono HELM_DB_PATH; flaga --helm-store wymusza zapis dla ręcznego przebiegu. Zapis jest lokalny i nie dodaje żadnego żądania HTTP. Istniejące CLI zachowują samodzielność i działają bez konfiguracji HELM.
 
 ## Ledger — interpretacja finansowa
 
