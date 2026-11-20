@@ -223,6 +223,9 @@
     add(historyCard,"div","metric",esc(history.status));
     kv(historyCard,"Rekordy cen",fmt(history.price_history_rows));kv(historyCard,"Ostatnia cena",esc(history.last_price_at));
     kv(historyCard,"Snapshoty depth",fmt(history.market_depth_rows));
+    const rssCard=add(root,"article","card");add(rssCard,"h2","","Pamięć procesu HELM");
+    add(rssCard,"div","metric",data.process_rss_mb===null?"n/d":fmt(data.process_rss_mb)+" MB");
+    add(rssCard,"div","small","Cel projektowy: poniżej "+fmt(data.process_rss_target_mb||60)+" MB · pomiar RSS");
     const refresh=data.refresh||{};
     const refreshCard=add(root,"article","card");add(refreshCard,"h2","","Przebieg skanera");
     add(refreshCard,"div","metric",esc(refresh.state));
@@ -236,7 +239,6 @@
     if(!(data.scan_runs||[]).length)add(runs,"div","empty","Brak zapisanych przebiegów.");
     for(const run of data.scan_runs||[]){
       const card=add(runs,"article","card");const m=run.metrics||{};
-      add(card,"div","row").append();
       add(card,"strong","",run.scanner.toUpperCase());
       add(card,"div","small",new Date(run.captured_at).toLocaleString("pl-PL"));
       kv(card,"Czas",fmt(m.wall_time_s)+" s");kv(card,"HTTP",fmt(m.http_requests_made));
