@@ -93,8 +93,12 @@
   const esc = value => String(value ?? "n/d");
   const fmt = value => {
     if (value === null || value === undefined) return "n/d";
-    const n = Number(value);
-    return Number.isFinite(n) ? new Intl.NumberFormat("pl-PL",{maximumFractionDigits:2}).format(n) : esc(value);
+    const raw = String(value).trim();
+    const match = /^(-?)(\\d+)(?:\\.(\\d+))?$/.exec(raw);
+    if (!match) return raw;
+    const integer = match[2].replace(/\\B(?=(\\d{3})+(?!\\d))/g, "\\u00a0");
+    const fraction = (match[3] || "").replace(/0+$/, "");
+    return match[1] + integer + (fraction ? "," + fraction : "");
   };
   const add = (parent, tag, cls, value) => {
     const node=document.createElement(tag);
