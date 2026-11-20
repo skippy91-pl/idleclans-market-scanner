@@ -421,8 +421,17 @@ def _validated_helm_base_url() -> str | None:
     try:
         parsed = urlsplit(value)
         address = ipaddress.ip_address(parsed.hostname or "")
+        _ = parsed.port
         network = ipaddress.ip_network("100.64.0.0/10") if address.version == 4 else ipaddress.ip_network("fd7a:115c:a1e0::/48")
-        if parsed.scheme not in {"http", "https"} or address not in network or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
+        if (
+            parsed.scheme not in {"http", "https"}
+            or address not in network
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or parsed.path not in {"", "/"}
+        ):
             return None
         return value.rstrip("/")
     except ValueError:
@@ -440,6 +449,8 @@ def _add_helm_link(payloads: list[dict[str, Any]]) -> None:
             for embed in embeds:
                 if isinstance(embed, dict):
                     embed["url"] = base_url
+                    description = str(embed.get("description", ""))
+                    embed["description"] = f"{description}\n[Otwórz prywatny HELM]({base_url})"
                     embed["footer"] = {"text": f"HELM dashboard: {base_url}"}
 
 
