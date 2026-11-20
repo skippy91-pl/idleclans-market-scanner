@@ -491,10 +491,11 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
         bids = opportunity.get("visible_bid_levels")
         if not isinstance(asks, list) or not isinstance(bids, list):
             raise HTTPException(status_code=422, detail="Order-book depth is unavailable")
-        total_cost = _sweep_cost(asks, quantity)
+        swept_cost = _sweep_cost(asks, quantity)
         gross_revenue = _sweep_revenue(bids, quantity)
-        if total_cost is None or gross_revenue is None:
+        if swept_cost is None or gross_revenue is None:
             raise HTTPException(status_code=422, detail="Visible book depth does not cover this quantity")
+        total_cost = swept_cost
         tax_pct = _decimal(opportunity["sell_tax_percentage"], "sell tax")
         total_profit = gross_revenue * (Decimal("1") - tax_pct / Decimal("100")) - total_cost
     if total_profit <= 0:
