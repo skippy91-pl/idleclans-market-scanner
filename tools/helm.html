@@ -246,7 +246,7 @@
       const value=Number(row.daily_net_gp),x=left+step*index+(step-barWidth)/2;
       const barTop=value>=0?yAt(value):zeroY;
       const barHeight=Math.max(1,Math.abs(yAt(value)-zeroY));
-      svgElement(svg,"rect",{x,y:barTop,width:barWidth,height:barHeight,rx:"3",fill:value>=0?"#63d7a2":"#ff8585",opacity:"0.92"});
+      svgElement(svg,"rect",{x,y:barTop,width:barWidth,height:barHeight,rx:"3",fill:value>0?"#63d7a2":value<0?"#ff8585":"#71879b",opacity:"0.92"});
     });
     const labelIndexes=[0,Math.floor((series.length-1)/2),series.length-1].filter((value,index,array)=>array.indexOf(value)===index);
     for(const index of labelIndexes){
