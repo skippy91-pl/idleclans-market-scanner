@@ -902,6 +902,17 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             now=self.now.isoformat(),
         )
 
+    def test_vault_tab_uses_inline_svg_and_same_origin_api_only(self) -> None:
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertIn('data-tab="vault"', html)
+        self.assertIn("Skarbiec Skippy'ego", html)
+        self.assertIn("createElementNS(svgNamespace", html)
+        self.assertIn('api("/api/analytics?', html)
+        self.assertNotIn("<script src=", html)
+        self.assertNotIn("https://", html)
+
     def test_analytics_aggregates_realized_values_and_operational_counts(self) -> None:
         self._seed_analytics()
         response = self.client.get("/api/analytics?period=7d")
