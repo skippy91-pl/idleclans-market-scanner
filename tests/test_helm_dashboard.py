@@ -228,7 +228,9 @@ class HelmLedgerTests(unittest.TestCase):
             {"sell_tax_percentage": "100.01"},
         ]
         for index, updates in enumerate(invalid_cases):
-            arguments = {**base, **updates, "cycle_id": f"invalid-{index}"}
+            arguments = {**base, **updates}
+            if "cycle_id" not in updates:
+                arguments["cycle_id"] = f"invalid-{index}"
             with self.subTest(updates=updates), self.assertRaises(ValueError):
                 create_helm_cycle(**arguments)
 
