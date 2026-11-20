@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from threading import Event
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,8 +28,8 @@ from tools.helm_dashboard_storage import (
     cache_telemetry,
     init_helm_storage,
     list_accounts,
-    save_scan_run,
     recent_scan_runs,
+    save_scan_run,
     update_account,
     update_scan_run_metrics,
 )
@@ -289,6 +290,30 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(closed.json()["status"], "CLOSED_FULL")
         self.assertEqual(Decimal(closed.json()["realized_profit_gp"]), Decimal("30.00"))
 
+
+
+    def test_refresh_rejects_parallel_jobs(self) -> None:
+        started = Event()
+        release = Event()
+
+        def blocked_scan(scanners: list[str]) -> dict[str, str]:
+            started.set()
+            release.wait(timeout=5)
+            return {"status": "completed"}
+
+        with patch("tools.helm_dashboard._run_scan", side_effect=blocked_scan):
+            first = self.client.post(
+                "/api/refresh",
+                json={"scanners": ["crafting", "flipper"]},
+            )
+            self.assertEqual(first.status_code, 202)
+            self.assertTrue(started.wait(timeout=2))
+            second = self.client.post(
+                "/api/refresh",
+                json={"scanners": ["crafting"]},
+            )
+            release.set()
+        self.assertEqual(second.status_code, 409)
 
     def test_dashboard_reads_market_history_database_read_only(self) -> None:
         with sqlite3.connect(self.history_db) as connection:
