@@ -104,7 +104,7 @@ def _crafting_optimal_candidates(
             requirements_cache[crafts] = cached
         return cached
 
-    def add_crossing_candidates(required_at: Any, depth: int) -> None:
+    def add_crossing_candidates(required_at: Any) -> None:
         cumulative = 0
         for level in depth_levels:
             amount = _decimal(level.get("quantity"), "crafting book quantity")
@@ -138,7 +138,6 @@ def _crafting_optimal_candidates(
         if depth_levels:
             add_crossing_candidates(
                 lambda crafts, name=item: requirements_at(crafts).get(name, 0),
-                len(depth_levels),
             )
 
     output_book = books.get(recipe.output_name)
