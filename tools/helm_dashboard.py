@@ -248,7 +248,7 @@ def calculate_c_lite(
                 high = middle - 1
                 continue
             invested, profit = quote
-            if invested <= budget and profit > 0:
+            if invested <= budget:
                 best = (middle, invested, profit)
                 low = middle + 1
             else:
@@ -264,7 +264,8 @@ def calculate_c_lite(
             "invested_gp": str(invested),
             "net_profit_gp": str(profit),
             "net_revenue_gp": str(invested + profit),
-            "sizable": True,
+            "sizable": profit > 0,
+            "profitable": profit > 0,
         }
 
     asks = opportunity.get("visible_ask_levels")
@@ -275,7 +276,8 @@ def calculate_c_lite(
             **base,
             **sized,
             "quantity_kind": "units",
-            "sizable": sized["max_qty"] > 0,
+            "sizable": int(sized["max_qty"]) > 0 and _decimal(sized["net_profit_gp"], "net profit") > 0,
+            "profitable": int(sized["max_qty"]) > 0 and _decimal(sized["net_profit_gp"], "net profit") > 0,
         }
 
     unit_cost = _positive_decimal(opportunity.get("unit_cost_gp"), "unit market cost")
@@ -293,7 +295,8 @@ def calculate_c_lite(
         "invested_gp": str(invested),
         "net_profit_gp": str(profit),
         "net_revenue_gp": str(invested + profit),
-        "sizable": True,
+        "sizable": profit > 0,
+        "profitable": profit > 0,
     }
 
 
@@ -448,6 +451,8 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Unknown account")
     occupied = active_cycle_counts(journal_db).get(payload.account_id, 0)
     sized = calculate_c_lite(opportunity, account, occupied_slots=occupied)
+    if not sized.get("sizable", False):
+        raise HTTPException(status_code=422, detail="This sized opportunity is not currently profitable")
     if payload.quantity > sized["max_qty"]:
         raise HTTPException(status_code=422, detail="Quantity exceeds current C-lite sizing")
     if payload.reserved_slots > sized["free_slots"]:
