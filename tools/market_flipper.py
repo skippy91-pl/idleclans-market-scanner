@@ -20,8 +20,8 @@ if str(ROOT) in sys.path:
 sys.path.insert(0, str(ROOT))
 
 import requests
-from requests import PreparedRequest, Response
 from dotenv import load_dotenv
+from requests import PreparedRequest, Response
 
 from idleclans_market_flipper.api import (
     DEFAULT_BASE_URL,
