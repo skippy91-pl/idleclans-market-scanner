@@ -363,7 +363,7 @@ def systemd_unit_status(units: tuple[str, ...] | None = None) -> list[dict[str, 
         if not unit or "/" in unit or unit.startswith("-"):
             continue
         try:
-            completed = subprocess.run(
+            completed = subprocess.run(  # noqa: S603,S607
                 ["systemctl", "show", "--property=ActiveState", "--value", unit],
                 check=False,
                 capture_output=True,
