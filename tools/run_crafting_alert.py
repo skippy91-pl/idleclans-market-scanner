@@ -376,7 +376,7 @@ def _persist_helm_crafting_run(opportunities: list[Any], snapshot: dict[str, Any
         if not isinstance(funnel, dict):
             funnel = {}
         rows: list[dict[str, Any]] = []
-        for opportunity in opportunities:
+        for opportunity in opportunities[:5]:
             quote = opportunity.quote
             crafts = max(1, int(opportunity.crafts))
             invested = (quote.cost_depth or Decimal("0")) + quote.fee
