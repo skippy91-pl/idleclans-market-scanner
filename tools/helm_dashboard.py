@@ -43,6 +43,7 @@ from tools.helm_dashboard_storage import (
     recent_scan_runs,
     systemd_unit_status,
     update_account,
+    update_scan_run_metrics,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -552,6 +553,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
         }
     )
     outputs: list[str] = []
+    crafting_started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="helm-") as temporary:
         snapshot = str(Path(temporary) / "crafting-snapshot.json")
         if "crafting" in scanners:
@@ -594,6 +596,16 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
             )
             if evaluated.returncode != 0:
                 raise RuntimeError("Crafting evaluation failed; inspect scanner logs")
+            marker = "HELM: saved crafting run "
+            for line in evaluated.stderr.splitlines():
+                if marker in line:
+                    run_id = line.split(marker, 1)[1].strip().split()[0]
+                    update_scan_run_metrics(
+                        run_id,
+                        {"wall_time_s": str(Decimal(str(time.perf_counter() - crafting_started)))},
+                        db_path=helm_db,
+                    )
+                    break
             outputs.extend((fetched.stdout, evaluated.stderr))
         if "flipper" in scanners:
             scanned = subprocess.run(  # noqa: S603,S607
