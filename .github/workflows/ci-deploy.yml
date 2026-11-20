@@ -561,6 +561,7 @@ jobs:
               'market_scanner.py',
               'analyze_market_trends.py',
               'market_trend_analyzer.py',
+              'tools/__init__.py',
               'tools/market_flipper.py',
               'tools/crafting_arbitrage.py',
               'tools/fetch_crafting_snapshot.py',
@@ -614,6 +615,7 @@ jobs:
           required_files = (
               release / 'market_scanner.py',
               release / 'analyze_market_trends.py',
+              release / 'tools' / '__init__.py',
               release / 'tools' / 'market_flipper.py',
               release / 'tools' / 'crafting_arbitrage.py',
               release / 'tools' / 'fetch_crafting_snapshot.py',
@@ -652,6 +654,7 @@ jobs:
                   (release / 'market_scanner.py', project / 'market_scanner.py'),
                   (release / 'analyze_market_trends.py', project / 'analyze_market_trends.py'),
                   (release / 'analyze_market_trends.py', project / 'market_trend_analyzer.py'),
+                  (release / 'tools' / '__init__.py', project / 'tools' / '__init__.py'),
                   (release / 'tools' / 'market_flipper.py', project / 'tools' / 'market_flipper.py'),
                   (release / 'tools' / 'crafting_arbitrage.py', project / 'tools' / 'crafting_arbitrage.py'),
                   (release / 'tools' / 'fetch_crafting_snapshot.py', project / 'tools' / 'fetch_crafting_snapshot.py'),
