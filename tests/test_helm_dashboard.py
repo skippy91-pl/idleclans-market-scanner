@@ -532,9 +532,11 @@ class HelmBindHostTests(unittest.TestCase):
                     )
 
     def test_missing_interface_without_override_fails_closed(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(RuntimeError, "tailscale0"):
-                resolve_bind_host({}, interface_path=Path(temporary) / "missing")
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            self.assertRaisesRegex(RuntimeError, "tailscale0"),
+        ):
+            resolve_bind_host({}, interface_path=Path(temporary) / "missing")
 
 
 if __name__ == "__main__":
