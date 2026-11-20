@@ -12,10 +12,10 @@ import math
 import os
 import sys
 import time
-from urllib.parse import urlsplit
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import requests
 from dotenv import load_dotenv
