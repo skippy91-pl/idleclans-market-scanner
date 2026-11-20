@@ -6,7 +6,7 @@ import math
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -60,6 +60,7 @@ def _connect(db_path: str | Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = connect_sqlite(path)
     connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout = 5000")
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
@@ -739,7 +740,7 @@ def mark_stale_helm_cycles(
         stale_ids: list[str] = []
         for row in rows:
             start = datetime.fromisoformat(str(row["started_at"]).replace("Z", "+00:00"))
-            if cutoff_now - start >= __import__("datetime").timedelta(hours=older_than_hours):
+            if cutoff_now - start >= timedelta(hours=older_than_hours):
                 stale_ids.append(str(row["cycle_id"]))
         for cycle_id in stale_ids:
             conn.execute(
