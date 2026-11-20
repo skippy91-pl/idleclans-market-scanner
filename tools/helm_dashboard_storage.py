@@ -262,8 +262,8 @@ def active_cycle_counts(
             if exists is None:
                 return {}
             rows = connection.execute(
-                "SELECT account_id,COUNT(*) AS active_count FROM helm_cycles "
-                "WHERE status='ACTIVE' GROUP BY account_id"
+                "SELECT account_id,COALESCE(SUM(reserved_slots),0) AS active_count "
+                "FROM helm_cycles WHERE status='ACTIVE' GROUP BY account_id"
             ).fetchall()
         return {str(row["account_id"]): int(row["active_count"]) for row in rows}
     except sqlite3.Error:
