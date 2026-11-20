@@ -540,7 +540,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="helm-") as temporary:
         snapshot = str(Path(temporary) / "crafting-snapshot.json")
         if "crafting" in scanners:
-            fetched = subprocess.run(
+            fetched = subprocess.run(  # noqa: S603,S607
                 [
                     sys.executable,
                     str(ROOT / "tools" / "fetch_crafting_snapshot.py"),
@@ -558,7 +558,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
             )
             if fetched.returncode != 0:
                 raise RuntimeError("Crafting data capture failed; inspect scanner logs")
-            evaluated = subprocess.run(
+            evaluated = subprocess.run(  # noqa: S603,S607
                 [
                     sys.executable,
                     str(ROOT / "tools" / "run_crafting_alert.py"),
@@ -581,7 +581,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
                 raise RuntimeError("Crafting evaluation failed; inspect scanner logs")
             outputs.extend((fetched.stdout, evaluated.stderr))
         if "flipper" in scanners:
-            scanned = subprocess.run(
+            scanned = subprocess.run(  # noqa: S603,S607
                 [
                     sys.executable,
                     str(ROOT / "tools" / "market_flipper.py"),
