@@ -23,7 +23,11 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from idleclans_market_flipper.crafting_depth import PathMode, evaluate_depth_path
-from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
+from idleclans_market_flipper.crafting_recipes import (
+    CraftingRecipe,
+    expand_recipe_inputs,
+    load_recipes,
+)
 from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
@@ -62,6 +66,94 @@ TAILSCALE_IPV6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 def _crafting_catalog() -> dict[str, CraftingRecipe]:
     recipes = load_recipes(ROOT / "data" / "crafting_recipes.json")
     return {recipe.recipe_id: recipe for recipe in recipes}
+
+
+
+def _crafting_optimal_candidates(
+    opportunity: dict[str, Any],
+    recipe: CraftingRecipe,
+    graph: dict[str, CraftingRecipe],
+    max_quantity: int,
+) -> set[int]:
+    """Return craft counts at every exact input/output market-depth breakpoint.
+
+    Book depths are expressed in item units, not craft counts. Map each cumulative
+    book boundary back to the first craft count whose recipe demand reaches it.
+    This also handles the ceil steps in expanded recipe plans without scanning
+    every possible craft count.
+    """
+    if max_quantity < 1:
+        return set()
+
+    books = opportunity.get("market_books")
+    if not isinstance(books, dict):
+        return {1, max_quantity}
+    path = cast(PathMode, opportunity.get("path"))
+    candidates = {1, max_quantity}
+    requirements_cache: dict[int, dict[str, int]] = {}
+
+    def requirements_at(crafts: int) -> dict[str, int]:
+        cached = requirements_cache.get(crafts)
+        if cached is None:
+            cached = expand_recipe_inputs(
+                recipe.recipe_id,
+                graph,
+                crafts,
+                expand_intermediates=path == "expanded",
+            )
+            requirements_cache[crafts] = cached
+        return cached
+
+    def add_crossing_candidates(required_at: Any, depth: int) -> None:
+        cumulative = 0
+        for level in depth_levels:
+            amount = _decimal(level.get("quantity"), "crafting book quantity")
+            units = int(amount)
+            if amount != Decimal(units) or units < 0:
+                raise ValueError("crafting book quantities must be non-negative integers")
+            cumulative += units
+            for threshold in (cumulative, cumulative + 1):
+                if threshold < 1 or required_at(max_quantity) < threshold:
+                    continue
+                low, high = 1, max_quantity
+                while low < high:
+                    middle = (low + high) // 2
+                    if required_at(middle) >= threshold:
+                        high = middle
+                    else:
+                        low = middle + 1
+                candidates.add(low)
+                if low > 1:
+                    candidates.add(low - 1)
+
+    input_items = requirements_at(1)
+    for item in input_items:
+        book = books.get(item)
+        if not isinstance(book, dict):
+            continue
+        depth_levels = sorted(
+            book.get("sell_levels", []),
+            key=lambda row: _positive_decimal(row.get("price"), "crafting ask price"),
+        )
+        if depth_levels:
+            add_crossing_candidates(
+                lambda crafts, name=item: requirements_at(crafts).get(name, 0),
+                len(depth_levels),
+            )
+
+    output_book = books.get(recipe.output_name)
+    if isinstance(output_book, dict):
+        depth_levels = sorted(
+            output_book.get("buy_levels", []),
+            key=lambda row: _positive_decimal(row.get("price"), "crafting bid price"),
+            reverse=True,
+        )
+        if depth_levels:
+            add_crossing_candidates(
+                lambda crafts: crafts * recipe.output_qty,
+                len(depth_levels),
+            )
+    return candidates
 
 
 def _crafting_quote(
@@ -331,8 +423,14 @@ def calculate_c_lite(
         if best is None:
             return base
         quantity, max_invested, max_profit = best
+        recipe = _crafting_catalog().get(str(opportunity.get("recipe_id", "")))
+        if recipe is None:
+            return base
+        candidates = _crafting_optimal_candidates(
+            opportunity, recipe, _crafting_catalog(), quantity
+        )
         optimal: tuple[int, Decimal, Decimal] | None = None
-        for candidate_quantity in range(1, quantity + 1):
+        for candidate_quantity in sorted(candidates):
             quote = _crafting_quote(opportunity, candidate_quantity)
             if quote is None:
                 continue
