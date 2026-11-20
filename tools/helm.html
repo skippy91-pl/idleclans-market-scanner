@@ -39,6 +39,30 @@
     .cycle{border-left:3px solid #78bde0;padding-left:12px;margin:12px 0}
     footer{text-align:center;color:#71879b;font-size:11px;padding:22px 0}
     .note{font-size:12px;background:#222d37;border-radius:10px;padding:10px;color:#c5d0da;margin-top:12px}
+    .vault-filter-row{display:flex;gap:7px;overflow-x:auto;padding:8px 0 12px;scrollbar-width:none}
+    .vault-filter-row button{flex:0 0 auto;border:1px solid #365268;background:#182431;color:#b7c7d6;border-radius:999px;padding:8px 12px;font-size:12px;font-weight:750}
+    .vault-filter-row button.active{background:#b7e4fa;color:#0e202e;border-color:#b7e4fa}
+    .vault-filters{display:grid;grid-template-columns:1fr;gap:4px;margin:12px 0 14px}
+    .vault-filter-label{font-size:10px;color:#8298ac;letter-spacing:.12em;text-transform:uppercase}
+    .vault-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px}
+    .vault-kpi{background:#182431;border:1px solid #2a3b4d;border-radius:13px;padding:12px;min-width:0}
+    .vault-kpi .metric{font-size:19px;overflow-wrap:anywhere}
+    .vault-kpi .small{display:block;margin-top:4px}
+    .vault-chart-card{min-width:0;overflow:hidden}
+    .vault-chart{display:block;width:100%;height:auto;margin-top:8px}
+    .vault-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:11px;color:#a9bac9}
+    .vault-legend span{display:flex;align-items:center;gap:6px}
+    .vault-legend i{display:inline-block;width:20px;border-top:3px solid #75dfb2}
+    .vault-legend i.expected{border-top:2px dashed #83bfe5}
+    .vault-rate{color:#8de6b9;font-weight:850;font-size:16px}
+    .vault-table-wrap{overflow-x:auto}
+    .vault-table{width:100%;min-width:570px;border-collapse:collapse;font-size:12px}
+    .vault-table th,.vault-table td{padding:9px 8px;border-bottom:1px solid #2a3b4d;text-align:right;white-space:nowrap}
+    .vault-table th:first-child,.vault-table td:first-child{text-align:left}
+    .vault-table th{color:#9fb0c0;font-weight:700}
+    .vault-ops{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+    .vault-ops .pill{padding:6px 10px}
+    @media(min-width:760px){.vault-filters{grid-template-columns:1fr 1fr;gap:18px}}
     @media(min-width:760px){main{padding:24px 22px 70px}.brand{font-size:23px}.card{padding:18px}}
   </style>
 </head>
@@ -50,6 +74,7 @@
     <button data-tab="ledger">Ledger cykli</button>
     <button data-tab="status">Status & telemetry</button>
     <button data-tab="accounts">Konta & budżety</button>
+    <button data-tab="vault">Skarbiec Skippy'ego</button>
   </nav>
 
   <section id="opportunities" class="active">
@@ -77,6 +102,15 @@
     <h1>Konta & budżety</h1>
     <p class="muted">Łącznie 12 slotów: Premium 6 + Free 3 + Free 3. Budżety są lokalną konfiguracją HELM, nie odczytem portfela z API gry.</p>
     <div id="accountList" class="grid"></div>
+  </section>
+  <section id="vault">
+    <h1>Skarbiec Skippy'ego</h1>
+    <p class="muted">Zrealizowany wynik zamkniętych cykli z Ledger cykli. Prognoza jest porównywana z rzeczywistym wynikiem, nie traktowana jak fill.</p>
+    <div class="vault-filters">
+      <div><div class="vault-filter-label">Okres</div><div id="vaultPeriods" class="vault-filter-row"></div></div>
+      <div><div class="vault-filter-label">Konto</div><div id="vaultAccounts" class="vault-filter-row"></div></div>
+    </div>
+    <div id="vaultContent"><div class="empty">Ładowanie danych skarbca…</div></div>
   </section>
   <footer>HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale</footer>
 </main>
@@ -116,9 +150,12 @@
     $("#linkState").style.color=ok?"#75dfb2":"#ff9a9a";
   };
 
+  let vaultPeriod="30d";
+  let vaultAccount="all";
   document.querySelectorAll("nav button").forEach(button => button.addEventListener("click", () => {
     document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===button));
     document.querySelectorAll("main section").forEach(x=>x.classList.toggle("active",x.id===button.dataset.tab));
+    if(button.dataset.tab==="vault") loadVault();
   }));
 
   function renderOpportunities(data) {
