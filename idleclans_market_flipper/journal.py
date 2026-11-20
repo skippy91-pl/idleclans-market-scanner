@@ -567,6 +567,7 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                 status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'CLOSED_FULL', 'CLOSED_PARTIAL', 'SKIPPED')),
                 closed_at TEXT,
                 actual_received_net_gp TEXT,
+                actual_cost_gp TEXT,
                 realized_profit_gp TEXT,
                 realized_roi_pct TEXT,
                 slot_hours TEXT,
@@ -579,6 +580,12 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                 ON helm_cycles(account_id, status, started_at);
             """
         )
+        columns = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
+        }
+        if "actual_cost_gp" not in columns:
+            conn.execute("ALTER TABLE helm_cycles ADD COLUMN actual_cost_gp TEXT")
     return path
 
 
@@ -666,9 +673,10 @@ def close_helm_cycle(
     cycle_id: str,
     actual_received_net_gp: Any,
     status: str,
+    actual_cost_gp: Any | None = None,
     closed_at: str | None = None,
 ) -> dict[str, Any]:
-    """Close a cycle and calculate profit, ROI, slot-hours and forecast deviation."""
+    """Close a cycle using the observed purchase cost, defaulting to the saved forecast."""
     if status not in {"FULL", "PARTIAL"}:
         raise ValueError("status must be FULL or PARTIAL.")
     actual_received = _decimal(
@@ -686,10 +694,14 @@ def close_helm_cycle(
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
             raise ValueError("Only an ACTIVE cycle can be closed.")
-        cost = Decimal(str(row["predicted_cost_gp"]))
+        cost = _decimal(
+            row["predicted_cost_gp"] if actual_cost_gp is None else actual_cost_gp,
+            field="actual_cost_gp",
+            nonnegative=True,
+        )
         predicted_profit = Decimal(str(row["predicted_profit_gp"]))
         realized_profit = actual_received - cost
-        roi = realized_profit / cost * Decimal("100")
+        roi = realized_profit / cost * Decimal("100") if cost > 0 else None
         slot_hours = _elapsed_hours(str(row["started_at"]), timestamp) * int(
             row["reserved_slots"]
         )
@@ -702,7 +714,7 @@ def close_helm_cycle(
         )
         conn.execute(
             """UPDATE helm_cycles SET
-                status=?,closed_at=?,actual_received_net_gp=?,realized_profit_gp=?,
+                status=?,closed_at=?,actual_received_net_gp=?,actual_cost_gp=?,realized_profit_gp=?,
                 realized_roi_pct=?,slot_hours=?,realized_gp_per_hour=?,
                 forecast_deviation_gp=?,forecast_deviation_pct=?
                WHERE cycle_id=?""",
@@ -710,6 +722,7 @@ def close_helm_cycle(
                 "CLOSED_FULL" if status == "FULL" else "CLOSED_PARTIAL",
                 timestamp,
                 str(actual_received),
+                str(cost),
                 str(realized_profit),
                 str(roi),
                 str(slot_hours),

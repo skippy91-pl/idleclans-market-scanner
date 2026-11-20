@@ -25,6 +25,7 @@ from idleclans_market_flipper.crafting_depth import PathMode, evaluate_depth_pat
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 from idleclans_market_flipper.journal import (
     close_helm_cycle,
+    init_helm_ledger,
     create_helm_cycle,
     list_helm_cycles,
     mark_stale_helm_cycles,
@@ -35,6 +36,7 @@ from tools.helm_dashboard_storage import (
     DEFAULT_JOURNAL_DB_PATH,
     DEFAULT_MARKET_HISTORY_DB_PATH,
     active_cycle_counts,
+    init_helm_storage,
     cache_telemetry,
     latest_opportunities,
     list_accounts,
@@ -326,6 +328,7 @@ class CycleCreate(BaseModel):
 class CycleClose(BaseModel):
     model_config = ConfigDict(extra="forbid")
     actual_received_net_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    actual_cost_gp: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+)?$")
     status: str
 
 
@@ -379,6 +382,14 @@ def _paths() -> tuple[str, str, str, str]:
         os.getenv("IDLECLANS_CACHE_DB", DEFAULT_CACHE_PATH),
         os.getenv("MARKET_HISTORY_DB_PATH", DEFAULT_HISTORY_PATH),
     )
+
+
+@app.on_event("startup")
+async def initialize_helm_databases() -> None:
+    """Create dashboard storage and apply additive ledger migrations before serving."""
+    helm_db, journal_db, _, _ = _paths()
+    init_helm_storage(helm_db)
+    init_helm_ledger(journal_db)
 
 
 def _opportunities_with_sizing() -> list[dict[str, Any]]:
@@ -535,6 +546,7 @@ async def close_cycle(cycle_id: str, payload: CycleClose) -> dict[str, Any]:
             db_path=journal_db,
             cycle_id=cycle_id,
             actual_received_net_gp=payload.actual_received_net_gp,
+            actual_cost_gp=payload.actual_cost_gp,
             status=payload.status,
         )
     except ValueError as exc:
