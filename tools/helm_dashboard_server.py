@@ -35,6 +35,26 @@ def resolve_bind_host(
     """
     values = os.environ if env is None else env
     override = str(values.get("HELM_BIND_HOST", "")).strip()
+
+    if interface_path.exists():
+        try:
+            completed = runner(
+                ["tailscale", "ip", "-4"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            addresses = [
+                line.strip()
+                for line in completed.stdout.splitlines()
+                if _is_tailnet_ip(line.strip())
+            ]
+            if addresses:
+                return addresses[0]
+        except (OSError, subprocess.SubprocessError):
+            pass
+
     if override:
         if not _is_tailnet_ip(override):
             raise RuntimeError(
@@ -43,34 +63,11 @@ def resolve_bind_host(
             )
         return override
 
-    if not interface_path.exists():
-        raise RuntimeError(
-            "tailscale0 is unavailable. Start Tailscale or set HELM_BIND_HOST "
-            "to this server's Tailscale IP; HELM will not bind to a public or wildcard address."
-        )
-    try:
-        completed = runner(
-            ["tailscale", "ip", "-4"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(
-            "Could not resolve the tailscale0 IPv4 address; start Tailscale "
-            "or set a validated HELM_BIND_HOST."
-        ) from exc
-    addresses = [
-        line.strip()
-        for line in completed.stdout.splitlines()
-        if _is_tailnet_ip(line.strip())
-    ]
-    if not addresses:
-        raise RuntimeError(
-            "tailscale ip -4 returned no valid Tailscale IPv4 address; refusing to start."
-        )
-    return addresses[0]
+    raise RuntimeError(
+        "tailscale0 is unavailable or its IP could not be resolved. Start Tailscale "
+        "or set HELM_BIND_HOST to this server's Tailscale IP; HELM will not bind "
+        "to a public or wildcard address."
+    )
 
 
 def main() -> None:
