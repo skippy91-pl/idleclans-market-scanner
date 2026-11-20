@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101721">
+  <title>HELM · IdleClans</title>
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#e8eef5;background:#101721;font-synthesis:none}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:radial-gradient(circle at 85% -10%,#203c4d 0,transparent 36%),#101721}
+    header{position:sticky;top:0;z-index:5;background:#101721ed;border-bottom:1px solid #293849;backdrop-filter:blur(12px);padding:14px max(16px,env(safe-area-inset-left))}
+    .head{max-width:1180px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:14px}
+    .brand{font-size:20px;font-weight:850;letter-spacing:.12em}.sub{color:#8ea1b5;font-size:11px;letter-spacing:.12em}
+    main{max-width:1180px;padding:18px 14px 70px;margin:auto}
+    nav{display:flex;gap:8px;overflow:auto;padding:3px 0 14px;scrollbar-width:none}
+    nav button{flex:0 0 auto;border:1px solid #304356;background:#182431;color:#b7c7d6;border-radius:999px;padding:9px 14px;font-weight:700}
+    nav button.active{background:#b7e4fa;color:#0e202e;border-color:#b7e4fa}
+    section{display:none}section.active{display:block}
+    h1{font-size:23px;margin:9px 0 4px}h2{font-size:17px;margin:0 0 12px}
+    p{color:#a9bac9;line-height:1.45}.muted{color:#8ea1b5;font-size:12px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}
+    .card{background:#182431;border:1px solid #2a3b4d;border-radius:15px;padding:15px;min-width:0;box-shadow:0 8px 28px #0002}
+    .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .metric{font-size:21px;font-weight:800;font-variant-numeric:tabular-nums}.small{font-size:12px;color:#9fb0c0}
+    .pill{display:inline-block;border:1px solid #365268;color:#b8dff2;border-radius:999px;padding:3px 8px;font-size:11px}
+    .positive{color:#75dfb2}.negative{color:#ff9a9a}.warning{color:#f3cb7f}
+    button{cursor:pointer;font:inherit}.primary{background:#b7e4fa;color:#0d1c29;border:0;border-radius:10px;padding:10px 13px;font-weight:800}
+    button:disabled{opacity:.42;cursor:not-allowed}
+    .secondary{background:#263746;color:#dbe7f0;border:1px solid #3b5063;border-radius:10px;padding:9px 11px;font-weight:700}
+    input,select{background:#0f1923;color:#e8eef5;border:1px solid #3a4b5d;border-radius:9px;padding:9px;width:100%;min-width:0}
+    label{font-size:11px;color:#aabaca;display:block;margin:10px 0 5px}
+    .fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .op-name{font-weight:800;font-size:17px;margin:8px 0}.kv{display:grid;grid-template-columns:1fr auto;gap:6px;padding:5px 0;border-bottom:1px solid #2a3b4d;font-size:12px}.kv strong{text-align:right;font-variant-numeric:tabular-nums}
+    .account-box{padding:10px;margin-top:9px;border:1px solid #31475a;border-radius:11px;background:#14202b}
+    .account-box .row{align-items:start}.empty{border:1px dashed #405366;border-radius:14px;padding:20px;color:#92a6b8;text-align:center}
+    .status-dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#788b9b;margin-right:6px}.status-dot.ok{background:#65d9a6}.status-dot.bad{background:#ff7777}
+    .cycle{border-left:3px solid #78bde0;padding-left:12px;margin:12px 0}
+    footer{text-align:center;color:#71879b;font-size:11px;padding:22px 0}
+    .note{font-size:12px;background:#222d37;border-radius:10px;padding:10px;color:#c5d0da;margin-top:12px}
+    @media(min-width:760px){main{padding:24px 22px 70px}.brand{font-size:23px}.card{padding:18px}}
+  </style>
+</head>
+<body>
+<header><div class="head"><div><div class="brand">HELM <span style="color:#8ec9e8">///</span></div><div class="sub">IDLECLANS · PRIVATE COMMAND DECK</div></div><div class="row"><span class="pill" id="linkState">Łączenie…</span><button class="secondary" id="refreshBtn">Odśwież skan teraz</button></div></div></header>
+<main>
+  <nav aria-label="Widoki HELM">
+    <button class="active" data-tab="opportunities">Okazje & sizing</button>
+    <button data-tab="ledger">Ledger cykli</button>
+    <button data-tab="status">Status & telemetry</button>
+    <button data-tab="accounts">Konta & budżety</button>
+  </nav>
+
+  <section id="opportunities" class="active">
+    <h1>Aktywne okazje</h1>
+    <p class="muted">Ostatnie zapisane wyniki Crafting TOP-5 i Market Flipper. Widok nie wykonuje zapytań do API gry.</p>
+    <div id="opportunityList" class="grid"><div class="empty">Brak zapisanych skanów. Uruchom skan ręcznie.</div></div>
+  </section>
+
+  <section id="ledger">
+    <h1>Ledger cykli</h1>
+    <p class="muted">Ręczny cykl: przyjęcie okazji → rejestracja faktycznego wpływu netto → porównanie z prognozą.</p>
+    <div class="note">Uwaga księgowa: formularz zamknięcia zbiera faktyczny wpływ netto, ale nie osobny faktyczny koszt zakupu. Zysk i ROI są więc liczone wobec zapisanego kosztu wejścia z prognozy, a nie niezależnie potwierdzonego kosztu BUY. Nie udawajmy, że brakujące dane same się pojawią.</div>
+    <div id="cycleList" class="grid" style="margin-top:14px"><div class="empty">Brak cykli.</div></div>
+  </section>
+
+  <section id="status">
+    <h1>Stan systemu</h1>
+    <p class="muted">Odczyt statusu lokalnych baz i usług. Limitator pokazuje globalne okno kroczące 60 sekund.</p>
+    <div id="statusGrid" class="grid"></div>
+    <h2 style="margin-top:20px">Ostatnie przebiegi</h2>
+    <div id="runList" class="grid"></div>
+  </section>
+
+  <section id="accounts">
+    <h1>Konta & budżety</h1>
+    <p class="muted">Łącznie 12 slotów: Premium 6 + Free 3 + Free 3. Budżety są lokalną konfiguracją HELM, nie odczytem portfela z API gry.</p>
+    <div id="accountList" class="grid"></div>
+  </section>
+  <footer>HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale</footer>
+</main>
+<script>
+(() => {
+  "use strict";
+  const $ = (selector, root=document) => root.querySelector(selector);
+  const api = async (path, options={}) => {
+    const response = await fetch(path, {headers:{"Content-Type":"application/json"}, ...options});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || "Błąd żądania");
+    return data;
+  };
+  const esc = value => String(value ?? "n/d");
+  const fmt = value => {
+    if (value === null || value === undefined) return "n/d";
+    const n = Number(value);
+    return Number.isFinite(n) ? new Intl.NumberFormat("pl-PL",{maximumFractionDigits:2}).format(n) : esc(value);
+  };
+  const add = (parent, tag, cls, value) => {
+    const node=document.createElement(tag);
+    if(cls) node.className=cls;
+    if(value!==undefined) node.textContent=value;
+    parent.append(node);
+    return node;
+  };
+  const kv = (parent, key, value) => {
+    const line=add(parent,"div","kv");
+    add(line,"span","",key); add(line,"strong","",value);
+  };
+  const setState = (text, ok=true) => {
+    $("#linkState").textContent=text;
+    $("#linkState").style.color=ok?"#75dfb2":"#ff9a9a";
+  };
+
+  document.querySelectorAll("nav button").forEach(button => button.addEventListener("click", () => {
+    document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===button));
+    document.querySelectorAll("main section").forEach(x=>x.classList.toggle("active",x.id===button.dataset.tab));
+  }));
+
+  function renderOpportunities(data) {
+    const root=$("#opportunityList"); root.replaceChildren();
+    if(!data.opportunities.length){add(root,"div","empty","Brak zapisanych okazji. Odśwież skan, aby pobrać aktualne wyniki.");return;}
+    for(const item of data.opportunities){
+      const card=add(root,"article","card");
+      const top=add(card,"div","row");
+      add(top,"span","pill",item.scanner==="crafting"?"CRAFTING TOP-5":"MARKET FLIPPER");
+      add(top,"span","small",new Date(item.captured_at).toLocaleString("pl-PL"));
+      add(card,"div","op-name",item.name || "Nieznany przedmiot");
+      add(card,"div","small",item.recipe_id ? "Receptura: "+item.recipe_id+" · ścieżka "+esc(item.path) : "Item ID: "+esc(item.item_id));
+      for(const [accountId,sizing] of Object.entries(item.sizing || {})){
+        const box=add(card,"div","account-box");
+        const account=(data.accounts||[]).find(x=>x.account_id===accountId);
+        const row=add(box,"div","row");
+        add(row,"strong","",account?account.label:accountId);
+        add(row,"span","pill",sizing.sizable?"C-lite OK":"Brak budżetu / głębokości");
+        kv(box,"Maks. ilość",fmt(sizing.max_qty)+" "+(sizing.quantity_kind==="crafts"?"craftów":"szt."));
+        kv(box,"Wymagany kapitał",fmt(sizing.invested_gp)+" GP");
+        kv(box,"Prognoza zysku netto",fmt(sizing.net_profit_gp)+" GP");
+        kv(box,"Wolne sloty",fmt(sizing.free_slots));
+        const controls=add(box,"div","fields");
+        const quantity=add(controls,"input");quantity.type="number";quantity.min="1";quantity.max=String(sizing.max_qty);quantity.value=String(Math.max(1,sizing.max_qty));quantity.setAttribute("aria-label","Ilość");
+        const slots=add(controls,"input");slots.type="number";slots.min="1";slots.max=String(Math.max(1,sizing.free_slots));slots.value="1";slots.setAttribute("aria-label","Sloty do rezerwacji");
+        const button=add(box,"button","primary","Biorę na "+(account?account.label.split(" — ")[0]:accountId));
+        button.disabled=!sizing.sizable;
+        button.addEventListener("click",async()=>{
+          button.disabled=true;
+          try{
+            await api("/api/cycles",{method:"POST",body:JSON.stringify({
+              opportunity_id:item.opportunity_id,account_id:accountId,
+              quantity:Number(quantity.value),reserved_slots:Number(slots.value)
+            })});
+            await load();
+            document.querySelector('[data-tab="ledger"]').click();
+          }catch(error){alert(error.message);button.disabled=false;}
+        });
+      }
+    }
+  }
+
+  function renderCycles(cycles) {
+    const root=$("#cycleList");root.replaceChildren();
+    if(!cycles.length){add(root,"div","empty","Brak zarejestrowanych cykli.");return;}
+    for(const cycle of cycles){
+      const card=add(root,"article","card");
+      const row=add(card,"div","row");
+      add(row,"strong","",cycle.item_name);
+      add(row,"span","pill",cycle.status);
+      add(card,"div","small","Konto "+cycle.account_id+" · "+cycle.quantity+" szt. · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
+      kv(card,"Koszt prognozowany",fmt(cycle.predicted_cost_gp)+" GP");
+      kv(card,"Zysk prognozowany",fmt(cycle.predicted_profit_gp)+" GP");
+      if(cycle.status==="ACTIVE"){
+        const form=add(card,"div","");
+        const label=add(form,"label","","Faktycznie otrzymane GP netto");
+        const received=add(form,"input");received.type="number";received.min="0";received.step="any";received.placeholder="np. 125000";label.htmlFor="actual-"+cycle.cycle_id;received.id="actual-"+cycle.cycle_id;
+        add(form,"label","","Status zamknięcia");
+        const status=add(form,"select");for(const [value,text] of [["FULL","Sprzedane w całości"],["PARTIAL","Sprzedane częściowo"]]){const option=add(status,"option","",text);option.value=value;}
+        const close=add(form,"button","primary","Zamknij cykl");close.style.marginTop="10px";
+        close.addEventListener("click",async()=>{
+          close.disabled=true;
+          try{
+            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{method:"POST",body:JSON.stringify({actual_received_net_gp:received.value,status:status.value})});
+            await load();
+          }catch(error){alert(error.message);close.disabled=false;}
+        });
+      }else{
+        kv(card,"Rzeczywisty zysk (względem kosztu prognozy)",fmt(cycle.realized_profit_gp)+" GP");
+        kv(card,"ROI",fmt(cycle.realized_roi_pct)+"%");
+        kv(card,"Czas slotów",fmt(cycle.slot_hours)+" h");
+        kv(card,"GP / slot-hour",fmt(cycle.realized_gp_per_hour));
+        kv(card,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt(cycle.forecast_deviation_pct)+"%");
+      }
+    }
+  }
+
+  function renderAccounts(accounts) {
+    const root=$("#accountList");root.replaceChildren();
+    for(const account of accounts){
+      const card=add(root,"article","card");
+      add(card,"div","op-name",account.label);
+      kv(card,"Maks. sloty",fmt(account.max_slots));
+      const budgetLabel=add(card,"label","","Budżet GP");
+      const budget=add(card,"input");budget.type="number";budget.min="0";budget.step="any";budget.value=account.budget_gp;budgetLabel.htmlFor="budget-"+account.account_id;budget.id="budget-"+account.account_id;
+      const slotLabel=add(card,"label","","Wolne sloty");
+      const slots=add(card,"input");slots.type="number";slots.min="0";slots.max=String(account.max_slots);slots.step="1";slots.value=String(account.free_slots);slotLabel.htmlFor="slots-"+account.account_id;slots.id="slots-"+account.account_id;
+      const save=add(card,"button","primary","Zapisz konto");save.style.marginTop="12px";
+      save.addEventListener("click",async()=>{
+        save.disabled=true;
+        try{await api("/api/accounts/"+account.account_id,{method:"PUT",body:JSON.stringify({budget_gp:budget.value,free_slots:Number(slots.value)})});await load();}
+        catch(error){alert(error.message);save.disabled=false;}
+      });
+    }
+  }
+
+  function renderStatus(data) {
+    const root=$("#statusGrid");root.replaceChildren();
+    const cache=data.cache||{};
+    const cacheCard=add(root,"article","card");add(cacheCard,"h2","","Wspólny limiter / cache");
+    add(cacheCard,"div","metric",cache.requests_in_window===null?"n/d":fmt(cache.requests_in_window)+" / 45");
+    add(cacheCard,"div","small","żądania w ostatnich 60 sekundach");
+    kv(cacheCard,"Księgi w cache",fmt(cache.cached_books));kv(cacheCard,"Aktywne lease",fmt(cache.active_leases));
+    const history=data.market_history||{};
+    const historyCard=add(root,"article","card");add(historyCard,"h2","","market_history.db");
+    add(historyCard,"div","metric",esc(history.status));
+    kv(historyCard,"Rekordy cen",fmt(history.price_history_rows));kv(historyCard,"Ostatnia cena",esc(history.last_price_at));
+    kv(historyCard,"Snapshoty depth",fmt(history.market_depth_rows));
+    const refresh=data.refresh||{};
+    const refreshCard=add(root,"article","card");add(refreshCard,"h2","","Przebieg skanera");
+    add(refreshCard,"div","metric",esc(refresh.state));
+    kv(refreshCard,"Start",refresh.started_at?new Date(refresh.started_at*1000).toLocaleTimeString("pl-PL"):"n/d");
+    kv(refreshCard,"Zakończenie",refresh.finished_at?new Date(refresh.finished_at*1000).toLocaleTimeString("pl-PL"):"n/d");
+    kv(refreshCard,"Komunikat",esc(refresh.message));
+    const serviceCard=add(root,"article","card");add(serviceCard,"h2","","Usługi systemd");
+    if(!(data.services||[]).length)add(serviceCard,"div","small","Brak jednostek skonfigurowanych przez HELM_SYSTEMD_UNITS.");
+    for(const service of data.services||[]){const line=add(serviceCard,"div","kv");add(line,"span","",service.unit);add(line,"strong","",service.active_state);}
+    const runs=$("#runList");runs.replaceChildren();
+    if(!(data.scan_runs||[]).length)add(runs,"div","empty","Brak zapisanych przebiegów.");
+    for(const run of data.scan_runs||[]){
+      const card=add(runs,"article","card");const m=run.metrics||{};
+      add(card,"div","row").append();
+      add(card,"strong","",run.scanner.toUpperCase());
+      add(card,"div","small",new Date(run.captured_at).toLocaleString("pl-PL"));
+      kv(card,"Czas",fmt(m.wall_time_s)+" s");kv(card,"HTTP",fmt(m.http_requests_made));
+      kv(card,"Cache hits",fmt(m.cache_hits));kv(card,"Funnel kept / rejected",fmt(m.funnel_kept)+" / "+fmt(m.funnel_rejected));
+      kv(card,"HTTP 429",fmt(m.http_429_count));
+    }
+  }
+
+  async function load() {
+    try {
+      const data=await api("/api/dashboard");
+      renderOpportunities(data);renderCycles(data.cycles||[]);renderAccounts(data.accounts||[]);renderStatus(data);
+      setState("Połączono");
+    } catch(error) {setState("Brak dostępu",false);}
+  }
+
+  $("#refreshBtn").addEventListener("click",async()=>{
+    const button=$("#refreshBtn");button.disabled=true;button.textContent="Skan w toku…";
+    try{
+      await api("/api/refresh",{method:"POST",body:JSON.stringify({scanners:["crafting","flipper"]})});
+      setState("Skan uruchomiony");
+    }catch(error){alert(error.message);}
+    finally{button.disabled=false;button.textContent="Odśwież skan teraz";await load();}
+  });
+  load();
+  window.setInterval(load,15000);
+})();
+</script>
+</body>
+</html>
