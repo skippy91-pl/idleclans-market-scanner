@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+from functools import lru_cache
 from concurrent.futures import Future, ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -20,6 +21,9 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+
+from idleclans_market_flipper.crafting_depth import evaluate_depth_path
+from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 
 from idleclans_market_flipper.journal import (
     close_helm_cycle,
@@ -49,6 +53,34 @@ DEFAULT_JOURNAL_PATH = str(DEFAULT_JOURNAL_DB_PATH)
 DEFAULT_HISTORY_PATH = str(DEFAULT_MARKET_HISTORY_DB_PATH)
 TAILSCALE_IPV4 = ipaddress.ip_network("100.64.0.0/10")
 TAILSCALE_IPV6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
+
+
+
+@lru_cache(maxsize=1)
+def _crafting_catalog() -> tuple[dict[str, CraftingRecipe], dict[str, CraftingRecipe]]:
+    recipes = load_recipes(ROOT / "data" / "crafting_recipes.json")
+    graph = {recipe.recipe_id: recipe for recipe in recipes}
+    return graph, graph
+
+
+def _crafting_quote(
+    opportunity: dict[str, Any],
+    quantity: int,
+) -> tuple[Decimal, Decimal] | None:
+    recipe_id = str(opportunity.get("recipe_id", ""))
+    path = opportunity.get("path")
+    books = opportunity.get("market_books")
+    if not isinstance(books, dict) or path not in {"direct", "expanded"}:
+        return None
+    graph, recipe_map = _crafting_catalog()
+    recipe = recipe_map.get(recipe_id)
+    if recipe is None:
+        return None
+    rate = _decimal(opportunity.get("sell_tax_percentage"), "sell tax") / Decimal("100")
+    quote = evaluate_depth_path(recipe, graph, books, quantity, path, rate)
+    if quote.flag != "GREEN" or quote.cost_depth is None or quote.net_profit is None:
+        return None
+    return quote.cost_depth + quote.fee, quote.net_profit
 
 
 def _decimal(value: object, field: str) -> Decimal:
@@ -202,15 +234,28 @@ def calculate_c_lite(
         return base
 
     if scanner == "crafting":
-        unit_cost = _positive_decimal(opportunity.get("unit_cost_gp"), "unit crafting cost")
-        unit_profit = _decimal(opportunity.get("unit_net_profit_gp"), "unit crafting profit")
-        scanner_max = max(0, int(opportunity.get("max_qty", opportunity.get("scan_crafts", 0))))
-        affordable = int(budget // unit_cost)
-        quantity = min(scanner_max, affordable)
-        if quantity < 1:
+        scanner_max = max(0, int(opportunity.get("max_qty", 0)))
+        low = 0
+        high = scanner_max
+        best: tuple[int, Decimal, Decimal] | None = None
+        while low <= high:
+            middle = (low + high) // 2
+            if middle < 1:
+                low = 1
+                continue
+            quote = _crafting_quote(opportunity, middle)
+            if quote is None:
+                high = middle - 1
+                continue
+            invested, profit = quote
+            if invested <= budget and profit > 0:
+                best = (middle, invested, profit)
+                low = middle + 1
+            else:
+                high = middle - 1
+        if best is None:
             return base
-        invested = unit_cost * quantity
-        profit = unit_profit * quantity
+        quantity, invested, profit = best
         return {
             **base,
             "max_qty": quantity,
@@ -409,10 +454,10 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Not enough free offer slots")
     quantity = payload.quantity
     if opportunity.get("scanner") == "crafting":
-        unit_cost = _positive_decimal(opportunity["unit_cost_gp"], "unit cost")
-        unit_profit = _decimal(opportunity["unit_net_profit_gp"], "unit profit")
-        total_cost = unit_cost * quantity
-        total_profit = unit_profit * quantity
+        quote = _crafting_quote(opportunity, quantity)
+        if quote is None:
+            raise HTTPException(status_code=422, detail="Crafting depth no longer covers this quantity")
+        total_cost, total_profit = quote
     else:
         asks = opportunity.get("visible_ask_levels")
         bids = opportunity.get("visible_bid_levels")
