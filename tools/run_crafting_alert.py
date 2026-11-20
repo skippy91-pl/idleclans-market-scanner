@@ -574,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     print(f"AUDIT_FN: count={audit_false_negatives} recipe_ids={audited_ids}")
                 scan_seconds = time.perf_counter() - run_started
-                if args.helm_store:
+                if args.helm_store or os.getenv("HELM_DB_PATH"):
                     _persist_helm_crafting_run(opportunities, snapshot_document, books, tax_rate, scan_seconds)
                 payloads = build_actionable_profit_payloads(
                     opportunities,
