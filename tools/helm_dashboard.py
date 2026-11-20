@@ -411,14 +411,19 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
     if opportunity.get("scanner") == "crafting":
         unit_cost = _positive_decimal(opportunity["unit_cost_gp"], "unit cost")
         unit_profit = _decimal(opportunity["unit_net_profit_gp"], "unit profit")
+        total_cost = unit_cost * quantity
+        total_profit = unit_profit * quantity
     else:
-        total_cost = _positive_decimal(sized["invested_gp"], "sized invested GP")
-        total_profit = _decimal(sized["net_profit_gp"], "sized net profit")
-        total_qty = int(sized["max_qty"])
-        unit_cost = total_cost / total_qty
-        unit_profit = total_profit / total_qty
-    total_cost = unit_cost * quantity
-    total_profit = unit_profit * quantity
+        asks = opportunity.get("visible_ask_levels")
+        bids = opportunity.get("visible_bid_levels")
+        if not isinstance(asks, list) or not isinstance(bids, list):
+            raise HTTPException(status_code=422, detail="Order-book depth is unavailable")
+        total_cost = _sweep_cost(asks, quantity)
+        gross_revenue = _sweep_revenue(bids, quantity)
+        if total_cost is None or gross_revenue is None:
+            raise HTTPException(status_code=422, detail="Visible book depth does not cover this quantity")
+        tax_pct = _decimal(opportunity["sell_tax_percentage"], "sell tax")
+        total_profit = gross_revenue * (Decimal("1") - tax_pct / Decimal("100")) - total_cost
     tax = _decimal(
         opportunity.get("sell_tax_percentage", opportunity.get("tax_percentage", "0")),
         "sell tax percentage",
