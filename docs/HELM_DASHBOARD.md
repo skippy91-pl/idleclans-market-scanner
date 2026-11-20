@@ -51,7 +51,7 @@ Plik wdrożeniowy to deploy/helm-dashboard.service. Oczekuje checkoutu w /opt/id
 - **Status & telemetry:** liczba żądań w ostatnich 60 sekundach z tabeli wspólnego limitera, liczba ksiąg cache, aktywne lease, liczniki przebiegów zapisane przy skanie i read-only metadane market_history.db. Nazwy jednostek systemd pochodzą wyłącznie z HELM_SYSTEMD_UNITS.
 - **Konta & budżety:** edycja lokalnego budżetu GP i bieżącej liczby wolnych slotów.
 
-Endpointy wewnętrzne: GET /, GET /api/dashboard, GET /api/accounts, PUT /api/accounts/{account_id}, GET /api/cycles, POST /api/cycles, POST /api/cycles/{cycle_id}/close, GET /api/status, GET /api/refresh, POST /api/refresh.
+Endpointy wewnętrzne: GET /, GET /api/dashboard, GET /api/analytics, GET /api/accounts, PUT /api/accounts/{account_id}, GET /api/cycles, POST /api/cycles, POST /api/cycles/{cycle_id}/close, GET /api/status, GET /api/refresh, POST /api/refresh.
 
 Wszystkie endpointy są dostępne tylko klientom, których adres źródłowy należy do tailnetu.
 
