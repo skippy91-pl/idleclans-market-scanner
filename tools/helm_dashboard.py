@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -37,7 +38,6 @@ from tools.helm_dashboard_storage import (
     list_accounts,
     market_history_status,
     recent_scan_runs,
-    save_scan_run,
     systemd_unit_status,
     update_account,
 )
@@ -313,8 +313,7 @@ def _paths() -> tuple[str, str, str, str]:
 
 
 def _opportunities_with_sizing() -> list[dict[str, Any]]:
-    helm_db, journal_db, _, _ = _paths()
-    _ = journal_db
+    helm_db, _, _, _ = _paths()
     accounts = list_accounts(helm_db)
     counts = active_cycle_counts(os.getenv("HELM_JOURNAL_DB_PATH", DEFAULT_JOURNAL_PATH))
     opportunities = latest_opportunities(helm_db)
@@ -442,7 +441,7 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
             sell_tax_percentage=tax,
             reserved_slots=payload.reserved_slots,
         )
-    except (ValueError, sqlite3.Error) as exc:  # type: ignore[name-defined]
+    except (ValueError, sqlite3.Error) as exc:
         raise HTTPException(status_code=422, detail="Could not create the cycle") from exc
     return _safe_json(result)
 
