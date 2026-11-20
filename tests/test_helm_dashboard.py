@@ -1,0 +1,317 @@
+"""HELM API, C-lite, ledger, SQLite telemetry and Tailscale boundary tests."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import tempfile
+import time
+import unittest
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from idleclans_market_flipper.journal import (
+    close_helm_cycle,
+    create_helm_cycle,
+    get_helm_cycle,
+    mark_stale_helm_cycles,
+)
+from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
+from tools.helm_dashboard import app, calculate_c_lite
+from tools.helm_dashboard_server import resolve_bind_host
+from tools.helm_dashboard_storage import (
+    cache_telemetry,
+    init_helm_storage,
+    list_accounts,
+    save_scan_run,
+    update_account,
+)
+
+
+class HelmStorageAndSizingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.helm_db = self.root / "helm.sqlite"
+        self.journal_db = self.root / "journal.sqlite"
+        self.cache_db = self.root / "cache.sqlite"
+        self.history_db = self.root / "market_history.db"
+        self.environment = patch.dict(
+            os.environ,
+            {
+                "HELM_DB_PATH": str(self.helm_db),
+                "HELM_JOURNAL_DB_PATH": str(self.journal_db),
+                "IDLECLANS_CACHE_DB": str(self.cache_db),
+                "MARKET_HISTORY_DB_PATH": str(self.history_db),
+                "HELM_SYSTEMD_UNITS": "",
+            },
+        )
+        self.environment.start()
+        init_helm_storage(self.helm_db)
+
+    def tearDown(self) -> None:
+        self.environment.stop()
+        self.temporary.cleanup()
+
+    def test_three_accounts_default_to_six_plus_three_plus_three_slots(self) -> None:
+        accounts = {row["account_id"]: row for row in list_accounts(self.helm_db)}
+        self.assertEqual(accounts["main"]["max_slots"], 6)
+        self.assertEqual(accounts["alt1"]["max_slots"], 3)
+        self.assertEqual(accounts["alt2"]["max_slots"], 3)
+        self.assertEqual(sum(row["max_slots"] for row in accounts.values()), 12)
+
+    def test_flipper_c_lite_sizes_all_three_accounts_with_decimal_tax(self) -> None:
+        budgets = {"main": "100", "alt1": "30", "alt2": "40"}
+        accounts = {}
+        for account_id, budget in budgets.items():
+            accounts[account_id] = update_account(
+                account_id,
+                budget_gp=budget,
+                free_slots={"main": 6, "alt1": 3, "alt2": 3}[account_id],
+                db_path=self.helm_db,
+            )
+        opportunity = {
+            "scanner": "flipper",
+            "sell_tax_percentage": "5",
+            "visible_ask_levels": [{"price": "10", "quantity": "10"}],
+            "visible_bid_levels": [{"price": "15", "quantity": "10"}],
+        }
+        main = calculate_c_lite(opportunity, accounts["main"])
+        alt1 = calculate_c_lite(opportunity, accounts["alt1"])
+        alt2 = calculate_c_lite(opportunity, accounts["alt2"])
+        self.assertEqual(main["max_qty"], 10)
+        self.assertEqual(Decimal(main["invested_gp"]), Decimal("100"))
+        self.assertEqual(Decimal(main["net_profit_gp"]), Decimal("42.50"))
+        self.assertEqual(alt1["max_qty"], 3)
+        self.assertEqual(Decimal(alt1["net_profit_gp"]), Decimal("12.75"))
+        self.assertEqual(alt2["max_qty"], 4)
+        self.assertEqual(Decimal(alt2["net_profit_gp"]), Decimal("17.00"))
+
+    def test_crafting_c_lite_uses_exact_decimal_quote_for_budget_limit(self) -> None:
+        account = update_account(
+            "main", budget_gp="75", free_slots=6, db_path=self.helm_db
+        )
+        opportunity = {
+            "scanner": "crafting",
+            "max_qty": 10,
+            "sell_tax_percentage": "5",
+            "recipe_id": "fixture-recipe",
+            "path": "direct",
+            "market_books": {},
+        }
+        with patch(
+            "tools.helm_dashboard._crafting_quote",
+            side_effect=lambda row, quantity: (
+                Decimal(quantity) * Decimal("30"),
+                Decimal(quantity) * Decimal("10"),
+            ),
+        ):
+            result = calculate_c_lite(opportunity, account)
+        self.assertEqual(result["max_qty"], 2)
+        self.assertEqual(Decimal(result["invested_gp"]), Decimal("60"))
+        self.assertEqual(Decimal(result["net_profit_gp"]), Decimal("20"))
+        self.assertTrue(result["sizable"])
+
+    def test_cache_telemetry_reads_real_rolling_request_log(self) -> None:
+        SQLiteMarketCache(self.cache_db)
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.executemany(
+                "INSERT INTO req_log(ts) VALUES (?)",
+                [(time.time() - 10,), (time.time() - 20,), (time.time() - 90,)],
+            )
+        result = cache_telemetry(self.cache_db)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["requests_in_window"], 2)
+        self.assertEqual(result["limit"], 45)
+
+
+class HelmLedgerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.database = Path(self.temporary.name) / "journal.sqlite"
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def test_two_click_cycle_uses_decimal_and_slot_hours(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="cycle-1",
+            account_id="main",
+            opportunity_id="flipper:run:0",
+            scanner="flipper",
+            item_id=42,
+            item_name="Test item",
+            quantity=10,
+            predicted_cost_gp="1000.00",
+            predicted_profit_gp="200.00",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="cycle-1",
+            actual_received_net_gp="1250.00",
+            status="FULL",
+            closed_at="2026-11-18T12:00:00+00:00",
+        )
+        self.assertEqual(closed["status"], "CLOSED_FULL")
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("250.00"))
+        self.assertEqual(Decimal(closed["realized_roi_pct"]), Decimal("25.00"))
+        self.assertEqual(Decimal(closed["slot_hours"]), Decimal("4"))
+        self.assertEqual(Decimal(closed["realized_gp_per_hour"]), Decimal("62.50"))
+        self.assertEqual(Decimal(closed["forecast_deviation_gp"]), Decimal("50.00"))
+        self.assertEqual(Decimal(closed["forecast_deviation_pct"]), Decimal("25"))
+
+    def test_unattended_cycle_becomes_skipped_not_realized(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="cycle-stale",
+            account_id="alt1",
+            opportunity_id="crafting:run:0",
+            scanner="crafting",
+            item_id=None,
+            item_name="Test recipe",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="5",
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        changed = mark_stale_helm_cycles(
+            db_path=self.database,
+            older_than_hours=48,
+            now="2026-11-20T10:00:01+00:00",
+        )
+        self.assertEqual(changed, 1)
+        self.assertEqual(get_helm_cycle("cycle-stale", db_path=self.database)["status"], "SKIPPED")
+
+
+class HelmApiIntegrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.helm_db = self.root / "helm.sqlite"
+        self.journal_db = self.root / "journal.sqlite"
+        self.cache_db = self.root / "cache.sqlite"
+        self.history_db = self.root / "history.sqlite"
+        self.environment = patch.dict(
+            os.environ,
+            {
+                "HELM_DB_PATH": str(self.helm_db),
+                "HELM_JOURNAL_DB_PATH": str(self.journal_db),
+                "IDLECLANS_CACHE_DB": str(self.cache_db),
+                "MARKET_HISTORY_DB_PATH": str(self.history_db),
+                "HELM_SYSTEMD_UNITS": "",
+            },
+        )
+        self.environment.start()
+        init_helm_storage(self.helm_db)
+        update_account("main", budget_gp="100", free_slots=6, db_path=self.helm_db)
+        save_scan_run(
+            "flipper",
+            metrics={"wall_time_s": "1.25", "http_requests_made": 4, "cache_hits": 0},
+            opportunities=[
+                {
+                    "item_id": 7,
+                    "name": "Test commodity",
+                    "scanner": "flipper",
+                    "max_qty": 5,
+                    "sell_tax_percentage": "5",
+                    "visible_ask_levels": [{"price": "10", "quantity": "5"}],
+                    "visible_bid_levels": [{"price": "15", "quantity": "5"}],
+                }
+            ],
+            db_path=self.helm_db,
+            captured_at="2026-11-20T08:00:00+00:00",
+        )
+        self.client = TestClient(app, client=("100.100.100.10", 12345))
+
+    def tearDown(self) -> None:
+        self.client.close()
+        self.environment.stop()
+        self.temporary.cleanup()
+
+    def test_dashboard_read_does_not_issue_game_http_requests(self) -> None:
+        with patch("requests.Session.request", side_effect=AssertionError("unexpected game HTTP")):
+            response = self.client.get("/api/dashboard")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(len(payload["opportunities"]), 1)
+        self.assertEqual(payload["accounts"][0]["max_slots"], 3)
+
+    def test_cycle_create_and_close_api_round_trip(self) -> None:
+        dashboard = self.client.get("/api/dashboard").json()
+        opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
+        created = self.client.post(
+            "/api/cycles",
+            json={
+                "opportunity_id": opportunity_id,
+                "account_id": "main",
+                "quantity": 5,
+                "reserved_slots": 2,
+            },
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        cycle_id = created.json()["cycle_id"]
+        closed = self.client.post(
+            f"/api/cycles/{cycle_id}/close",
+            json={"actual_received_net_gp": "80.00", "status": "FULL"},
+        )
+        self.assertEqual(closed.status_code, 200, closed.text)
+        self.assertEqual(closed.json()["status"], "CLOSED_FULL")
+        self.assertEqual(Decimal(closed.json()["realized_profit_gp"]), Decimal("30.00"))
+
+    def test_non_tailnet_client_is_rejected(self) -> None:
+        outside = TestClient(app, client=("127.0.0.1", 12345))
+        try:
+            response = outside.get("/api/dashboard")
+        finally:
+            outside.close()
+        self.assertEqual(response.status_code, 403)
+
+
+class HelmBindHostTests(unittest.TestCase):
+    def test_prefers_tailscale_interface_address(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            interface = Path(temporary) / "tailscale0"
+            interface.mkdir()
+            runner = lambda *args, **kwargs: SimpleNamespace(stdout="100.101.12.34\n")
+            host = resolve_bind_host(
+                {"HELM_BIND_HOST": "100.110.1.2"},
+                interface_path=interface,
+                runner=runner,
+            )
+        self.assertEqual(host, "100.101.12.34")
+
+    def test_validated_environment_fallback_is_used_without_interface(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            host = resolve_bind_host(
+                {"HELM_BIND_HOST": "100.110.1.2"},
+                interface_path=Path(temporary) / "missing",
+            )
+        self.assertEqual(host, "100.110.1.2")
+
+    def test_wildcard_and_public_override_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "missing"
+            for address in ("0.0.0.0", "192.0.2.10", "127.0.0.1"):
+                with self.subTest(address=address), self.assertRaises(RuntimeError):
+                    resolve_bind_host(
+                        {"HELM_BIND_HOST": address},
+                        interface_path=missing,
+                    )
+
+    def test_missing_interface_without_override_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(RuntimeError, "tailscale0"):
+                resolve_bind_host({}, interface_path=Path(temporary) / "missing")
+
+
+if __name__ == "__main__":
+    unittest.main()
