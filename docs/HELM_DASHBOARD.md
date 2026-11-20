@@ -30,6 +30,8 @@ Jednostka systemd czyta opcjonalny plik /etc/idleclans/helm.env. Umieść w nim 
 
 Budżety kont i liczba wolnych slotów są zapisywane lokalnie w tabeli helm_accounts; wartości początkowe slotów to 6 + 3 + 3. Budżety startują od zera i muszą być uzupełnione ręcznie. API gry nie udostępnia salda portfela konta.
 
+Aby bieżące, zaplanowane przebiegi Crafting Alert i Market Flipper zapisywały wyniki pasywnie, dodaj `HELM_DB_PATH=/var/lib/idleclans/helm.sqlite` także do środowiska tych skryptów (np. repozytoryjnego `.env` albo ich już istniejącego `EnvironmentFile`). Sama zmienna w pliku `helm.env` jednostki HELM dotyczy procesu dashboardu i jego ręcznie uruchamianych procesów potomnych; nie zmienia środowiska oddzielnych usług cron/systemd. Użytkownik wykonujący skan musi mieć prawo zapisu do katalogu bazy.
+
 ## Uruchomienie ręczne
 
 Po zainstalowaniu zależności projektu w jego środowisku wirtualnym:
