@@ -12,7 +12,7 @@ Przed rozpoczęciem pracy przeczytaj dokumenty w kolejności:
 
 ## Stan wydania
 
-Aktualny `main`: `9c981d3096b693d105005d7f6dceaa35a4219ccf`. PR #80 (Actionable TOP-5 Crafting Alert i wspólny szybki skan) jest scalony. Ostatni potwierdzony CI tej zmiany: [run #605](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/439???????), wynik success; coverage pakietu `idleclans_market_flipper/*`: 96%. Bieżący SHA main nie jest w tym dokumencie deklarowany jako wdrożony na VPS.
+Aktualny `main`: `9c981d3096b693d105005d7f6dceaa35a4219ccf`. PR #80 (Actionable TOP-5 Crafting Alert i wspólny szybki skan) jest scalony. Ostatni potwierdzony CI tej zmiany: run #605, wynik success; coverage pakietu `idleclans_market_flipper/*`: 96%. Bieżący SHA main nie jest w tym dokumencie deklarowany jako wdrożony na VPS.
 
 ## Architektura
 
