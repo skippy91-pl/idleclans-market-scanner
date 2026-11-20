@@ -377,11 +377,11 @@ def calculate_c_lite(
     if isinstance(asks, list) and isinstance(bids, list):
         sized = _max_sweep_qty(asks, bids, budget, tax_percentage)
         max_quantity = int(sized["max_qty"])
-        optimal = _optimal_sweep_quote(asks, bids, max_quantity, tax_percentage)
-        optimal_quantity = optimal[0] if optimal is not None else 0
-        optimal_cost = optimal[1] if optimal is not None else Decimal("0")
-        optimal_revenue = optimal[2] if optimal is not None else Decimal("0")
-        optimal_profit = optimal[3] if optimal is not None else Decimal("0")
+        optimal_sweep = _optimal_sweep_quote(asks, bids, max_quantity, tax_percentage)
+        optimal_quantity = optimal_sweep[0] if optimal_sweep is not None else 0
+        optimal_cost = optimal_sweep[1] if optimal_sweep is not None else Decimal("0")
+        optimal_revenue = optimal_sweep[2] if optimal_sweep is not None else Decimal("0")
+        optimal_profit = optimal_sweep[3] if optimal_sweep is not None else Decimal("0")
         return {
             **base,
             "max_qty": max_quantity,
@@ -397,7 +397,7 @@ def calculate_c_lite(
             "net_profit_gp": str(optimal_profit),
             "net_revenue_gp": str(optimal_revenue),
             "sizable": max_quantity > 0,
-            "profitable": optimal is not None,
+            "profitable": optimal_sweep is not None,
         }
 
     unit_cost = _positive_decimal(opportunity.get("unit_cost_gp"), "unit market cost")
