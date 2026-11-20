@@ -735,7 +735,7 @@ def _build_analytics(
             }
         )
 
-    by_account = []
+    by_account: list[dict[str, Any]] = []
     labels = {account["account_id"]: account["label"] for account in accounts}
     for key, group in account_groups.items():
         by_account.append(
@@ -746,7 +746,7 @@ def _build_analytics(
             }
         )
 
-    top_items = []
+    top_items: list[dict[str, Any]] = []
     for (item_id, item_name), group in item_groups.items():
         top_items.append(
             {
