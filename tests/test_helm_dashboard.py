@@ -20,6 +20,7 @@ from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
     get_helm_cycle,
+    list_helm_cycles,
     mark_stale_helm_cycles,
 )
 from tools.helm_dashboard import app, calculate_c_lite
@@ -190,6 +191,165 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed["realized_gp_per_hour"]), Decimal("62.50"))
         self.assertEqual(Decimal(closed["forecast_deviation_gp"]), Decimal("50.00"))
         self.assertEqual(Decimal(closed["forecast_deviation_pct"]), Decimal("25"))
+
+
+    def test_ledger_rejects_invalid_cycle_inputs(self) -> None:
+        base = {
+            "db_path": self.database,
+            "cycle_id": "validation-cycle",
+            "account_id": "main",
+            "opportunity_id": "opportunity-1",
+            "scanner": "flipper",
+            "item_id": 7,
+            "item_name": "Test item",
+            "quantity": 1,
+            "predicted_cost_gp": "10",
+            "predicted_profit_gp": "2",
+            "sell_tax_percentage": "5",
+            "reserved_slots": 1,
+        }
+        invalid_cases = [
+            {"scanner": "unknown"},
+            {"cycle_id": " "},
+            {"account_id": ""},
+            {"opportunity_id": ""},
+            {"item_name": " "},
+            {"quantity": 0},
+            {"quantity": True},
+            {"quantity": 1.5},
+            {"item_id": -1},
+            {"item_id": True},
+            {"reserved_slots": 0},
+            {"reserved_slots": True},
+            {"predicted_cost_gp": "0"},
+            {"predicted_cost_gp": "NaN"},
+            {"predicted_profit_gp": "Infinity"},
+            {"sell_tax_percentage": "-0.1"},
+            {"sell_tax_percentage": "100.01"},
+        ]
+        for index, updates in enumerate(invalid_cases):
+            arguments = {**base, **updates, "cycle_id": f"invalid-{index}"}
+            with self.subTest(updates=updates), self.assertRaises(ValueError):
+                create_helm_cycle(**arguments)
+
+    def test_ledger_partial_close_zero_elapsed_and_zero_forecast(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-zero",
+            account_id="alt2",
+            opportunity_id="crafting:zero",
+            scanner="crafting",
+            item_id=None,
+            item_name="Zero forecast recipe",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="0",
+            sell_tax_percentage="0",
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-zero",
+            actual_received_net_gp="10",
+            status="PARTIAL",
+            closed_at="2026-11-20T10:00:00+00:00",
+        )
+        self.assertEqual(closed["status"], "CLOSED_PARTIAL")
+        self.assertEqual(closed["realized_profit_gp"], "0")
+        self.assertIsNone(closed["realized_gp_per_hour"])
+        self.assertIsNone(closed["forecast_deviation_pct"])
+
+    def test_ledger_rejects_invalid_or_duplicate_closures(self) -> None:
+        with self.assertRaises(ValueError):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="missing",
+                actual_received_net_gp="0",
+                status="FULL",
+            )
+        with self.assertRaises(ValueError):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="missing",
+                actual_received_net_gp="-1",
+                status="FULL",
+            )
+        with self.assertRaises(ValueError):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="missing",
+                actual_received_net_gp="0",
+                status="UNKNOWN",
+            )
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="close-once",
+            account_id="main",
+            opportunity_id="flipper:close-once",
+            scanner="flipper",
+            item_id=3,
+            item_name="Close once",
+            quantity=1,
+            predicted_cost_gp="1",
+            predicted_profit_gp="1",
+            sell_tax_percentage="0",
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        with self.assertRaisesRegex(ValueError, "cannot precede"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="close-once",
+                actual_received_net_gp="1",
+                status="FULL",
+                closed_at="2026-11-20T09:00:00+00:00",
+            )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="close-once",
+            actual_received_net_gp="2",
+            status="FULL",
+            closed_at="2026-11-20T11:00:00+00:00",
+        )
+        with self.assertRaisesRegex(ValueError, "Only an ACTIVE"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="close-once",
+                actual_received_net_gp="2",
+                status="FULL",
+            )
+
+    def test_stale_ledger_validation_and_non_stale_cycle(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="fresh",
+            account_id="main",
+            opportunity_id="fresh",
+            scanner="flipper",
+            item_id=1,
+            item_name="Fresh",
+            quantity=1,
+            predicted_cost_gp="1",
+            predicted_profit_gp="1",
+            sell_tax_percentage="0",
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        with self.assertRaises(ValueError):
+            mark_stale_helm_cycles(
+                db_path=self.database,
+                older_than_hours=0,
+                now="2026-11-20T10:00:00+00:00",
+            )
+        self.assertEqual(
+            mark_stale_helm_cycles(
+                db_path=self.database,
+                older_than_hours=48,
+                now="2026-11-20T11:00:00+00:00",
+            ),
+            0,
+        )
+        self.assertEqual(list_helm_cycles(self.database, limit=0)[0]["status"], "ACTIVE")
+        with self.assertRaises(ValueError):
+            get_helm_cycle("unknown", db_path=self.database)
 
     def test_unattended_cycle_becomes_skipped_not_realized(self) -> None:
         create_helm_cycle(
