@@ -150,7 +150,6 @@ def _crafting_optimal_candidates(
         if depth_levels:
             add_crossing_candidates(
                 lambda crafts: crafts * recipe.output_qty,
-                len(depth_levels),
             )
     return candidates
 
