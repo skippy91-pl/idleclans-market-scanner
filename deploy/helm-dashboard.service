@@ -1,0 +1,43 @@
+[Unit]
+Description=IdleClans HELM private dashboard (Tailscale only)
+Wants=network-online.target tailscaled.service
+After=network-online.target tailscaled.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/idleclans-market-scanner
+EnvironmentFile=-/etc/idleclans/helm.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/idleclans-market-scanner/.venv/bin/python -m tools.helm_dashboard_server
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+UMask=0077
+
+StateDirectory=idleclans
+StateDirectoryMode=0750
+ReadWritePaths=/home/ubuntu/.idleclans-market-flipper
+ReadOnlyPaths=/opt/idleclans-market-scanner
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RemoveIPC=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
