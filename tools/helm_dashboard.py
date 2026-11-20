@@ -119,6 +119,17 @@ def _safe_json(value: Any) -> Any:
     return value
 
 
+def _depth_units(levels: list[dict[str, Any]]) -> int:
+    total = 0
+    for level in levels:
+        amount = _decimal(level.get("quantity"), "book quantity")
+        units = int(amount)
+        if amount != Decimal(units) or units < 0:
+            raise ValueError("order-book quantities must be non-negative integers")
+        total += units
+    return total
+
+
 def _sweep_cost(levels: list[dict[str, Any]], quantity: int) -> Decimal | None:
     remaining = quantity
     total = Decimal("0")
@@ -166,8 +177,8 @@ def _max_sweep_qty(
     budget: Decimal,
     tax_percentage: Decimal,
 ) -> dict[str, Any]:
-    ask_depth = sum(int(_decimal(level["quantity"], "ask quantity")) for level in asks)
-    bid_depth = sum(int(_decimal(level["quantity"], "bid quantity")) for level in bids)
+    ask_depth = _depth_units(asks)
+    bid_depth = _depth_units(bids)
     high = min(ask_depth, bid_depth)
     low = 0
     best: tuple[int, Decimal, Decimal, Decimal] | None = None
