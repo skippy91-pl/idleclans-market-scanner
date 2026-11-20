@@ -169,6 +169,17 @@ class HelmStorageAndSizingTests(unittest.TestCase):
                 "tools.helm_dashboard._crafting_optimal_candidates",
                 return_value={1, 2},
             ),
+            patch(
+                "tools.helm_dashboard._crafting_catalog",
+                return_value={
+                    "fixture-recipe": CraftingRecipe(
+                        recipe_id="fixture-recipe",
+                        output_name="Fixture output",
+                        craft_time_seconds=Decimal("1"),
+                        inputs=(RecipeIngredient(name="Fixture input", qty=1),),
+                    )
+                },
+            ),
         ):
             result = calculate_c_lite(opportunity, account)
         self.assertEqual(result["max_qty"], 2)
@@ -199,6 +210,17 @@ class HelmStorageAndSizingTests(unittest.TestCase):
             patch(
                 "tools.helm_dashboard._crafting_optimal_candidates",
                 return_value={1, 2, 3},
+            ),
+            patch(
+                "tools.helm_dashboard._crafting_catalog",
+                return_value={
+                    "fixture-recipe": CraftingRecipe(
+                        recipe_id="fixture-recipe",
+                        output_name="Fixture output",
+                        craft_time_seconds=Decimal("1"),
+                        inputs=(RecipeIngredient(name="Fixture input", qty=1),),
+                    )
+                },
             ),
         ):
             result = calculate_c_lite(opportunity, account)
