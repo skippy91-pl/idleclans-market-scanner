@@ -281,7 +281,9 @@ class HelmBindHostTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             interface = Path(temporary) / "tailscale0"
             interface.mkdir()
-            runner = lambda *args, **kwargs: SimpleNamespace(stdout="100.101.12.34\n")
+            def runner(*args: object, **kwargs: object) -> SimpleNamespace:
+                return SimpleNamespace(stdout="100.101.12.34\n")
+
             host = resolve_bind_host(
                 {"HELM_BIND_HOST": "100.110.1.2"},
                 interface_path=interface,
