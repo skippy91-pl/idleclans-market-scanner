@@ -39,6 +39,17 @@ Repozytorium zawiera trzy niezależne obszary:
 - `data/crafting_recipes.json` — katalog 168 receptur.
 - `tools/fetch_crafting_snapshot.py`, `tools/crafting_arbitrage.py`, `tools/run_crafting_alert.py` — snapshot GET-only, analiza offline i opcjonalne powiadomienie Discord. Dokładne kontrakty CLI znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
+### HELM — Stage 4 (branch in progress)
+
+- `tools/helm_dashboard.py` — lekki panel FastAPI i wewnętrzne REST API, z jednym widokiem HTML/CSS/JS.
+- `tools/helm_dashboard_server.py` — bind wyłącznie do adresu Tailscale; bez poprawnego adresu tailnetu serwer odmawia startu.
+- `tools/helm_dashboard_storage.py` — osobna baza wyników skanów, budżetów i slotów kont; odczyt telemetryczny cache oraz historii jest read-only.
+- `tools/helm.html` — responsywny, bezbundlowy interfejs mobilny.
+- `deploy/helm-dashboard.service` — jednostka systemd dla użytkownika ubuntu.
+- `docs/HELM_DASHBOARD.md` — granice bezpieczeństwa, konfiguracja i ograniczenia ledgeru.
+
+HELM nie jest wymagany do pracy CLI. Odświeżenie skanów uruchamia dotychczasowe skrypty z opcjonalnym `--helm-store`; zwykły GET dashboardu nie odpytuje API gry. Stage 4 nie zmienia rankingu produkcyjnego ani progu 8%, nie dodaje endpointów historii i nie automatyzuje handlu. Prace na branchu nie oznaczają wdrożenia na VPS.
+
 ## Najważniejsze narzędzia CLI
 
 - `python tools/market_flipper.py scan` — GET-only skan Market Flippera; opcjonalnie `--discord`.
