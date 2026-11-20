@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
@@ -504,6 +505,327 @@ def _paths() -> tuple[str, str, str, str]:
     )
 
 
+def _analytics_datetime(value: object) -> datetime:
+    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _analytics_elapsed_hours(started_at: object, closed_at: object) -> Decimal:
+    elapsed = _analytics_datetime(closed_at) - _analytics_datetime(started_at)
+    seconds = (
+        Decimal(elapsed.days * 86400 + elapsed.seconds)
+        + Decimal(elapsed.microseconds) / Decimal("1000000")
+    )
+    if seconds < 0:
+        raise ValueError("Ledger contains a cycle closed before it started")
+    return seconds / Decimal("3600")
+
+
+def _analytics_empty_group() -> dict[str, Any]:
+    return {
+        "cost": Decimal("0"),
+        "revenue": Decimal("0"),
+        "profit": Decimal("0"),
+        "forecast": Decimal("0"),
+        "slot_hours": Decimal("0"),
+        "cycle_hours": Decimal("0"),
+        "cycles_count": 0,
+        "wins": 0,
+        "total_qty": 0,
+    }
+
+
+def _analytics_add_cycle(
+    group: dict[str, Any],
+    *,
+    cost: Decimal,
+    revenue: Decimal,
+    profit: Decimal,
+    forecast: Decimal,
+    slot_hours: Decimal,
+    cycle_hours: Decimal,
+    quantity: int,
+) -> None:
+    group["cost"] += cost
+    group["revenue"] += revenue
+    group["profit"] += profit
+    group["forecast"] += forecast
+    group["slot_hours"] += slot_hours
+    group["cycle_hours"] += cycle_hours
+    group["cycles_count"] += 1
+    group["wins"] += int(profit > 0)
+    group["total_qty"] += quantity
+
+
+def _analytics_percent(numerator: Decimal, denominator: Decimal) -> str | None:
+    if denominator == 0:
+        return None
+    return str((numerator / denominator * Decimal("100")).quantize(Decimal("0.01")))
+
+
+def _analytics_gp_per_slot_hour(group: dict[str, Any]) -> str | None:
+    slot_hours = group["slot_hours"]
+    if slot_hours <= 0:
+        return None
+    return str((group["profit"] / slot_hours).quantize(Decimal("0.01")))
+
+
+def _analytics_group_result(
+    group: dict[str, Any], *, include_roi: bool = True
+) -> dict[str, Any]:
+    result = {
+        "net_profit_gp": str(group["profit"]),
+        "cycles_count": group["cycles_count"],
+        "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(group),
+    }
+    if include_roi:
+        result["weighted_roi_pct"] = _analytics_percent(group["profit"], group["cost"])
+    return result
+
+
+def _build_analytics(
+    *,
+    rows: list[sqlite3.Row],
+    accounts: list[dict[str, Any]],
+    period: str,
+    account_id: str,
+) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    today = now.date()
+    period_days = {"7d": 7, "30d": 30, "90d": 90}
+    if period == "all":
+        event_dates = [
+            _analytics_datetime(row["closed_at"]).date()
+            for row in rows
+            if row["status"] in {"CLOSED_FULL", "CLOSED_PARTIAL"} and row["closed_at"]
+        ]
+        start_date = min(event_dates) if event_dates else None
+    else:
+        start_date = today - timedelta(days=period_days[period] - 1)
+
+    def in_window(value: object) -> bool:
+        day = _analytics_datetime(value).date()
+        return (period == "all" or start_date is None or day >= start_date) and day <= today
+
+    totals = _analytics_empty_group()
+    source_groups = {
+        "CRAFTING": _analytics_empty_group(),
+        "FLIPPER": _analytics_empty_group(),
+    }
+    account_groups = {
+        account["account_id"]: _analytics_empty_group() for account in accounts
+    }
+    item_groups: dict[tuple[int | None, str], dict[str, Any]] = {}
+    daily: dict[str, dict[str, Any]] = {}
+    operational_counts = {"open_count": 0, "skipped_count": 0}
+
+    for row in rows:
+        status = str(row["status"])
+        if status == "ACTIVE":
+            if in_window(row["started_at"]):
+                operational_counts["open_count"] += 1
+            continue
+        if status == "SKIPPED":
+            if in_window(row["closed_at"] or row["started_at"]):
+                operational_counts["skipped_count"] += 1
+            continue
+        if status not in {"CLOSED_FULL", "CLOSED_PARTIAL"} or not row["closed_at"]:
+            continue
+        closed_at = _analytics_datetime(row["closed_at"])
+        if start_date is not None and closed_at.date() < start_date:
+            continue
+        if closed_at.date() > today or (period != "all" and not in_window(row["closed_at"])):
+            continue
+        if row["actual_received_net_gp"] is None:
+            continue
+
+        cost_value = (
+            row["actual_cost_gp"]
+            if row["actual_cost_gp"] is not None
+            else row["predicted_cost_gp"]
+        )
+        cost = _decimal(cost_value, "ledger actual cost")
+        revenue = _decimal(row["actual_received_net_gp"], "ledger actual revenue")
+        profit = (
+            _decimal(row["realized_profit_gp"], "ledger realized profit")
+            if row["realized_profit_gp"] is not None
+            else revenue - cost
+        )
+        forecast = _decimal(row["predicted_profit_gp"], "ledger predicted profit")
+        slot_hours = (
+            _decimal(row["slot_hours"], "ledger slot hours")
+            if row["slot_hours"] is not None
+            else Decimal("0")
+        )
+        cycle_hours = _analytics_elapsed_hours(row["started_at"], row["closed_at"])
+        quantity = int(row["quantity"])
+        source = str(row["scanner"]).upper()
+        account_key = str(row["account_id"])
+        item_id = int(row["item_id"]) if row["item_id"] is not None else None
+        item_name = str(row["item_name"])
+        _analytics_add_cycle(
+            totals,
+            cost=cost,
+            revenue=revenue,
+            profit=profit,
+            forecast=forecast,
+            slot_hours=slot_hours,
+            cycle_hours=cycle_hours,
+            quantity=quantity,
+        )
+        source_group = source_groups.get(source)
+        if source_group is not None:
+            _analytics_add_cycle(
+                source_group,
+                cost=cost,
+                revenue=revenue,
+                profit=profit,
+                forecast=forecast,
+                slot_hours=slot_hours,
+                cycle_hours=cycle_hours,
+                quantity=quantity,
+            )
+        if account_key in account_groups:
+            _analytics_add_cycle(
+                account_groups[account_key],
+                cost=cost,
+                revenue=revenue,
+                profit=profit,
+                forecast=forecast,
+                slot_hours=slot_hours,
+                cycle_hours=cycle_hours,
+                quantity=quantity,
+            )
+        item_key = (item_id, item_name)
+        item_group = item_groups.setdefault(item_key, _analytics_empty_group())
+        _analytics_add_cycle(
+            item_group,
+            cost=cost,
+            revenue=revenue,
+            profit=profit,
+            forecast=forecast,
+            slot_hours=slot_hours,
+            cycle_hours=cycle_hours,
+            quantity=quantity,
+        )
+
+        day_key = closed_at.date().isoformat()
+        day_values = daily.setdefault(
+            day_key,
+            {
+                "daily_net_gp": Decimal("0"),
+                "daily_expected_gp": Decimal("0"),
+                "cycles_count": 0,
+            },
+        )
+        day_values["daily_net_gp"] += profit
+        day_values["daily_expected_gp"] += forecast
+        day_values["cycles_count"] += 1
+
+    if period == "all":
+        series_dates = (
+            [
+                start_date + timedelta(days=offset)
+                for offset in range((today - start_date).days + 1)
+            ]
+            if start_date is not None and totals["cycles_count"] > 0
+            else []
+        )
+    elif start_date is None:
+        series_dates = []
+    else:
+        series_dates = [
+            start_date + timedelta(days=offset)
+            for offset in range(period_days[period])
+        ]
+
+    daily_series: list[dict[str, Any]] = []
+    cumulative_net = Decimal("0")
+    cumulative_expected = Decimal("0")
+    for day in series_dates:
+        values = daily.get(day.isoformat(), {})
+        daily_net = values.get("daily_net_gp", Decimal("0"))
+        daily_expected = values.get("daily_expected_gp", Decimal("0"))
+        cumulative_net += daily_net
+        cumulative_expected += daily_expected
+        daily_series.append(
+            {
+                "date": day.isoformat(),
+                "daily_net_gp": str(daily_net),
+                "cumulative_net_gp": str(cumulative_net),
+                "cumulative_expected_gp": str(cumulative_expected),
+                "cycles_count": values.get("cycles_count", 0),
+            }
+        )
+
+    by_account: list[dict[str, Any]] = []
+    labels = {account["account_id"]: account["label"] for account in accounts}
+    for key, group in account_groups.items():
+        by_account.append(
+            {
+                "account_id": key,
+                "label": labels.get(key, key),
+                **_analytics_group_result(group, include_roi=False),
+            }
+        )
+
+    top_items: list[dict[str, Any]] = []
+    for (item_id, item_name), group in item_groups.items():
+        top_items.append(
+            {
+                "item_id": item_id,
+                "item_name": item_name,
+                "cycles_count": group["cycles_count"],
+                "total_qty": group["total_qty"],
+                "net_profit_gp": str(group["profit"]),
+                "weighted_roi_pct": _analytics_percent(group["profit"], group["cost"]),
+                "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(group),
+            }
+        )
+    top_items.sort(
+        key=lambda item: (
+            -Decimal(item["net_profit_gp"]),
+            str(item["item_name"]).casefold(),
+            item["item_id"] if item["item_id"] is not None else -1,
+        )
+    )
+
+    return {
+        "period": period,
+        "account_id": account_id,
+        "kpi": {
+            "total_net_profit_gp": str(totals["profit"]),
+            "total_cost_gp": str(totals["cost"]),
+            "total_revenue_gp": str(totals["revenue"]),
+            "weighted_roi_pct": _analytics_percent(totals["profit"], totals["cost"]),
+            "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(totals),
+            "avg_cycle_hours": (
+                str((totals["cycle_hours"] / Decimal(totals["cycles_count"])).quantize(Decimal("0.01")))
+                if totals["cycles_count"]
+                else None
+            ),
+            "closed_count": totals["cycles_count"],
+            "win_rate_pct": _analytics_percent(
+                Decimal(totals["wins"]), Decimal(totals["cycles_count"])
+            ),
+            "forecast_accuracy_pct": _analytics_percent(
+                totals["profit"], totals["forecast"]
+            ),
+        },
+        "operational_counts": operational_counts,
+        "daily_series": daily_series,
+        "by_source": {
+            key: _analytics_group_result(group)
+            for key, group in source_groups.items()
+        },
+        "by_account": by_account,
+        "top_items": top_items,
+    }
+
+
+
 @app.on_event("startup")
 async def initialize_helm_databases() -> None:
     """Create dashboard storage and apply additive ledger migrations before serving."""
@@ -559,6 +881,44 @@ async def dashboard() -> dict[str, Any]:
             "process_rss_mb": process_rss_mb(),
             "process_rss_target_mb": 60,
         }
+    )
+
+
+
+@app.get("/api/analytics")
+async def analytics(period: str = "30d", account_id: str = "all") -> dict[str, Any]:
+    """Return Decimal-based realized-cycle analytics from the read-only ledger."""
+    if period not in {"7d", "30d", "90d", "all"}:
+        raise HTTPException(status_code=422, detail="period must be 7d, 30d, 90d or all")
+    helm_db, journal_db, _, _ = _paths()
+    accounts_list = list_accounts(helm_db)
+    valid_accounts = {row["account_id"] for row in accounts_list}
+    if account_id != "all" and account_id not in valid_accounts:
+        raise HTTPException(status_code=422, detail="Unknown account_id")
+    query = (
+        "SELECT account_id,scanner,item_id,item_name,quantity,predicted_cost_gp,"
+        "predicted_profit_gp,started_at,status,closed_at,actual_received_net_gp,"
+        "actual_cost_gp,realized_profit_gp,slot_hours FROM helm_cycles"
+    )
+    parameters: tuple[str, ...] = ()
+    if account_id != "all":
+        query += " WHERE account_id = ?"
+        parameters = (account_id,)
+    try:
+        database_uri = f"file:{Path(journal_db).expanduser().as_posix()}?mode=ro"
+        connection = sqlite3.connect(database_uri, uri=True, timeout=5.0)
+        connection.row_factory = sqlite3.Row
+        try:
+            rows = connection.execute(query, parameters).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="HELM cycle ledger is unavailable") from exc
+    return _build_analytics(
+        rows=rows,
+        accounts=accounts_list,
+        period=period,
+        account_id=account_id,
     )
 
 

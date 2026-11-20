@@ -51,9 +51,20 @@ Plik wdrożeniowy to deploy/helm-dashboard.service. Oczekuje checkoutu w /opt/id
 - **Status & telemetry:** liczba żądań w ostatnich 60 sekundach z tabeli wspólnego limitera, liczba ksiąg cache, aktywne lease, liczniki przebiegów zapisane przy skanie i read-only metadane market_history.db. Nazwy jednostek systemd pochodzą wyłącznie z HELM_SYSTEMD_UNITS.
 - **Konta & budżety:** edycja lokalnego budżetu GP i bieżącej liczby wolnych slotów.
 
-Endpointy wewnętrzne: GET /, GET /api/dashboard, GET /api/accounts, PUT /api/accounts/{account_id}, GET /api/cycles, POST /api/cycles, POST /api/cycles/{cycle_id}/close, GET /api/status, GET /api/refresh, POST /api/refresh.
+Endpointy wewnętrzne: GET /, GET /api/dashboard, GET /api/analytics, GET /api/accounts, PUT /api/accounts/{account_id}, GET /api/cycles, POST /api/cycles, POST /api/cycles/{cycle_id}/close, GET /api/status, GET /api/refresh, POST /api/refresh.
 
 Wszystkie endpointy są dostępne tylko klientom, których adres źródłowy należy do tailnetu.
+
+
+### Skarbiec Skippy'ego — analityka zrealizowanych cykli
+
+Zakładka korzysta z `GET /api/analytics` z parametrami `period=7d|30d|90d|all` (domyślnie `30d`) oraz `account_id=all|main|alt1|alt2`. Endpoint czyta tabelę `helm_cycles` z `HELM_JOURNAL_DB_PATH` w trybie SQLite `mode=ro`; konto i filtry nie zmieniają zapisu danych. W tym repozytorium ledger cykli znajduje się w bazie dziennika, a nie w `HELM_DB_PATH`, który przechowuje konta oraz snapshoty skanów.
+
+Statusy zamknięte to `CLOSED_FULL` i `CLOSED_PARTIAL`. Oba wchodzą do zrealizowanego PnL i są grupowane według `closed_at`. `ACTIVE` oraz `SKIPPED` nie wpływają na wynik, ale ich liczniki są zwracane osobno w `operational_counts`. Nieznane lub brakujące kwoty nie są zastępowane zerami: niekompletny rekord zamknięcia bez `actual_received_net_gp` jest pomijany w agregacji finansowej.
+
+Wszystkie sumy, ROI, GP / slot-hour, dokładność prognozy i średnie finansowe endpoint liczy przy użyciu `Decimal`. Podstawą kosztu jest `actual_cost_gp`; dla historycznych cykli, w których ta kolumna pozostała `NULL` po migracji addytywnej, zachowany koszt `predicted_cost_gp` jest używany zgodnie z dotychczasową semantyką ledgeru. Przychód to zapisany faktyczny wpływ netto `actual_received_net_gp`, a prognoza to `predicted_profit_gp`. `weighted_roi_pct` oznacza łączny zysk netto podzielony przez łączny koszt; `forecast_accuracy_pct` jest ilorazem łącznego zysku zrealizowanego i prognozowanego, a nie klasyczną miarą błędu procentowego.
+
+Frontend renderuje wykresy jako lokalne elementy inline SVG. Nie używa bibliotek, CDN ani zewnętrznych żądań przeglądarki. Wartości w warstwie API są serializowane jako tekst dziesiętny; konwersja do liczb JavaScript służy wyłącznie obliczeniu współrzędnych pikseli wykresu. Pomiar RSS i odbiór limitu poniżej 60 MB nadal wymagają weryfikacji na docelowym VPS.
 
 ## Ręczne odświeżenie skanów
 

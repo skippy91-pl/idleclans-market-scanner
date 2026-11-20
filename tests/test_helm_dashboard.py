@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from threading import Event
@@ -752,6 +753,238 @@ class HelmBindHostTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "tailscale0"),
         ):
             resolve_bind_host({}, interface_path=Path(temporary) / "missing")
+
+
+
+class HelmAnalyticsApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.helm_db = self.root / "helm.sqlite"
+        self.journal_db = self.root / "journal.sqlite"
+        self.environment = patch.dict(
+            os.environ,
+            {
+                "HELM_DB_PATH": str(self.helm_db),
+                "HELM_JOURNAL_DB_PATH": str(self.journal_db),
+                "IDLECLANS_CACHE_DB": str(self.root / "cache.sqlite"),
+                "MARKET_HISTORY_DB_PATH": str(self.root / "market_history.db"),
+                "HELM_SYSTEMD_UNITS": "",
+            },
+        )
+        self.environment.start()
+        init_helm_storage(self.helm_db)
+        init_helm_ledger(self.journal_db)
+        self.client = TestClient(app, client=("100.100.0.1", 12345))
+        self.client.__enter__()
+        self.now = datetime.now(UTC).replace(microsecond=0)
+
+    def tearDown(self) -> None:
+        self.client.__exit__(None, None, None)
+        self.environment.stop()
+        self.temporary.cleanup()
+
+    def _create_cycle(
+        self,
+        *,
+        cycle_id: str,
+        account_id: str,
+        scanner: str,
+        item_id: int,
+        item_name: str,
+        quantity: int,
+        predicted_cost: str,
+        predicted_profit: str,
+        actual_cost: str,
+        actual_received: str,
+        age_days: int = 0,
+        elapsed_hours: int = 1,
+        reserved_slots: int = 1,
+    ) -> None:
+        closed_at = self.now - timedelta(days=age_days)
+        started_at = closed_at - timedelta(hours=elapsed_hours)
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id=cycle_id,
+            account_id=account_id,
+            opportunity_id=f"{scanner}:{cycle_id}",
+            scanner=scanner,
+            item_id=item_id,
+            item_name=item_name,
+            quantity=quantity,
+            predicted_cost_gp=predicted_cost,
+            predicted_profit_gp=predicted_profit,
+            sell_tax_percentage="5",
+            reserved_slots=reserved_slots,
+            started_at=started_at.isoformat(),
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id=cycle_id,
+            actual_received_net_gp=actual_received,
+            actual_cost_gp=actual_cost,
+            status="FULL",
+            closed_at=closed_at.isoformat(),
+        )
+
+    def _seed_analytics(self) -> None:
+        self._create_cycle(
+            cycle_id="crafting-main",
+            account_id="main",
+            scanner="crafting",
+            item_id=10,
+            item_name="Iron bar",
+            quantity=2,
+            predicted_cost="100",
+            predicted_profit="30",
+            actual_cost="105",
+            actual_received="140",
+            elapsed_hours=2,
+            reserved_slots=2,
+        )
+        self._create_cycle(
+            cycle_id="flipper-alt1",
+            account_id="alt1",
+            scanner="flipper",
+            item_id=20,
+            item_name="Bronze sword",
+            quantity=3,
+            predicted_cost="200",
+            predicted_profit="20",
+            actual_cost="210",
+            actual_received="250",
+            elapsed_hours=1,
+        )
+        self._create_cycle(
+            cycle_id="old-main",
+            account_id="main",
+            scanner="flipper",
+            item_id=30,
+            item_name="Old relic",
+            quantity=1,
+            predicted_cost="50",
+            predicted_profit="10",
+            actual_cost="50",
+            actual_received="150",
+            age_days=10,
+        )
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="active-cycle",
+            account_id="main",
+            opportunity_id="flipper:active",
+            scanner="flipper",
+            item_id=40,
+            item_name="Active item",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="5",
+            sell_tax_percentage="5",
+            started_at=self.now.isoformat(),
+        )
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="skipped-cycle",
+            account_id="alt2",
+            opportunity_id="crafting:skipped",
+            scanner="crafting",
+            item_id=50,
+            item_name="Skipped item",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="5",
+            sell_tax_percentage="5",
+            started_at=(self.now - timedelta(hours=50)).isoformat(),
+        )
+        mark_stale_helm_cycles(
+            db_path=self.journal_db,
+            older_than_hours=48,
+            now=self.now.isoformat(),
+        )
+
+    def test_vault_tab_uses_inline_svg_and_same_origin_api_only(self) -> None:
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertIn('data-tab="vault"', html)
+        self.assertIn("Skarbiec Skippy'ego", html)
+        self.assertIn("createElementNS(svgNamespace", html)
+        self.assertIn('api("/api/analytics?', html)
+        self.assertNotIn("<script src=", html)
+        self.assertNotIn("https://", html)
+
+    def test_analytics_aggregates_realized_values_and_operational_counts(self) -> None:
+        self._seed_analytics()
+        response = self.client.get("/api/analytics?period=7d")
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        kpi = data["kpi"]
+        self.assertEqual(kpi["closed_count"], 2)
+        self.assertEqual(Decimal(kpi["total_net_profit_gp"]), Decimal("75"))
+        self.assertEqual(Decimal(kpi["total_cost_gp"]), Decimal("315"))
+        self.assertEqual(Decimal(kpi["total_revenue_gp"]), Decimal("390"))
+        self.assertEqual(Decimal(kpi["weighted_roi_pct"]), Decimal("23.81"))
+        self.assertEqual(Decimal(kpi["avg_gp_per_slot_hour"]), Decimal("15.00"))
+        self.assertEqual(Decimal(kpi["avg_cycle_hours"]), Decimal("1.50"))
+        self.assertEqual(Decimal(kpi["win_rate_pct"]), Decimal("100.00"))
+        self.assertEqual(Decimal(kpi["forecast_accuracy_pct"]), Decimal("150.00"))
+        self.assertEqual(data["operational_counts"], {"open_count": 1, "skipped_count": 1})
+        self.assertEqual(data["by_source"]["CRAFTING"]["cycles_count"], 1)
+        self.assertEqual(data["by_source"]["FLIPPER"]["cycles_count"], 1)
+        self.assertEqual(
+            Decimal(data["by_source"]["CRAFTING"]["net_profit_gp"]),
+            Decimal("35"),
+        )
+        self.assertEqual(data["by_account"][0]["account_id"], "main")
+        self.assertEqual(data["by_account"][1]["account_id"], "alt1")
+        self.assertEqual(data["by_account"][2]["account_id"], "alt2")
+        self.assertEqual(
+            [item["item_name"] for item in data["top_items"]],
+            ["Bronze sword", "Iron bar"],
+        )
+        self.assertEqual(data["top_items"][0]["total_qty"], 3)
+        self.assertEqual(len(data["daily_series"]), 7)
+        self.assertEqual(
+            Decimal(data["daily_series"][-1]["cumulative_net_gp"]),
+            Decimal("75"),
+        )
+
+    def test_analytics_period_and_account_filters_are_applied(self) -> None:
+        self._seed_analytics()
+        seven_days = self.client.get("/api/analytics?period=7d").json()
+        all_time = self.client.get("/api/analytics?period=all").json()
+        self.assertEqual(seven_days["kpi"]["closed_count"], 2)
+        self.assertEqual(all_time["kpi"]["closed_count"], 3)
+        self.assertEqual(Decimal(all_time["kpi"]["total_net_profit_gp"]), Decimal("175"))
+        account = self.client.get(
+            "/api/analytics?period=30d&account_id=alt1"
+        )
+        self.assertEqual(account.status_code, 200, account.text)
+        account_data = account.json()
+        self.assertEqual(account_data["kpi"]["closed_count"], 1)
+        self.assertEqual(
+            Decimal(account_data["kpi"]["total_net_profit_gp"]),
+            Decimal("40"),
+        )
+        self.assertEqual(account_data["by_account"][0]["cycles_count"], 0)
+        self.assertEqual(account_data["by_account"][1]["cycles_count"], 1)
+        self.assertEqual(account_data["by_account"][2]["cycles_count"], 0)
+
+    def test_analytics_rejects_invalid_filters(self) -> None:
+        invalid_period = self.client.get("/api/analytics?period=14d")
+        invalid_account = self.client.get("/api/analytics?account_id=unknown")
+        self.assertEqual(invalid_period.status_code, 422)
+        self.assertEqual(invalid_account.status_code, 422)
+
+    def test_analytics_empty_state_has_zero_realized_metrics(self) -> None:
+        response = self.client.get("/api/analytics?period=30d")
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(data["kpi"]["closed_count"], 0)
+        self.assertEqual(Decimal(data["kpi"]["total_net_profit_gp"]), Decimal("0"))
+        self.assertIsNone(data["kpi"]["weighted_roi_pct"])
+        self.assertEqual(data["operational_counts"], {"open_count": 0, "skipped_count": 0})
+        self.assertEqual(len(data["daily_series"]), 30)
 
 
 if __name__ == "__main__":
