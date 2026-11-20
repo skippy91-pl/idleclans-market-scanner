@@ -19,7 +19,7 @@ UMask=0077
 
 StateDirectory=idleclans
 StateDirectoryMode=0750
-ReadWritePaths=/home/ubuntu/.idleclans-market-flipper
+ReadWritePaths=-/home/ubuntu/.idleclans-market-flipper
 ReadOnlyPaths=/opt/idleclans-market-scanner
 
 NoNewPrivileges=true
