@@ -364,7 +364,7 @@ def send_discord_message(
     response.raise_for_status()
 
 
-def _persist_helm_crafting_run(opportunities: list[Any], snapshot: dict[str, Any], tax_rate: Decimal, wall_time_s: float) -> None:
+def _persist_helm_crafting_run(opportunities: list[Any], snapshot: dict[str, Any], books: OrderBooks, tax_rate: Decimal, wall_time_s: float) -> None:
     """Persist actionable scanner output without making a second game API request."""
     try:
         from tools.helm_dashboard_storage import save_scan_run
@@ -559,7 +559,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"AUDIT_FN: count={audit_false_negatives} recipe_ids={audited_ids}")
                 scan_seconds = time.perf_counter() - run_started
                 if args.helm_store:
-                    _persist_helm_crafting_run(opportunities, snapshot_document, tax_rate, scan_seconds)
+                    _persist_helm_crafting_run(opportunities, snapshot_document, books, tax_rate, scan_seconds)
                 payloads = build_actionable_profit_payloads(
                     opportunities,
                     tax_rate=tax_rate,
