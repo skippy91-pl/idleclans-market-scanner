@@ -665,24 +665,27 @@ def _build_analytics(
         account_key = str(row["account_id"])
         item_id = int(row["item_id"]) if row["item_id"] is not None else None
         item_name = str(row["item_name"])
-        cycle_values = {
-            "cost": cost,
-            "revenue": revenue,
-            "profit": profit,
-            "forecast": forecast,
-            "slot_hours": slot_hours,
-            "cycle_hours": cycle_hours,
-            "quantity": quantity,
-        }
-        _analytics_add_cycle(totals, **cycle_values)
+        def add_to_group(group: dict[str, Any]) -> None:
+            _analytics_add_cycle(
+                group,
+                cost=cost,
+                revenue=revenue,
+                profit=profit,
+                forecast=forecast,
+                slot_hours=slot_hours,
+                cycle_hours=cycle_hours,
+                quantity=quantity,
+            )
+
+        add_to_group(totals)
         source_group = source_groups.get(source)
         if source_group is not None:
-            _analytics_add_cycle(source_group, **cycle_values)
+            add_to_group(source_group)
         if account_key in account_groups:
-            _analytics_add_cycle(account_groups[account_key], **cycle_values)
+            add_to_group(account_groups[account_key])
         item_key = (item_id, item_name)
         item_group = item_groups.setdefault(item_key, _analytics_empty_group())
-        _analytics_add_cycle(item_group, **cycle_values)
+        add_to_group(item_group)
 
         day_key = closed_at.date().isoformat()
         day_values = daily.setdefault(
