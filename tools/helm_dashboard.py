@@ -274,7 +274,7 @@ def calculate_c_lite(
             "invested_gp": str(invested),
             "net_profit_gp": str(profit),
             "net_revenue_gp": str(invested + profit),
-            "sizable": profit > 0,
+            "sizable": quantity > 0,
             "profitable": profit > 0,
         }
 
@@ -286,7 +286,7 @@ def calculate_c_lite(
             **base,
             **sized,
             "quantity_kind": "units",
-            "sizable": int(sized["max_qty"]) > 0 and _decimal(sized["net_profit_gp"], "net profit") > 0,
+            "sizable": int(sized["max_qty"]) > 0,
             "profitable": int(sized["max_qty"]) > 0 and _decimal(sized["net_profit_gp"], "net profit") > 0,
         }
 
@@ -305,7 +305,7 @@ def calculate_c_lite(
         "invested_gp": str(invested),
         "net_profit_gp": str(profit),
         "net_revenue_gp": str(invested + profit),
-        "sizable": profit > 0,
+        "sizable": quantity > 0,
         "profitable": profit > 0,
     }
 
@@ -461,8 +461,8 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Unknown account")
     occupied = active_cycle_counts(journal_db).get(payload.account_id, 0)
     sized = calculate_c_lite(opportunity, account, occupied_slots=occupied)
-    if not sized.get("sizable", False):
-        raise HTTPException(status_code=422, detail="This sized opportunity is not currently profitable")
+    if int(sized["max_qty"]) < 1:
+        raise HTTPException(status_code=422, detail="No budget, free slot or visible depth for this opportunity")
     if payload.quantity > sized["max_qty"]:
         raise HTTPException(status_code=422, detail="Quantity exceeds current C-lite sizing")
     if payload.reserved_slots > sized["free_slots"]:
@@ -484,6 +484,8 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
             raise HTTPException(status_code=422, detail="Visible book depth does not cover this quantity")
         tax_pct = _decimal(opportunity["sell_tax_percentage"], "sell tax")
         total_profit = gross_revenue * (Decimal("1") - tax_pct / Decimal("100")) - total_cost
+    if total_profit <= 0:
+        raise HTTPException(status_code=422, detail="Selected quantity is not profitable after tax")
     tax = _decimal(
         opportunity.get("sell_tax_percentage", opportunity.get("tax_percentage", "0")),
         "sell tax percentage",
