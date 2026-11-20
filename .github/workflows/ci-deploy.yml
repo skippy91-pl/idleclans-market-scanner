@@ -91,7 +91,7 @@ jobs:
           coverage report --include="idleclans_market_flipper/crafting_depth.py" -m
           coverage report --include="idleclans_market_flipper/*" --fail-under=96
       - name: Compile production modules
-        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
+        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py idleclans_market_flipper/*.py
 
   ssh-smoke-test:
     name: Safe SSH connectivity test
@@ -510,7 +510,7 @@ jobs:
       - name: Stage release
         run: |
           release="/tmp/idleclans-release-${GITHUB_SHA}"
-          ssh "$VPS_USER@$VPS_HOST" "mkdir -p '$release/idleclans_market_flipper' '$release/tools' '$release/data'"
+          ssh "$VPS_USER@$VPS_HOST" "mkdir -p '$release/idleclans_market_flipper' '$release/tools' '$release/data' '$release/deploy'"
           rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
             market_scanner.py analyze_market_trends.py \
             "$VPS_USER@$VPS_HOST:$release/"
@@ -524,9 +524,21 @@ jobs:
             tools/crafting_arbitrage.py tools/fetch_crafting_snapshot.py tools/run_crafting_alert.py tools/benchmark_crafting_depth.py \
             "$VPS_USER@$VPS_HOST:$release/tools/"
           rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
+            tools/__init__.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py \
+            "$VPS_USER@$VPS_HOST:$release/tools/"
+          rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
+            tools/helm.html \
+            "$VPS_USER@$VPS_HOST:$release/tools/"
+          rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
             data/crafting_recipes.json \
             "$VPS_USER@$VPS_HOST:$release/data/"
-          ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py' '$release/tools/market_flipper.py' '$release/tools/crafting_arbitrage.py' '$release/tools/fetch_crafting_snapshot.py' '$release/tools/run_crafting_alert.py' '$release/tools/benchmark_crafting_depth.py' '$release/idleclans_market_flipper/'*.py && python3 -m json.tool '$release/data/crafting_recipes.json' >/dev/null"
+          rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
+            requirements.txt \
+            "$VPS_USER@$VPS_HOST:$release/"
+          rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
+            deploy/helm-dashboard.service \
+            "$VPS_USER@$VPS_HOST:$release/deploy/"
+          ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py' '$release/tools/market_flipper.py' '$release/tools/crafting_arbitrage.py' '$release/tools/fetch_crafting_snapshot.py' '$release/tools/run_crafting_alert.py' '$release/tools/benchmark_crafting_depth.py' '$release/tools/helm_dashboard.py' '$release/tools/helm_dashboard_server.py' '$release/tools/helm_dashboard_storage.py' '$release/idleclans_market_flipper/'*.py && python3 -m json.tool '$release/data/crafting_recipes.json' >/dev/null && test -s '$release/tools/helm.html' && test -s '$release/deploy/helm-dashboard.service' && test -s '$release/requirements.txt'"
       - name: Back up active database and install scripts with rollback
         run: |
           ssh "$VPS_USER@$VPS_HOST" "python3 - '${GITHUB_SHA}'" <<'PY'
@@ -549,20 +561,28 @@ jobs:
               'market_scanner.py',
               'analyze_market_trends.py',
               'market_trend_analyzer.py',
+              'tools/__init__.py',
               'tools/market_flipper.py',
               'tools/crafting_arbitrage.py',
               'tools/fetch_crafting_snapshot.py',
               'tools/run_crafting_alert.py',
               'tools/benchmark_crafting_depth.py',
+              'tools/__init__.py',
+              'tools/helm_dashboard.py',
+              'tools/helm_dashboard_server.py',
+              'tools/helm_dashboard_storage.py',
+              'tools/helm.html',
+              'deploy/helm-dashboard.service',
+              'requirements.txt',
               'data/crafting_recipes.json',
           )
           original_files = {name: (project / name).is_file() for name in file_names}
-          for directory_name in ('tools', 'data'):
+          for directory_name in ('tools', 'data', 'deploy'):
               directory = project / directory_name
               if directory.exists() and (directory.is_symlink() or not directory.is_dir()):
                   raise SystemExit(f'Refusing to use non-directory or symlink target: {directory}')
           original_directories = {
-              name: (project / name).is_dir() for name in ('tools', 'data')
+              name: (project / name).is_dir() for name in ('tools', 'data', 'deploy')
           }
           for filename in file_names:
               current = project / filename
@@ -595,11 +615,19 @@ jobs:
           required_files = (
               release / 'market_scanner.py',
               release / 'analyze_market_trends.py',
+              release / 'tools' / '__init__.py',
               release / 'tools' / 'market_flipper.py',
               release / 'tools' / 'crafting_arbitrage.py',
               release / 'tools' / 'fetch_crafting_snapshot.py',
               release / 'tools' / 'run_crafting_alert.py',
               release / 'tools' / 'benchmark_crafting_depth.py',
+              release / 'tools' / '__init__.py',
+              release / 'tools' / 'helm_dashboard.py',
+              release / 'tools' / 'helm_dashboard_server.py',
+              release / 'tools' / 'helm_dashboard_storage.py',
+              release / 'tools' / 'helm.html',
+              release / 'deploy' / 'helm-dashboard.service',
+              release / 'requirements.txt',
               release / 'data' / 'crafting_recipes.json',
               release / package_name / '__init__.py',
           )
@@ -626,14 +654,22 @@ jobs:
                   (release / 'market_scanner.py', project / 'market_scanner.py'),
                   (release / 'analyze_market_trends.py', project / 'analyze_market_trends.py'),
                   (release / 'analyze_market_trends.py', project / 'market_trend_analyzer.py'),
+                  (release / 'tools' / '__init__.py', project / 'tools' / '__init__.py'),
                   (release / 'tools' / 'market_flipper.py', project / 'tools' / 'market_flipper.py'),
                   (release / 'tools' / 'crafting_arbitrage.py', project / 'tools' / 'crafting_arbitrage.py'),
                   (release / 'tools' / 'fetch_crafting_snapshot.py', project / 'tools' / 'fetch_crafting_snapshot.py'),
                   (release / 'tools' / 'run_crafting_alert.py', project / 'tools' / 'run_crafting_alert.py'),
                   (release / 'tools' / 'benchmark_crafting_depth.py', project / 'tools' / 'benchmark_crafting_depth.py'),
+                  (release / 'tools' / '__init__.py', project / 'tools' / '__init__.py'),
+                  (release / 'tools' / 'helm_dashboard.py', project / 'tools' / 'helm_dashboard.py'),
+                  (release / 'tools' / 'helm_dashboard_server.py', project / 'tools' / 'helm_dashboard_server.py'),
+                  (release / 'tools' / 'helm_dashboard_storage.py', project / 'tools' / 'helm_dashboard_storage.py'),
+                  (release / 'tools' / 'helm.html', project / 'tools' / 'helm.html'),
+                  (release / 'deploy' / 'helm-dashboard.service', project / 'deploy' / 'helm-dashboard.service'),
+                  (release / 'requirements.txt', project / 'requirements.txt'),
                   (release / 'data' / 'crafting_recipes.json', project / 'data' / 'crafting_recipes.json'),
               )
-              for directory_name in ('tools', 'data'):
+              for directory_name in ('tools', 'data', 'deploy'):
                   (project / directory_name).mkdir(parents=True, exist_ok=True)
               for source, destination in installs:
                   if not source.is_file():
@@ -647,6 +683,13 @@ jobs:
               if not runtime_python.is_file():
                   raise RuntimeError(f'Missing expected project virtualenv interpreter: {runtime_python}')
               import subprocess
+
+              # Install the exact runtime dependency manifest staged from this tested commit.
+              subprocess.run(
+                  [str(runtime_python), '-m', 'pip', 'install', '-r', str(release / 'requirements.txt')],
+                  check=True,
+                  timeout=600,
+              )
               for script_name in (
                   'market_flipper.py',
                   'crafting_arbitrage.py',
@@ -665,11 +708,23 @@ jobs:
               import json
               recipes_path = project / 'data' / 'crafting_recipes.json'
               json.loads(recipes_path.read_text(encoding='utf-8'))
+              subprocess.run(
+                  [
+                      str(runtime_python),
+                      '-c',
+                      'from tools.helm_dashboard import app; from tools.helm_dashboard_server import resolve_bind_host; assert app.title == "HELM"; assert callable(resolve_bind_host)',
+                  ],
+                  cwd=project,
+                  check=True,
+                  timeout=30,
+              )
 
               print(f'Backup directory: {backup_dir}')
               print(f'SQLite integrity (read-only check): {integrity}')
-              print('Installed tested scanner, analyzer, Market Flipper package and five Crafting runtime files.')
-              print('Database, scanner state, cron, .env, logs, other tools/data files and systemd services were not modified.')
+              print('Installed tested scanner, analyzer, Market Flipper package, Crafting tools and HELM dashboard files.')
+              print('Installed runtime dependencies from requirements.txt into the existing project venv.')
+              print('HELM systemd unit was staged at deploy/helm-dashboard.service but was not installed or started.')
+              print('Database, scanner state, cron, .env, logs and running systemd services were not modified.')
           except Exception as exc:
               print(f'Deployment failed: {exc!r}. Rolling back installed code only; live SQLite database was not modified.')
               rollback_errors = []
