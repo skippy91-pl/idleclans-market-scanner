@@ -9,6 +9,8 @@ import math
 import os
 import sqlite3
 import sys
+import time
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 import requests
 from dotenv import load_dotenv
+from requests import PreparedRequest, Response
 
 from idleclans_market_flipper.api import (
     DEFAULT_BASE_URL,
@@ -48,6 +51,104 @@ from idleclans_market_flipper.notification_state import (
 
 load_dotenv(ROOT / ".env", override=False)
 
+
+
+
+class CountingSession(requests.Session):
+    """Count actual HTTP attempts made by one Market Flipper scan."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.http_requests_made = 0
+        self.http_429_count = 0
+
+    def send(self, request: PreparedRequest, **kwargs: Any) -> Response:
+        self.http_requests_made += 1
+        response = super().send(request, **kwargs)
+        if response.status_code == 429:
+            self.http_429_count += 1
+        return response
+
+
+def _serialize_offer_levels(raw: object) -> list[dict[str, str]]:
+    """Serialize market levels as exact Decimal strings."""
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, str]] = []
+    for level in raw:
+        if not isinstance(level, dict):
+            continue
+        price = level.get("price")
+        quantity = level.get("quantity")
+        if price is None or quantity is None:
+            continue
+        result.append(
+            {
+                "price": str(Decimal(str(price))),
+                "quantity": str(Decimal(str(quantity))),
+            }
+        )
+    return result
+
+
+def persist_helm_flipper_run(
+    report: dict[str, Any],
+    *,
+    wall_time_s: float,
+    cache_hits: int,
+) -> None:
+    """Persist the just-completed scan without extra network requests."""
+    try:
+        from tools.helm_dashboard_storage import save_scan_run
+
+        candidates = report.get("candidates", [])
+        opportunities: list[dict[str, Any]] = []
+        for candidate in candidates if isinstance(candidates, list) else []:
+            if not isinstance(candidate, dict):
+                continue
+            asks = _serialize_offer_levels(candidate.get("visible_ask_levels"))
+            bids = _serialize_offer_levels(candidate.get("visible_bid_levels"))
+            ask_depth = sum((int(Decimal(row["quantity"])) for row in asks), 0)
+            bid_depth = sum((int(Decimal(row["quantity"])) for row in bids), 0)
+            opportunities.append(
+                {
+                    "item_id": candidate.get("item_id"),
+                    "name": candidate.get("name", "Unknown item"),
+                    "scanner": "flipper",
+                    "quantity_kind": "units",
+                    "max_qty": min(ask_depth, bid_depth),
+                    "sell_tax_percentage": str(
+                        Decimal(str(candidate.get("sell_tax_percentage", 0)))
+                    ),
+                    "visible_ask_levels": asks,
+                    "visible_bid_levels": bids,
+                    "depth_status": candidate.get("depth_status"),
+                    "reference_prices": candidate.get("reference_prices", {}),
+                }
+            )
+        telemetry = report.get("telemetry", {})
+        if not isinstance(telemetry, dict):
+            telemetry = {}
+        metrics = {
+            "wall_time_s": str(Decimal(str(wall_time_s))),
+            "http_requests_made": int(telemetry.get("http_requests_made", 0)),
+            "cache_hits": cache_hits,
+            "funnel_kept": len(opportunities),
+            "funnel_rejected": len(report.get("item_errors", [])),
+            "http_429_count": int(telemetry.get("http_429_count", 0)),
+        }
+        run_id = save_scan_run(
+            "flipper",
+            metrics=metrics,
+            opportunities=opportunities,
+            db_path=os.getenv("HELM_DB_PATH", "/var/lib/idleclans/helm.sqlite"),
+        )
+        print(f"HELM: saved Market Flipper run {run_id}", file=sys.stderr)
+    except Exception as exc:  # Dashboard storage must not stop the scanner.
+        print(
+            f"HELM: scan result was not stored ({type(exc).__name__})",
+            file=sys.stderr,
+        )
 
 
 def parse_quantities(value: str) -> tuple[int, ...]:
@@ -123,6 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan.add_argument("--base-url", default=DEFAULT_BASE_URL)
     scan.add_argument("--cache-db", default=os.getenv("IDLECLANS_CACHE_DB", "/var/lib/idleclans/cache.sqlite"), help="shared SQLite WAL cache and global request limiter")
+    scan.add_argument("--helm-store", action="store_true", help="persist this scan result to the local HELM dashboard database")
     scan.add_argument(
         "--limit",
         type=int,
@@ -268,7 +370,8 @@ def main(argv: list[str] | None = None) -> int:
                     raise DiscordDeliveryError(
                         f"{DISCORD_WEBHOOK_ENV} is required when --discord is used."
                     )
-            with requests.Session() as session:
+            scan_started = time.perf_counter()
+            with CountingSession() as session:
                 session.headers.update(
                     {
                         "Accept": "application/json",
@@ -284,6 +387,20 @@ def main(argv: list[str] | None = None) -> int:
                     undercut_ticks=args.undercut_ticks,
                     timeout=args.timeout,
                     request_limiter=request_limiter,
+                )
+                report["telemetry"] = {
+                    "http_requests_made": session.http_requests_made,
+                    "cache_hits": request_limiter.cache_hits,
+                    "http_429_count": session.http_429_count,
+                    "wall_time_s": str(
+                        Decimal(str(time.perf_counter() - scan_started))
+                    ),
+                }
+            if args.helm_store or os.getenv("HELM_DB_PATH"):
+                persist_helm_flipper_run(
+                    report,
+                    wall_time_s=time.perf_counter() - scan_started,
+                    cache_hits=request_limiter.cache_hits,
                 )
             write_json(report, args.output)
             if args.discord:

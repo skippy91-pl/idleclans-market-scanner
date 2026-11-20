@@ -1,8 +1,9 @@
 # Status projektu — IdleClans Market Suite
 
-**Stan na:** 2026-11-17  
-**Aktualny `main`:** `09fce9fba50645894614a4d92a60cc2eab7f617b`  
-**Wdrożenie tego SHA:** potwierdzone przez GitHub Actions run [#455](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43955809299)  
+**Stan na:** 2026-11-20  
+**Aktualny `main`:** `9c981d3096b693d105005d7f6dceaa35a4219ccf`  
+**Ostatni potwierdzony CI:** PR #80, run #605 — success, coverage 96%.  
+**Ostatnie potwierdzone wdrożenie:** SHA `09fce9fba50645894614a4d92a60cc2eab7f617b`, run #455 (2026-11-16); wdrożenia obecnego `main` `9c981d3` nie potwierdzono.  
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
 ## 1. Bieżący stan repozytorium
@@ -10,11 +11,12 @@
 | Element | Stan |
 |---|---|
 | Gałąź główna | `main` |
-| HEAD | `09fce9fba50645894614a4d92a60cc2eab7f617b` |
-| Commit | `feat(crafting): compare expanded and direct arbitrage paths (#72)` |
-| Otwarte Pull Requesty | 0, stan sprawdzony 2026-11-17 |
+| HEAD | `9c981d3096b693d105005d7f6dceaa35a4219ccf` |
+| Commit | `feat(crafting): actionable TOP-5 alerts and fast shared scan (#80)` |
+| Otwarte Pull Requesty | 1 (PR #81), stan sprawdzony 2026-11-20 |
 | PR #71 | Scalony squash |
 | PR #72 | Scalony squash |
+| PR #80 | Scalony squash — Actionable TOP-5 Crafting Alert, wspólny cache WAL i limiter 45 req/min |
 | Aktywne branche | 8, lista poniżej |
 
 ### Ostatnie scalenia
@@ -36,39 +38,29 @@ feat/full-verified-crafting-catalog
 feat/market-api-contract-2026-10-25
 feat/offline-economic-report-2026-10-28
 fix/deploy-rollback-guard
+feat/stage4-helm-dashboard
 main
 ```
 
 ## 2. CI i wdrożenie
 
-### CI dla nowego `main`
+### CI dla aktualnego `main`
 
-- [Run #454](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43954901894), zdarzenie `push`.
-- SHA: `09fce9fba50645894614a4d92a60cc2eab7f617b`.
-- Wynik: **success**.
-- Testy: **388 unittest**.
-- Coverage pakietu `idleclans_market_flipper/*`: **96%**.
-- Wszystkie aktywne bramki: pip-audit, Ruff, rozszerzone Ruff S/SIM/C4, mypy, vulture, Xenon, unittest, coverage i py_compile — PASS.
+- Aktualny `main`: `9c981d3096b693d105005d7f6dceaa35a4219ccf`.
+- PR #80 został scalony; ostatni potwierdzony przebieg CI dla jego zmian: run #605 — **success**, coverage pakietu `idleclans_market_flipper/*`: **96%**.
+- Nie deklarujemy wdrożenia SHA `9c981d3`: potwierdzenie run #455 dotyczy starszego SHA `09fce9f` z 2026-11-16.
+- Nie wykonano nowego wdrożenia ani zmian konfiguracji VPS w ramach synchronizacji dokumentacji.
 
-### Potwierdzenie wdrożenia
+### Stage 4 — PR do odbioru
 
-[Run #455](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43955809299), uruchomiony przez `workflow_dispatch` dla tego samego SHA, zakończył się **success** 2026-11-16.
+- [PR #81 — HELM private Tailscale dashboard](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) — **open**, branch `feat/stage4-helm-dashboard`, base `main`.
+- Zakres obejmuje 4-widokowy dashboard, C-lite dla 3 kont, dodatkowy ledger cykli, pasywny zapis skanów, telemetry, Tailscale bind i jednostkę systemd.
+- CI dla HEAD `478ab575d6e93b92c9ab512d470adcc0f0cd8c39`: [run #623](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44771917664) — **success**. 552 unittest PASS, pytest PASS, mypy/Ruff/vulture/Xenon PASS, `py_compile` PASS, `pip-audit` bez podatności; coverage `idleclans_market_flipper/*`: **97%** (próg 96%).
+- Brak wdrożenia na VPS i brak zmian firewall/Tailscale ACL.
 
-Wszystkie joby zakończyły się sukcesem:
+### Ostatnie potwierdzone wdrożenie — historyczne
 
-- `Lint, tests and syntax` — 388 testów, coverage 96%;
-- `Safe SSH connectivity test`;
-- `Deploy tested main to VPS`;
-- `Read-only scanner state audit`;
-- `Read-only post-deploy and historical-data audit`.
-
-Log deployu potwierdza instalację przetestowanego skanera, analizatora, pakietu Market Flipper oraz czterech plików runtime Crafting (trzy skrypty z `tools/` i katalog receptur). Mechanizm wdrożenia tworzy backup kodu i bazy SQLite do audytu; wdrożenie nie zapisuje ani nie odtwarza zawartości aktywnej bazy. Szczegóły implementacji pozostają w workflow, który jest chronionym elementem operacyjnym.
-
-### Obserwacje z audytu read-only
-
-Joby audytowe zakończyły się sukcesem, ale analiza istniejących logów wykazała wpisy błędów sieciowych dotyczących PUSH do Uptime Kuma: 49 wpisów kategorii `error_network` w logu skanera oraz 46 w logu analizatora; dodatkowo wykryto 10 ostrzeżeń w logu analizatora. Analizator nie rozpoznał timestampów w badanych liniach. Są to wpisy z logów zastanych podczas audytu, a nie potwierdzenie bieżącej awarii po wdrożeniu. Wymagają osobnej obserwacji łączności i kolejnych logów.
-
-Kontrola stanu skanera nie zaobserwowała pasującego procesu w chwili próbkowania; kontrola tożsamości użytkownika cron przeszła. Brak procesu w pojedynczej chwili nie jest samodzielnym dowodem awarii zadania cyklicznego.
+Run #455 (2026-11-16) zakończył się sukcesem dla SHA `09fce9fba50645894614a4d92a60cc2eab7f617b`. Potwierdzenie obejmowało testy, bezpieczny test SSH, wdrożenie, audyt stanu skanera i audyt danych historycznych. To potwierdzenie nie obejmuje późniejszych zmian z PR #80.
 
 ## 3. Architektura i decyzje produkcyjne
 
@@ -136,7 +128,7 @@ Pełne argumenty, formaty wejścia/wyjścia, tryby sieciowe i przykłady komend 
 
 ## 6. Jakość, testy i konfiguracja
 
-- Ostatni pełny zestaw: **388 testów unittest**, coverage **96%** pakietu `idleclans_market_flipper/*`.
+- Ostatni znany baseline przed PR #80: **388 testów unittest**, coverage **96%**. Zmiany PR #80 miały osobny przebieg CI #605 zakończony sukcesem; nie przypisujemy starej liczby testów nowemu SHA bez raportu z tego runu.
 - Blokujące narzędzia CI: `pip-audit`, Ruff, Ruff S/SIM/C4, `mypy`, `vulture`, `xenon`, `unittest`, Coverage.py i `py_compile`.
 - Coverage CI egzekwuje minimum 90% dla `idleclans_market_flipper/*`.
 - Ruff format check jest raportem informacyjnym; nie uruchamiać globalnego formatowania bez osobnej zgody.
@@ -147,9 +139,9 @@ Podstawowa komenda regresji: `python -m unittest discover -s tests -v`. Pełny z
 
 ## 7. Następny punkt pracy
 
-1. Monitorować kolejne logi PUSH do Uptime Kuma i rozstrzygnąć, czy wpisy z audytu #455 były przejściowe czy nadal występują.
-2. Rozwijać analizę ręcznie rejestrowanych cykli BUY → SELL w Market Flipperze; wnioski o czasie i rotacji wyciągać wyłącznie z kompletnych zdarzeń.
-3. Rozwijać raportowanie Crafting Arbitrage (bogatszy format Discord i obsługa wielu wielkości partii) bez automatycznego handlu.
+1. **Etap 4 — HELM:** [PR #81](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) jest otwarty do odbioru z branchu `feat/stage4-helm-dashboard`, utworzonego z `main` `9c981d3`. CI dla HEAD `478ab575d6e93b92c9ab512d470adcc0f0cd8c39` zaliczony w run #623 (97% coverage); PR pozostaje otwarty, branch nie jest scalony ani wdrożony.
+2. Utrzymać działanie CLI Crafting Alert i Market Flipper niezależnie od procesu dashboardu.
+3. Rozwijać analizę rzeczywistych cykli BUY → SELL wyłącznie na podstawie ręcznie zarejestrowanych rozliczeń.
 4. Nie zmieniać rankingu produkcyjnego ani progu 8% bez nowego eksperymentu i osobnej zgody operatora.
 
 ## 8. Dokumenty referencyjne
@@ -160,5 +152,6 @@ Podstawowa komenda regresji: `python -m unittest discover -s tests -v`. Pełny z
 - [Instrukcja Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md)
 - [Projekt i ograniczenia Market Flipper](docs/MARKET_FLIPPER_DESIGN.md)
 - [Kontrakt API rynku](docs/MARKET_API_CONTRACT.md)
+- [HELM — dashboard i operacje](docs/HELM_DASHBOARD.md)
 - [Katalog receptur](docs/crafting-recipe-catalog.md)
 - [Wyniki 7-dniowego pilotażu market-depth](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md)

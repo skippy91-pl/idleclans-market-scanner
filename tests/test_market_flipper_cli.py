@@ -123,7 +123,7 @@ class MarketFlipperCliTests(unittest.TestCase):
     def test_scan_without_discord_preserves_requested_quantities(self):
         report = {"candidates": [], "settings": {}}
         fake_session = MagicMock()
-        with patch.object(cli.requests, "Session") as session_factory:
+        with patch.object(cli, "CountingSession") as session_factory:
             session_factory.return_value.__enter__.return_value = fake_session
             with (
                 patch.object(
@@ -177,7 +177,7 @@ class MarketFlipperCliTests(unittest.TestCase):
         fake_session = MagicMock()
         with (
             patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}),
-            patch.object(cli.requests, "Session") as session_factory,
+            patch.object(cli, "CountingSession") as session_factory,
         ):
             session_factory.return_value.__enter__.return_value = fake_session
             with (
@@ -235,7 +235,7 @@ class MarketFlipperCliTests(unittest.TestCase):
         fake_session = MagicMock()
         with (
             patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}),
-            patch.object(cli.requests, "Session") as session_factory,
+            patch.object(cli, "CountingSession") as session_factory,
         ):
             session_factory.return_value.__enter__.return_value = fake_session
             with (
@@ -271,7 +271,7 @@ class MarketFlipperCliTests(unittest.TestCase):
         fake_session = MagicMock()
         with (
             patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}),
-            patch.object(cli.requests, "Session") as session_factory,
+            patch.object(cli, "CountingSession") as session_factory,
         ):
             session_factory.return_value.__enter__.return_value = fake_session
             with (
@@ -307,7 +307,7 @@ class MarketFlipperCliTests(unittest.TestCase):
         ]
         with (
             patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": webhook_url}),
-            patch.object(cli.requests, "Session"),
+            patch.object(cli, "CountingSession"),
             patch.object(
                 cli, "capture_market_flipper_snapshot", return_value=report
                 ),

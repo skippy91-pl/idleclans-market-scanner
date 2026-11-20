@@ -6,7 +6,7 @@ import math
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -60,6 +60,7 @@ def _connect(db_path: str | Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = connect_sqlite(path)
     connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout = 5000")
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
@@ -537,3 +538,245 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
             "Profit per slot hour is reported only for closed, quantity-balanced cycles with settlement amounts."
         ),
     }
+
+# ---------------------------------------------------------------------------
+# HELM two-click cycle ledger. Monetary values are stored as Decimal strings
+# in an additive table; the existing offer journal schema remains unchanged.
+# ---------------------------------------------------------------------------
+
+
+def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
+    """Create the HELM cycle ledger without changing the existing journal schema."""
+    path = Path(db_path).expanduser()
+    with _connection(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS helm_cycles (
+                cycle_id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                opportunity_id TEXT NOT NULL,
+                scanner TEXT NOT NULL CHECK(scanner IN ('crafting', 'flipper')),
+                item_id INTEGER,
+                item_name TEXT NOT NULL,
+                quantity INTEGER NOT NULL CHECK(quantity > 0),
+                predicted_cost_gp TEXT NOT NULL,
+                predicted_profit_gp TEXT NOT NULL,
+                sell_tax_percentage TEXT NOT NULL,
+                reserved_slots INTEGER NOT NULL DEFAULT 1 CHECK(reserved_slots > 0),
+                started_at TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'CLOSED_FULL', 'CLOSED_PARTIAL', 'SKIPPED')),
+                closed_at TEXT,
+                actual_received_net_gp TEXT,
+                realized_profit_gp TEXT,
+                realized_roi_pct TEXT,
+                slot_hours TEXT,
+                realized_gp_per_hour TEXT,
+                forecast_deviation_gp TEXT,
+                forecast_deviation_pct TEXT,
+                skip_reason TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_helm_cycles_account_status
+                ON helm_cycles(account_id, status, started_at);
+            """
+        )
+    return path
+
+
+def create_helm_cycle(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    account_id: str,
+    opportunity_id: str,
+    scanner: str,
+    item_id: int | None,
+    item_name: str,
+    quantity: int,
+    predicted_cost_gp: Any,
+    predicted_profit_gp: Any,
+    sell_tax_percentage: Any,
+    reserved_slots: int = 1,
+    started_at: str | None = None,
+) -> dict[str, Any]:
+    """Record an accepted scanner opportunity as a manual, not automated, cycle."""
+    init_helm_ledger(db_path)
+    if scanner not in {"crafting", "flipper"}:
+        raise ValueError("scanner must be crafting or flipper.")
+    if not str(cycle_id).strip() or not str(account_id).strip() or not str(opportunity_id).strip():
+        raise ValueError("cycle_id, account_id and opportunity_id are required.")
+    if not str(item_name).strip():
+        raise ValueError("item_name is required.")
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("quantity must be a positive integer.")
+    if item_id is not None and (
+        isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 0
+    ):
+        raise ValueError("item_id must be a non-negative integer or None.")
+    if isinstance(reserved_slots, bool) or not isinstance(reserved_slots, int) or reserved_slots < 1:
+        raise ValueError("reserved_slots must be a positive integer.")
+    cost = _decimal(predicted_cost_gp, field="predicted_cost_gp", positive=True)
+    profit = _decimal(predicted_profit_gp, field="predicted_profit_gp")
+    tax_percentage = _decimal(
+        sell_tax_percentage, field="sell_tax_percentage", nonnegative=True
+    )
+    if tax_percentage > Decimal("100"):
+        raise ValueError("sell_tax_percentage must be in the range 0..100.")
+    timestamp = utc_timestamp(started_at)
+    with _connection(db_path) as conn:
+        conn.execute(
+            """INSERT INTO helm_cycles (
+                cycle_id,account_id,opportunity_id,scanner,item_id,item_name,quantity,
+                predicted_cost_gp,predicted_profit_gp,sell_tax_percentage,reserved_slots,
+                started_at,status
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')""",
+            (
+                cycle_id,
+                account_id,
+                opportunity_id,
+                scanner,
+                item_id,
+                str(item_name).strip(),
+                quantity,
+                str(cost),
+                str(profit),
+                str(tax_percentage),
+                reserved_slots,
+                timestamp,
+            ),
+        )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def _elapsed_hours(started_at: str, closed_at: str) -> Decimal:
+    start = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+    end = datetime.fromisoformat(closed_at.replace("Z", "+00:00"))
+    elapsed = end - start
+    seconds = (
+        Decimal(elapsed.days * 86400 + elapsed.seconds)
+        + Decimal(elapsed.microseconds) / Decimal("1000000")
+    )
+    if seconds < 0:
+        raise ValueError("closed_at cannot precede started_at.")
+    return seconds / Decimal("3600")
+
+
+def close_helm_cycle(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    actual_received_net_gp: Any,
+    status: str,
+    closed_at: str | None = None,
+) -> dict[str, Any]:
+    """Close a cycle and calculate profit, ROI, slot-hours and forecast deviation."""
+    if status not in {"FULL", "PARTIAL"}:
+        raise ValueError("status must be FULL or PARTIAL.")
+    actual_received = _decimal(
+        actual_received_net_gp,
+        field="actual_received_net_gp",
+        nonnegative=True,
+    )
+    timestamp = utc_timestamp(closed_at)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] != "ACTIVE":
+            raise ValueError("Only an ACTIVE cycle can be closed.")
+        cost = Decimal(str(row["predicted_cost_gp"]))
+        predicted_profit = Decimal(str(row["predicted_profit_gp"]))
+        realized_profit = actual_received - cost
+        roi = realized_profit / cost * Decimal("100")
+        slot_hours = _elapsed_hours(str(row["started_at"]), timestamp) * int(
+            row["reserved_slots"]
+        )
+        gp_per_hour = realized_profit / slot_hours if slot_hours > 0 else None
+        deviation = abs(realized_profit - predicted_profit)
+        deviation_pct = (
+            deviation / abs(predicted_profit) * Decimal("100")
+            if predicted_profit != 0
+            else None
+        )
+        conn.execute(
+            """UPDATE helm_cycles SET
+                status=?,closed_at=?,actual_received_net_gp=?,realized_profit_gp=?,
+                realized_roi_pct=?,slot_hours=?,realized_gp_per_hour=?,
+                forecast_deviation_gp=?,forecast_deviation_pct=?
+               WHERE cycle_id=?""",
+            (
+                "CLOSED_FULL" if status == "FULL" else "CLOSED_PARTIAL",
+                timestamp,
+                str(actual_received),
+                str(realized_profit),
+                str(roi),
+                str(slot_hours),
+                str(gp_per_hour) if gp_per_hour is not None else None,
+                str(deviation),
+                str(deviation_pct) if deviation_pct is not None else None,
+                cycle_id,
+            ),
+        )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def mark_stale_helm_cycles(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    older_than_hours: int = 48,
+    now: str | None = None,
+) -> int:
+    """Mark unattended active alerts as SKIPPED; skipped cycles never enter realized stats."""
+    if isinstance(older_than_hours, bool) or not isinstance(older_than_hours, int) or older_than_hours < 1:
+        raise ValueError("older_than_hours must be a positive integer.")
+    cutoff_now = datetime.fromisoformat(utc_timestamp(now).replace("Z", "+00:00"))
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT cycle_id,started_at FROM helm_cycles WHERE status='ACTIVE'"
+        ).fetchall()
+        stale_ids: list[str] = []
+        for row in rows:
+            start = datetime.fromisoformat(str(row["started_at"]).replace("Z", "+00:00"))
+            if cutoff_now - start >= timedelta(hours=older_than_hours):
+                stale_ids.append(str(row["cycle_id"]))
+        for cycle_id in stale_ids:
+            conn.execute(
+                """UPDATE helm_cycles SET status='SKIPPED',closed_at=?,skip_reason=?
+                   WHERE cycle_id=? AND status='ACTIVE'""",
+                (utc_timestamp(now), f"no action after {older_than_hours} hours", cycle_id),
+            )
+    return len(stale_ids)
+
+
+def get_helm_cycle(
+    cycle_id: str,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> dict[str, Any]:
+    """Return one ledger record with monetary values preserved as decimal strings."""
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+    if row is None:
+        raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+    return dict(row)
+
+
+def list_helm_cycles(
+    db_path: str | Path = DEFAULT_DB_PATH,
+    *,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """List recent HELM cycles; no estimated or simulated fills are added."""
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM helm_cycles ORDER BY started_at DESC LIMIT ?",
+            (max(1, min(limit, 500)),),
+        ).fetchall()
+    return [dict(row) for row in rows]

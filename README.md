@@ -12,7 +12,7 @@ Przed rozpoczęciem pracy przeczytaj dokumenty w kolejności:
 
 ## Stan wydania
 
-Aktualny `main`: `09fce9fba50645894614a4d92a60cc2eab7f617b`. PR #71 i #72 są scalone. CI dla tego SHA zakończyło się powodzeniem: 388 testów `unittest`, coverage 96%. Wdrożenie tego samego SHA zostało potwierdzone przez [GitHub Actions run #455](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43955809299). Szczegóły i obserwacje po wdrożeniu są w [statusie projektu](STATUS_PROJEKTU.md).
+Aktualny `main`: `9c981d3096b693d105005d7f6dceaa35a4219ccf`. PR #80 (Actionable TOP-5 Crafting Alert i wspólny szybki skan) jest scalony. Ostatni potwierdzony CI tej zmiany: run #605, wynik success; coverage pakietu `idleclans_market_flipper/*`: 96%. Bieżący SHA main nie jest w tym dokumencie deklarowany jako wdrożony na VPS.
 
 ## Architektura
 
@@ -38,6 +38,17 @@ Repozytorium zawiera trzy niezależne obszary:
 - `crafting_sensitivity.py` — pięć deterministycznych scenariuszy V3.1.
 - `data/crafting_recipes.json` — katalog 168 receptur.
 - `tools/fetch_crafting_snapshot.py`, `tools/crafting_arbitrage.py`, `tools/run_crafting_alert.py` — snapshot GET-only, analiza offline i opcjonalne powiadomienie Discord. Dokładne kontrakty CLI znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
+
+### HELM — Stage 4 (branch in progress)
+
+- `tools/helm_dashboard.py` — lekki panel FastAPI i wewnętrzne REST API, z jednym widokiem HTML/CSS/JS.
+- `tools/helm_dashboard_server.py` — bind wyłącznie do adresu Tailscale; bez poprawnego adresu tailnetu serwer odmawia startu.
+- `tools/helm_dashboard_storage.py` — osobna baza wyników skanów, budżetów i slotów kont; odczyt telemetryczny cache oraz historii jest read-only.
+- `tools/helm.html` — responsywny, bezbundlowy interfejs mobilny.
+- `deploy/helm-dashboard.service` — jednostka systemd dla użytkownika ubuntu.
+- `docs/HELM_DASHBOARD.md` — granice bezpieczeństwa, konfiguracja i ograniczenia ledgeru.
+
+HELM nie jest wymagany do pracy CLI. Odświeżenie skanów uruchamia dotychczasowe skrypty z opcjonalnym `--helm-store`; zwykły GET dashboardu nie odpytuje API gry. Stage 4 nie zmienia rankingu produkcyjnego ani progu 8%, nie dodaje endpointów historii i nie automatyzuje handlu. Prace na branchu nie oznaczają wdrożenia na VPS.
 
 ## Najważniejsze narzędzia CLI
 
