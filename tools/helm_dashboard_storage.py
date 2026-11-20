@@ -248,6 +248,38 @@ def recent_scan_runs(
     return result
 
 
+
+def update_scan_run_metrics(
+    run_id: str,
+    updates: dict[str, Any],
+    *,
+    db_path: str | Path = DEFAULT_HELM_DB_PATH,
+) -> bool:
+    """Update metrics for an existing scan row without creating another run."""
+    if not run_id or not isinstance(updates, dict):
+        raise ValueError("run_id and metrics updates are required")
+    init_helm_storage(db_path)
+    with _connect(db_path) as connection:
+        row = connection.execute(
+            "SELECT metrics_json FROM helm_scan_runs WHERE run_id=?",
+            (run_id,),
+        ).fetchone()
+        if row is None:
+            return False
+        try:
+            metrics = json.loads(str(row["metrics_json"]))
+        except json.JSONDecodeError:
+            metrics = {}
+        if not isinstance(metrics, dict):
+            metrics = {}
+        metrics.update(updates)
+        connection.execute(
+            "UPDATE helm_scan_runs SET metrics_json=? WHERE run_id=?",
+            (json.dumps(metrics, ensure_ascii=False, default=str), run_id),
+        )
+    return True
+
+
 def active_cycle_counts(
     journal_db_path: str | Path = DEFAULT_JOURNAL_DB_PATH,
 ) -> dict[str, int]:
