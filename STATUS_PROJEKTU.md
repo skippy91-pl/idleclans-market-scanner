@@ -55,7 +55,7 @@ main
 
 - [PR #81 — HELM private Tailscale dashboard](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) — **open**, branch `feat/stage4-helm-dashboard`, base `main`.
 - Zakres obejmuje 4-widokowy dashboard, C-lite dla 3 kont, dodatkowy ledger cykli, pasywny zapis skanów, telemetry, Tailscale bind i jednostkę systemd.
-- CI dla bieżącego HEAD PR nie został potwierdzony w chwili aktualizacji. Nie deklarujemy PASS bez runu Actions.
+- CI dla HEAD `478ab575d6e93b92c9ab512d470adcc0f0cd8c39`: [run #623](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44771917664) — **success**. 552 unittest PASS, pytest PASS, mypy/Ruff/vulture/Xenon PASS, `py_compile` PASS, `pip-audit` bez podatności; coverage `idleclans_market_flipper/*`: **97%** (próg 96%).
 - Brak wdrożenia na VPS i brak zmian firewall/Tailscale ACL.
 
 ### Ostatnie potwierdzone wdrożenie — historyczne
@@ -139,7 +139,7 @@ Podstawowa komenda regresji: `python -m unittest discover -s tests -v`. Pełny z
 
 ## 7. Następny punkt pracy
 
-1. **Etap 4 — HELM:** [PR #81](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) jest otwarty do odbioru z branchu `feat/stage4-helm-dashboard`, utworzonego z `main` `9c981d3`. CI dla aktualnego HEAD nie jest jeszcze potwierdzony; branch nie jest scalony ani wdrożony.
+1. **Etap 4 — HELM:** [PR #81](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) jest otwarty do odbioru z branchu `feat/stage4-helm-dashboard`, utworzonego z `main` `9c981d3`. CI dla HEAD `478ab575d6e93b92c9ab512d470adcc0f0cd8c39` zaliczony w run #623 (97% coverage); PR pozostaje otwarty, branch nie jest scalony ani wdrożony.
 2. Utrzymać działanie CLI Crafting Alert i Market Flipper niezależnie od procesu dashboardu.
 3. Rozwijać analizę rzeczywistych cykli BUY → SELL wyłącznie na podstawie ręcznie zarejestrowanych rozliczeń.
 4. Nie zmieniać rankingu produkcyjnego ani progu 8% bez nowego eksperymentu i osobnej zgody operatora.
