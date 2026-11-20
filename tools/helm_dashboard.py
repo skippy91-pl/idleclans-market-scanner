@@ -11,18 +11,18 @@ import sys
 import tempfile
 import threading
 import time
-from functools import lru_cache
 from concurrent.futures import Future, ThreadPoolExecutor
+from functools import lru_cache
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from idleclans_market_flipper.crafting_depth import evaluate_depth_path
+from idleclans_market_flipper.crafting_depth import PathMode, evaluate_depth_path
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 
 from idleclans_market_flipper.journal import (
@@ -57,10 +57,9 @@ TAILSCALE_IPV6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
 
 @lru_cache(maxsize=1)
-def _crafting_catalog() -> tuple[dict[str, CraftingRecipe], dict[str, CraftingRecipe]]:
+def _crafting_catalog() -> dict[str, CraftingRecipe]:
     recipes = load_recipes(ROOT / "data" / "crafting_recipes.json")
-    graph = {recipe.recipe_id: recipe for recipe in recipes}
-    return graph, graph
+    return {recipe.recipe_id: recipe for recipe in recipes}
 
 
 def _crafting_quote(
@@ -72,12 +71,12 @@ def _crafting_quote(
     books = opportunity.get("market_books")
     if not isinstance(books, dict) or path not in {"direct", "expanded"}:
         return None
-    graph, recipe_map = _crafting_catalog()
-    recipe = recipe_map.get(recipe_id)
+    graph = _crafting_catalog()
+    recipe = graph.get(recipe_id)
     if recipe is None:
         return None
     rate = _decimal(opportunity.get("sell_tax_percentage"), "sell tax") / Decimal("100")
-    quote = evaluate_depth_path(recipe, graph, books, quantity, path, rate)
+    quote = evaluate_depth_path(recipe, graph, books, quantity, cast(PathMode, path), rate)
     if quote.flag != "GREEN" or quote.cost_depth is None or quote.net_profit is None:
         return None
     return quote.cost_depth + quote.fee, quote.net_profit
