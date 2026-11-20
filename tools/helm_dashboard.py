@@ -523,6 +523,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
                     "scan",
                     "--cache-db",
                     cache_db,
+                    "--helm-store",
                 ],
                 cwd=ROOT,
                 env=env,
