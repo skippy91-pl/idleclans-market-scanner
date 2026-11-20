@@ -512,7 +512,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(len(payload["opportunities"]), 1)
-        self.assertEqual(payload["accounts"][0]["max_slots"], 3)
+        self.assertEqual(payload["accounts"][0]["account_id"], "main")
+        self.assertEqual(payload["accounts"][0]["max_slots"], 6)
 
     def test_cycle_create_and_close_api_round_trip(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
