@@ -733,8 +733,9 @@ def _build_analytics(
             if start_date is not None and totals["cycles_count"] > 0
             else []
         )
+    elif start_date is None:
+        series_dates = []
     else:
-        assert start_date is not None
         series_dates = [
             start_date + timedelta(days=offset)
             for offset in range(period_days[period])
