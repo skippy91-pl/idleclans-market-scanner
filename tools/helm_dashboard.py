@@ -360,6 +360,18 @@ async def tailnet_only(request: Request, call_next: Any) -> Any:
     return await call_next(request)
 
 
+
+def process_rss_mb() -> str | None:
+    """Return the current Linux process RSS in MiB without adding a dependency."""
+    try:
+        resident_pages = int(Path("/proc/self/statm").read_text(encoding="ascii").split()[1])
+        page_size = int(os.sysconf("SC_PAGE_SIZE"))
+        rss_mib = Decimal(resident_pages * page_size) / Decimal(1024 * 1024)
+        return str(rss_mib.quantize(Decimal("0.1")))
+    except (OSError, IndexError, ValueError, TypeError):
+        return None
+
+
 def _paths() -> tuple[str, str, str, str]:
     return (
         os.getenv("HELM_DB_PATH", DEFAULT_HELM_PATH),
@@ -413,6 +425,8 @@ async def dashboard() -> dict[str, Any]:
             "market_history": market_history_status(history_db),
             "services": systemd_unit_status(),
             "refresh": _refresh_state.copy(),
+            "process_rss_mb": process_rss_mb(),
+            "process_rss_target_mb": 60,
         }
     )
 
