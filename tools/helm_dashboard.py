@@ -597,9 +597,9 @@ def _build_analytics(
     period_days = {"7d": 7, "30d": 30, "90d": 90}
     if period == "all":
         event_dates = [
-            _analytics_datetime(row["closed_at"] or row["started_at"]).date()
+            _analytics_datetime(row["closed_at"]).date()
             for row in rows
-            if row["status"] in {"CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED", "ACTIVE"}
+            if row["status"] in {"CLOSED_FULL", "CLOSED_PARTIAL"} and row["closed_at"]
         ]
         start_date = min(event_dates) if event_dates else None
     else:
@@ -607,7 +607,7 @@ def _build_analytics(
 
     def in_window(value: object) -> bool:
         day = _analytics_datetime(value).date()
-        return (start_date is None or day >= start_date) and day <= today
+        return (period == "all" or start_date is None or day >= start_date) and day <= today
 
     totals = _analytics_empty_group()
     source_groups = {
