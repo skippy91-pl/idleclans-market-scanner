@@ -175,7 +175,7 @@
       if(cycle.status==="ACTIVE"){
         const form=add(card,"div","");
         const label=add(form,"label","","Faktycznie otrzymane GP netto");
-        const received=add(form,"input");received.type="number";received.min="0";received.step="any";received.placeholder="np. 125000";label.htmlFor="actual-"+cycle.cycle_id;received.id="actual-"+cycle.cycle_id;
+        const received=add(form,"input");received.type="text";received.inputMode="decimal";received.placeholder="np. 125000";label.htmlFor="actual-"+cycle.cycle_id;received.id="actual-"+cycle.cycle_id;
         add(form,"label","","Status zamknięcia");
         const status=add(form,"select");for(const [value,text] of [["FULL","Sprzedane w całości"],["PARTIAL","Sprzedane częściowo"]]){const option=add(status,"option","",text);option.value=value;}
         const close=add(form,"button","primary","Zamknij cykl");close.style.marginTop="10px";
@@ -203,7 +203,7 @@
       add(card,"div","op-name",account.label);
       kv(card,"Maks. sloty",fmt(account.max_slots));
       const budgetLabel=add(card,"label","","Budżet GP");
-      const budget=add(card,"input");budget.type="number";budget.min="0";budget.step="any";budget.value=account.budget_gp;budgetLabel.htmlFor="budget-"+account.account_id;budget.id="budget-"+account.account_id;
+      const budget=add(card,"input");budget.type="text";budget.inputMode="decimal";budget.value=account.budget_gp;budgetLabel.htmlFor="budget-"+account.account_id;budget.id="budget-"+account.account_id;
       const slotLabel=add(card,"label","","Wolne sloty");
       const slots=add(card,"input");slots.type="number";slots.min="0";slots.max=String(account.max_slots);slots.step="1";slots.value=String(account.free_slots);slotLabel.htmlFor="slots-"+account.account_id;slots.id="slots-"+account.account_id;
       const save=add(card,"button","primary","Zapisz konto");save.style.marginTop="12px";
