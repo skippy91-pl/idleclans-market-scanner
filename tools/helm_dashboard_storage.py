@@ -103,7 +103,9 @@ def list_accounts(db_path: str | Path = DEFAULT_HELM_DB_PATH) -> list[dict[str, 
     init_helm_storage(db_path)
     with _connect(db_path) as connection:
         rows = connection.execute(
-            "SELECT account_id,label,max_slots,free_slots,budget_gp FROM helm_accounts ORDER BY account_id"
+            "SELECT account_id,label,max_slots,free_slots,budget_gp FROM helm_accounts "
+            "ORDER BY CASE account_id WHEN 'main' THEN 0 WHEN 'alt1' THEN 1 "
+            "WHEN 'alt2' THEN 2 ELSE 3 END, account_id"
         ).fetchall()
     return [
         {
@@ -238,12 +240,23 @@ def recent_scan_runs(
             metrics = json.loads(str(row["metrics_json"]))
         except json.JSONDecodeError:
             metrics = {}
+        if not isinstance(metrics, dict):
+            metrics = {}
+        wall_time = metrics.get("wall_time_s")
+        if wall_time is not None:
+            try:
+                wall_time_decimal = Decimal(str(wall_time))
+            except (InvalidOperation, TypeError, ValueError):
+                pass
+            else:
+                if wall_time_decimal.is_finite():
+                    metrics["wall_time_s"] = format(wall_time_decimal, ".2f")
         result.append(
             {
                 "run_id": str(row["run_id"]),
                 "scanner": str(row["scanner"]),
                 "captured_at": str(row["captured_at"]),
-                "metrics": metrics if isinstance(metrics, dict) else {},
+                "metrics": metrics,
             }
         )
     return result

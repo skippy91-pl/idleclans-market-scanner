@@ -131,7 +131,13 @@
       add(top,"span","small",new Date(item.captured_at).toLocaleString("pl-PL"));
       add(card,"div","op-name",item.name || "Nieznany przedmiot");
       add(card,"div","small",item.recipe_id ? "Receptura: "+item.recipe_id+" · ścieżka "+esc(item.path) : "Item ID: "+esc(item.item_id));
-      for(const [accountId,sizing] of Object.entries(item.sizing || {})){
+      const accountOrder = new Map((data.accounts||[]).map((account,index)=>[account.account_id,index]));
+      const sizingEntries = Object.entries(item.sizing || {}).sort(([left],[right])=>{
+        const leftOrder=accountOrder.get(left) ?? Number.MAX_SAFE_INTEGER;
+        const rightOrder=accountOrder.get(right) ?? Number.MAX_SAFE_INTEGER;
+        return leftOrder-rightOrder || left.localeCompare(right);
+      });
+      for(const [accountId,sizing] of sizingEntries){
         const box=add(card,"div","account-box");
         const account=(data.accounts||[]).find(x=>x.account_id===accountId);
         const row=add(box,"div","row");
@@ -174,6 +180,8 @@
       kv(card,"Zysk prognozowany",fmt(cycle.predicted_profit_gp)+" GP");
       if(cycle.status==="ACTIVE"){
         const form=add(card,"div","");
+        const costLabel=add(form,"label","","Faktyczny koszt zakupu GP");
+        const actualCost=add(form,"input");actualCost.type="text";actualCost.inputMode="decimal";actualCost.value=String(cycle.predicted_cost_gp??"");actualCost.placeholder="Domyślnie koszt prognozowany";costLabel.htmlFor="cost-"+cycle.cycle_id;actualCost.id="cost-"+cycle.cycle_id;
         const label=add(form,"label","","Faktycznie otrzymane GP netto");
         const received=add(form,"input");received.type="text";received.inputMode="decimal";received.placeholder="np. 125000";label.htmlFor="actual-"+cycle.cycle_id;received.id="actual-"+cycle.cycle_id;
         add(form,"label","","Status zamknięcia");
@@ -182,12 +190,17 @@
         close.addEventListener("click",async()=>{
           close.disabled=true;
           try{
-            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{method:"POST",body:JSON.stringify({actual_received_net_gp:received.value,status:status.value})});
+            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{method:"POST",body:JSON.stringify({actual_received_net_gp:received.value,actual_cost_gp:actualCost.value,status:status.value})});
             await load();
           }catch(error){alert(error.message);close.disabled=false;}
         });
       }else{
-        kv(card,"Rzeczywisty zysk (względem kosztu prognozy)",fmt(cycle.realized_profit_gp)+" GP");
+        if(cycle.actual_cost_gp!==null && cycle.actual_cost_gp!==undefined){
+          kv(card,"Faktyczny koszt zakupu",fmt(cycle.actual_cost_gp)+" GP");
+        }else{
+          kv(card,"Koszt rozliczenia (historyczny)",fmt(cycle.predicted_cost_gp)+" GP · brak zapisanej ceny faktycznej");
+        }
+        kv(card,"Rzeczywisty zysk netto",fmt(cycle.realized_profit_gp)+" GP");
         kv(card,"ROI",fmt(cycle.realized_roi_pct)+"%");
         kv(card,"Czas slotów",fmt(cycle.slot_hours)+" h");
         kv(card,"GP / slot-hour",fmt(cycle.realized_gp_per_hour));
@@ -245,7 +258,7 @@
       const card=add(runs,"article","card");const m=run.metrics||{};
       add(card,"strong","",run.scanner.toUpperCase());
       add(card,"div","small",new Date(run.captured_at).toLocaleString("pl-PL"));
-      kv(card,"Czas",fmt(m.wall_time_s)+" s");kv(card,"HTTP",fmt(m.http_requests_made));
+      kv(card,"Czas",esc(m.wall_time_s)+" s");kv(card,"HTTP",fmt(m.http_requests_made));
       kv(card,"Cache hits",fmt(m.cache_hits));kv(card,"Funnel kept / rejected",fmt(m.funnel_kept)+" / "+fmt(m.funnel_rejected));
       kv(card,"HTTP 429",fmt(m.http_429_count));
     }

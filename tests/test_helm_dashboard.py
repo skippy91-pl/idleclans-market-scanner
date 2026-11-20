@@ -20,6 +20,7 @@ from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
     get_helm_cycle,
+    init_helm_ledger,
     list_helm_cycles,
     mark_stale_helm_cycles,
 )
@@ -62,7 +63,9 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def test_three_accounts_default_to_six_plus_three_plus_three_slots(self) -> None:
-        accounts = {row["account_id"]: row for row in list_accounts(self.helm_db)}
+        ordered_accounts = list_accounts(self.helm_db)
+        self.assertEqual([row["account_id"] for row in ordered_accounts], ["main", "alt1", "alt2"])
+        accounts = {row["account_id"]: row for row in ordered_accounts}
         self.assertEqual(accounts["main"]["max_slots"], 6)
         self.assertEqual(accounts["alt1"]["max_slots"], 3)
         self.assertEqual(accounts["alt2"]["max_slots"], 3)
@@ -137,8 +140,19 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         self.assertTrue(updated)
         rows = recent_scan_runs(self.helm_db, limit=10)
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["metrics"]["wall_time_s"], "12.5")
+        self.assertEqual(rows[0]["metrics"]["wall_time_s"], "12.50")
         self.assertEqual(rows[0]["metrics"]["http_requests_made"], 4)
+
+    def test_recent_scan_run_wall_time_is_formatted_to_two_decimal_places(self) -> None:
+        save_scan_run(
+            "crafting",
+            metrics={"wall_time_s": "0.6"},
+            opportunities=[],
+            db_path=self.helm_db,
+            captured_at="2026-11-20T08:01:00+00:00",
+        )
+        rows = recent_scan_runs(self.helm_db, limit=10)
+        self.assertEqual(rows[0]["metrics"]["wall_time_s"], "0.60")
 
     def test_cache_telemetry_reads_real_rolling_request_log(self) -> None:
         SQLiteMarketCache(self.cache_db)
@@ -185,6 +199,8 @@ class HelmLedgerTests(unittest.TestCase):
             closed_at="2026-11-18T12:00:00+00:00",
         )
         self.assertEqual(closed["status"], "CLOSED_FULL")
+        self.assertEqual(closed["actual_cost_gp"], "1000.00")
+        self.assertEqual(closed["predicted_cost_gp"], "1000.00")
         self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("250.00"))
         self.assertEqual(Decimal(closed["realized_roi_pct"]), Decimal("25.00"))
         self.assertEqual(Decimal(closed["slot_hours"]), Decimal("4"))
@@ -192,6 +208,71 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed["forecast_deviation_gp"]), Decimal("50.00"))
         self.assertEqual(Decimal(closed["forecast_deviation_pct"]), Decimal("25"))
 
+
+    def test_actual_purchase_cost_recalculates_profit_roi_and_slot_hour(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="actual-cost-cycle",
+            account_id="main",
+            opportunity_id="flipper:actual-cost",
+            scanner="flipper",
+            item_id=42,
+            item_name="Actual cost item",
+            quantity=10,
+            predicted_cost_gp="1000.00",
+            predicted_profit_gp="200.00",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="actual-cost-cycle",
+            actual_received_net_gp="1250.00",
+            actual_cost_gp="1100.00",
+            status="FULL",
+            closed_at="2026-11-18T12:00:00+00:00",
+        )
+        self.assertEqual(closed["predicted_cost_gp"], "1000.00")
+        self.assertEqual(closed["actual_cost_gp"], "1100.00")
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("150.00"))
+        self.assertEqual(
+            Decimal(closed["realized_roi_pct"]),
+            Decimal("150") / Decimal("1100") * Decimal("100"),
+        )
+        self.assertEqual(Decimal(closed["realized_gp_per_hour"]), Decimal("37.50"))
+        self.assertEqual(Decimal(closed["forecast_deviation_gp"]), Decimal("50.00"))
+
+    def test_legacy_ledger_migration_preserves_existing_closed_rows(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="legacy-cycle",
+            account_id="main",
+            opportunity_id="flipper:legacy",
+            scanner="flipper",
+            item_id=9,
+            item_name="Legacy item",
+            quantity=1,
+            predicted_cost_gp="10.00",
+            predicted_profit_gp="5.00",
+            sell_tax_percentage="0",
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="legacy-cycle",
+            actual_received_net_gp="15.00",
+            status="FULL",
+            closed_at="2026-11-18T11:00:00+00:00",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("ALTER TABLE helm_cycles DROP COLUMN actual_cost_gp")
+        init_helm_ledger(self.database)
+        migrated = get_helm_cycle("legacy-cycle", db_path=self.database)
+        self.assertIn("actual_cost_gp", migrated)
+        self.assertIsNone(migrated["actual_cost_gp"])
+        self.assertEqual(migrated["predicted_cost_gp"], "10.00")
+        self.assertEqual(migrated["realized_profit_gp"], "5.00")
 
     def test_ledger_rejects_invalid_cycle_inputs(self) -> None:
         base = {
@@ -253,11 +334,14 @@ class HelmLedgerTests(unittest.TestCase):
             db_path=self.database,
             cycle_id="partial-zero",
             actual_received_net_gp="10",
+            actual_cost_gp="0",
             status="PARTIAL",
             closed_at="2026-11-20T10:00:00+00:00",
         )
         self.assertEqual(closed["status"], "CLOSED_PARTIAL")
-        self.assertEqual(closed["realized_profit_gp"], "0")
+        self.assertEqual(closed["actual_cost_gp"], "0")
+        self.assertEqual(closed["realized_profit_gp"], "10")
+        self.assertIsNone(closed["realized_roi_pct"])
         self.assertIsNone(closed["realized_gp_per_hour"])
         self.assertIsNone(closed["forecast_deviation_pct"])
 
@@ -428,7 +512,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(len(payload["opportunities"]), 1)
-        self.assertEqual(payload["accounts"][0]["max_slots"], 3)
+        self.assertEqual(payload["accounts"][0]["account_id"], "main")
+        self.assertEqual(payload["accounts"][0]["max_slots"], 6)
 
     def test_cycle_create_and_close_api_round_trip(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
@@ -446,11 +531,13 @@ class HelmApiIntegrationTests(unittest.TestCase):
         cycle_id = created.json()["cycle_id"]
         closed = self.client.post(
             f"/api/cycles/{cycle_id}/close",
-            json={"actual_received_net_gp": "80.00", "status": "FULL"},
+            json={"actual_received_net_gp": "80.00", "actual_cost_gp": "60.00", "status": "FULL"},
         )
         self.assertEqual(closed.status_code, 200, closed.text)
         self.assertEqual(closed.json()["status"], "CLOSED_FULL")
-        self.assertEqual(Decimal(closed.json()["realized_profit_gp"]), Decimal("30.00"))
+        self.assertEqual(closed.json()["predicted_cost_gp"], "50")
+        self.assertEqual(closed.json()["actual_cost_gp"], "60.00")
+        self.assertEqual(Decimal(closed.json()["realized_profit_gp"]), Decimal("20.00"))
 
 
 

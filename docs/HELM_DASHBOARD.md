@@ -47,7 +47,7 @@ Plik wdrożeniowy to deploy/helm-dashboard.service. Oczekuje checkoutu w /opt/id
 ## Widoki i API
 
 - **Okazje & sizing:** ostatni zapisany Crafting TOP-5 i Market Flipper. C-lite używa przechowanych poziomów księgi, Decimal, budżetu konta i wartości sellTaxPercentage. Crafting ponownie wycenia każdą partię przez istniejący evaluate_depth_path; Flipper wykonuje sweep dostępnych poziomów ASK/BID. Brak głębokości nie jest zamieniany w zero-płynność ani prognozę fillu.
-- **Ledger cykli:** ręczne utworzenie cyklu i ręczne zamknięcie przez wpływ GP netto oraz status FULL/PARTIAL. Czas slotów uwzględnia liczbę zarezerwowanych slotów. Cykl starszy niż HELM_SKIP_AFTER_HOURS bez zamknięcia otrzymuje status SKIPPED i nie trafia do statystyk realizacji.
+- **Ledger cykli:** ręczne utworzenie cyklu i ręczne zamknięcie przez faktyczny wpływ GP netto, faktyczny koszt zakupu GP (`actual_cost_gp`) oraz status FULL/PARTIAL. Pole kosztu domyślnie przyjmuje zachowany koszt prognozowany (`predicted_cost_gp`), a operator zmienia je tylko przy odchyleniu ceny zakupu. Czas slotów uwzględnia liczbę zarezerwowanych slotów. Cykl starszy niż HELM_SKIP_AFTER_HOURS bez zamknięcia otrzymuje status SKIPPED i nie trafia do statystyk realizacji.
 - **Status & telemetry:** liczba żądań w ostatnich 60 sekundach z tabeli wspólnego limitera, liczba ksiąg cache, aktywne lease, liczniki przebiegów zapisane przy skanie i read-only metadane market_history.db. Nazwy jednostek systemd pochodzą wyłącznie z HELM_SYSTEMD_UNITS.
 - **Konta & budżety:** edycja lokalnego budżetu GP i bieżącej liczby wolnych slotów.
 
@@ -67,7 +67,9 @@ Wywołania są sekwencyjne. Wspólny limiter nadal kontroluje 45 żądań na 60 
 
 ## Ledger — interpretacja finansowa
 
-W nowym ledgerze HELM pieniądze są przechowywane jako tekstowe wartości Decimal i wszystkie obliczenia są wykonywane na Decimal. Przy zamknięciu UI zbiera faktyczny wpływ netto, ale nie zbiera oddzielnie faktycznego kosztu zakupu. Dlatego realized_profit_gp, ROI i GP/slot-hour są obliczane względem prognozowanego kosztu wejścia zapisanego podczas przyjęcia okazji. To wskaźnik porównawczy, a nie niezależnie potwierdzony rzeczywisty PnL. Stary dziennik ofert Market Flipper pozostaje bez zmian.
+W ledgerze HELM pieniądze są przechowywane jako tekstowe wartości Decimal i wszystkie obliczenia są wykonywane na Decimal. `predicted_cost_gp` zachowuje koszt prognozowany zapisany przy przyjęciu okazji. Przy zamknięciu formularz przekazuje faktyczny wpływ netto oraz `actual_cost_gp`; pole kosztu jest wstępnie wypełnione prognozą, a pominięcie go w starszym kliencie API również oznacza użycie prognozy. `realized_profit_gp`, ROI i GP/slot-hour są liczone względem `actual_cost_gp`, natomiast odchylenie prognozy nadal porównuje zysk zrealizowany z pierwotnym `predicted_profit_gp`.
+
+Przy starcie HELM `init_helm_ledger()` dodaje kolumnę `actual_cost_gp` przez `ALTER TABLE`, jeśli nie istnieje. Migracja jest addytywna i nie przelicza ani nie uzupełnia historycznych cykli: starsze zamknięte rekordy zachowują dotychczasowe wyniki, a `actual_cost_gp` pozostaje dla nich `NULL` (UI oznacza je jako rozliczone według prognozy). Tabela `helm_cycles` znajduje się w bazie wskazanej przez `HELM_JOURNAL_DB_PATH` (domyślnie `~/.idleclans-market-flipper/market_flipper.db`); `helm.sqlite` przechowuje konta i wyniki skanów. Stary dziennik ofert Market Flipper pozostaje bez zmian.
 
 Snapshot pojedynczej księgi nie jest gwarancją wypełnienia oferty, pozycji FIFO, ETA ani prawdopodobieństwa realizacji.
 
