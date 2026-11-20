@@ -395,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
                         Decimal(str(time.perf_counter() - scan_started))
                     ),
                 }
-            if args.helm_store:
+            if args.helm_store or os.getenv("HELM_DB_PATH"):
                 persist_helm_flipper_run(
                     report,
                     wall_time_s=time.perf_counter() - scan_started,
