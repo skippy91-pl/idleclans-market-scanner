@@ -390,9 +390,14 @@ def _persist_helm_crafting_run(opportunities: list[Any], snapshot: dict[str, Any
                 "scan_crafts": crafts,
                 "output_qty_each": int(opportunity.recipe.output_qty),
                 "unit_cost_gp": str(invested / Decimal(crafts)),
-                "unit_net_profit_gp": str(quote.net_profit / Decimal(crafts)),
+                "unit_net_profit_gp": str(opportunity.net_profit / Decimal(crafts)),
                 "sell_tax_percentage": str(tax_rate * Decimal("100")),
                 "visible_depth_basis": "current_snapshot_full_batch",
+                "market_books": {
+                    name: books[name]
+                    for name in (*opportunity.requirements.keys(), opportunity.recipe.output_name)
+                    if name in books
+                },
             })
         metrics = {
             "wall_time_s": str(Decimal(str(wall_time_s))),
