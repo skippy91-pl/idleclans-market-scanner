@@ -680,4 +680,6 @@ async def status() -> dict[str, Any]:
         "services": systemd_unit_status(),
         "scan_runs": recent_scan_runs(helm_db, limit=10),
         "refresh": _refresh_state.copy(),
+        "process_rss_mb": process_rss_mb(),
+        "process_rss_target_mb": 60,
     }
