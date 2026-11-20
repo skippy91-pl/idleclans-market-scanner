@@ -1,9 +1,9 @@
 # Status projektu — IdleClans Market Suite
 
 **Stan na:** 2026-11-20  
-**Aktualny `main`:** `9c981d3096b693d105005d7f6dceaa35a4219ccf`  
-**Ostatni potwierdzony CI:** PR #80, run #605 — success, coverage 96%.  
-**Ostatnie potwierdzone wdrożenie:** SHA `09fce9fba50645894614a4d92a60cc2eab7f617b`, run #455 (2026-11-16); wdrożenia obecnego `main` `9c981d3` nie potwierdzono.  
+**Kod `main` po merge PR #82:** `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d`  
+**Ostatni potwierdzony CI:** PR #82, run #628 — success; 552 unittest, pytest, coverage 97%.  
+**Ostatnie wdrożenie zgłoszone przez operatora:** SHA `888a8413a6eee36cacb53f9bd007658935a46aad`, 2026-11-20 18:18; według raportu operatora deploy pominął pliki HELM. Poprawka pipeline'u jest scalona, ale po PR #82 nie wykonano kolejnego deployu.  
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
 ## 1. Bieżący stan repozytorium
@@ -11,12 +11,14 @@
 | Element | Stan |
 |---|---|
 | Gałąź główna | `main` |
-| HEAD | `9c981d3096b693d105005d7f6dceaa35a4219ccf` |
-| Commit | `feat(crafting): actionable TOP-5 alerts and fast shared scan (#80)` |
-| Otwarte Pull Requesty | 1 (PR #81), stan sprawdzony 2026-11-20 |
+| HEAD kodu po PR #82 | `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d` |
+| Commit | `fix(deploy): include HELM dashboard assets and runtime (#82)` |
+| Otwarte Pull Requesty | 0 po merge PR #82, sprawdzono 2026-11-20 |
 | PR #71 | Scalony squash |
 | PR #72 | Scalony squash |
 | PR #80 | Scalony squash — Actionable TOP-5 Crafting Alert, wspólny cache WAL i limiter 45 req/min |
+| PR #81 | Scalony squash — prywatny dashboard HELM, konta 6+3+3, ledger i telemetry; merge `888a8413a6eee36cacb53f9bd007658935a46aad` |
+| PR #82 | Scalony squash — pipeline synchronizuje pliki HELM, instaluje zależności do venv i dopasowuje jednostkę systemd; merge `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d` |
 | Aktywne branche | 8, lista poniżej |
 
 ### Ostatnie scalenia
@@ -44,20 +46,22 @@ main
 
 ## 2. CI i wdrożenie
 
-### CI dla aktualnego `main`
+### CI dla aktualnego kodu
 
-- Aktualny `main`: `9c981d3096b693d105005d7f6dceaa35a4219ccf`.
-- PR #80 został scalony; ostatni potwierdzony przebieg CI dla jego zmian: run #605 — **success**, coverage pakietu `idleclans_market_flipper/*`: **96%**.
-- Nie deklarujemy wdrożenia SHA `9c981d3`: potwierdzenie run #455 dotyczy starszego SHA `09fce9f` z 2026-11-16.
-- Nie wykonano nowego wdrożenia ani zmian konfiguracji VPS w ramach synchronizacji dokumentacji.
+- Bazowy `main` po scaleniu PR #82: `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d`.
+- PR #81: [run #623](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44771917664) — success; 552 unittest, pytest, statyczne bramki, coverage 97%.
+- PR #82: [run #628](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44783427768) — success; 552 unittest, pytest, Ruff/security, mypy, vulture, Xenon, pip-audit, coverage 97%, py_compile.
+- Wdrożenie zgłoszone na 2026-11-20 18:18 dotyczyło wcześniejszego kodu `888a841` i według raportu operatora pominęło pliki HELM przez selektywną listę ścieżek.
+- PR #82 uzupełnia stage, backup, instalację, rollback i zależności. Deploy po scaleniu PR #82 **nie został uruchomiony**; job `deploy` wymaga jawnego `workflow_dispatch` z potwierdzeniem operatora.
+- W ramach tej poprawki nie wykonano SSH ani zdalnej inspekcji `.env`, właściciela `/var/lib/idleclans` lub stanu systemd.
 
-### Stage 4 — PR do odbioru
+### HELM — stan po scaleniu
 
-- [PR #81 — HELM private Tailscale dashboard](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) — **open**, branch `feat/stage4-helm-dashboard`, base `main`.
-- Zakres obejmuje 4-widokowy dashboard, C-lite dla 3 kont, dodatkowy ledger cykli, pasywny zapis skanów, telemetry, Tailscale bind i jednostkę systemd.
-- CI dla HEAD `478ab575d6e93b92c9ab512d470adcc0f0cd8c39`: [run #623](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44771917664) — **success**. 552 unittest PASS, pytest PASS, mypy/Ruff/vulture/Xenon PASS, `py_compile` PASS, `pip-audit` bez podatności; coverage `idleclans_market_flipper/*`: **97%** (próg 96%).
-- Brak wdrożenia na VPS i brak zmian firewall/Tailscale ACL.
-
+- PR #81 jest scalony. Dashboard, moduły `tools/helm_dashboard*.py`, `tools/helm.html`, rozszerzenia ledgeru w pakiecie oraz `deploy/helm-dashboard.service` znajdują się na `main`.
+- PR #82 jest scalony. Jawny deploy synchronizuje pliki HELM i `requirements.txt`, instaluje wymagania do istniejącego `/home/ubuntu/my_project/venv` i wykonuje import-smoke-test bez uruchamiania serwera.
+- Jednostka używa katalogu projektu, istniejącego venv i `/home/ubuntu/my_project/.env`. Pipeline tylko kopiuje jednostkę do `deploy/`; nie instaluje jej do systemd i nie uruchamia.
+- Weryfikacja wartości produkcyjnego `.env` oraz właściciela `/var/lib/idleclans` pozostaje do wykonania na VPS przed aktywacją usługi.
+- Nie zmieniono UFW, Oracle Security List, Tailscale ACL, crona, baz danych ani istniejących usług.
 ### Ostatnie potwierdzone wdrożenie — historyczne
 
 Run #455 (2026-11-16) zakończył się sukcesem dla SHA `09fce9fba50645894614a4d92a60cc2eab7f617b`. Potwierdzenie obejmowało testy, bezpieczny test SSH, wdrożenie, audyt stanu skanera i audyt danych historycznych. To potwierdzenie nie obejmuje późniejszych zmian z PR #80.
@@ -139,11 +143,10 @@ Podstawowa komenda regresji: `python -m unittest discover -s tests -v`. Pełny z
 
 ## 7. Następny punkt pracy
 
-1. **Etap 4 — HELM:** [PR #81](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) jest otwarty do odbioru z branchu `feat/stage4-helm-dashboard`, utworzonego z `main` `9c981d3`. CI dla HEAD `478ab575d6e93b92c9ab512d470adcc0f0cd8c39` zaliczony w run #623 (97% coverage); PR pozostaje otwarty, branch nie jest scalony ani wdrożony.
-2. Utrzymać działanie CLI Crafting Alert i Market Flipper niezależnie od procesu dashboardu.
-3. Rozwijać analizę rzeczywistych cykli BUY → SELL wyłącznie na podstawie ręcznie zarejestrowanych rozliczeń.
+1. **HELM — deploy i aktywacja:** po scaleniu PR #82 uruchomić jawny deploy `workflow_dispatch` z potwierdzeniem operatora, aby zsynchronizować pliki i wymagania. Następnie sprawdzić `.env`, właściciela `/var/lib/idleclans` i aktywność Tailscale, zainstalować jednostkę oraz wykonać `systemctl enable --now helm-dashboard.service`.
+2. Potwierdzić lokalny RSS procesu HELM (cel <60 MB) i dostęp z urządzenia operatora w tailnecie.
+3. Utrzymać działanie CLI Crafting Alert i Market Flipper niezależnie od procesu dashboardu.
 4. Nie zmieniać rankingu produkcyjnego ani progu 8% bez nowego eksperymentu i osobnej zgody operatora.
-
 ## 8. Dokumenty referencyjne
 
 - [Kontrakt operacyjny agenta](AGENTS.md)
