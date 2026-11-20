@@ -7,9 +7,9 @@ import sqlite3
 import tempfile
 import time
 import unittest
-from threading import Event
 from decimal import Decimal
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
