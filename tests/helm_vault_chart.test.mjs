@@ -243,7 +243,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   const cardsByDefault = findByClass(opportunityRoot, 'card');
   assert.equal(cardsByDefault.length, 1, 'zero-volume Flipper offers should be hidden by default');
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-summary').length, 1);
-  assert.equal(cardsByClass(cardsByDefault[0], 'opportunity-controls').length, 1);
+  assert.equal(findByClass(cardsByDefault[0], 'opportunity-controls').length, 1);
   const summaryValues = findByClass(cardsByDefault[0], 'opportunity-metric');
   assert.equal(summaryValues.length, 3, 'the C-lite summary should be rendered once per offer');
 
