@@ -617,6 +617,7 @@
         :"Item ID: "+esc(item.item_id)
       );
       const accounts=(data.accounts||[]).slice(0,3);
+      const accountLabels=["Konto 1","Konto 2","Konto 3"];
       const sizingByAccount=item.sizing||{};
       const sizingEntries=accounts.map(account=>[account,sizingByAccount[account.account_id]])
         .filter(([,sizing])=>Boolean(sizing));
@@ -633,7 +634,8 @@
       const summaryEntry=bestEntry||scopedEntries[0]||sizingEntries[0];
       const summaryAccount=summaryEntry?summaryEntry[0]:null;
       const summarySizing=summaryEntry?summaryEntry[1]:null;
-      const accountLabel=summaryAccount?.label||"n/d";
+      const summaryIndex=summaryAccount?accounts.findIndex(account=>account.account_id===summaryAccount.account_id):-1;
+      const accountLabel=summaryAccount?(accountLabels[summaryIndex]||summaryAccount.label):"n/d";
       const quantityUnit=summarySizing?.quantity_kind==="crafts"?"craftów":"szt.";
       const summary=add(card,"div","opportunity-summary");
       const metricNodes={};
@@ -766,7 +768,7 @@
         const freeSlots=Number(sizing?.free_slots??account.available_slots??account.free_slots)||0;
         const reason=accountLockReason(account,sizing);
         const isBest=Boolean(bestEntry&&bestEntry[0].account_id===account.account_id);
-        const label=account.label||("Konto "+(index+1));
+        const label=accountLabels[index]||account.label||("Konto "+(index+1));
         const button=add(actions,"button","primary account-action"+(reason?" blocked":""),(isBest?"★ ":"")+label+" ("+fmt(freeSlots)+")");
         button.type="button";button.setAttribute("aria-disabled",String(Boolean(reason)));
         button.title=reason||"Zarezerwuj okazję na "+label;
