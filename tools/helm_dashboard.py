@@ -29,6 +29,8 @@ from idleclans_market_flipper.crafting_recipes import (
     load_recipes,
 )
 from idleclans_market_flipper.journal import (
+    add_helm_cycle_partial_fill,
+    advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
     init_helm_ledger,
@@ -41,7 +43,6 @@ from tools.helm_dashboard_storage import (
     DEFAULT_HELM_DB_PATH,
     DEFAULT_JOURNAL_DB_PATH,
     DEFAULT_MARKET_HISTORY_DB_PATH,
-    active_cycle_counts,
     cache_telemetry,
     init_helm_storage,
     latest_opportunities,
@@ -626,6 +627,17 @@ class CycleClose(BaseModel):
     status: str
 
 
+class PartialFill(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quantity: int = Field(gt=0)
+    unit_price_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+
+
+class CycleSell(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sell_price_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+
+
 class RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scanners: list[str] = Field(default_factory=lambda: ["crafting", "flipper"])
@@ -645,8 +657,46 @@ _refresh_state: dict[str, Any] = {
     "started_at": None,
     "finished_at": None,
     "message": None,
+    "cooldown_until": None,
 }
 _refresh_future: Future[dict[str, Any]] | None = None
+_refresh_last_started_monotonic: float | None = None
+REFRESH_COOLDOWN_SECONDS = 60
+
+
+def _refresh_monotonic_now() -> float:
+    """Isolate monotonic time for deterministic cooldown tests."""
+    return time.monotonic()
+
+
+def _predicted_sell_unit_price(
+    opportunity: dict[str, Any],
+    quantity: int,
+) -> Decimal | None:
+    """Return the visible gross unit SELL price, or None when depth is unavailable."""
+    if opportunity.get("scanner") == "crafting":
+        books = opportunity.get("market_books")
+        output_name = str(opportunity.get("output_name") or opportunity.get("name") or "")
+        output_book = books.get(output_name) if isinstance(books, dict) else None
+        if not isinstance(output_book, dict):
+            return None
+        output_qty = opportunity.get("output_qty_each", 1)
+        output_units_value = _decimal(output_qty, "crafting output quantity")
+        output_units = int(output_units_value)
+        if output_units_value != Decimal(output_units) or output_units < 1:
+            return None
+        sell_quantity = quantity * output_units
+        levels = output_book.get("buy_levels")
+        if not isinstance(levels, list):
+            return None
+        gross = _book_value(levels, sell_quantity, reverse_price=True)
+        return gross / Decimal(sell_quantity) if gross is not None else None
+
+    asks = opportunity.get("visible_ask_levels")
+    if not isinstance(asks, list):
+        return None
+    gross = _book_value(asks, quantity, reverse_price=False)
+    return gross / Decimal(quantity) if gross is not None else None
 
 
 @app.middleware("http")
@@ -1054,20 +1104,126 @@ async def initialize_helm_databases() -> None:
     init_helm_ledger(journal_db)
 
 
-def _opportunities_with_sizing() -> list[dict[str, Any]]:
-    helm_db, _, _, _ = _paths()
-    accounts = list_accounts(helm_db)
-    counts = active_cycle_counts(os.getenv("HELM_JOURNAL_DB_PATH", DEFAULT_JOURNAL_PATH))
+def _compact_gp(value: Decimal) -> str:
+    """Format a Decimal GP balance for the compact fleet header."""
+    for threshold, suffix in (
+        (Decimal("1000000"), "M"),
+        (Decimal("1000"), "k"),
+    ):
+        if value >= threshold:
+            scaled = (value / threshold).quantize(Decimal("0.1"))
+            return format(scaled, "f").rstrip("0").rstrip(".") + suffix
+    return format(value.normalize(), "f") if value else "0"
+
+
+def _fleet_accounts(
+    accounts: list[dict[str, Any]],
+    cycles: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Return account availability using only saved ledger fills and slot reservations."""
+    reserved_by_account: dict[str, int] = {}
+    filled_cost_by_account: dict[str, Decimal] = {}
+    for cycle in cycles:
+        if cycle.get("status") != "ACTIVE":
+            continue
+        account_id = str(cycle["account_id"])
+        reserved_by_account[account_id] = (
+            reserved_by_account.get(account_id, 0) + int(cycle["reserved_slots"])
+        )
+        if cycle.get("actual_cost_gp") is not None:
+            filled_cost_by_account[account_id] = (
+                filled_cost_by_account.get(account_id, Decimal("0"))
+                + _decimal(cycle["actual_cost_gp"], "active filled cost")
+            )
+
+    result: list[dict[str, Any]] = []
+    for account in accounts:
+        account_id = str(account["account_id"])
+        max_slots = int(account["max_slots"])
+        active_reserved = reserved_by_account.get(account_id, 0)
+        configured_free_slots = int(account["free_slots"])
+        available_slots = max(0, configured_free_slots - active_reserved)
+        occupied_slots = min(
+            max_slots,
+            max(0, max_slots - configured_free_slots + active_reserved),
+        )
+        configured_budget = _decimal(account["budget_gp"], "account budget")
+        locked_cost = filled_cost_by_account.get(account_id, Decimal("0"))
+        free_budget = max(Decimal("0"), configured_budget - locked_cost)
+        result.append(
+            {
+                **account,
+                "occupied_slots": occupied_slots,
+                "available_slots": available_slots,
+                "free_budget_gp": str(free_budget),
+                "free_budget_label": _compact_gp(free_budget),
+            }
+        )
+    return result, reserved_by_account
+
+
+def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
+    """Add exact, nullable unit-cost and break-even values to a ledger row."""
+    result = dict(cycle)
+    filled_quantity = int(result.get("filled_quantity") or 0)
+    actual_cost_value = result.get("actual_cost_gp")
+    result["phase"] = str(result.get("phase") or "BUY")
+    result["phase_changed_at"] = result.get("phase_changed_at") or result.get("started_at")
+    result["buy_unit_price_gp"] = None
+    result["break_even_sell_unit_gp"] = None
+    if actual_cost_value is None or filled_quantity < 1:
+        return result
+
+    actual_cost = _decimal(actual_cost_value, "actual filled BUY cost")
+    result["buy_unit_price_gp"] = str(actual_cost / Decimal(filled_quantity))
+    tax = _decimal(result.get("sell_tax_percentage", "0"), "sell tax percentage")
+    if tax < Decimal("100"):
+        break_even = (
+            actual_cost
+            / Decimal(filled_quantity)
+            * Decimal("100")
+            / (Decimal("100") - tax)
+        )
+        result["break_even_sell_unit_gp"] = str(break_even)
+    return result
+
+
+def _latest_scan_at(scan_runs: list[dict[str, Any]]) -> str | None:
+    timestamps: list[tuple[datetime, str]] = []
+    for run in scan_runs:
+        raw = run.get("captured_at")
+        if not isinstance(raw, str):
+            continue
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            continue
+        timestamps.append((parsed.astimezone(UTC), raw))
+    return max(timestamps, key=lambda item: item[0])[1] if timestamps else None
+
+
+def _opportunities_with_sizing(
+    fleet_accounts: list[dict[str, Any]] | None = None,
+    reserved_by_account: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
+    helm_db, journal_db, _, _ = _paths()
+    if fleet_accounts is None or reserved_by_account is None:
+        fleet_accounts, reserved_by_account = _fleet_accounts(
+            list_accounts(helm_db),
+            list_helm_cycles(journal_db, limit=200),
+        )
     opportunities = latest_opportunities(helm_db)
     sized: list[dict[str, Any]] = []
     for row in opportunities:
         row_sizing = {
             account["account_id"]: calculate_c_lite(
                 row,
-                account,
-                occupied_slots=counts.get(account["account_id"], 0),
+                {**account, "budget_gp": account["free_budget_gp"]},
+                occupied_slots=reserved_by_account.get(account["account_id"], 0),
             )
-            for account in accounts
+            for account in fleet_accounts
         }
         sized.append({**row, "sizing": row_sizing})
     return sized
@@ -1090,10 +1246,17 @@ async def dashboard() -> dict[str, Any]:
     )
     return _safe_json(
         {
-            "accounts": list_accounts(helm_db),
-            "opportunities": _opportunities_with_sizing(),
-            "cycles": list_helm_cycles(journal_db, limit=50),
-            "scan_runs": recent_scan_runs(helm_db, limit=10),
+            "accounts": _fleet_accounts(
+                list_accounts(helm_db),
+                cycles := list_helm_cycles(journal_db, limit=200),
+            )[0],
+            "opportunities": _opportunities_with_sizing(
+                _fleet_accounts(list_accounts(helm_db), cycles)[0],
+                _fleet_accounts(list_accounts(helm_db), cycles)[1],
+            ),
+            "cycles": [_cycle_payload(cycle) for cycle in cycles[:50]],
+            "scan_runs": scan_runs := recent_scan_runs(helm_db, limit=10),
+            "last_scan_at": _latest_scan_at(scan_runs),
             "cache": cache_telemetry(cache_db),
             "market_history": market_history_status(history_db),
             "services": systemd_unit_status(),
@@ -1166,7 +1329,11 @@ async def set_account(account_id: str, payload: AccountUpdate) -> dict[str, Any]
 @app.get("/api/cycles")
 async def cycles() -> dict[str, Any]:
     _, journal_db, _, _ = _paths()
-    return {"cycles": _safe_json(list_helm_cycles(journal_db, limit=200))}
+    return {
+        "cycles": _safe_json(
+            [_cycle_payload(cycle) for cycle in list_helm_cycles(journal_db, limit=200)]
+        )
+    }
 
 
 @app.post("/api/cycles")
@@ -1179,12 +1346,20 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
     opportunity = opportunities.get(payload.opportunity_id)
     if opportunity is None:
         raise HTTPException(status_code=404, detail="Opportunity is no longer in the latest scan")
-    accounts_list = {row["account_id"]: row for row in list_accounts(helm_db)}
+    fleet_accounts, reserved_by_account = _fleet_accounts(
+        list_accounts(helm_db),
+        list_helm_cycles(journal_db, limit=200),
+    )
+    accounts_list = {row["account_id"]: row for row in fleet_accounts}
     account = accounts_list.get(payload.account_id)
     if account is None:
         raise HTTPException(status_code=404, detail="Unknown account")
-    occupied = active_cycle_counts(journal_db).get(payload.account_id, 0)
-    sized = calculate_c_lite(opportunity, account, occupied_slots=occupied)
+    occupied = reserved_by_account.get(payload.account_id, 0)
+    sized = calculate_c_lite(
+        opportunity,
+        {**account, "budget_gp": account["free_budget_gp"]},
+        occupied_slots=occupied,
+    )
     if int(sized["max_qty"]) < 1:
         raise HTTPException(status_code=422, detail="No budget, free slot or visible depth for this opportunity")
     if payload.quantity > sized["max_qty"]:
@@ -1230,10 +1405,40 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
             predicted_profit_gp=total_profit,
             sell_tax_percentage=tax,
             reserved_slots=payload.reserved_slots,
+            predicted_sell_price_gp=_predicted_sell_unit_price(opportunity, quantity),
         )
     except (ValueError, sqlite3.Error) as exc:
         raise HTTPException(status_code=422, detail="Could not create the cycle") from exc
-    return _safe_json(result)
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/partial-fill")
+async def partial_fill(cycle_id: str, payload: PartialFill) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = add_helm_cycle_partial_fill(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            quantity=payload.quantity,
+            unit_price_gp=payload.unit_price_gp,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/sell")
+async def advance_cycle_to_sell(cycle_id: str, payload: CycleSell) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = advance_helm_cycle_to_sell(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            sell_price_gp=payload.sell_price_gp,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
 
 
 @app.post("/api/cycles/{cycle_id}/close")
@@ -1367,21 +1572,36 @@ def _refresh_worker(job_id: str, scanners: list[str]) -> dict[str, Any]:
 
 @app.post("/api/refresh", status_code=202)
 async def refresh(payload: RefreshRequest) -> dict[str, Any]:
-    global _refresh_future
+    global _refresh_future, _refresh_last_started_monotonic
     scanners = sorted(set(payload.scanners))
     if not scanners or any(scanner not in {"crafting", "flipper"} for scanner in scanners):
         raise HTTPException(status_code=422, detail="scanners must be crafting and/or flipper")
     with _refresh_lock:
         if _refresh_future is not None and not _refresh_future.done():
-            raise HTTPException(status_code=409, detail="A scan is already running")
+            raise HTTPException(status_code=409, detail="Skan jest już uruchomiony.")
+        now_monotonic = _refresh_monotonic_now()
+        if _refresh_last_started_monotonic is not None:
+            remaining = REFRESH_COOLDOWN_SECONDS - (
+                now_monotonic - _refresh_last_started_monotonic
+            )
+            if remaining > 0:
+                retry_after = max(1, int(remaining) + 1)
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Odświeżanie danych objęte cooldownem. Spróbuj ponownie za {retry_after} s.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+        _refresh_last_started_monotonic = now_monotonic
         job_id = uuid4().hex
+        started_at = time.time()
         _refresh_state.update(
             {
                 "state": "running",
                 "job_id": job_id,
-                "started_at": time.time(),
+                "started_at": started_at,
                 "finished_at": None,
                 "message": None,
+                "cooldown_until": started_at + REFRESH_COOLDOWN_SECONDS,
             }
         )
         _refresh_future = _executor.submit(_refresh_worker, job_id, scanners)
@@ -1390,7 +1610,14 @@ async def refresh(payload: RefreshRequest) -> dict[str, Any]:
 
 @app.get("/api/refresh")
 async def refresh_state() -> dict[str, Any]:
-    return _refresh_state.copy()
+    state = _refresh_state.copy()
+    cooldown_until = state.get("cooldown_until")
+    state["retry_after_seconds"] = (
+        max(0, int(float(cooldown_until) - time.time() + 0.999))
+        if cooldown_until is not None
+        else 0
+    )
+    return state
 
 
 @app.get("/api/status")
