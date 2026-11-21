@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#101721">
+  <meta name="theme-color" content="#060B12">
   <title>HELM · IdleClans</title>
   <style>
-    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#e8eef5;background:#101721;font-synthesis:none}
+    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);background:var(--bg);font-synthesis:none}
     *{box-sizing:border-box}
     body{margin:0;min-height:100vh;background:radial-gradient(circle at 85% -10%,#203c4d 0,transparent 36%),#101721}
     header{position:sticky;top:0;z-index:5;background:#101721ed;border-bottom:1px solid #293849;backdrop-filter:blur(12px);padding:14px max(16px,env(safe-area-inset-left))}
@@ -119,6 +119,35 @@
     .cycle-accordion-content{padding:6px 0 2px}.phase-action{display:block;width:100%;min-height:50px;margin-top:12px;font-size:14px}
     .cycle-form{margin-top:4px}.cycle-form button{min-height:44px}
     @media(max-width:420px){.opportunity-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.opportunity-summary .opportunity-metric:first-child{grid-column:1/-1}.quantity-stepper{grid-template-columns:44px minmax(0,1fr) 44px 48px}.account-action{white-space:normal}}
+
+:root{color-scheme:dark;--bg:#060B12;--surface:#0E1A2A;--surface-elevated:#142438;--border:#2C4A6B;--border-strong:#3A5F86;--text:#EAF3FC;--muted:#A7BACC;--dim:#6E87A0;--positive:#3EE68F;--negative:#FF6B81;--warning:#FFB020;--action:#59D1FF;--capital:#FFC24D;--crafting:#B78CFF;--flipper:#5B9DFF;--ink:#06121C;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-synthesis:none}
+body{background:radial-gradient(circle at 85% -10%,#153047 0,transparent 36%),var(--bg);color:var(--text)}header{background:rgba(6,11,18,.94);border-color:var(--border)}
+p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--text)}.grid{gap:11px}
+.card,.vault-kpi,.opportunity-metric{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 8px 28px rgba(0,0,0,.22)}.card{padding:13px}
+.metric,.kv strong,.vault-table,.fleet-pill,.pill{font-variant-numeric:tabular-nums}.metric,.kv strong,.vault-table td,.vault-table th{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.pill,.category-badge,.service-state{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:999px;padding:4px 8px;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:rgba(167,186,204,.08);color:var(--muted)}
+.category-badge--crafting{color:var(--crafting);border-color:var(--crafting);background:rgba(183,140,255,.12)}.category-badge--flipper{color:var(--flipper);border-color:var(--flipper);background:rgba(91,157,255,.12)}
+.positive,.vault-rate{color:var(--positive)!important}.negative{color:var(--negative)!important}.warning,.account-lock-reason{color:var(--warning)!important}
+.freshness.fresh{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}.freshness.aging,.freshness.warning,.cycle-age.warning{color:var(--warning);border-color:var(--warning);background:rgba(255,176,32,.12)}.freshness.stale{color:var(--negative);border-color:var(--negative);background:rgba(255,107,129,.12)}
+.status-dot.ok{background:var(--positive)}.status-dot.bad{background:var(--negative)}.service-state--active{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}.service-state--idle{color:var(--dim);border-color:var(--border);background:rgba(110,135,160,.10)}.service-state--unavailable{color:var(--negative);border-color:var(--negative);background:rgba(255,107,129,.12)}
+.status-state--ok{color:var(--positive);border-color:var(--positive)}.status-state--error{color:var(--negative);border-color:var(--negative)}
+.primary{background:linear-gradient(115deg,#59D1FF,#3BA8E8);color:var(--ink);border:1px solid transparent;border-radius:10px;padding:10px 13px;font-weight:850}.gold{background:var(--capital);color:var(--ink);border:1px solid var(--capital);border-radius:10px;padding:10px 13px;font-weight:850}
+.secondary{background:var(--surface-elevated);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 11px;font-weight:700}.ghost{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:9px;padding:8px 10px}
+.primary:focus-visible,.secondary:focus-visible,.gold:focus-visible,.ghost:focus-visible,nav button:focus-visible,.fleet-pill:focus-visible{outline:2px solid var(--action);outline-offset:2px}input,select{background:var(--surface-elevated);color:var(--text);border:1px solid var(--border-strong);border-radius:9px}label{color:var(--muted)}
+.opportunity-card--crafting,.source-card--crafting{border-left:3px solid var(--crafting)}.opportunity-card--flipper,.source-card--flipper{border-left:3px solid var(--flipper)}
+.opportunity-summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.opportunity-metric{background:var(--surface-elevated);padding:9px}.opportunity-metric--profit strong{font-size:20px;color:var(--positive)}.opportunity-metric--capital strong{font-size:16px;color:var(--capital)}.opportunity-metric--volume strong{font-size:14px;color:var(--muted)}
+.account-action{min-height:44px;white-space:normal}.account-action--best{background:linear-gradient(115deg,#59D1FF,#3BA8E8);color:var(--ink)}.account-action.blocked{opacity:.45;background:var(--surface-elevated);border:1px dashed var(--border-strong);color:var(--muted)}.account-lock-reason{font-size:11px;line-height:1.35}
+.fleet-bar{gap:8px;padding:4px 0 6px}.fleet-pill{min-height:38px;padding:8px 13px;background:var(--surface-elevated);border-color:var(--border);color:var(--muted);font-size:12px}.fleet-pill.active{background:rgba(89,209,255,.12);color:var(--action);border-color:var(--action);box-shadow:0 0 0 1px var(--action)}
+.vault-filter-row button,nav button,.filter-chip,.price-chip{background:var(--surface-elevated);border:1px solid var(--border);color:var(--muted)}.vault-filter-row button.active,nav button.active{background:rgba(89,209,255,.12);color:var(--action);border-color:var(--action)}
+.vault-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.vault-kpi{padding:10px;min-width:0}.vault-kpi .metric{font-size:16px;overflow-wrap:anywhere;margin-top:5px}.vault-kpi--hero{grid-column:1/-1;padding:14px;background:linear-gradient(120deg,rgba(62,230,143,.12),var(--surface) 70%);border-color:rgba(62,230,143,.55)}.vault-kpi--hero .metric{font-size:clamp(28px,4vw,32px);line-height:1.1;color:var(--positive)}
+.vault-chart-card{position:relative;padding:12px}.vault-chart{display:block;width:100%;height:auto;margin-top:8px;touch-action:pan-y}.vault-chart-tooltip{position:absolute;z-index:3;max-width:min(90%,360px);padding:8px 10px;border:1px solid var(--border-strong);border-radius:9px;background:rgba(6,11,18,.96);color:var(--text);box-shadow:0 8px 22px rgba(0,0,0,.4);font-size:11px;line-height:1.4;pointer-events:none;font-variant-numeric:tabular-nums}.vault-chart-tooltip[hidden]{display:none}
+.vault-legend{color:var(--muted)}.vault-legend i{border-top-color:var(--positive)}.vault-legend i.expected{border-top-color:var(--action)}.vault-table-wrap{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--border) var(--bg)}.vault-table th,.vault-table td{border-bottom:1px solid var(--border);padding:8px}
+.cycle{border-left-color:var(--action)}.cycle-phase.phase-buy{color:var(--warning);border-color:var(--warning);background:rgba(255,176,32,.12)}.cycle-phase.phase-sell{color:var(--action);border-color:var(--action);background:rgba(89,209,255,.12)}.cycle-forecasts{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);color:var(--muted);opacity:.86}
+.section-heading{display:flex;align-items:center;gap:10px;margin:18px 0 10px;color:var(--action);font-size:12px;font-weight:850;letter-spacing:.08em;text-transform:uppercase}.section-heading::before{content:"///";letter-spacing:-.08em}.section-heading::after{content:"";height:1px;flex:1;background:var(--border)}.card h2{font-size:12px;margin:0 0 9px}
+*{scrollbar-width:thin;scrollbar-color:var(--border) var(--bg)}*::-webkit-scrollbar{width:6px;height:6px}*::-webkit-scrollbar-track{background:var(--bg)}*::-webkit-scrollbar-thumb{background:var(--border);border-radius:999px}*::-webkit-scrollbar-thumb:hover{background:var(--action)}
+@media(max-width:420px){.opportunity-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.opportunity-metric--profit{grid-column:1/-1}.quantity-stepper{grid-template-columns:44px minmax(0,1fr) 44px 48px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
   </style>
 </head>
 <body>
@@ -164,7 +193,7 @@
     <h1>Stan systemu</h1>
     <p class="muted">Odczyt statusu lokalnych baz i usług. Limitator pokazuje globalne okno kroczące 60 sekund.</p>
     <div id="statusGrid" class="grid"></div>
-    <h2 style="margin-top:20px">Ostatnie przebiegi</h2>
+    <h2 class="section-heading">Ostatnie przebiegi</h2>
     <div id="runList" class="grid"></div>
   </section>
 
@@ -507,7 +536,9 @@
     root.replaceChildren();
     for(const account of accounts){
       const accountNumber=account.account_id==="main"?"K1":account.account_id==="alt1"?"K2":account.account_id==="alt2"?"K3":String(account.label||account.account_id);
-      const button=add(root,"button","fleet-pill"+(selectedFleetAccount===account.account_id?" active":""),accountNumber+": "+fmt(account.occupied_slots??0)+"/"+fmt(account.max_slots)+" | "+esc(account.free_budget_label??"n/d"));
+      const active=selectedFleetAccount===account.account_id;
+      const budget=String(account.free_budget_label??"n/d").replace(/(\d)[.](\d)(?=M$)/g,"$1,$2");
+      const button=add(root,"button","fleet-pill"+(active?" active":""),accountNumber+": "+fmt(account.occupied_slots??0)+"/"+fmt(account.max_slots)+" | "+budget+(active?" ✕":""));
       button.type="button";
       button.setAttribute("aria-pressed",String(selectedFleetAccount===account.account_id));
       button.title="Filtruj okazje według budżetu i wolnych slotów konta";
@@ -620,9 +651,10 @@
     }
 
     for(const item of opportunities){
-      const card=add(root,"article","card");
+      const category=item.scanner==="crafting"?"crafting":"flipper";
+      const card=add(root,"article","card opportunity-card opportunity-card--"+category);
       const top=add(card,"div","row");
-      add(top,"span","pill",item.scanner==="crafting"?"CRAFTING":"FLIPPER");
+      add(top,"span","category-badge category-badge--"+category,category.toUpperCase());
       add(top,"span","small",new Date(item.captured_at).toLocaleString("pl-PL"));
       add(card,"div","op-name",item.name||"Nieznany przedmiot");
       add(card,"div","small",item.recipe_id
@@ -656,14 +688,15 @@
       const summary=add(card,"div","opportunity-summary");
       const metricNodes={},copyButtons={};
       const metricValues=[
-        [(bestEntry&&bestEntry[0].account_id===summaryAccount?.account_id?"★ ":"")+"Optymalny wolumen · "+accountLabel,fmt(summarySizing?.optimal_qty??"n/d")+" "+quantityUnit,summarySizing?.optimal_qty],
-        ["Wymagany kapitał",fmt2(summarySizing?.optimal_invested_gp??null)+" GP",summarySizing?.optimal_invested_gp],
-        ["Prognoza zysku netto",fmt2(summarySizing?.optimal_net_profit_gp??null)+" GP",summarySizing?.optimal_net_profit_gp]
+        ["Zysk netto",fmt2(summarySizing?.optimal_net_profit_gp??null)+" GP",summarySizing?.optimal_net_profit_gp],
+        ["Kapitał",fmt2(summarySizing?.optimal_invested_gp??null)+" GP",summarySizing?.optimal_invested_gp],
+        [(bestEntry&&bestEntry[0].account_id===summaryAccount?.account_id?"★ ":"")+"Wolumen · "+accountLabel,fmt(summarySizing?.optimal_qty??"n/d")+" "+quantityUnit,summarySizing?.optimal_qty]
       ];
+      const metricClasses=["opportunity-metric--profit","opportunity-metric--capital","opportunity-metric--volume"];
       for(const [index,[label,value,raw]] of metricValues.entries()){
-        const metric=add(summary,"div","opportunity-metric");
+        const metric=add(summary,"div","opportunity-metric "+metricClasses[index]);
         add(metric,"span","small",label);metricNodes[index]=add(metric,"strong","",value);
-        copyButtons[index]=addTapCopy(metric,raw,index===0?"Kopiuj ilość":index===1?"Kopiuj wymagany kapitał":"Kopiuj zysk netto");
+        copyButtons[index]=addTapCopy(metric,raw,index===0?"Kopiuj zysk netto":index===1?"Kopiuj wymagany kapitał":"Kopiuj ilość");
       }
       const buyLabel=item.scanner==="crafting"?"Koszt/szt ≤":"BUY ≤";
       const initialBuy=item.scanner==="crafting"?summarySizing?.buy_unit_cost_gp:summarySizing?.buy_unit_price_gp;
@@ -801,7 +834,8 @@
         const reason=accountLockReason(account,sizing);
         const isBest=Boolean(bestEntry&&bestEntry[0].account_id===account.account_id);
         const label=accountLabels[index]||account.label||("Konto "+(index+1));
-        const button=add(actions,"button","primary account-action"+(reason?" blocked":""),(isBest?"★ ":"")+label+" ("+fmt(freeSlots)+")");
+        const tier=reason?"secondary account-action blocked":isBest?"primary account-action account-action--best":"secondary account-action";
+        const button=add(actions,"button",tier,(isBest?"★ ":"")+label+" ("+fmt(freeSlots)+")");
         button.type="button";button.setAttribute("aria-disabled",String(Boolean(reason)));
         button.title=reason||"Zarezerwuj okazję na "+label;
         button.addEventListener("click",async()=>{
@@ -1087,9 +1121,14 @@
     kv(refreshCard,"Start",refresh.started_at?new Date(refresh.started_at*1000).toLocaleTimeString("pl-PL"):"n/d");
     kv(refreshCard,"Zakończenie",refresh.finished_at?new Date(refresh.finished_at*1000).toLocaleTimeString("pl-PL"):"n/d");
     kv(refreshCard,"Komunikat",esc(refresh.message));
-    const serviceCard=add(root,"article","card");add(serviceCard,"h2","","Usługi systemd");
+    const serviceCard=add(root,"article","card");add(serviceCard,"h2","section-heading","Usługi systemd");
     if(!(data.services||[]).length)add(serviceCard,"div","small","Brak jednostek skonfigurowanych przez HELM_SYSTEMD_UNITS.");
-    for(const service of data.services||[]){const line=add(serviceCard,"div","kv");add(line,"span","",service.unit);add(line,"strong","",service.active_state);}
+    for(const service of data.services||[]){
+      const line=add(serviceCard,"div","kv");add(line,"span","",service.unit);
+      const rawState=String(service.active_state??"unavailable").toLowerCase();
+      const state=["active","idle"].includes(rawState)?rawState:"unavailable";
+      add(line,"strong","service-state service-state--"+state,service.active_state??"unavailable");
+    }
     const runs=$("#runList");runs.replaceChildren();
     if(!(data.scan_runs||[]).length)add(runs,"div","empty","Brak zapisanych przebiegów.");
     for(const run of data.scan_runs||[]){
