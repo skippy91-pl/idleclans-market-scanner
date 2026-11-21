@@ -624,14 +624,17 @@
       const scopedEntries=selectedFleetAccount
         ?sizingEntries.filter(([account])=>account.account_id===selectedFleetAccount)
         :sizingEntries;
-      const profitableEntries=scopedEntries.filter(([account,sizing])=>
+      const profitableEntries=sizingEntries.filter(([account,sizing])=>
         sizing.profitable&&Number(sizing.optimal_qty)>0&&Number(sizing.free_slots??account.available_slots)>0
       );
       const bestEntry=[...profitableEntries].sort((left,right)=>
         Number(right[1].optimal_net_profit_gp)-Number(left[1].optimal_net_profit_gp)||
         Number(right[1].optimal_qty)-Number(left[1].optimal_qty)
       )[0];
-      const summaryEntry=bestEntry||scopedEntries[0]||sizingEntries[0];
+      const scopedBestEntry=selectedFleetAccount
+        ?profitableEntries.find(([account])=>account.account_id===selectedFleetAccount)
+        :bestEntry;
+      const summaryEntry=scopedBestEntry||scopedEntries[0]||sizingEntries[0];
       const summaryAccount=summaryEntry?summaryEntry[0]:null;
       const summarySizing=summaryEntry?summaryEntry[1]:null;
       const summaryIndex=summaryAccount?accounts.findIndex(account=>account.account_id===summaryAccount.account_id):-1;
@@ -640,7 +643,7 @@
       const summary=add(card,"div","opportunity-summary");
       const metricNodes={};
       const metricValues=[
-        [(bestEntry?"★ ":"")+"Optymalny wolumen · "+accountLabel,fmt(summarySizing?.optimal_qty??"n/d")+" "+quantityUnit,summarySizing?.optimal_qty],
+        [(bestEntry&&bestEntry[0].account_id===summaryAccount?.account_id?"★ ":"")+"Optymalny wolumen · "+accountLabel,fmt(summarySizing?.optimal_qty??"n/d")+" "+quantityUnit,summarySizing?.optimal_qty],
         ["Wymagany kapitał",fmt2(summarySizing?.optimal_invested_gp??null)+" GP",summarySizing?.optimal_invested_gp],
         ["Prognoza zysku netto",fmt2(summarySizing?.optimal_net_profit_gp??null)+" GP",summarySizing?.optimal_net_profit_gp]
       ];
