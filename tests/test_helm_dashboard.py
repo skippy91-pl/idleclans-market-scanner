@@ -1055,6 +1055,10 @@ class HelmApiIntegrationTests(unittest.TestCase):
             self.assertTrue(finished.wait(timeout=2))
             future = helm_dashboard_module._refresh_future
             self.assertIsNotNone(future)
+            for _ in range(200):
+                if future.done():
+                    break
+                time.sleep(0.01)
             self.assertTrue(future.done())
 
             cooldown = self.client.post(
