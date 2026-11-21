@@ -10,6 +10,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -1075,6 +1076,88 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertIsNone(data["kpi"]["weighted_roi_pct"])
         self.assertEqual(data["operational_counts"], {"open_count": 0, "skipped_count": 0})
         self.assertEqual(len(data["daily_series"]), 30)
+
+
+
+def test_analytics_normalizes_legacy_account_aliases_without_duplicate_buckets(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    helm_db = tmp_path / "helm.sqlite"
+    journal_db = tmp_path / "journal.sqlite"
+    monkeypatch.setenv("HELM_DB_PATH", str(helm_db))
+    monkeypatch.setenv("HELM_JOURNAL_DB_PATH", str(journal_db))
+    monkeypatch.setenv("IDLECLANS_CACHE_DB", str(tmp_path / "cache.sqlite"))
+    monkeypatch.setenv("MARKET_HISTORY_DB_PATH", str(tmp_path / "market_history.db"))
+    monkeypatch.setenv("HELM_SYSTEMD_UNITS", "")
+    init_helm_storage(helm_db)
+    init_helm_ledger(journal_db)
+
+    with sqlite3.connect(helm_db) as connection:
+        connection.executemany(
+            "INSERT INTO helm_accounts "
+            "(account_id,label,max_slots,free_slots,budget_gp) VALUES (?,?,?,?,?)",
+            [
+                ("account_2", "Konto 2 — Alt 1 / Free", 3, 3, "0"),
+                ("account_3", "Konto 3 — Alt 2 / Free", 3, 3, "0"),
+            ],
+        )
+
+    now = datetime.now(UTC).replace(microsecond=0)
+    cycles = (
+        ("legacy-account-2", "account_2", "100", "130"),
+        ("legacy-account-3", "account_3", "200", "250"),
+    )
+    for cycle_id, account_id, cost, received in cycles:
+        create_helm_cycle(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            account_id=account_id,
+            opportunity_id=f"flipper:{cycle_id}",
+            scanner="flipper",
+            item_id=100,
+            item_name="Legacy alias test item",
+            quantity=1,
+            predicted_cost_gp=cost,
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+            started_at=(now - timedelta(hours=1)).isoformat(),
+        )
+        close_helm_cycle(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            actual_received_net_gp=received,
+            actual_cost_gp=cost,
+            status="FULL",
+            closed_at=now.isoformat(),
+        )
+
+    with TestClient(app, client=("100.100.0.1", 12345)) as client:
+        response = client.get("/api/analytics?period=all")
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert [row["account_id"] for row in data["by_account"]] == [
+            "main",
+            "alt1",
+            "alt2",
+        ]
+        assert len(data["by_account"]) == 3
+        assert [row["cycles_count"] for row in data["by_account"]] == [0, 1, 1]
+        assert [Decimal(row["net_profit_gp"]) for row in data["by_account"]] == [
+            Decimal("0"),
+            Decimal("30"),
+            Decimal("50"),
+        ]
+
+        filtered = client.get("/api/analytics?period=all&account_id=alt2")
+        assert filtered.status_code == 200, filtered.text
+        filtered_data = filtered.json()
+        assert filtered_data["kpi"]["closed_count"] == 1
+        assert [row["cycles_count"] for row in filtered_data["by_account"]] == [0, 0, 1]
+
+        label_filter = client.get("/api/analytics?period=all&account_id=Konto%203")
+        assert label_filter.status_code == 200, label_filter.text
+        assert label_filter.json()["kpi"]["closed_count"] == 1
 
 
 if __name__ == "__main__":
