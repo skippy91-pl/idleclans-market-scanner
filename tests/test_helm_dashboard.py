@@ -993,6 +993,25 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             now=self.now.isoformat(),
         )
 
+    def test_opportunity_cards_use_compact_shared_controls_and_account_actions(self) -> None:
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+
+        self.assertIn('id="showZeroVolume" type="checkbox"', html)
+        self.assertIn("Pokaż z 0 wolumenu", html)
+        self.assertIn('let showZeroVolume=false;', html)
+        self.assertIn('const accountLabels=["Konto 1","Konto 2","Konto 3"]', html)
+        self.assertIn('const summary=add(card,"div","opportunity-summary")', html)
+        self.assertIn('const controls=add(card,"div","opportunity-controls")', html)
+        self.assertIn('const actions=add(card,"div","opportunity-actions")', html)
+        self.assertIn('const allZeroVolume=profitableEntries.length===0;', html)
+        self.assertIn('button.disabled=allZeroVolume || accountUnavailable;', html)
+        self.assertIn('add(card,"div","note opportunity-status",statusMessage);', html)
+        self.assertIn('quantity.value=remembered?.quantity??String(summarySizing?.optimal_qty??0);', html)
+        self.assertIn('slots.value=remembered?.slots??"1";', html)
+        self.assertNotIn("account-box", html)
+
     def test_vault_tab_uses_inline_svg_and_same_origin_api_only(self) -> None:
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
