@@ -927,20 +927,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const card=add(root,"article","card"),row=add(card,"div","row");
       add(row,"strong","",cycle.item_name);add(row,"span","pill",cycle.status);
       if(cycle.status==="ACTIVE"){
-        const age=cycleAge(cycle);add(row,"span","pill cycle-phase",cycle.phase||"BUY");
+        const age=cycleAge(cycle),phase=cycle.phase||"BUY";add(row,"span","pill cycle-phase "+(phase==="BUY"?"phase-buy":"phase-sell"),phase);
         add(row,"span","pill cycle-age"+(age.warning?" warning":""),"Wiek "+age.label);
       }
       add(card,"div","small","Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
       const details=add(card,"details","cycle-details");add(details,"summary","","ⓘ Szczegóły / nota");
-      kvWithCopy(details,"Ilość BUY",fmt(cycle.filled_quantity||0)+" / "+fmt(cycle.quantity),cycle.filled_quantity);
-      kvWithCopy(details,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP",cycle.predicted_cost_gp);
-      kvWithCopy(details,"Zysk prognozowany",fmt2(cycle.predicted_profit_gp)+" GP",cycle.predicted_profit_gp);
+      const facts=add(details,"div","cycle-facts");
+      const forecasts=add(details,"div","cycle-forecasts");
+      kvWithCopy(facts,"Ilość BUY",fmt(cycle.filled_quantity||0)+" / "+fmt(cycle.quantity),cycle.filled_quantity);
       const draft=cycleCloseDrafts.get(cycle.cycle_id)||{};
       let sellQuantity=null,sellPrice=null;
       if(cycle.status==="ACTIVE"){
-        kvWithCopy(details,"Zrealizowany koszt BUY",cycle.actual_cost_gp===null?"n/d":fmt2(cycle.actual_cost_gp)+" GP",cycle.actual_cost_gp);
-        kvWithCopy(details,"Średnia cena BUY",cycle.buy_unit_price_gp===null?"n/d":fmt2(cycle.buy_unit_price_gp)+" GP / szt.",cycle.buy_unit_price_gp);
-        kvWithCopy(details,"Break-even SELL brutto",cycle.break_even_sell_unit_gp===null?"n/d":fmt2(cycle.break_even_sell_unit_gp)+" GP / szt.",cycle.break_even_sell_unit_gp);
+        kvWithCopy(facts,"Zrealizowany koszt BUY",cycle.actual_cost_gp===null?"n/d":fmt2(cycle.actual_cost_gp)+" GP",cycle.actual_cost_gp);
+        kvWithCopy(facts,"Średnia cena BUY",cycle.buy_unit_price_gp===null?"n/d":fmt2(cycle.buy_unit_price_gp)+" GP / szt.",cycle.buy_unit_price_gp);
+        kvWithCopy(facts,"Break-even SELL brutto",cycle.break_even_sell_unit_gp===null?"n/d":fmt2(cycle.break_even_sell_unit_gp)+" GP / szt.",cycle.break_even_sell_unit_gp);
         if((cycle.phase||"BUY")==="BUY"){
           const fillForm=cycleAccordion(card,cycle.cycle_id,"partial","+ Partial fill");
           const fillGrid=add(fillForm,"div","cycle-inline-grid");
@@ -988,8 +988,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             sellPrice.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_price_gp",sellPrice.value));
           }
         }else{
-          kvWithCopy(details,"Ilość SELL",cycle.sell_quantity===null?"n/d":fmt(cycle.sell_quantity)+" szt.",cycle.sell_quantity);
-          kvWithCopy(details,"Cena SELL brutto / szt.",cycle.sell_price_gp===null?"n/d":fmt2(cycle.sell_price_gp)+" GP",cycle.sell_price_gp);
+          kvWithCopy(facts,"Ilość SELL",cycle.sell_quantity===null?"n/d":fmt(cycle.sell_quantity)+" szt.",cycle.sell_quantity);
+          kvWithCopy(facts,"Cena SELL brutto / szt.",cycle.sell_price_gp===null?"n/d":fmt2(cycle.sell_price_gp)+" GP",cycle.sell_price_gp);
         }
         const closeForm=cycleAccordion(card,cycle.cycle_id,"close","ⓘ Zamknięcie cyklu / nota");
         const costLabel=add(closeForm,"label","","Faktyczny koszt zakupu GP"),actualCost=add(costLabel,"input");
@@ -1010,7 +1010,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         }
         status.value=draft.status??"FULL";
         status.addEventListener("change",()=>rememberCycleCloseDraft(cycle.cycle_id,"status",status.value));
-        const close=add(closeForm,"button","primary","Zamknij cykl");
+        const close=add(closeForm,"button","gold","Zamknij cykl");
         close.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         close.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
@@ -1054,17 +1054,19 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           await load();
         });
       }else{
-        kvWithCopy(details,"Koszt rozliczenia",cycle.actual_cost_gp!==null&&cycle.actual_cost_gp!==undefined
+        kvWithCopy(facts,"Koszt rozliczenia",cycle.actual_cost_gp!==null&&cycle.actual_cost_gp!==undefined
           ?fmt2(cycle.actual_cost_gp)+" GP":fmt2(cycle.predicted_cost_gp)+" GP · brak zapisanej ceny faktycznej",cycle.actual_cost_gp);
         if(cycle.sell_price_gp!==null&&cycle.sell_price_gp!==undefined){
-          kvWithCopy(details,"Cena SELL brutto / szt.",fmt2(cycle.sell_price_gp)+" GP",cycle.sell_price_gp);
+          kvWithCopy(facts,"Cena SELL brutto / szt.",fmt2(cycle.sell_price_gp)+" GP",cycle.sell_price_gp);
         }
-        kvWithCopy(details,"Rzeczywisty zysk netto",fmt2(cycle.realized_profit_gp)+" GP",cycle.realized_profit_gp);
-        kvWithCopy(details,"ROI",fmt2(cycle.realized_roi_pct)+"%",cycle.realized_roi_pct);
-        kvWithCopy(details,"Czas slotów",fmt2(cycle.slot_hours)+" h",cycle.slot_hours);
-        kvWithCopy(details,"GP / slot-hour",fmt2(cycle.realized_gp_per_hour),cycle.realized_gp_per_hour);
-        kvWithCopy(details,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt2(cycle.forecast_deviation_pct)+"%",cycle.forecast_deviation_pct);
+        kvWithCopy(facts,"Rzeczywisty zysk netto",fmt2(cycle.realized_profit_gp)+" GP",cycle.realized_profit_gp);
+        kvWithCopy(facts,"ROI",fmt2(cycle.realized_roi_pct)+"%",cycle.realized_roi_pct);
+        kvWithCopy(facts,"Czas slotów",fmt2(cycle.slot_hours)+" h",cycle.slot_hours);
+        kvWithCopy(facts,"GP / slot-hour",fmt2(cycle.realized_gp_per_hour),cycle.realized_gp_per_hour);
+        kvWithCopy(facts,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt2(cycle.forecast_deviation_pct)+"%",cycle.forecast_deviation_pct);
       }
+      kvWithCopy(forecasts,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP",cycle.predicted_cost_gp);
+      kvWithCopy(forecasts,"Zysk prognozowany",fmt2(cycle.predicted_profit_gp)+" GP",cycle.predicted_profit_gp);
     }
   }
   function showLedgerForAccount(accountId) {
