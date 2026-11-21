@@ -23,16 +23,16 @@ Jednostka systemd korzysta z lokalnego pliku `.env` wskazanego w `deploy/helm-da
     HELM_BIND_HOST=<adres_IP_Tailscale_serwera>
     HELM_PORT=8080
     HELM_BASE_URL=http://<adres_IP_Tailscale_serwera>:8080
-    HELM_DB_PATH=/var/lib/idleclans/helm.sqlite
-    HELM_JOURNAL_DB_PATH=/home/ubuntu/.idleclans-market-flipper/market_flipper.db
-    IDLECLANS_CACHE_DB=/var/lib/idleclans/cache.sqlite
-    MARKET_HISTORY_DB_PATH=/opt/idleclans-market-scanner/market_history.db
+    HELM_DB_PATH=<lokalna_ścieżka_do_bazy_HELM>
+    HELM_JOURNAL_DB_PATH=<lokalna_ścieżka_do_bazy_dziennika>
+    IDLECLANS_CACHE_DB=<lokalna_ścieżka_do_cache>
+    MARKET_HISTORY_DB_PATH=<lokalna_ścieżka_do_historii_rynku>
     HELM_SKIP_AFTER_HOURS=48
     HELM_SYSTEMD_UNITS=<lista_nazw_jednostek_oddzielona_przecinkami>
 
 Budżety kont i liczba wolnych slotów są zapisywane lokalnie w tabeli helm_accounts; wartości początkowe slotów to 6 + 3 + 3. Budżety startują od zera i muszą być uzupełnione ręcznie. API gry nie udostępnia salda portfela konta.
 
-Aby bieżące, zaplanowane przebiegi Crafting Alert i Market Flipper zapisywały wyniki pasywnie, dodaj `HELM_DB_PATH=/var/lib/idleclans/helm.sqlite` także do środowiska tych skryptów (np. repozytoryjnego `.env` albo ich już istniejącego `EnvironmentFile`). Sama zmienna w pliku `helm.env` jednostki HELM dotyczy procesu dashboardu i jego ręcznie uruchamianych procesów potomnych; nie zmienia środowiska oddzielnych usług cron/systemd. Użytkownik wykonujący skan musi mieć prawo zapisu do katalogu bazy.
+Aby bieżące, zaplanowane przebiegi Crafting Alert i Market Flipper zapisywały wyniki pasywnie, dodaj tę samą wartość `HELM_DB_PATH` także do środowiska tych skryptów (np. lokalnego `.env` albo ich już istniejącego `EnvironmentFile`). Zmienna w pliku środowiskowym jednostki HELM dotyczy procesu dashboardu i jego ręcznie uruchamianych procesów potomnych; nie zmienia środowiska oddzielnych usług cron/systemd. Użytkownik wykonujący skan musi mieć prawo zapisu do katalogu bazy.
 
 ## Uruchomienie ręczne
 
@@ -82,7 +82,7 @@ Wywołania są sekwencyjne. Wspólny limiter nadal kontroluje 45 żądań na 60 
 
 W ledgerze HELM pieniądze są przechowywane jako tekstowe wartości Decimal i wszystkie obliczenia są wykonywane na Decimal. `predicted_cost_gp` zachowuje koszt prognozowany zapisany przy przyjęciu okazji. Przy zamknięciu formularz przekazuje faktyczny wpływ netto oraz `actual_cost_gp`; pole kosztu jest wstępnie wypełnione prognozą, a pominięcie go w starszym kliencie API również oznacza użycie prognozy. `realized_profit_gp`, ROI i GP/slot-hour są liczone względem `actual_cost_gp`, natomiast odchylenie prognozy nadal porównuje zysk zrealizowany z pierwotnym `predicted_profit_gp`.
 
-Przy starcie HELM `init_helm_ledger()` dodaje kolumnę `actual_cost_gp` przez `ALTER TABLE`, jeśli nie istnieje. Migracja jest addytywna i nie przelicza ani nie uzupełnia historycznych cykli: starsze zamknięte rekordy zachowują dotychczasowe wyniki, a `actual_cost_gp` pozostaje dla nich `NULL` (UI oznacza je jako rozliczone według prognozy). Tabela `helm_cycles` znajduje się w bazie wskazanej przez `HELM_JOURNAL_DB_PATH` (domyślnie `~/.idleclans-market-flipper/market_flipper.db`); `helm.sqlite` przechowuje konta i wyniki skanów. Stary dziennik ofert Market Flipper pozostaje bez zmian.
+Przy starcie HELM `init_helm_ledger()` dodaje kolumnę `actual_cost_gp` przez `ALTER TABLE`, jeśli nie istnieje. Migracja jest addytywna i nie przelicza ani nie uzupełnia historycznych cykli: starsze zamknięte rekordy zachowują dotychczasowe wyniki, a `actual_cost_gp` pozostaje dla nich `NULL` (UI oznacza je jako rozliczone według prognozy). Tabela `helm_cycles` znajduje się w bazie wskazanej przez `HELM_JOURNAL_DB_PATH`; oddzielna baza wskazana przez `HELM_DB_PATH` przechowuje konta i wyniki skanów. Stary dziennik ofert Market Flipper pozostaje bez zmian.
 
 Snapshot pojedynczej księgi nie jest gwarancją wypełnienia oferty, pozycji FIFO, ETA ani prawdopodobieństwa realizacji.
 
