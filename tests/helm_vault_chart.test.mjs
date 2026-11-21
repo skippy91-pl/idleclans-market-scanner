@@ -26,18 +26,33 @@ class TestElement {
     this.attributes = new Map();
     this.style = {};
     this.className = '';
-    this.textContent = '';
+    this._textContent = '';
     this.listeners = new Map();
+    this.listenerOptions = new Map();
     this.value = '';
     this.checked = false;
     this.disabled = false;
   }
 
+  get textContent() {
+    return this._textContent + this.children.map(node => String(node.textContent ?? '')).join('');
+  }
+
+  set textContent(value) {
+    this._textContent = String(value);
+    this.children = [];
+  }
+
   append(...nodes) {
+    if (this._textContent) {
+      this.children.unshift({ textContent: this._textContent });
+      this._textContent = '';
+    }
     this.children.push(...nodes);
   }
 
   replaceChildren(...nodes) {
+    this._textContent = '';
     this.children = [...nodes];
   }
 
@@ -47,8 +62,9 @@ class TestElement {
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   removeAttribute(name) { this.attributes.delete(name); }
 
-  addEventListener(type, callback) {
+  addEventListener(type, callback, options) {
     this.listeners.set(type, callback);
+    this.listenerOptions.set(type, options);
   }
 
   dispatchEvent(type, event = {}) {
@@ -111,6 +127,12 @@ const payload = {
   top_items: [],
 };
 
+test('compact SVG labels use Polish decimal comma and compact units', () => {
+  const source = extractBetween('  function formatCompactPl(value) {', '  function attachVaultTooltip(');
+  const result = vm.runInNewContext(source + '\nformatCompactPl(4500000) + "|" + formatCompactPl(850000)', {});
+  assert.equal(result, '4,5M|850k');
+});
+
 test('renderVault renders charts and exactly three unique account cards from duplicated API rows', () => {
   assert.ok(payload.daily_series.length > 0, 'fixture must contain daily_series');
   const source = [
@@ -139,7 +161,13 @@ test('renderVault renders charts and exactly three unique account cards from dup
 
   const cumulativeSvg = chartCards[0].children.find(node => node.tagName === 'SVG');
   assert.ok(cumulativeSvg, 'cumulative SVG should be attached to the vault');
-  assert.equal(cumulativeSvg.children.filter(node => node.tagName === 'PATH').length, 2);
+  assert.equal(cumulativeSvg.children.filter(node => node.tagName === 'PATH').length, 3, 'actual filled area and two trend lines should render');
+  assert.equal(cumulativeSvg.style.touchAction, 'pan-y');
+  assert.ok(cumulativeSvg.listeners.has('pointermove'), 'pointer movement should expose chart tooltip');
+  assert.ok(cumulativeSvg.listeners.has('touchmove'), 'touch movement should expose chart tooltip');
+  assert.equal(cumulativeSvg.listenerOptions.get('touchmove')?.passive, true, 'touch tooltip must keep vertical scrolling passive');
+  const yAxisLabels = findByTag(cumulativeSvg, 'text').filter(node => node.getAttribute('data-axis') === 'y');
+  assert.ok(yAxisLabels.length > 0, 'compact Polish Y-axis tick labels should render');
 
   const legend = chartCards[0].children.find(node => node.className === 'vault-legend');
   assert.ok(legend, 'cumulative chart legend should render');
