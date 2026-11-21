@@ -626,7 +626,13 @@ def calculate_c_lite(
 class AccountUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     budget_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
-    max_slots: int = Field(ge=1, le=100)
+    max_slots: int | None = Field(default=None, ge=1, le=100)
+    free_slots: int | None = Field(
+        default=None,
+        ge=0,
+        deprecated=True,
+        description="Legacy compatibility field; ignored because free slots are derived from active cycles.",
+    )
 
 
 class OpportunityQuote(BaseModel):
@@ -1344,11 +1350,18 @@ async def accounts() -> dict[str, Any]:
 @app.put("/api/accounts/{account_id}")
 async def set_account(account_id: str, payload: AccountUpdate) -> dict[str, Any]:
     helm_db, journal_db, _, _ = _paths()
+    existing = next(
+        (row for row in list_accounts(helm_db) if row["account_id"] == account_id),
+        None,
+    )
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Unknown account")
+    slot_limit = payload.max_slots if payload.max_slots is not None else existing["max_slots"]
     try:
         update_account(
             account_id,
             budget_gp=payload.budget_gp,
-            max_slots=payload.max_slots,
+            max_slots=slot_limit,
             db_path=helm_db,
         )
     except ValueError as exc:
