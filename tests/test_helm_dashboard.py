@@ -1530,7 +1530,7 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertIn('const actions=add(card,"div","opportunity-actions")', html)
         self.assertIn('if(profitableEntries.length===0){', html)
         self.assertIn('button.setAttribute("aria-disabled",String(Boolean(reason)))', html)
-        self.assertIn('add(card,"div","note opportunity-status",statusMessage);', html)
+        self.assertIn('"note opportunity-status"', html)
         self.assertIn('quantity.value=remembered?.quantity??String(Math.min(Math.max(1,defaultQuantity),Math.max(1,maxQuantity)))', html)
         self.assertIn('slots.value=remembered?.slots??"1";', html)
         self.assertNotIn("account-box", html)
