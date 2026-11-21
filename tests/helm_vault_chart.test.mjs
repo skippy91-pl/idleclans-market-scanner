@@ -44,6 +44,8 @@ class TestElement {
   setAttribute(name, value) {
     this.attributes.set(name, String(value));
   }
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  removeAttribute(name) { this.attributes.delete(name); }
 
   addEventListener(type, callback) {
     this.listeners.set(type, callback);
@@ -189,6 +191,7 @@ function findByTag(root, tagName) {
 test('renderOpportunities keeps one shared card, routes account actions and hides zero-volume offers by default', async () => {
   const opportunityRoot = new TestElement('div');
   const filterRoot = new TestElement('div');
+  const accountFilterRoot = new TestElement('div');
   const hideZeroVolumeToggle = new TestElement('input');
   hideZeroVolumeToggle.checked = true;
   const opportunityDocument = {
@@ -201,6 +204,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   const roots = new Map([
     ['#opportunityList', opportunityRoot],
     ['#opportunityFilters', filterRoot],
+    ['#opportunityAccountFilter', accountFilterRoot],
     ['#hideZeroVolume', hideZeroVolumeToggle],
   ]);
   const requests = [];
@@ -220,9 +224,9 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     ...overrides,
   });
   const accounts = [
-    { account_id: 'main', label: 'Konto 1 — Premium', free_slots: 4 },
-    { account_id: 'alt1', label: 'Konto 2 — Free', free_slots: 3 },
-    { account_id: 'alt2', label: 'Konto 3 — Free', free_slots: 3 },
+    { account_id: 'main', label: 'Konto 1 — Premium', free_slots: 4, available_slots: 4, free_budget_gp: '100' },
+    { account_id: 'alt1', label: 'Konto 2 — Free', free_slots: 3, available_slots: 3, free_budget_gp: '80' },
+    { account_id: 'alt2', label: 'Konto 3 — Free', free_slots: 3, available_slots: 3, free_budget_gp: '80' },
   ];
   const payload = {
     accounts,
@@ -237,7 +241,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
           main: sizing({
             profitable: true, optimal_qty: 5, max_qty: 8,
             optimal_invested_gp: '100', optimal_net_profit_gp: '20',
-            buy_unit_price_gp: '20', sell_unit_price_gp: '25', free_slots: 4,
+            buy_unit_price_gp: '20', buy_unit_cost_gp: '20', sell_unit_price_gp: '25', free_slots: 4,
           }),
           alt1: sizing({
             profitable: true, optimal_qty: 2, max_qty: 5,
@@ -263,6 +267,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
 
   const source = [
     extractBetween('  const esc = value =>', '  const setState ='),
+    extractBetween('  let toastTimer=null;', '  let vaultPeriod="30d";'),
     extractBetween('  let opportunityStrategy="all";', '\n  function renderCycles(cycles)'),
     'renderOpportunityFilters(); renderOpportunities(payload);',
   ].join('\n\n');
@@ -277,6 +282,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     },
     load: async () => { loadCalls += 1; },
     alert: message => alerts.push(message),
+    window: { setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} },
   };
   vm.runInNewContext(source, vmContext, { filename: 'tools/helm.html' });
 
@@ -286,11 +292,15 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-summary').length, 1);
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-controls').length, 1);
   const summaryValues = findByClass(cardsByDefault[0], 'opportunity-metric');
-  assert.equal(summaryValues.length, 5, 'Flipper cards should add two unit-price metrics');
-  assert.deepEqual(
-    summaryValues.slice(3).map(metric => metric.children.map(child => child.textContent)),
-    [['Kupuj (BID):', '20,00 GP'], ['Sprzedawaj (ASK):', '25,00 GP']],
-  );
+  assert.equal(summaryValues.length, 3, 'opportunity summary keeps three headline metrics');
+  const priceChips = findByClass(cardsByDefault[0], 'price-chip');
+  assert.equal(priceChips.length, 2, 'Flipper card exposes BUY and SELL price chips');
+  assert.equal(priceChips[0].textContent, 'BUY ≤ 20,00 GP');
+  assert.equal(priceChips[1].textContent, 'SELL ≥ 25,00 GP');
+  const copyControls = findByClass(cardsByDefault[0], 'tap-to-copy');
+  assert.ok(copyControls.length >= 5, 'key financial values expose tap-to-copy controls');
+  assert.equal(copyControls[0].getAttribute('data-tap-to-copy'), 'true');
+  assert.equal(findByClass(cardsByDefault[0], 'copy-plan').length, 1);
 
   const controls = findByClass(cardsByDefault[0], 'opportunity-controls')[0];
   const inputs = findByTag(controls, 'INPUT');
@@ -316,17 +326,21 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
 
   const activeButtons = findByClass(cardsWithZeroVolume[0], 'account-action');
   assert.deepEqual(activeButtons.map(button => button.textContent), [
-    'Konto 1 (4)', 'Konto 2 (3)', 'Konto 3 (3)',
+    '★ Konto 1 (4)', 'Konto 2 (3)', 'Konto 3 (3)',
   ]);
   assert.equal(activeButtons.length, 3);
   assert.equal(activeButtons[0].disabled, false);
   assert.equal(activeButtons[1].disabled, false);
-  assert.equal(activeButtons[2].disabled, true, 'account without positive C-lite sizing should be disabled');
+  assert.equal(activeButtons[2].disabled, false, 'blocked account remains tappable to explain the reason');
+  assert.equal(activeButtons[2].getAttribute('aria-disabled'), 'true');
+  assert.match(findByClass(cardsWithZeroVolume[0], 'account-lock-reason')[0].textContent, /Brak|Budżet/);
+  await activeButtons[2].dispatchEvent('click');
+  assert.equal(requests.length, 0, 'blocked account tap must not create a cycle');
 
   const zeroCard = cardsWithZeroVolume[1];
   const zeroButtons = findByClass(zeroCard, 'account-action');
   assert.equal(zeroButtons.length, 3);
-  assert.ok(zeroButtons.every(button => button.disabled), 'all account actions should be disabled at zero volume');
+  assert.ok(zeroButtons.every(button => button.getAttribute('aria-disabled') === 'true'), 'zero-volume account actions expose blocked state');
   const statusMessages = findByClass(zeroCard, 'opportunity-status');
   assert.equal(statusMessages.length, 1, 'one card-level status message should replace per-account messages');
   assert.match(statusMessages[0].textContent, /Brak dodatniego wolumenu po podatku/);
