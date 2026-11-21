@@ -215,7 +215,7 @@
     for(let tick=0;tick<=4;tick++){
       const value=min+(max-min)*tick/4,y=yAt(value);
       svgElement(svg,"line",{x1:left,y1:y,x2:left+width,y2:y,stroke:"#304457","stroke-width":"1"});
-      svgElement(svg,"text",{x:left-9,y:y+4,"text-anchor":"end",fill:"#8ea1b5","font-size":"11"},fmt(String(Math.round(value*100)/100)));
+      svgElement(svg,"text",{x:left-9,y:y+4,"text-anchor":"end",fill:"#8ea1b5","font-size":"11"},fmt2(String(Math.round(value*100)/100)));
     }
     const zeroY=yAt(0);
     svgElement(svg,"line",{x1:left,y1:zeroY,x2:left+width,y2:zeroY,stroke:"#71879b","stroke-width":"1.2"});
@@ -251,7 +251,7 @@
     for(let tick=0;tick<=4;tick++){
       const value=min+(max-min)*tick/4,y=yAt(value);
       svgElement(svg,"line",{x1:left,y1:y,x2:left+width,y2:y,stroke:"#304457","stroke-width":"1"});
-      svgElement(svg,"text",{x:left-9,y:y+4,"text-anchor":"end",fill:"#8ea1b5","font-size":"11"},fmt(String(Math.round(value*100)/100)));
+      svgElement(svg,"text",{x:left-9,y:y+4,"text-anchor":"end",fill:"#8ea1b5","font-size":"11"},fmt2(String(Math.round(value*100)/100)));
     }
     const zeroY=yAt(0),step=width/Math.max(1,series.length),barWidth=Math.min(34,Math.max(4,step*.56));
     svgElement(svg,"line",{x1:left,y1:zeroY,x2:left+width,y2:zeroY,stroke:"#a8bac9","stroke-width":"1.4"});
