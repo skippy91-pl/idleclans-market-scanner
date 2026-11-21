@@ -86,6 +86,39 @@
     .vault-ops .pill{padding:6px 10px}
     @media(min-width:760px){.vault-filters{grid-template-columns:1fr 1fr;gap:18px}}
     @media(min-width:760px){main{padding:24px 22px 70px}.brand{font-size:23px}.card{padding:18px}}
+
+    .freshness{cursor:pointer;background:#182431;border-color:#365268;color:#b8dff2;min-height:36px}
+    .freshness.fresh{color:#75dfb2;border-color:#34765c;background:#172c28}
+    .freshness.aging{color:#f3cb7f;border-color:#8c6c35;background:#30291d}
+    .freshness.stale{color:#ff9a9a;border-color:#8a4141;background:#321e25}
+    .active-filter{margin:4px 0 10px}.active-filter[hidden]{display:none}
+    .filter-chip{background:#263746;color:#dbe7f0;border:1px solid #52718a;border-radius:999px;padding:7px 12px;font-size:12px;font-weight:800}
+    .opportunity-price-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+    .price-chip{border:1px solid #365268;background:#14202b;color:#b8dff2;border-radius:999px;padding:7px 11px;min-height:36px;font-size:12px;font-weight:800}
+    .price-chip.tap-to-copy{border-color:#52816f;color:#9be8c0}
+    .tap-to-copy{user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+    .tap-to-copy.copied{background:#1c4939!important;border-color:#63d7a2!important;color:#b5f3d4!important}
+    .copy-plan{width:100%;margin-top:9px;min-height:42px}
+    .opportunity-metric{position:relative}.opportunity-metric .tap-to-copy{float:right;margin:4px 0 0 6px}
+    .opportunity-controls .quantity-field{grid-column:1/-1}
+    .quantity-stepper{display:grid;grid-template-columns:44px minmax(0,1fr) 44px auto;gap:6px;align-items:stretch;margin-top:5px}
+    .quantity-stepper button{min-width:44px;min-height:44px;padding:7px;border-radius:10px}
+    .quantity-stepper input{min-height:44px;text-align:center;font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
+    .quantity-stepper .max-button{padding:7px 10px;background:#263746;color:#b7e4fa;border:1px solid #3b5063;font-weight:850}
+    .account-action{min-height:44px}.account-action.blocked{background:#27313a;color:#b0bcc7;border:1px dashed #596a78}
+    .account-lock-reason{grid-column:1/-1;text-align:center;color:#f3cb7f;font-size:10px;line-height:1.25;margin-top:-3px}
+    .account-slot-status{width:100%;margin:9px 0 5px;min-height:42px;text-align:left;background:#14202b;border:1px solid #365268;color:#b8dff2;border-radius:9px;padding:9px 10px;font-size:12px;font-weight:800}
+    .account-limit-field{margin-top:10px}
+    .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));z-index:20;max-width:min(92vw,520px);transform:translate(-50%,14px);opacity:0;pointer-events:none;background:#20352e;border:1px solid #438767;color:#c3f5da;border-radius:12px;padding:11px 15px;font-size:13px;font-weight:750;box-shadow:0 12px 32px #0006;transition:opacity .16s ease,transform .16s ease}
+    .toast.visible{opacity:1;transform:translate(-50%,0)}.toast.warning{background:#342c1e;border-color:#92713a;color:#f5d99c}.toast.error{background:#351f25;border-color:#934d57;color:#ffc1c1}
+    .ledger-note,.cycle-details{background:#14202b;border:1px solid #304457;border-radius:10px;padding:10px;margin:10px 0}
+    .ledger-note summary,.cycle-details summary{cursor:pointer;color:#b8dff2;font-size:12px;font-weight:800;user-select:none}
+    .ledger-note p{font-size:12px;margin:8px 0 0}
+    .cycle-accordion{border-top:1px solid #2a3b4d;margin-top:9px;padding-top:9px}
+    .accordion-toggle{width:100%;min-height:42px;text-align:left}.cycle-accordion-content[hidden]{display:none}
+    .cycle-accordion-content{padding:6px 0 2px}.phase-action{display:block;width:100%;min-height:50px;margin-top:12px;font-size:14px}
+    .cycle-form{margin-top:4px}.cycle-form button{min-height:44px}
+    @media(max-width:420px){.opportunity-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.opportunity-summary .opportunity-metric:first-child{grid-column:1/-1}.quantity-stepper{grid-template-columns:44px minmax(0,1fr) 44px 48px}.account-action{white-space:normal}}
   </style>
 </head>
 <body>
@@ -108,20 +141,22 @@
   <section id="opportunities" class="active">
     <div class="row">
       <h1>Aktywne okazje</h1>
-      <span id="dataFreshness" class="pill freshness">Dane: n/d</span>
+      <button type="button" id="dataFreshness" class="pill freshness" aria-label="Wiek danych i odśwież dane">Dane: n/d</button>
     </div>
     <div class="opportunity-filter-controls">
       <div id="opportunityFilters" class="vault-filter-row opportunity-filter-row" aria-label="Filtr strategii okazji"></div>
       <label class="opportunity-filter-toggle"><input id="hideZeroVolume" type="checkbox" checked>Ukryj 0 wolumenu</label>
     </div>
     <p class="muted">Ostatnie zapisane wyniki Crafting TOP-5 i Market Flipper. Widok nie wykonuje zapytań do API gry.</p>
+    <div id="opportunityAccountFilter" class="active-filter" hidden></div>
     <div id="opportunityList" class="grid"><div class="empty">Brak zapisanych skanów. Uruchom skan ręcznie.</div></div>
   </section>
 
   <section id="ledger">
     <h1>Ledger cykli</h1>
     <p class="muted">Ręczny cykl: przyjęcie okazji → rejestracja faktycznego wpływu netto → porównanie z prognozą.</p>
-    <div class="note">Uwaga księgowa: zamknięcie zapisuje faktyczny wpływ netto i faktyczny koszt zakupu GP. Pole kosztu jest domyślnie wypełnione prognozą; historyczne cykle bez zapisanego kosztu faktycznego zachowują rozliczenie według kosztu prognozowanego.</div>
+    <details class="ledger-note"><summary>ⓘ Uwaga księgowa</summary><p>Uwaga księgowa: zamknięcie zapisuje faktyczny wpływ netto i faktyczny koszt zakupu GP. Pole kosztu jest domyślnie wypełnione prognozą; historyczne cykle bez zapisanego kosztu faktycznego zachowują rozliczenie według kosztu prognozowanego.</p></details>
+    <div id="ledgerAccountFilter" class="active-filter" hidden></div>
     <div id="cycleList" class="grid" style="margin-top:14px"><div class="empty">Brak cykli.</div></div>
   </section>
 
@@ -149,6 +184,7 @@
   </section>
   <footer>HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale</footer>
 </main>
+<div id="toastHost" class="toast" role="status" aria-live="polite"></div>
 <script>
 (() => {
   "use strict";
@@ -201,6 +237,79 @@
     $("#linkState").style.color=ok?"#75dfb2":"#ff9a9a";
   };
 
+  let toastTimer=null;
+  function showToast(message,variant="success") {
+    const host=$("#toastHost");if(!host)return;
+    host.textContent=String(message);
+    host.className="toast visible"+(variant==="warning"?" warning":variant==="error"?" error":"");
+    if(toastTimer!==null)window.clearTimeout(toastTimer);
+    toastTimer=window.setTimeout(()=>host.classList.remove("visible"),2200);
+  }
+  async function copyText(value,target,message) {
+    const text=String(value);let copied=false;
+    try{
+      if(typeof navigator!=="undefined"&&navigator.clipboard?.writeText){
+        await navigator.clipboard.writeText(text);copied=true;
+      }
+    }catch(_error){copied=false;}
+    if(!copied&&typeof document.execCommand==="function"&&document.body){
+      const field=document.createElement("textarea");
+      field.value=text;field.setAttribute("readonly","");
+      field.style.position="fixed";field.style.opacity="0";field.style.pointerEvents="none";
+      document.body.append(field);field.select();
+      try{copied=document.execCommand("copy");}catch(_error){copied=false;}
+      field.remove();
+    }
+    if(copied){
+      target?.classList?.add("copied");
+      window.setTimeout(()=>target?.classList?.remove("copied"),650);
+      if(typeof navigator!=="undefined")navigator.vibrate?.(15);
+      showToast(message||("Skopiowano: "+text));return true;
+    }
+    showToast("Nie udało się skopiować. Zaznacz tekst ręcznie.","error");return false;
+  }
+  function addTapCopy(parent,value,label="Kopiuj liczbę") {
+    if(value===null||value===undefined||value==="")return null;
+    const raw=String(value).trim().replace(/,/g,".");
+    if(!/^-?\d+(?:\.\d+)?$/.test(raw))return null;
+    const button=add(parent,"button","tap-to-copy","⧉");
+    button.type="button";button.setAttribute("data-tap-to-copy","true");
+    button.setAttribute("data-copy-value",raw);button.setAttribute("aria-label",label);
+    button.title=label;button.addEventListener("click",()=>copyText(raw,button));return button;
+  }
+  function updateTapCopy(button,value) {
+    if(!button)return;
+    if(value===null||value===undefined||value===""){
+      button.hidden=true;button.removeAttribute("data-tap-to-copy");button.removeAttribute("data-copy-value");
+      return;
+    }
+    const raw=String(value).trim().replace(/,/g,".");
+    if(!/^-?\d+(?:\.\d+)?$/.test(raw)){
+      button.hidden=true;button.removeAttribute("data-tap-to-copy");button.removeAttribute("data-copy-value");
+      return;
+    }
+    button.hidden=false;button.setAttribute("data-tap-to-copy","true");button.setAttribute("data-copy-value",raw);
+  }
+  function addPriceChip(parent,label,value) {
+    const button=add(parent,"button","price-chip",label+" "+(value===null||value===undefined?"n/d":fmt2(value)+" GP"));
+    button.type="button";button.setAttribute("data-price-label",label);
+    button.addEventListener("click",()=>{
+      const raw=button.getAttribute("data-copy-value");
+      if(raw!==null)copyText(raw,button);
+    });
+    updatePriceChip(button,label,value);return button;
+  }
+  function updatePriceChip(button,label,value) {
+    if(!button)return;
+    button.textContent=label+" "+(value===null||value===undefined?"n/d":fmt2(value)+" GP");
+    button.className=value===null||value===undefined?"price-chip":"price-chip tap-to-copy";
+    if(value===null||value===undefined){
+      button.removeAttribute("data-tap-to-copy");button.removeAttribute("data-copy-value");
+    }else{
+      const raw=String(value).trim();
+      button.setAttribute("data-tap-to-copy","true");button.setAttribute("data-copy-value",raw);
+    }
+  }
   let vaultPeriod="30d";
   let vaultAccount="all";
   document.querySelectorAll("nav button").forEach(button => button.addEventListener("click", () => {
@@ -387,7 +496,10 @@
   let hideZeroVolume=true;
   let selectedFleetAccount=null;
   let latestOpportunitiesData=null;
+  let selectedLedgerAccount=null;
+  let latestCyclesData=[];
   const opportunityInputValues=new Map();
+  const cycleAccordionState=new Map();
 
   function renderFleetHeader(accounts) {
     const root=$("#fleetBar");
@@ -402,30 +514,20 @@
       button.addEventListener("click",()=>{
         selectedFleetAccount=selectedFleetAccount===account.account_id?null:account.account_id;
         renderFleetHeader(accounts);
+        renderOpportunityAccountFilter();
         if(latestOpportunitiesData)renderOpportunities(latestOpportunitiesData);
       });
     }
   }
 
   function renderFreshness(timestamp) {
-    const badge=$("#dataFreshness");
-    if(!badge)return;
-    badge.classList.remove("warning");
-    if(!timestamp){
-      badge.textContent="Dane: n/d";
-      return;
-    }
+    const badge=$("#dataFreshness");if(!badge)return;
+    if(!timestamp){badge.textContent="Dane: n/d";badge.className="pill freshness";return;}
     const captured=Date.parse(timestamp);
-    if(!Number.isFinite(captured)){
-      badge.textContent="Dane: n/d";
-      return;
-    }
+    if(!Number.isFinite(captured)){badge.textContent="Dane: n/d";badge.className="pill freshness";return;}
     const ageMinutes=Math.max(0,Math.floor((Date.now()-captured)/60000));
     badge.textContent=ageMinutes<1?"Dane aktualne":"Dane sprzed "+ageMinutes+" min";
-    if(Date.now()-captured>3600000){
-      badge.classList.add("warning");
-      badge.textContent+=" · sprawdź";
-    }
+    badge.className="pill freshness "+(ageMinutes<30?"fresh":ageMinutes<=120?"aging":"stale");
   }
 
   function renderRefreshButton(refresh) {
@@ -435,6 +537,22 @@
     const retry=Math.max(0,Number(refresh?.retry_after_seconds)||0);
     button.disabled=running||retry>0;
     button.textContent=running?"Skan w toku…":retry>0?"Odśwież dane · "+retry+" s":"Odśwież dane";
+  }
+
+  function renderOpportunityAccountFilter() {
+    const root=$("#opportunityAccountFilter");if(!root)return;
+    root.replaceChildren();
+    if(!selectedFleetAccount){root.hidden=true;return;}
+    root.hidden=false;
+    const labels={main:"K1",alt1:"K2",alt2:"K3"};
+    const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedFleetAccount]||selectedFleetAccount)+" ✕");
+    button.type="button";
+    button.addEventListener("click",()=>{
+      selectedFleetAccount=null;
+      renderFleetHeader(latestOpportunitiesData?.accounts||[]);
+      renderOpportunityAccountFilter();
+      if(latestOpportunitiesData)renderOpportunities(latestOpportunitiesData);
+    });
   }
 
   function renderOpportunityFilters() {
@@ -457,364 +575,497 @@
     if(latestOpportunitiesData)renderOpportunities(latestOpportunitiesData);
   });
 
+  function accountLockReason(account,sizing) {
+    if(!sizing)return "Brak danych wyceny";
+    if(Number(sizing.free_slots??account.available_slots??0)<1)return "Brak slotów";
+    if(Number(sizing.max_qty??0)<1){
+      return Number(account.free_budget_gp??0)>0
+        ?"Budżet niewystarczający lub brak płynności":"Brak budżetu";
+    }
+    if(!sizing.profitable||Number(sizing.optimal_qty??0)<1)return "Brak zysku po podatku";
+    return "";
+  }
+
   function renderOpportunities(data) {
-    latestOpportunitiesData=data;
-    const root=$("#opportunityList");
-    root.replaceChildren();
+    latestOpportunitiesData=data;renderOpportunityAccountFilter();
+    const root=$("#opportunityList");root.replaceChildren();
     const allOpportunities=data.opportunities||[];
     const filteredByStrategy=allOpportunities.filter(item=>
-      opportunityStrategy==="all" ||
-      (opportunityStrategy==="crafting" ? item.scanner==="crafting" : item.scanner!=="crafting")
+      opportunityStrategy==="all"||
+      (opportunityStrategy==="crafting"?item.scanner==="crafting":item.scanner!=="crafting")
     );
     const filteredByAccount=selectedFleetAccount
-      ? filteredByStrategy.filter(item=>{
-          const sizing=item.sizing?.[selectedFleetAccount];
-          return sizing && Number(sizing.max_qty)>0 && Number(sizing.free_slots)>0;
-        })
-      : filteredByStrategy;
+      ?filteredByStrategy.filter(item=>{
+        const sizing=item.sizing?.[selectedFleetAccount];
+        return sizing&&Number(sizing.max_qty)>0&&Number(sizing.free_slots)>0;
+      })
+      :filteredByStrategy;
     const hasPositiveVolume=item=>Object.values(item.sizing||{}).some(
-      sizing=>Number(sizing.optimal_qty)>0
+      sizing=>sizing.profitable&&Number(sizing.optimal_qty)>0&&Number(sizing.free_slots)>0
     );
     const opportunities=filteredByAccount.filter(item=>
-      !hideZeroVolume || item.scanner==="crafting" || hasPositiveVolume(item)
+      !hideZeroVolume||item.scanner==="crafting"||hasPositiveVolume(item)
     );
     if(!opportunities.length){
-      const onlyHiddenZeroVolume=filteredByAccount.length>0 &&
-        filteredByAccount.every(item=>item.scanner!=="crafting" && !hasPositiveVolume(item));
-      const message=selectedFleetAccount && filteredByAccount.length===0
-        ? "Brak okazji mieszczących się w budżecie i wolnych slotach wybranego konta."
-        : (onlyHiddenZeroVolume
-          ? "Brak okazji z dodatnim wolumenem po podatku. Wyłącz „Ukryj 0 wolumenu”, aby zobaczyć wyłączone oferty."
-          : (allOpportunities.length
-            ? "Brak zapisanych okazji dla wybranej strategii."
-            : "Brak zapisanych okazji. Odśwież dane, aby pobrać aktualne wyniki."));
-      add(root,"div","empty",message);
-      return;
+      const onlyHiddenZeroVolume=filteredByAccount.length>0&&filteredByAccount.every(
+        item=>item.scanner!=="crafting"&&!hasPositiveVolume(item)
+      );
+      const message=selectedFleetAccount&&filteredByAccount.length===0
+        ?"Brak okazji mieszczących się w budżecie i wolnych slotach wybranego konta."
+        :(onlyHiddenZeroVolume
+          ?"Brak okazji z dodatnim wolumenem po podatku. Wyłącz „Ukryj 0 wolumenu”, aby zobaczyć wyłączone oferty."
+          :(allOpportunities.length?"Brak zapisanych okazji dla wybranej strategii."
+            :"Brak zapisanych okazji. Odśwież dane, aby pobrać aktualne wyniki."));
+      add(root,"div","empty",message);return;
     }
 
-    const accountLabels=["Konto 1","Konto 2","Konto 3"];
     for(const item of opportunities){
       const card=add(root,"article","card");
       const top=add(card,"div","row");
       add(top,"span","pill",item.scanner==="crafting"?"CRAFTING":"FLIPPER");
       add(top,"span","small",new Date(item.captured_at).toLocaleString("pl-PL"));
-      add(card,"div","op-name",item.name || "Nieznany przedmiot");
+      add(card,"div","op-name",item.name||"Nieznany przedmiot");
       add(card,"div","small",item.recipe_id
-        ? "Receptura: "+item.recipe_id+" · ścieżka "+esc(item.path)
-        : "Item ID: "+esc(item.item_id)
+        ?"Receptura: "+item.recipe_id+" · ścieżka "+esc(item.path)
+        :"Item ID: "+esc(item.item_id)
       );
-
       const accounts=(data.accounts||[]).slice(0,3);
+      const accountLabels=["Konto 1","Konto 2","Konto 3"];
       const sizingByAccount=item.sizing||{};
-      const sizingEntries=accounts
-        .map(account=>[account,sizingByAccount[account.account_id]])
+      const sizingEntries=accounts.map(account=>[account,sizingByAccount[account.account_id]])
         .filter(([,sizing])=>Boolean(sizing));
-      const profitableEntries=sizingEntries.filter(([,sizing])=>
-        sizing.profitable && Number(sizing.optimal_qty)>0
+      const scopedEntries=selectedFleetAccount
+        ?sizingEntries.filter(([account])=>account.account_id===selectedFleetAccount)
+        :sizingEntries;
+      const profitableEntries=sizingEntries.filter(([account,sizing])=>
+        sizing.profitable&&Number(sizing.optimal_qty)>0&&Number(sizing.free_slots??account.available_slots)>0
       );
       const bestEntry=[...profitableEntries].sort((left,right)=>
-        Number(right[1].optimal_net_profit_gp)-Number(left[1].optimal_net_profit_gp) ||
+        Number(right[1].optimal_net_profit_gp)-Number(left[1].optimal_net_profit_gp)||
         Number(right[1].optimal_qty)-Number(left[1].optimal_qty)
       )[0];
-      const fallbackEntry=sizingEntries[0];
-      const summaryEntry=bestEntry||fallbackEntry;
+      const scopedBestEntry=selectedFleetAccount
+        ?profitableEntries.find(([account])=>account.account_id===selectedFleetAccount)
+        :bestEntry;
+      const summaryEntry=scopedBestEntry||scopedEntries[0]||sizingEntries[0];
       const summaryAccount=summaryEntry?summaryEntry[0]:null;
       const summarySizing=summaryEntry?summaryEntry[1]:null;
+      const summaryIndex=summaryAccount?accounts.findIndex(account=>account.account_id===summaryAccount.account_id):-1;
+      const accountLabel=summaryAccount?(accountLabels[summaryIndex]||summaryAccount.label):"n/d";
       const quantityUnit=summarySizing?.quantity_kind==="crafts"?"craftów":"szt.";
       const summary=add(card,"div","opportunity-summary");
-      const optimalLabel=summaryAccount
-        ? "Optymalny wolumen · "+(accountLabels[accounts.indexOf(summaryAccount)]||summaryAccount.label)
-        : "Optymalny wolumen";
-      const summaryMetrics = [
-        [optimalLabel,fmt(summarySizing?.optimal_qty??0)+" "+quantityUnit],
-        ["Wymagany kapitał",fmt2(summarySizing?.optimal_invested_gp??"0")+" GP"],
-        ["Prognoza zysku netto",fmt2(summarySizing?.optimal_net_profit_gp??"0")+" GP"]
+      const metricNodes={},copyButtons={};
+      const metricValues=[
+        [(bestEntry&&bestEntry[0].account_id===summaryAccount?.account_id?"★ ":"")+"Optymalny wolumen · "+accountLabel,fmt(summarySizing?.optimal_qty??"n/d")+" "+quantityUnit,summarySizing?.optimal_qty],
+        ["Wymagany kapitał",fmt2(summarySizing?.optimal_invested_gp??null)+" GP",summarySizing?.optimal_invested_gp],
+        ["Prognoza zysku netto",fmt2(summarySizing?.optimal_net_profit_gp??null)+" GP",summarySizing?.optimal_net_profit_gp]
       ];
-      if(item.scanner==="flipper"){
-        const buyUnitPrice=summarySizing?.buy_unit_price_gp==null
-          ? "n/d"
-          : fmt2(summarySizing.buy_unit_price_gp)+" GP";
-        const sellUnitPrice=summarySizing?.sell_unit_price_gp==null
-          ? "n/d"
-          : fmt2(summarySizing.sell_unit_price_gp)+" GP";
-        summaryMetrics.push(
-          ["Kupuj (BID):",buyUnitPrice],
-          ["Sprzedawaj (ASK):",sellUnitPrice]
-        );
-      }
-      for(const [label,value] of summaryMetrics){
+      for(const [index,[label,value,raw]] of metricValues.entries()){
         const metric=add(summary,"div","opportunity-metric");
-        add(metric,"span","small",label);
-        add(metric,"strong","",value);
+        add(metric,"span","small",label);metricNodes[index]=add(metric,"strong","",value);
+        copyButtons[index]=addTapCopy(metric,raw,index===0?"Kopiuj ilość":index===1?"Kopiuj wymagany kapitał":"Kopiuj zysk netto");
       }
-
+      const buyLabel=item.scanner==="crafting"?"Koszt/szt ≤":"BUY ≤";
+      const initialBuy=item.scanner==="crafting"?summarySizing?.buy_unit_cost_gp:summarySizing?.buy_unit_price_gp;
+      const initialSell=summarySizing?.sell_unit_price_gp;
+      const priceChips=add(card,"div","opportunity-price-chips");
+      const buyChip=addPriceChip(priceChips,buyLabel,initialBuy);
+      const sellChip=addPriceChip(priceChips,"SELL ≥",initialSell);
+      let liveQuote={
+        quantity:summarySizing?.optimal_qty,
+        required_capital_gp:summarySizing?.optimal_invested_gp,
+        total_input_cost_gp:summarySizing?.optimal_invested_gp,
+        net_profit_gp:summarySizing?.optimal_net_profit_gp,
+        buy_unit_cost_gp:initialBuy,
+        sell_unit_price_gp:initialSell
+      };
       const opportunityKey=String(item.opportunity_id||item.item_id||item.recipe_id||item.name);
       const remembered=opportunityInputValues.get(opportunityKey);
-      const maxQuantity=Math.max(0,...sizingEntries.map(([,sizing])=>Number(sizing.max_qty)||0));
-      const maxFreeSlots=Math.max(0,...accounts.map(account=>
-        Number(sizingByAccount[account.account_id]?.free_slots??account.free_slots)||0
-      ));
+      const maxQuantity=Math.max(0,Number(summarySizing?.max_qty)||0);
       const controls=add(card,"div","opportunity-controls");
-      const quantityLabel=add(controls,"label","","Ilość");
-      const quantity=add(quantityLabel,"input");
-      quantity.type="number";quantity.min="1";quantity.max=String(Math.max(1,maxQuantity));quantity.step="1";
-      quantity.value=remembered?.quantity??String(summarySizing?.optimal_qty??0);
+      const quantityLabel=add(controls,"label","quantity-field","Ilość");
+      const stepper=add(quantityLabel,"div","quantity-stepper");
+      const minus=add(stepper,"button","secondary stepper-minus","−");
+      minus.type="button";minus.setAttribute("aria-label","Zmniejsz ilość");
+      const quantity=add(stepper,"input");
+      quantity.type="number";quantity.inputMode="numeric";quantity.min="1";
+      quantity.max=String(Math.max(1,maxQuantity));quantity.step="1";
+      const optimalQuantity=Number(summarySizing?.optimal_qty)||0;
+      const defaultQuantity=optimalQuantity||1;
+      quantity.value=remembered?.quantity??String(Math.min(Math.max(1,defaultQuantity),Math.max(1,maxQuantity)));
+      const plus=add(stepper,"button","secondary stepper-plus","+");
+      plus.type="button";plus.setAttribute("aria-label","Zwiększ ilość");
+      const maxButton=add(stepper,"button","max-button","MAX");
+      maxButton.type="button";maxButton.disabled=optimalQuantity<1;
+      maxButton.title=optimalQuantity>0?"Przywróć optymalny wolumen":"Brak rentownego wolumenu dla tego konta";
       const slotsLabel=add(controls,"label","","Sloty");
-      const slots=add(slotsLabel,"input");
-      slots.type="number";slots.min="1";slots.max=String(Math.max(1,maxFreeSlots));slots.step="1";
-      slots.value=remembered?.slots??"1";
-      const rememberInputs=()=>{
-        opportunityInputValues.set(opportunityKey,{quantity:quantity.value,slots:slots.value});
-      };
-      quantity.addEventListener("input",rememberInputs);
+      const slots=add(slotsLabel,"input");slots.type="number";slots.min="1";
+      slots.max=String(Math.max(1,...accounts.map(account=>Number(account.available_slots??account.free_slots)||0)));
+      slots.step="1";slots.value=remembered?.slots??"1";
+      const rememberInputs=()=>opportunityInputValues.set(opportunityKey,{quantity:quantity.value,slots:slots.value});
+      let quoteTimer=null,quoteVersion=0;
+      function clearQuote() {
+        liveQuote={};
+        metricNodes[0].textContent="n/d";metricNodes[1].textContent="n/d";metricNodes[2].textContent="n/d";
+        for(const index of [0,1,2])updateTapCopy(copyButtons[index],null);
+        updatePriceChip(buyChip,buyLabel,null);updatePriceChip(sellChip,"SELL ≥",null);
+        planButton.disabled=true;
+      }
+      function applyQuote(quote) {
+        liveQuote=quote;
+        metricNodes[0].textContent=fmt(quote.quantity)+" "+quantityUnit;
+        metricNodes[1].textContent=fmt2(quote.required_capital_gp)+" GP";
+        metricNodes[2].textContent=fmt2(quote.net_profit_gp)+" GP";
+        updateTapCopy(copyButtons[0],quote.quantity);
+        updateTapCopy(copyButtons[1],quote.required_capital_gp);
+        updateTapCopy(copyButtons[2],quote.net_profit_gp);
+        updatePriceChip(buyChip,buyLabel,quote.buy_unit_cost_gp);
+        updatePriceChip(sellChip,"SELL ≥",quote.sell_unit_price_gp);
+        planButton.disabled=false;
+      }
+      function scheduleQuote() {
+        rememberInputs();quoteVersion+=1;
+        const version=quoteVersion;
+        if(quoteTimer!==null)window.clearTimeout(quoteTimer);
+        clearQuote();
+        const requested=Number(quantity.value);
+        if(!Number.isSafeInteger(requested)||requested<1){
+          showToast("Ilość musi być dodatnią liczbą całkowitą.","warning");return;
+        }
+        if(!summaryAccount){showToast("Brak konta do przeliczenia wyceny.","warning");return;}
+        quoteTimer=window.setTimeout(async()=>{
+          try{
+            const quote=await api("/api/opportunities/quote",{
+              method:"POST",
+              body:JSON.stringify({opportunity_id:item.opportunity_id,account_id:summaryAccount.account_id,quantity:requested})
+            });
+            if(version===quoteVersion)applyQuote(quote);
+          }catch(error){
+            if(version!==quoteVersion)return;
+            clearQuote();
+            showToast(error.message,"warning");
+          }
+        },200);
+      }
+      quantity.addEventListener("input",scheduleQuote);
       slots.addEventListener("input",rememberInputs);
-
-      const allZeroVolume=profitableEntries.length===0;
+      const stepSize=Math.max(1,Math.ceil((Number(summarySizing?.optimal_qty)||maxQuantity||1)*0.05));
+      function changeQuantity(direction) {
+        const current=Number(quantity.value)||1;
+        quantity.value=String(Math.min(Math.max(1,maxQuantity||1),Math.max(1,current+direction*stepSize)));
+        scheduleQuote();
+      }
+      function wireStepper(button,direction) {
+        let repeatTimer=null,suppressClick=false;
+        const stop=()=>{if(repeatTimer!==null){window.clearInterval(repeatTimer);repeatTimer=null;}};
+        button.addEventListener("pointerdown",event=>{
+          event.preventDefault?.();suppressClick=true;changeQuantity(direction);
+          repeatTimer=window.setInterval(()=>changeQuantity(direction),160);
+        });
+        for(const eventName of ["pointerup","pointerleave","pointercancel","lostpointercapture"])button.addEventListener(eventName,stop);
+        button.addEventListener("click",()=>{
+          if(suppressClick){suppressClick=false;return;}
+          changeQuantity(direction);
+        });
+      }
+      wireStepper(minus,-1);wireStepper(plus,1);
+      maxButton.addEventListener("click",()=>{
+        if(optimalQuantity<1){
+          showToast("Brak rentownego wolumenu dla tego konta.","warning");return;
+        }
+        quantity.value=String(optimalQuantity);scheduleQuote();
+      });
+      const planButton=add(card,"button","secondary copy-plan","Kopiuj plan");
+      planButton.type="button";planButton.disabled=false;
+      planButton.addEventListener("click",()=>{
+        if(!summaryAccount||liveQuote.required_capital_gp===undefined){
+          showToast("Brak kompletnej wyceny planu.","warning");return;
+        }
+        const plan=item.scanner==="crafting"
+          ?[
+            item.name+" ("+accountLabel+")",
+            "BUY: "+quantity.value+" craftów · wsad "+fmt2(liveQuote.total_input_cost_gp)+" GP",
+            "SELL: >= "+(liveQuote.sell_unit_price_gp==null?"n/d":fmt2(liveQuote.sell_unit_price_gp))+" GP/szt."
+          ].join("\n")
+          :[
+            item.name+" ("+accountLabel+")",
+            "BUY: "+quantity.value+" x "+(liveQuote.buy_unit_cost_gp==null?"n/d":fmt2(liveQuote.buy_unit_cost_gp))+" GP",
+            "SELL: >= "+(liveQuote.sell_unit_price_gp==null?"n/d":fmt2(liveQuote.sell_unit_price_gp))+" GP"
+          ].join("\n");
+        copyText(plan,planButton,"Skopiowano plan");
+      });
       const actions=add(card,"div","opportunity-actions");
       for(const [index,account] of accounts.entries()){
         const sizing=sizingByAccount[account.account_id];
-        const freeSlots=Number(sizing?.free_slots??account.free_slots)||0;
-        const accountLabel=accountLabels[index]||String(account.label||account.account_id);
-        const accountUnavailable=!sizing || !sizing.profitable ||
-          Number(sizing.optimal_qty)<1 || freeSlots<1;
-        const button=add(actions,"button","primary account-action",
-          accountLabel+" ("+fmt(freeSlots)+")"
-        );
-        button.disabled=allZeroVolume || accountUnavailable;
-        button.title=accountUnavailable
-          ? "Brak dodatniego wolumenu, budżetu lub wolnego slotu dla tego konta"
-          : "Zarezerwuj okazję na "+accountLabel;
+        const freeSlots=Number(sizing?.free_slots??account.available_slots??account.free_slots)||0;
+        const reason=accountLockReason(account,sizing);
+        const isBest=Boolean(bestEntry&&bestEntry[0].account_id===account.account_id);
+        const label=accountLabels[index]||account.label||("Konto "+(index+1));
+        const button=add(actions,"button","primary account-action"+(reason?" blocked":""),(isBest?"★ ":"")+label+" ("+fmt(freeSlots)+")");
+        button.type="button";button.setAttribute("aria-disabled",String(Boolean(reason)));
+        button.title=reason||"Zarezerwuj okazję na "+label;
         button.addEventListener("click",async()=>{
-          const requestedQuantity=Number(quantity.value);
-          const requestedSlots=Number(slots.value);
+          if(reason){showToast(reason,"warning");return;}
+          const requestedQuantity=Number(quantity.value),requestedSlots=Number(slots.value);
           if(!Number.isSafeInteger(requestedQuantity)||requestedQuantity<1){
-            alert("Ilość musi być dodatnią liczbą całkowitą.");
-            return;
+            showToast("Ilość musi być dodatnią liczbą całkowitą.","warning");return;
           }
           if(!Number.isSafeInteger(requestedSlots)||requestedSlots<1){
-            alert("Liczba slotów musi być dodatnią liczbą całkowitą.");
-            return;
+            showToast("Liczba slotów musi być dodatnią liczbą całkowitą.","warning");return;
           }
           if(requestedQuantity>Number(sizing.max_qty)){
-            alert("Ilość przekracza aktualny limit C-lite dla "+accountLabel+".");
-            return;
+            showToast("Ilość przekracza aktualny limit C-lite dla "+label+".","warning");return;
           }
-          if(requestedSlots>freeSlots){
-            alert(accountLabel+" ma tylko "+freeSlots+" wolnych slotów.");
-            return;
-          }
+          if(requestedSlots>freeSlots){showToast(label+" ma tylko "+freeSlots+" wolnych slotów.","warning");return;}
           button.disabled=true;
           try{
             await api("/api/cycles",{method:"POST",body:JSON.stringify({
-              opportunity_id:item.opportunity_id,
-              account_id:account.account_id,
-              quantity:requestedQuantity,
-              reserved_slots:requestedSlots
+              opportunity_id:item.opportunity_id,account_id:account.account_id,
+              quantity:requestedQuantity,reserved_slots:requestedSlots
             })});
-            opportunityInputValues.delete(opportunityKey);
-            await load();
+            opportunityInputValues.delete(opportunityKey);await load();
             document.querySelector('[data-tab="ledger"]').click();
-          }catch(error){
-            alert(error.message);
-            button.disabled=false;
-          }
+          }catch(error){showToast(error.message,"error");button.disabled=false;}
         });
+        if(reason)add(actions,"span","account-lock-reason",reason);
       }
-      if(allZeroVolume){
-        const hasMarketDepth=sizingEntries.some(([,sizing])=>sizing.sizable);
-        const statusMessage=hasMarketDepth
-          ? "Brak dodatniego wolumenu po podatku. Rezerwacja na wszystkich kontach jest wyłączona."
-          : "Brak budżetu, wolnych slotów lub widocznej głębokości. Rezerwacja jest wyłączona.";
-        add(card,"div","note opportunity-status",statusMessage);
+      if(profitableEntries.length===0){
+        const hasMarketDepth=scopedEntries.some(([,sizing])=>sizing.sizable);
+        add(card,"div","note opportunity-status",hasMarketDepth
+          ?"Brak dodatniego wolumenu po podatku. Rezerwacja jest wyłączona."
+          :"Brak budżetu, wolnych slotów lub widocznej głębokości. Rezerwacja jest wyłączona.");
       }
     }
   }
   const cycleCloseDrafts = new Map();
   const cycleActionsInFlight = new Set();
 
-  function rememberCycleCloseDraft(cycleId, field, value) {
-    const draft = cycleCloseDrafts.get(cycleId) || {};
-    draft[field] = value;
-    cycleCloseDrafts.set(cycleId, draft);
+  function rememberCycleCloseDraft(cycleId,field,value) {
+    const draft=cycleCloseDrafts.get(cycleId)||{};draft[field]=value;cycleCloseDrafts.set(cycleId,draft);
   }
-
-  function clearCycleDraftFields(cycleId, fields) {
-    const draft = cycleCloseDrafts.get(cycleId) || {};
+  function clearCycleDraftFields(cycleId,fields) {
+    const draft=cycleCloseDrafts.get(cycleId)||{};
     for(const field of fields)delete draft[field];
     if(Object.keys(draft).length)cycleCloseDrafts.set(cycleId,draft);
     else cycleCloseDrafts.delete(cycleId);
   }
-
   function cycleAge(cycle) {
-    const timestamp=cycle.phase_changed_at||cycle.started_at;
-    const parsed=Date.parse(timestamp||"");
+    const timestamp=cycle.phase_changed_at||cycle.started_at,parsed=Date.parse(timestamp||"");
     if(!Number.isFinite(parsed))return {label:"n/d",warning:false};
-    const elapsed=Math.max(0,Date.now()-parsed);
-    const hours=Math.floor(elapsed/3600000);
-    const days=Math.floor(hours/24);
-    const label=days>0?days+"d":hours>0?hours+"h":Math.floor(elapsed/60000)+"m";
-    return {label,warning:elapsed>86400000};
+    const elapsed=Math.max(0,Date.now()-parsed),hours=Math.floor(elapsed/3600000),days=Math.floor(hours/24);
+    return {label:days>0?days+"d":hours>0?hours+"h":Math.floor(elapsed/60000)+"m",warning:elapsed>86400000};
   }
-
-  function renderCycles(cycles) {
-    const root=$("#cycleList");
-    const editing=document.activeElement;
-    if(editing && root.contains(editing) && ["INPUT","SELECT","TEXTAREA"].includes(editing.tagName))return;
+  function renderLedgerAccountFilter() {
+    const root=$("#ledgerAccountFilter");if(!root)return;
     root.replaceChildren();
-    if(!cycles.length){add(root,"div","empty","Brak zarejestrowanych cykli.");return;}
-    for(const cycle of cycles){
-      const card=add(root,"article","card");
-      const row=add(card,"div","row");
-      add(row,"strong","",cycle.item_name);
-      add(row,"span","pill",cycle.status);
+    if(!selectedLedgerAccount){root.hidden=true;return;}
+    root.hidden=false;
+    const labels={main:"K1",alt1:"K2",alt2:"K3"};
+    const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedLedgerAccount]||selectedLedgerAccount)+" ✕");
+    button.type="button";button.addEventListener("click",()=>{selectedLedgerAccount=null;renderCycles(latestCyclesData);});
+  }
+  function cycleAccordion(card,cycleId,key,label) {
+    const wrapper=add(card,"div","cycle-accordion");
+    const expanded=cycleAccordionState.get(cycleId)===key;
+    const toggle=add(wrapper,"button","secondary accordion-toggle",label);
+    toggle.type="button";toggle.setAttribute("aria-expanded",String(expanded));
+    const content=add(wrapper,"div","cycle-accordion-content");content.hidden=!expanded;
+    toggle.addEventListener("click",()=>{
+      cycleAccordionState.set(cycleId,expanded?null:key);renderCycles(latestCyclesData);
+    });
+    return content;
+  }
+  function kvWithCopy(parent,key,value,raw) {
+    const line=add(parent,"div","kv");add(line,"span","",key);
+    const valueCell=add(line,"span","copy-value");add(valueCell,"strong","",value);
+    addTapCopy(valueCell,raw,"Kopiuj "+key.toLowerCase());
+  }
+  function renderCycles(cycles) {
+    latestCyclesData=cycles;
+    const root=$("#cycleList"),editing=document.activeElement;
+    if(editing&&root.contains(editing)&&["INPUT","SELECT","TEXTAREA"].includes(editing.tagName))return;
+    renderLedgerAccountFilter();root.replaceChildren();
+    const visibleCycles=selectedLedgerAccount?cycles.filter(cycle=>cycle.account_id===selectedLedgerAccount):cycles;
+    if(!visibleCycles.length){
+      add(root,"div","empty",selectedLedgerAccount?"Brak cykli dla wybranego konta.":"Brak zarejestrowanych cykli.");return;
+    }
+    for(const cycle of visibleCycles){
+      const card=add(root,"article","card"),row=add(card,"div","row");
+      add(row,"strong","",cycle.item_name);add(row,"span","pill",cycle.status);
       if(cycle.status==="ACTIVE"){
-        const age=cycleAge(cycle);
-        add(row,"span","pill cycle-phase",cycle.phase||"BUY");
+        const age=cycleAge(cycle);add(row,"span","pill cycle-phase",cycle.phase||"BUY");
         add(row,"span","pill cycle-age"+(age.warning?" warning":""),"Wiek "+age.label);
       }
       add(card,"div","small","Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
-      kv(card,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP");
-      kv(card,"Zysk prognozowany",fmt2(cycle.predicted_profit_gp)+" GP");
+      const details=add(card,"details","cycle-details");add(details,"summary","","ⓘ Szczegóły / nota");
+      kvWithCopy(details,"Ilość BUY",fmt(cycle.filled_quantity||0)+" / "+fmt(cycle.quantity),cycle.filled_quantity);
+      kvWithCopy(details,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP",cycle.predicted_cost_gp);
+      kvWithCopy(details,"Zysk prognozowany",fmt2(cycle.predicted_profit_gp)+" GP",cycle.predicted_profit_gp);
       const draft=cycleCloseDrafts.get(cycle.cycle_id)||{};
+      let sellQuantity=null,sellPrice=null;
       if(cycle.status==="ACTIVE"){
-        kv(card,"Zrealizowany koszt BUY",cycle.actual_cost_gp===null?"n/d":fmt2(cycle.actual_cost_gp)+" GP");
-        kv(card,"Średnia cena BUY",cycle.buy_unit_price_gp===null?"n/d":fmt2(cycle.buy_unit_price_gp)+" GP / szt.");
-        kv(card,"Break-even SELL brutto",cycle.break_even_sell_unit_gp===null?"n/d":fmt2(cycle.break_even_sell_unit_gp)+" GP / szt.");
-
+        kvWithCopy(details,"Zrealizowany koszt BUY",cycle.actual_cost_gp===null?"n/d":fmt2(cycle.actual_cost_gp)+" GP",cycle.actual_cost_gp);
+        kvWithCopy(details,"Średnia cena BUY",cycle.buy_unit_price_gp===null?"n/d":fmt2(cycle.buy_unit_price_gp)+" GP / szt.",cycle.buy_unit_price_gp);
+        kvWithCopy(details,"Break-even SELL brutto",cycle.break_even_sell_unit_gp===null?"n/d":fmt2(cycle.break_even_sell_unit_gp)+" GP / szt.",cycle.break_even_sell_unit_gp);
         if((cycle.phase||"BUY")==="BUY"){
-          const fillForm=add(card,"div","cycle-form");
-          add(fillForm,"strong","","Dopisanie faktycznego BUY");
+          const fillForm=cycleAccordion(card,cycle.cycle_id,"partial","+ Partial fill");
           const fillGrid=add(fillForm,"div","cycle-inline-grid");
-          const fillQtyLabel=add(fillGrid,"label","","Ilość fillu");
-          const fillQty=add(fillQtyLabel,"input");
-          fillQty.type="number";fillQty.id="partial-qty-"+cycle.cycle_id;fillQty.min="1";fillQty.max=String(Math.max(1,cycle.quantity-(cycle.filled_quantity||0)));fillQty.step="1";fillQtyLabel.htmlFor=fillQty.id;
+          const fillQtyLabel=add(fillGrid,"label","","Ilość fillu"),fillQty=add(fillQtyLabel,"input");
+          fillQty.type="number";fillQty.id="partial-qty-"+cycle.cycle_id;fillQty.min="1";
+          fillQty.max=String(Math.max(1,cycle.quantity-(cycle.filled_quantity||0)));fillQty.step="1";
+          fillQtyLabel.htmlFor=fillQty.id;
           fillQty.value=draft.partial_quantity??String(Math.max(1,cycle.quantity-(cycle.filled_quantity||0)));
-          const fillPriceLabel=add(fillGrid,"label","","Cena BUY / szt. GP");
-          const fillPrice=add(fillPriceLabel,"input");
-          fillPrice.type="text";fillPrice.id="partial-price-"+cycle.cycle_id;fillPrice.inputMode="decimal";fillPrice.value=draft.partial_unit_price_gp??"";fillPrice.placeholder="np. 125000";fillPriceLabel.htmlFor=fillPrice.id;
+          const fillPriceLabel=add(fillGrid,"label","","Cena BUY / szt. GP"),fillPrice=add(fillPriceLabel,"input");
+          fillPrice.type="text";fillPrice.id="partial-price-"+cycle.cycle_id;fillPrice.inputMode="decimal";
+          fillPrice.value=draft.partial_unit_price_gp??"";fillPrice.placeholder="np. 125000";fillPriceLabel.htmlFor=fillPrice.id;
           fillQty.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"partial_quantity",fillQty.value));
           fillPrice.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"partial_unit_price_gp",fillPrice.value));
-          const partialButton=add(fillForm,"button","secondary","+ Partial fill");
+          const partialButton=add(fillForm,"button","secondary","Zapisz partial fill");
           partialButton.disabled=Number(cycle.filled_quantity||0)>=Number(cycle.quantity)||cycleActionsInFlight.has(cycle.cycle_id);
           partialButton.addEventListener("click",async()=>{
             if(cycleActionsInFlight.has(cycle.cycle_id))return;
             const quantity=Number(fillQty.value);
-            if(!Number.isSafeInteger(quantity)||quantity<1){alert("Ilość fillu musi być dodatnią liczbą całkowitą.");return;}
+            if(!Number.isSafeInteger(quantity)||quantity<1){showToast("Ilość fillu musi być dodatnią liczbą całkowitą.","warning");return;}
             cycleActionsInFlight.add(cycle.cycle_id);partialButton.disabled=true;
             try{
-              await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/partial-fill",{method:"POST",body:JSON.stringify({quantity,unit_price_gp:fillPrice.value})});
+              await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/partial-fill",{
+                method:"POST",body:JSON.stringify({quantity,unit_price_gp:fillPrice.value})
+              });
               clearCycleDraftFields(cycle.cycle_id,["partial_quantity","partial_unit_price_gp"]);
-            }catch(error){alert(error.message);partialButton.disabled=false;return;}
+            }catch(error){showToast(error.message,"error");partialButton.disabled=false;return;}
             finally{cycleActionsInFlight.delete(cycle.cycle_id);}
             await load();
           });
-
           if(Number(cycle.filled_quantity||0)>0){
-            const sellForm=add(card,"div","cycle-form");
-            add(sellForm,"strong","","Szybkie przejście do SELL");
+            const sellForm=cycleAccordion(card,cycle.cycle_id,"sell","Szybkie przejście do SELL");
             const sellQuantityLabel=add(sellForm,"label","","Ilość SELL");
-            const sellQuantity=add(sellQuantityLabel,"input");
+            sellQuantity=add(sellQuantityLabel,"input");
             const defaultSellQuantity=Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1);
-            sellQuantity.type="number";sellQuantity.id="sell-qty-"+cycle.cycle_id;sellQuantity.min="1";sellQuantity.max=String(defaultSellQuantity);sellQuantity.step="1";
+            sellQuantity.type="number";sellQuantity.id="sell-qty-"+cycle.cycle_id;sellQuantity.min="1";
+            sellQuantity.max=String(defaultSellQuantity);sellQuantity.step="1";
             sellQuantity.value=draft.sell_quantity??String(cycle.sell_quantity??defaultSellQuantity);
             sellQuantityLabel.htmlFor=sellQuantity.id;
             sellQuantity.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_quantity",sellQuantity.value));
             const sellLabel=add(sellForm,"label","","Prognozowana cena SELL brutto / szt. GP");
-            const sellPrice=add(sellLabel,"input");
-            sellPrice.type="text";sellPrice.id="sell-price-"+cycle.cycle_id;sellPrice.inputMode="decimal";sellLabel.htmlFor=sellPrice.id;
+            sellPrice=add(sellLabel,"input");sellPrice.type="text";sellPrice.id="sell-price-"+cycle.cycle_id;
+            sellPrice.inputMode="decimal";sellLabel.htmlFor=sellPrice.id;
             sellPrice.value=draft.sell_price_gp??String(cycle.sell_price_gp??cycle.predicted_sell_price_gp??"");
             sellPrice.placeholder="Wpisz cenę SELL";
             sellPrice.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_price_gp",sellPrice.value));
-            const sellButton=add(sellForm,"button","primary","Przejdź do SELL");
-            sellButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
-            sellButton.addEventListener("click",async()=>{
-              if(cycleActionsInFlight.has(cycle.cycle_id))return;
-              const quantity=Number(sellQuantity.value);
-              const maxSellQuantity=Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1);
-              if(!Number.isSafeInteger(quantity)||quantity<1||quantity>maxSellQuantity){
-                alert("Ilość SELL musi mieścić się w zrealizowanym BUY.");
-                return;
-              }
-              cycleActionsInFlight.add(cycle.cycle_id);sellButton.disabled=true;
-              try{
-                await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{method:"POST",body:JSON.stringify({quantity,sell_price_gp:sellPrice.value})});
-                clearCycleDraftFields(cycle.cycle_id,["sell_quantity","sell_price_gp"]);
-              }catch(error){alert(error.message);sellButton.disabled=false;return;}
-              finally{cycleActionsInFlight.delete(cycle.cycle_id);}
-              await load();
-            });
           }
         }else{
-          kv(card,"Ilość SELL",cycle.sell_quantity===null?"n/d":fmt(cycle.sell_quantity)+" szt.");
-          kv(card,"Cena SELL brutto / szt.",cycle.sell_price_gp===null?"n/d":fmt2(cycle.sell_price_gp)+" GP");
+          kvWithCopy(details,"Ilość SELL",cycle.sell_quantity===null?"n/d":fmt(cycle.sell_quantity)+" szt.",cycle.sell_quantity);
+          kvWithCopy(details,"Cena SELL brutto / szt.",cycle.sell_price_gp===null?"n/d":fmt2(cycle.sell_price_gp)+" GP",cycle.sell_price_gp);
         }
-
-        const form=add(card,"div","cycle-form");
-        const costLabel=add(form,"label","","Faktyczny koszt zakupu GP");
-        const actualCost=add(form,"input");actualCost.type="text";actualCost.inputMode="decimal";
+        const closeForm=cycleAccordion(card,cycle.cycle_id,"close","ⓘ Zamknięcie cyklu / nota");
+        const costLabel=add(closeForm,"label","","Faktyczny koszt zakupu GP"),actualCost=add(costLabel,"input");
+        actualCost.type="text";actualCost.inputMode="decimal";
         actualCost.value=draft.actual_cost_gp??String(cycle.actual_cost_gp??cycle.predicted_cost_gp??"");
         actualCost.placeholder="Domyślnie faktyczny koszt fillu";
         costLabel.htmlFor="cost-"+cycle.cycle_id;actualCost.id="cost-"+cycle.cycle_id;
         actualCost.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"actual_cost_gp",actualCost.value));
-        const label=add(form,"label","","Faktycznie otrzymane GP netto");
-        const received=add(form,"input");received.type="text";received.inputMode="decimal";
+        const receivedLabel=add(closeForm,"label","","Faktycznie otrzymane GP netto"),received=add(receivedLabel,"input");
+        received.type="text";received.inputMode="decimal";
         received.value=draft.actual_received_net_gp??"";received.placeholder="np. 125000";
-        label.htmlFor="actual-"+cycle.cycle_id;received.id="actual-"+cycle.cycle_id;
+        receivedLabel.htmlFor="actual-"+cycle.cycle_id;received.id="actual-"+cycle.cycle_id;
         received.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"actual_received_net_gp",received.value));
-        add(form,"label","","Status zamknięcia");
-        const status=add(form,"select");
-        for(const [value,text] of [["FULL","Sprzedane w całości"],["PARTIAL","Sprzedane częściowo"]]){
-          const option=add(status,"option","",text);option.value=value;
+        add(closeForm,"label","","Status zamknięcia");
+        const status=add(closeForm,"select");
+        for(const [value,label] of [["FULL","Sprzedane w całości"],["PARTIAL","Sprzedane częściowo"]]){
+          const option=add(status,"option","",label);option.value=value;
         }
         status.value=draft.status??"FULL";
         status.addEventListener("change",()=>rememberCycleCloseDraft(cycle.cycle_id,"status",status.value));
-        const close=add(form,"button","primary",(cycle.phase||"BUY")==="SELL"?"Zamknij SELL":"Zamknij cykl");
+        const close=add(closeForm,"button","primary","Zamknij cykl");
         close.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         close.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
           cycleActionsInFlight.add(cycle.cycle_id);close.disabled=true;
           try{
-            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{method:"POST",body:JSON.stringify({actual_received_net_gp:received.value,actual_cost_gp:actualCost.value,status:status.value})});
-            cycleCloseDrafts.delete(cycle.cycle_id);
-          }catch(error){alert(error.message);close.disabled=false;return;}
+            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{
+              method:"POST",body:JSON.stringify({actual_received_net_gp:received.value,actual_cost_gp:actualCost.value,status:status.value})
+            });
+            cycleCloseDrafts.delete(cycle.cycle_id);cycleAccordionState.delete(cycle.cycle_id);
+          }catch(error){showToast(error.message,"error");close.disabled=false;return;}
+          finally{cycleActionsInFlight.delete(cycle.cycle_id);}
+          await load();
+        });
+        const phaseButton=add(card,"button","primary phase-action",
+          (cycle.phase||"BUY")==="BUY"?"Przejdź do SELL":"Otwórz formularz zamknięcia"
+        );
+        phaseButton.type="button";phaseButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
+        phaseButton.addEventListener("click",async()=>{
+          if((cycle.phase||"BUY")==="SELL"){
+            cycleAccordionState.set(cycle.cycle_id,"close");renderCycles(latestCyclesData);return;
+          }
+          if(!sellQuantity||!sellPrice||!sellPrice.value.trim()){
+            cycleAccordionState.set(cycle.cycle_id,"sell");renderCycles(latestCyclesData);
+            document.getElementById("sell-price-"+cycle.cycle_id)?.focus();
+            showToast("Uzupełnij cenę SELL w rozwiniętej sekcji.","warning");return;
+          }
+          const quantity=Number(sellQuantity.value);
+          const maximum=Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1);
+          if(!Number.isSafeInteger(quantity)||quantity<1||quantity>maximum){
+            showToast("Ilość SELL musi mieścić się w zrealizowanym BUY.","warning");return;
+          }
+          cycleActionsInFlight.add(cycle.cycle_id);phaseButton.disabled=true;
+          try{
+            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{
+              method:"POST",body:JSON.stringify({quantity,sell_price_gp:sellPrice.value})
+            });
+            clearCycleDraftFields(cycle.cycle_id,["sell_quantity","sell_price_gp"]);
+            cycleAccordionState.delete(cycle.cycle_id);
+          }catch(error){showToast(error.message,"error");phaseButton.disabled=false;return;}
           finally{cycleActionsInFlight.delete(cycle.cycle_id);}
           await load();
         });
       }else{
-        if(cycle.actual_cost_gp!==null && cycle.actual_cost_gp!==undefined){
-          kv(card,"Faktyczny koszt zakupu",fmt2(cycle.actual_cost_gp)+" GP");
-        }else{
-          kv(card,"Koszt rozliczenia (historyczny)",fmt2(cycle.predicted_cost_gp)+" GP · brak zapisanej ceny faktycznej");
+        kvWithCopy(details,"Koszt rozliczenia",cycle.actual_cost_gp!==null&&cycle.actual_cost_gp!==undefined
+          ?fmt2(cycle.actual_cost_gp)+" GP":fmt2(cycle.predicted_cost_gp)+" GP · brak zapisanej ceny faktycznej",cycle.actual_cost_gp);
+        if(cycle.sell_price_gp!==null&&cycle.sell_price_gp!==undefined){
+          kvWithCopy(details,"Cena SELL brutto / szt.",fmt2(cycle.sell_price_gp)+" GP",cycle.sell_price_gp);
         }
-        if(cycle.sell_price_gp!==null && cycle.sell_price_gp!==undefined)kv(card,"Cena SELL brutto / szt.",fmt2(cycle.sell_price_gp)+" GP");
-        kv(card,"Rzeczywisty zysk netto",fmt2(cycle.realized_profit_gp)+" GP");
-        kv(card,"ROI",fmt2(cycle.realized_roi_pct)+"%");
-        kv(card,"Czas slotów",fmt2(cycle.slot_hours)+" h");
-        kv(card,"GP / slot-hour",fmt2(cycle.realized_gp_per_hour));
-        kv(card,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt2(cycle.forecast_deviation_pct)+"%");
+        kvWithCopy(details,"Rzeczywisty zysk netto",fmt2(cycle.realized_profit_gp)+" GP",cycle.realized_profit_gp);
+        kvWithCopy(details,"ROI",fmt2(cycle.realized_roi_pct)+"%",cycle.realized_roi_pct);
+        kvWithCopy(details,"Czas slotów",fmt2(cycle.slot_hours)+" h",cycle.slot_hours);
+        kvWithCopy(details,"GP / slot-hour",fmt2(cycle.realized_gp_per_hour),cycle.realized_gp_per_hour);
+        kvWithCopy(details,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt2(cycle.forecast_deviation_pct)+"%",cycle.forecast_deviation_pct);
       }
     }
   }
-
+  function showLedgerForAccount(accountId) {
+    selectedLedgerAccount=accountId;
+    document.querySelector('[data-tab="ledger"]').click();renderCycles(latestCyclesData);
+  }
   function renderAccounts(accounts) {
     const root=$("#accountList");root.replaceChildren();
     for(const account of accounts){
-      const card=add(root,"article","card");
-      add(card,"div","op-name",account.label);
-      kv(card,"Maks. sloty",fmt(account.max_slots));
-      const budgetLabel=add(card,"label","","Budżet GP");
-      const budget=add(card,"input");budget.type="text";budget.inputMode="decimal";budget.value=account.budget_gp;budgetLabel.htmlFor="budget-"+account.account_id;budget.id="budget-"+account.account_id;
-      const slotLabel=add(card,"label","","Wolne sloty");
-      const slots=add(card,"input");slots.type="number";slots.min="0";slots.max=String(account.max_slots);slots.step="1";slots.value=String(account.free_slots);slotLabel.htmlFor="slots-"+account.account_id;slots.id="slots-"+account.account_id;
+      const card=add(root,"article","card");add(card,"div","op-name",account.label);
+      const occupied=Number(account.occupied_slots??0),maxSlots=Number(account.max_slots??0);
+      const available=Number(account.available_slots??Math.max(0,maxSlots-occupied));
+      const slotStatus=add(card,"button","account-slot-status",
+        "Zajęte: "+fmt(occupied)+"/"+fmt(maxSlots)+" · Wolne: "+fmt(available)
+      );
+      slotStatus.type="button";slotStatus.addEventListener("click",()=>showLedgerForAccount(account.account_id));
+      const budgetLabel=add(card,"label","","Budżet GP"),budget=add(budgetLabel,"input");
+      budget.type="text";budget.inputMode="decimal";budget.value=account.budget_gp;
+      budgetLabel.htmlFor="budget-"+account.account_id;budget.id="budget-"+account.account_id;
+      const limitLabel=add(card,"label","account-limit-field","Limit slotów"),slots=add(limitLabel,"input");
+      slots.type="number";slots.min="1";slots.max="100";slots.step="1";
+      slots.value=String(account.max_slots);limitLabel.htmlFor="slots-"+account.account_id;
+      slots.id="slots-"+account.account_id;
       const save=add(card,"button","primary","Zapisz konto");save.style.marginTop="12px";
       save.addEventListener("click",async()=>{
         save.disabled=true;
-        try{await api("/api/accounts/"+account.account_id,{method:"PUT",body:JSON.stringify({budget_gp:budget.value,free_slots:Number(slots.value)})});await load();}
-        catch(error){alert(error.message);save.disabled=false;}
+        try{
+          await api("/api/accounts/"+account.account_id,{
+            method:"PUT",body:JSON.stringify({budget_gp:budget.value,max_slots:Number(slots.value)})
+          });
+          await load();
+        }catch(error){showToast(error.message,"error");save.disabled=false;}
       });
     }
   }
-
   function renderStatus(data) {
     const root=$("#statusGrid");root.replaceChildren();
     const cache=data.cache||{};
@@ -862,16 +1113,23 @@
     } catch(error) {setState("Brak dostępu",false);}
   }
 
-  $("#refreshBtn").addEventListener("click",async()=>{
-    const button=$("#refreshBtn");button.disabled=true;button.textContent="Skan w toku…";
+  async function triggerRefresh() {
+    const button=$("#refreshBtn");
+    if(button.disabled)return;
+    button.disabled=true;button.textContent="Skan w toku…";
     try{
       await api("/api/refresh",{method:"POST",body:JSON.stringify({scanners:["crafting","flipper"]})});
       setState("Skan uruchomiony");
     }catch(error){
-      if(error.status===429)setState(error.message,false);
-      else alert(error.message);
-    }
-    finally{await load();}
+      if(error.status===429)showToast(error.message,"warning");
+      else showToast(error.message,"error");
+    }finally{await load();}
+  }
+  $("#refreshBtn").addEventListener("click",triggerRefresh);
+  const freshnessChip=$("#dataFreshness");
+  freshnessChip.addEventListener("click",triggerRefresh);
+  freshnessChip.addEventListener("keydown",event=>{
+    if(event.key==="Enter"||event.key===" "){event.preventDefault();triggerRefresh();}
   });
   renderVaultFilters();
   renderOpportunityFilters();

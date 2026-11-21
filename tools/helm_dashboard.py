@@ -405,7 +405,10 @@ def calculate_c_lite(
 ) -> dict[str, Any]:
     """Calculate an advisory budget/depth sizing from the saved scanner snapshot."""
     budget = _decimal(account["budget_gp"], "account budget")
-    free_slots = max(0, int(account["free_slots"]) - occupied_slots)
+    max_slots = int(account.get("max_slots", account.get("free_slots", 0)))
+    account_occupied = int(account.get("occupied_slots") or 0)
+    occupied = max(0, account_occupied, int(occupied_slots))
+    free_slots = max(0, max_slots - occupied)
     base: dict[str, Any] = {
         "account_id": account["account_id"],
         "budget_gp": str(budget),
@@ -423,6 +426,8 @@ def calculate_c_lite(
         "net_revenue_gp": "0",
         "sizable": False,
         "profitable": False,
+        "buy_unit_cost_gp": None,
+        "sell_unit_price_gp": None,
     }
     if free_slots < 1 or budget <= 0:
         return base
@@ -493,6 +498,16 @@ def calculate_c_lite(
             "optimal_qty": optimal_qty,
             "quantity_kind": "crafts",
             "output_qty": int(opportunity.get("output_qty_each", 1)),
+            "buy_unit_cost_gp": (
+                str(optimal_invested / Decimal(optimal_qty * int(opportunity.get("output_qty_each", 1))))
+                if optimal_qty > 0
+                else None
+            ),
+            "sell_unit_price_gp": (
+                str(_predicted_sell_unit_price(opportunity, optimal_qty))
+                if optimal_qty > 0 and _predicted_sell_unit_price(opportunity, optimal_qty) is not None
+                else None
+            ),
             "max_invested_gp": str(max_invested),
             "max_net_profit_gp": str(max_profit),
             "max_net_revenue_gp": str(max_revenue),
@@ -571,6 +586,7 @@ def calculate_c_lite(
             "net_profit_gp": str(optimal_profit),
             "net_revenue_gp": str(optimal_revenue),
             "buy_unit_price_gp": buy_unit_price,
+            "buy_unit_cost_gp": buy_unit_price,
             "sell_unit_price_gp": sell_unit_price,
             "sizable": max_quantity > 0,
             "profitable": optimal_sweep is not None,
@@ -610,7 +626,20 @@ def calculate_c_lite(
 class AccountUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     budget_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
-    free_slots: int = Field(ge=0)
+    max_slots: int | None = Field(default=None, ge=1, le=100)
+    free_slots: int | None = Field(
+        default=None,
+        ge=0,
+        deprecated=True,
+        description="Legacy compatibility field; ignored because free slots are derived from active cycles.",
+    )
+
+
+class OpportunityQuote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    opportunity_id: str = Field(min_length=1, max_length=200)
+    account_id: str = Field(min_length=1, max_length=32)
+    quantity: int = Field(gt=0)
 
 
 class CycleCreate(BaseModel):
@@ -1122,7 +1151,7 @@ def _fleet_accounts(
     accounts: list[dict[str, Any]],
     cycles: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Return account availability using only saved ledger fills and slot reservations."""
+    """Derive occupied and available slots from ACTIVE ledger reservations."""
     reserved_by_account: dict[str, int] = {}
     filled_cost_by_account: dict[str, Decimal] = {}
     for cycle in cycles:
@@ -1142,13 +1171,8 @@ def _fleet_accounts(
     for account in accounts:
         account_id = str(account["account_id"])
         max_slots = int(account["max_slots"])
-        active_reserved = reserved_by_account.get(account_id, 0)
-        configured_free_slots = int(account["free_slots"])
-        available_slots = max(0, configured_free_slots - active_reserved)
-        occupied_slots = min(
-            max_slots,
-            max(0, max_slots - configured_free_slots + active_reserved),
-        )
+        occupied_slots = reserved_by_account.get(account_id, 0)
+        available_slots = max(0, max_slots - occupied_slots)
         configured_budget = _decimal(account["budget_gp"], "account budget")
         locked_cost = filled_cost_by_account.get(account_id, Decimal("0"))
         free_budget = max(Decimal("0"), configured_budget - locked_cost)
@@ -1157,6 +1181,7 @@ def _fleet_accounts(
                 **account,
                 "occupied_slots": occupied_slots,
                 "available_slots": available_slots,
+                "free_slots": available_slots,
                 "free_budget_gp": str(free_budget),
                 "free_budget_label": _compact_gp(free_budget),
             }
@@ -1314,23 +1339,131 @@ async def analytics(period: str = "30d", account_id: str = "all") -> dict[str, A
 
 @app.get("/api/accounts")
 async def accounts() -> dict[str, Any]:
-    helm_db, _, _, _ = _paths()
-    return {"accounts": list_accounts(helm_db)}
+    helm_db, journal_db, _, _ = _paths()
+    fleet_accounts, _ = _fleet_accounts(
+        list_accounts(helm_db),
+        list_helm_cycles(journal_db, limit=200),
+    )
+    return {"accounts": _safe_json(fleet_accounts)}
 
 
 @app.put("/api/accounts/{account_id}")
 async def set_account(account_id: str, payload: AccountUpdate) -> dict[str, Any]:
-    helm_db, _, _, _ = _paths()
+    helm_db, journal_db, _, _ = _paths()
+    existing = next(
+        (row for row in list_accounts(helm_db) if row["account_id"] == account_id),
+        None,
+    )
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Unknown account")
+    slot_limit = payload.max_slots if payload.max_slots is not None else existing["max_slots"]
     try:
-        result = update_account(
+        update_account(
             account_id,
             budget_gp=payload.budget_gp,
-            free_slots=payload.free_slots,
+            max_slots=slot_limit,
             db_path=helm_db,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return _safe_json(result)
+    fleet_accounts, _ = _fleet_accounts(
+        list_accounts(helm_db),
+        list_helm_cycles(journal_db, limit=200),
+    )
+    updated = next((row for row in fleet_accounts if row["account_id"] == account_id), None)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Unknown account")
+    return _safe_json(updated)
+
+
+@app.post("/api/opportunities/quote")
+async def opportunity_quote(payload: OpportunityQuote) -> dict[str, Any]:
+    helm_db, journal_db, _, _ = _paths()
+    opportunity = next(
+        (
+            row
+            for row in latest_opportunities(helm_db)
+            if row["opportunity_id"] == payload.opportunity_id
+        ),
+        None,
+    )
+    if opportunity is None:
+        raise HTTPException(status_code=404, detail="Opportunity is no longer in the latest scan")
+    fleet_accounts, reserved_by_account = _fleet_accounts(
+        list_accounts(helm_db),
+        list_helm_cycles(journal_db, limit=200),
+    )
+    account = next(
+        (row for row in fleet_accounts if row["account_id"] == payload.account_id),
+        None,
+    )
+    if account is None:
+        raise HTTPException(status_code=404, detail="Unknown account")
+    sizing = calculate_c_lite(
+        opportunity,
+        {**account, "budget_gp": account["free_budget_gp"]},
+        occupied_slots=reserved_by_account.get(payload.account_id, 0),
+    )
+    if int(sizing["free_slots"]) < 1:
+        raise HTTPException(status_code=422, detail="Brak wolnych slotów konta.")
+    if int(sizing["max_qty"]) < 1:
+        raise HTTPException(status_code=422, detail="Brak budżetu lub widocznej głębokości dla tej okazji.")
+    if payload.quantity > int(sizing["max_qty"]):
+        raise HTTPException(status_code=422, detail="Ilość przekracza aktualny limit C-lite wybranego konta.")
+
+    total_cost: Decimal
+    net_revenue: Decimal
+    total_profit: Decimal
+    output_units: int
+    buy_unit_cost: Decimal | None = None
+    sell_unit_price: Decimal | None = None
+    quantity_kind: str
+    if opportunity.get("scanner") == "crafting":
+        crafting_quote = _crafting_quote(opportunity, payload.quantity)
+        if crafting_quote is None:
+            raise HTTPException(status_code=422, detail="Głębokość Craftingu nie pokrywa wybranej ilości.")
+        total_cost, total_profit = crafting_quote
+        output_units = payload.quantity * int(opportunity.get("output_qty_each", 1))
+        buy_unit_cost = total_cost / Decimal(output_units)
+        sell_unit_price = _predicted_sell_unit_price(opportunity, payload.quantity)
+        quantity_kind = "crafts"
+        net_revenue = total_cost + total_profit
+    else:
+        bids = opportunity.get("visible_bid_levels")
+        asks = opportunity.get("visible_ask_levels")
+        if not isinstance(bids, list) or not isinstance(asks, list):
+            raise HTTPException(status_code=422, detail="Głębokość księgi jest niedostępna.")
+        tax_percentage = _decimal(
+            opportunity.get("sell_tax_percentage", opportunity.get("tax_percentage", "0")),
+            "sell tax percentage",
+        )
+        flipper_quote = _flipper_quote(bids, asks, payload.quantity, tax_percentage)
+        if flipper_quote is None:
+            raise HTTPException(status_code=422, detail="Widoczna głębokość nie pokrywa wybranej ilości.")
+        total_cost, net_revenue, total_profit = flipper_quote
+        buy_total = _book_value(bids, payload.quantity, reverse_price=True)
+        sell_total = _book_value(asks, payload.quantity, reverse_price=False)
+        buy_unit_cost = buy_total / Decimal(payload.quantity) if buy_total is not None else None
+        sell_unit_price = sell_total / Decimal(payload.quantity) if sell_total is not None else None
+        quantity_kind = "units"
+        output_units = payload.quantity
+
+    return _safe_json(
+        {
+            "opportunity_id": payload.opportunity_id,
+            "account_id": payload.account_id,
+            "quantity": payload.quantity,
+            "quantity_kind": quantity_kind,
+            "output_quantity": output_units,
+            "required_capital_gp": str(total_cost),
+            "total_input_cost_gp": str(total_cost),
+            "net_revenue_gp": str(net_revenue),
+            "net_profit_gp": str(total_profit),
+            "buy_unit_cost_gp": str(buy_unit_cost) if buy_unit_cost is not None else None,
+            "sell_unit_price_gp": str(sell_unit_price) if sell_unit_price is not None else None,
+            "max_qty": int(sizing["max_qty"]),
+        }
+    )
 
 
 @app.get("/api/cycles")

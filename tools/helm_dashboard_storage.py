@@ -112,7 +112,6 @@ def list_accounts(db_path: str | Path = DEFAULT_HELM_DB_PATH) -> list[dict[str, 
             "account_id": str(row["account_id"]),
             "label": str(row["label"]),
             "max_slots": int(row["max_slots"]),
-            "free_slots": int(row["free_slots"]),
             "budget_gp": str(_decimal(row["budget_gp"], "budget_gp")),
         }
         for row in rows
@@ -123,25 +122,31 @@ def update_account(
     account_id: str,
     *,
     budget_gp: object,
-    free_slots: int,
+    max_slots: int | None = None,
+    free_slots: int | None = None,
     db_path: str | Path = DEFAULT_HELM_DB_PATH,
 ) -> dict[str, Any]:
+    """Update the account budget and slot limit; free slots come from the ledger.
+
+    `free_slots` is retained only as an internal compatibility alias for older tests
+    and callers. It now sets the configured slot limit, never an availability value.
+    """
     budget = _decimal(budget_gp, "budget_gp")
-    if isinstance(free_slots, bool) or not isinstance(free_slots, int) or free_slots < 0:
-        raise ValueError("free_slots musi być nieujemną liczbą całkowitą.")
+    slot_limit = max_slots if max_slots is not None else free_slots
+    if isinstance(slot_limit, bool) or not isinstance(slot_limit, int) or slot_limit < 1:
+        raise ValueError("max_slots musi być dodatnią liczbą całkowitą.")
     init_helm_storage(db_path)
     with _connect(db_path) as connection:
         row = connection.execute(
-            "SELECT max_slots FROM helm_accounts WHERE account_id=?",
+            "SELECT account_id FROM helm_accounts WHERE account_id=?",
             (account_id,),
         ).fetchone()
         if row is None:
             raise ValueError("Nieznane konto.")
-        if free_slots > int(row["max_slots"]):
-            raise ValueError("Liczba wolnych slotów przekracza limit konta.")
         connection.execute(
-            "UPDATE helm_accounts SET budget_gp=?,free_slots=? WHERE account_id=?",
-            (str(budget), free_slots, account_id),
+            "UPDATE helm_accounts SET budget_gp=?,max_slots=?,free_slots=MIN(free_slots,?) "
+            "WHERE account_id=?",
+            (str(budget), slot_limit, slot_limit, account_id),
         )
     return next(account for account in list_accounts(db_path) if account["account_id"] == account_id)
 
