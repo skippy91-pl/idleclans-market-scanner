@@ -149,6 +149,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
     .money{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .vault-filter-label,footer{color:var(--muted);font-size:12px}
+    nav,.fleet-bar,.vault-filter-row{scrollbar-width:thin;scrollbar-color:var(--border) var(--bg)}
     .money-amount{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
     .money-unit{font:600 11px system-ui,-apple-system,"Segoe UI",sans-serif;opacity:.75;color:var(--muted)}
     .value-na{color:var(--dim)!important;font-style:italic;font-size:12px}
@@ -268,7 +270,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         if(match[1].trim()==="n/d")node.className+=" value-na";
       }else{
         node.textContent=textValue;
-        if(textValue.trim()==="n/d")node.className=[node.className,"value-na"].filter(Boolean).join(" ");
+        if(/\\bn\\/d\\b/.test(textValue))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
       }
     }
     parent.append(node);
@@ -286,7 +288,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       if(match[1].trim()==="n/d")node.className+=" value-na";
     }else{
       node.textContent=textValue;
-      if(textValue.trim()==="n/d")node.className=[node.className,"value-na"].filter(Boolean).join(" ");
+      if(/\\bn\\/d\\b/.test(textValue))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
     }
   }
   const kv = (parent, key, value) => {
@@ -362,8 +364,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function updatePriceChip(button,label,value) {
     if(!button)return;
-    button.textContent=label+" "+(value===null||value===undefined?"n/d":fmt2(value)+" GP");
     button.className=value===null||value===undefined?"price-chip":"price-chip tap-to-copy";
+    setDisplayValue(button,label+" "+(value===null||value===undefined?"n/d":fmt2(value)+" GP"));
     if(value===null||value===undefined){
       button.removeAttribute("data-tap-to-copy");button.removeAttribute("data-copy-value");
     }else{
