@@ -1122,10 +1122,10 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
         if not isinstance(asks, list) or not isinstance(bids, list):
             raise HTTPException(status_code=422, detail="Order-book depth is unavailable")
         tax_pct = _decimal(opportunity["sell_tax_percentage"], "sell tax")
-        quote = _flipper_quote(bids, asks, quantity, tax_pct)
-        if quote is None:
+        flipper_quote = _flipper_quote(bids, asks, quantity, tax_pct)
+        if flipper_quote is None:
             raise HTTPException(status_code=422, detail="Visible book depth does not cover this quantity")
-        total_cost, _net_revenue, total_profit = quote
+        total_cost, _net_revenue, total_profit = flipper_quote
     if total_profit <= 0:
         raise HTTPException(status_code=422, detail="Selected quantity is not profitable after tax")
     tax = _decimal(
