@@ -1,8 +1,7 @@
 name: Market depth pilot (7 days)
 
 on:
-  schedule:
-    - cron: "17 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,14 +14,14 @@ jobs:
   capture:
     name: Capture one read-only market snapshot
     runs-on: ubuntu-latest
-    # Keeps the worst-case collection budget bounded: 169 scheduled slots x 10 min.
+    # Bounds each manual capture invocation; the runner enforces the 10-minute cap.
     timeout-minutes: 10
     env:
       PILOT_START_UTC: "2026-10-28T23:17:00Z"
       PILOT_END_UTC: "2026-11-04T23:17:00Z"
       CAPTURE_DIR: "market-depth-capture-${{ github.run_id }}-${{ github.run_attempt }}"
     steps:
-      - name: Check the scheduled seven-day pilot window
+      - name: Check pilot window or explicit manual dispatch
         id: window
         shell: bash
         run: |
@@ -36,10 +35,12 @@ jobs:
           now = datetime.now(timezone.utc)
           start = parse(os.environ["PILOT_START_UTC"])
           end = parse(os.environ["PILOT_END_UTC"])
-          # Allow up to 20 minutes of scheduler/runner delay for the final scheduled capture.
-          allowed = start <= now <= end + timedelta(minutes=20)
+          # Allow up to 20 minutes of scheduler delay if the pilot schedule is ever re-enabled.
+          manual_dispatch = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+          allowed = manual_dispatch or start <= now <= end + timedelta(minutes=20)
           print(f"Current UTC: {now.isoformat()}")
           print(f"Pilot window: {start.isoformat()} through {end.isoformat()} UTC")
+          print(f"Manual dispatch override: {manual_dispatch}")
           print(f"Capture allowed: {allowed}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"allowed={'true' if allowed else 'false'}\n")

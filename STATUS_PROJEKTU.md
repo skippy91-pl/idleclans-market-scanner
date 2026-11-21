@@ -1,11 +1,12 @@
 # Status projektu — IdleClans Market Suite
 
 **Stan na:** 2026-11-21  
-**Kod `main`:** `044301072ff4bfc6c05b706c306755631bd93aaf`  
-**Ostatni potwierdzony CI i deploy:** workflow [#647](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44838166497), SUCCESS; 565 testów unittest, pytest, coverage pakietu Market Flipper 97%, wszystkie bramki statyczne i składniowe zakończone sukcesem.  
-**Wdrożony SHA:** `044301072ff4bfc6c05b706c306755631bd93aaf`; job wdrożeniowy oraz audyty read-only zakończone sukcesem.  
-**HELM systemd:** pliki dashboardu i jednostki zostały wdrożone/skopiowane, ale jednostka `helm-dashboard.service` została wyłącznie przygotowana w katalogu projektu. Workflow jawnie nie instalował jej w systemd ani nie uruchamiał. Aktywność usługi, dostęp z tailnetu i RSS pozostają niepotwierdzone.  
-**Otwarte Pull Requesty:** 0 (sprawdzone 2026-11-21).  
+**Bazowy `main` dla tego porządku:** `bd3b96f21bbe1f65b4284d5a561e7533317ed31f` (po scaleniu PR #91, #92 i #93).  
+**Ostatni potwierdzony CI i deploy:** workflow [#677](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44915289395), SUCCESS dla bazowego SHA `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`; wszystkie pięć jobów, w tym testy, audyty read-only, test SSH i deploy, zakończyło się sukcesem.  
+**Weryfikacja regresyjna PR #93:** [run #675](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44914120283), 571 testów unittest, pytest SUCCESS i 97% coverage pakietu Market Flipper. Aktualny workflow egzekwuje próg coverage 96%.  
+**Wdrożony SHA:** `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`; deploy run #677 zakończył się sukcesem.  
+**HELM systemd:** jednostka `helm-dashboard.service` została skopiowana do katalogu projektu, ale nie została zainstalowana, włączona ani uruchomiona przez pipeline. Aktywność usługi, dostęp z tailnetu i RSS pozostają niepotwierdzone.  
+**Otwarte Pull Requesty na bazowym `main` przed tym housekeeping PR:** 0.  
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
 ## 1. Bieżący stan repozytorium
@@ -13,11 +14,11 @@
 | Element | Stan |
 |---|---|
 | Gałąź główna | `main` |
-| Aktualny HEAD | `044301072ff4bfc6c05b706c306755631bd93aaf` |
-| Ostatni commit | `hotfix(helm): bound crafting C-lite optimization to depth breakpoints (#86)` |
-| Otwarte Pull Requesty | 0 |
-| Ostatni scalony PR | #86 |
-| Ostatni deploy potwierdzony w GitHub Actions | run #647, SHA zgodny z aktualnym `main` |
+| Bazowy HEAD `main` | `bd3b96f21bbe1f65b4284d5a561e7533317ed31f` |
+| Ostatni commit | `HELM: ceny jednostkowe Flippera i limit płynności (#93)` |
+| Otwarte Pull Requesty przed housekeeping PR | 0 |
+| Ostatni scalony PR | #93 |
+| Ostatni deploy potwierdzony w GitHub Actions | run #677, SHA zgodny z bazowym `main` |
 
 ### Ostatnie scalenia
 
@@ -30,6 +31,9 @@
 | [#84](https://github.com/skippy91-pl/idleclans-market-scanner/pull/84) | Dobór optymalnej, rentownej ilości dla kart okazji | Scalony; `499e941f0d34fa4772317d363af7426e820ef802` |
 | [#85](https://github.com/skippy91-pl/idleclans-market-scanner/pull/85) | Zakładka Skarbiec Skippy'ego i endpoint analityki zamkniętych cykli | Scalony; `a440d03ee651eb88809d4bb5161b189e8dd29bc5` |
 | [#86](https://github.com/skippy91-pl/idleclans-market-scanner/pull/86) | Optymalizacja C-lite przez granice głębokości rynku zamiast liniowego sweepu ilości | Scalony; `044301072ff4bfc6c05b706c306755631bd93aaf` |
+| [#91](https://github.com/skippy91-pl/idleclans-market-scanner/pull/91) | Poprawny kierunek wyceny Flippera: zakup BID, sprzedaż ASK; wspólna wycena sizingu i tworzenia cyklu | Scalony; `4d06f8f14e460cb5321072efe841167dcca1f17a` |
+| [#92](https://github.com/skippy91-pl/idleclans-market-scanner/pull/92) | Zachowanie formularza zamknięcia Ledger podczas pollingu; przywracanie draftu i czyszczenie po udanym POST | Scalony; `721d4cc2ff9c1d502a0f22c484e733541460ba2a` |
+| [#93](https://github.com/skippy91-pl/idleclans-market-scanner/pull/93) | Ceny jednostkowe Buy/Sell, limit płynności pojedynczego cyklu i deduplikacja kafelków kont w Skarbcu | Scalony; `bd3b96f21bbe1f65b4284d5a561e7533317ed31f` |
 
 Listę starych branchy pominięto celowo: nie jest źródłem bieżącego statusu i szybko się dezaktualizuje.
 
@@ -37,22 +41,24 @@ Listę starych branchy pominięto celowo: nie jest źródłem bieżącego status
 
 ### Ostatni potwierdzony przebieg
 
-Workflow [#647](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44838166497) uruchomiono przez `workflow_dispatch` dla `main` i SHA `044301072ff4bfc6c05b706c306755631bd93aaf`. Zakończył się sukcesem 2026-11-20 23:41 UTC (2026-11-21 00:41 CET).
+Workflow [#677](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44915289395) uruchomiono przez `workflow_dispatch` dla `main` i SHA `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`. Zakończył się sukcesem 2026-11-21 14:45:45 UTC.
 
 Wszystkie pięć jobów zakończyło się sukcesem:
 
-1. **Lint, tests and syntax** — pip-audit, Ruff, kontrole bezpieczeństwa i uproszczeń, mypy, vulture, Xenon, testy unittest, pytest, coverage i py_compile.
-2. **Safe SSH connectivity test** — potwierdzono bezpieczne połączenie i katalog projektu, bez zmian na serwerze w tym jobie.
-3. **Read-only post-deploy and historical-data audit** — kontrola źródeł po wdrożeniu i audyt danych historycznych wyłącznie do odczytu.
-4. **Read-only scanner state audit** — kontrola metadanych stanu bez ujawniania wartości i bez zapisu.
-5. **Deploy tested main to VPS** — przygotowanie release'u, backup i instalacja kodu z mechanizmem rollbacku.
+1. **Lint, tests and syntax** — pip-audit, Ruff, dodatkowe kontrole S/SIM/C4, mypy, vulture, Xenon, unittest, pytest, coverage i py_compile.
+2. **Safe SSH connectivity test** — pozytywny test połączenia i katalogu projektu.
+3. **Read-only post-deploy and historical-data audit** — audyt wdrożonych źródeł, logów i danych historycznych read-only.
+4. **Read-only scanner state audit** — kontrola metadanych stanu i crona bez zapisu.
+5. **Deploy tested main to VPS** — instalacja kodu z backupem i rollbackiem; to historyczny deploy bazowego `main`, nie część bieżącego housekeeping PR.
 
-Wyniki bramek CI:
+Weryfikacja regresyjna PR #93, [run #675](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44914120283), zakończyła się sukcesem przed scaleniem:
 
-- `unittest`: **565 testów**, wynik OK;
+- `unittest`: **571 testów**, wynik OK;
 - `pytest`: SUCCESS;
-- coverage pakietu `idleclans_market_flipper/*`: **97%** (wymagane minimum 90%);
-- Ruff, dodatkowe kontrole S/SIM/C4, mypy, vulture, Xenon, pip-audit i py_compile: SUCCESS.
+- coverage pakietu `idleclans_market_flipper/*`: **97%**;
+- Ruff, kontrole S/SIM/C4, mypy, vulture, Xenon, pip-audit i py_compile: SUCCESS.
+
+Workflow `ci-deploy.yml` egzekwuje obecnie minimum **96% coverage** dla pakietu Market Flipper. Kontrakt `AGENTS.md` nadal opisuje próg 90%; rozbieżność dokumentacji jakości pozostaje poza zakresem tego housekeeping PR.
 
 ### Zakres wdrożenia i ograniczenia
 
@@ -65,9 +71,11 @@ Wyniki bramek CI:
 - Workflow wykonał backup bazy i kontrolę integralności SQLite; wdrożeniowy skrypt nie modyfikuje aktywnej bazy aplikacyjnej.
 - Nie zmieniono UFW, Oracle Security List, Tailscale ACL, crona ani istniejących jednostek systemd.
 
-### Dodatkowa automatyzacja market-depth
+### Market-depth pilot
 
-Workflow [Market depth pilot run #438](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44878261341) zakończył się sukcesem 2026-11-21. Jest to wynik wykonania automatyzacji, a nie nowy raport końcowy eksperymentu. Wiążący wynik siedmiodniowego pilotażu nadal pozostaje **NO-GO** dla zmian produkcyjnego rankingu i progów; szczegóły są w [raporcie końcowym](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md).
+Siedmiodniowe okno zbierania danych zakończyło się **2026-11-04 23:17 UTC**. Werdykt pilotażu pozostaje **NO-GO** dla zmian produkcyjnego rankingu i progów; szczegóły są w [raporcie końcowym](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md).
+
+Przed tym housekeeping PR workflow [run #439](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44918617598) zakończył się statusem SUCCESS, ale bramka czasu pominęła checkout, capture i upload artefaktów. W tym PR pozostawiono wyłącznie ręczny wyzwalacz `workflow_dispatch`; ręczny dispatch jawnie omija historyczną bramkę dat pilota. Harmonogram godzinowy został usunięty. Skrypt `tools/capture_market_depth_snapshot.py` oraz jego testy regresyjne pozostają bez zmian i mogą być uruchamiane ręcznie.
 
 ## 3. Architektura i decyzje produkcyjne
 
@@ -101,12 +109,16 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 - Skarbiec Skippy'ego korzysta z `GET /api/analytics`, filtrów okresu i konta, agreguje zamknięte cykle `CLOSED_FULL` i `CLOSED_PARTIAL`, a stany `ACTIVE` i `SKIPPED` raportuje oddzielnie.
 - Finansowe agregacje endpointu analitycznego używają `Decimal`; wykresy są renderowane lokalnie jako inline SVG.
 - Karty mogą pokazywać `max_qty` (największą ilość mieszczącą się w budżecie i widocznej głębokości) oraz `optimal_qty` (ilość z najwyższym ściśle dodatnim zyskiem netto po podatku). Gdy brak rentownej ilości, optimum wynosi 0 i rezerwacja jest wyłączona.
-- C-lite dla Market Flipper szuka optimum na granicach poziomów ASK/BID. C-lite dla Craftingu używa granic skumulowanej głębokości wejść i wyjścia; progi ilości składników mapuje na liczbę craftów przez wyszukiwanie binarne, z uwzględnieniem zaokrągleń pośrednich ścieżki `expanded`. Zamiast liniowo przeliczać każdą ilość, ocenia punkty załamania. Test dla ilości 150 000 potwierdza optimum na granicy księgi i maksymalnie 24 wywołania quote.
+- C-lite Market Flipper po PR #91 kupuje po stronie BID i sprzedaje po stronie ASK; wspólny helper wyceny jest używany zarówno przy sizingu, jak i tworzeniu cyklu przez API.
+- Po PR #93 pojedynczy cykl Flippera jest ograniczony minimum z limitu budżetu konta, widocznej płynności dwóch pierwszych poziomów BID/ASK oraz 15% dziennego obrotu (minimum 1 sztuka przy dodatnim obrocie). Snapshot zachowuje surowy wolumen z jawnie niezweryfikowaną jednostką. Karty pokazują `buy_unit_price_gp` i `sell_unit_price_gp` jako ceny średnie ważone dla optymalnej ilości konta; cena ASK jest brutto przed podatkiem.
+- Skarbiec Skippy'ego deduplikuje kafelki kont po kanonicznym `account_id`; dla duplikatów zachowywany jest ostatni rekord agregatu.
+- Po PR #92 formularz zamykania cyklu Ledger zachowuje drafty per `cycle_id` podczas pollingu co 15 sekund; draft jest usuwany dopiero po udanym POST zamknięcia cyklu.
+- C-lite dla Craftingu używa granic skumulowanej głębokości wejść i wyjścia; progi ilości składników mapuje na liczbę craftów przez wyszukiwanie binarne, z uwzględnieniem zaokrągleń pośrednich ścieżki `expanded`. Zamiast liniowo przeliczać każdą ilość, ocenia punkty załamania. Test dla ilości 150 000 potwierdza optimum na granicy księgi i maksymalnie 24 wywołania quote.
 - Zwykły GET dashboardu i polling nie odpytują API gry. Ręczne odświeżenie uruchamia istniejące programy CLI, sekwencyjnie, z limitem wspólnych żądań i bez automatycznego handlu.
 
 ### Granice wdrożenia
 
-Kod HELM znajduje się na `main` i został uwzględniony w deployu run #647. **Nie oznacza to aktywnej usługi systemd.** Workflow skopiował plik jednostki do katalogu projektu, ale nie instalował go do systemd i nie uruchamiał. Weryfikacja konfiguracji hosta, Tailscale ACL, uprawnień do baz, aktywacji jednostki i pomiaru RSS pozostaje zadaniem operatora.
+Kod HELM znajduje się na bazowym `main` i został uwzględniony w deployu run #677. **Nie oznacza to aktywnej usługi systemd.** Workflow skopiował plik jednostki do katalogu projektu, ale nie instalował go do systemd i nie uruchamiał. Weryfikacja konfiguracji hosta, Tailscale ACL, uprawnień do baz, aktywacji jednostki i pomiaru RSS pozostaje zadaniem operatora.
 
 Szczegóły architektury, endpointów i konfiguracji są w [docs/HELM_DASHBOARD.md](docs/HELM_DASHBOARD.md).
 
@@ -155,9 +167,9 @@ Publiczne funkcje `evaluate_recipe(...)` i `evaluate_recipes(...)` udostępniaj�
 
 ## 7. Jakość, testy i konfiguracja
 
-- Ostatni potwierdzony pełny przebieg CI to run #647: 565 testów unittest, pytest SUCCESS, 97% coverage pakietu `idleclans_market_flipper/*`.
+- Ostatni potwierdzony pełny przebieg CI na bazowym `main` to run #677: wszystkie joby testowe, audyty, SSH smoke test i deploy zakończone sukcesem. Run #675 dla PR #93 potwierdził 571 testów unittest, pytest SUCCESS i 97% coverage pakietu `idleclans_market_flipper/*`.
 - Blokujące narzędzia CI: `pip-audit`, Ruff, Ruff S/SIM/C4, `mypy`, `vulture`, `xenon`, `unittest`, Coverage.py i `py_compile`.
-- Coverage CI egzekwuje minimum 90% dla `idleclans_market_flipper/*`.
+- Aktualny workflow `ci-deploy.yml` egzekwuje minimum 96% coverage dla `idleclans_market_flipper/*`; `AGENTS.md` nadal dokumentuje próg 90% i wymaga osobnej synchronizacji.
 - Ruff format check jest raportem informacyjnym; nie uruchamiać globalnego formatowania bez osobnej zgody.
 - Zależności produkcyjne znajdują się w `requirements.txt`; narzędzia deweloperskie CI są instalowane osobno.
 - Nazwy zmiennych środowiskowych rozpoznawanych przez skanery: `DISCORD_WEBHOOK_URL`, `DISCORD_CRAFTING_WEBHOOK_URL`, `UPTIME_KUMA_MARKET_SCANNER_PUSH_URL`, `UPTIME_KUMA_MARKET_TRENDS_PUSH_URL`, `MIN_PROFIT_MARGIN_PCT`, `MIN_BUY_PRICE`, `MIN_DAILY_VOLUME`, `MEGA_FLIP_MARGIN_PCT`.
