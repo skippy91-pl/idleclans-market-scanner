@@ -2,6 +2,8 @@
 
 HELM jest lekkim, jednoprocesowym panelem FastAPI z jednym dokumentem HTML/CSS/JS. Nie używa Node.js, npm ani zewnętrznych CDN. Czyta wyłącznie lokalne wyniki skanerów i bazy SQLite projektu. Otwarcie strony, odczyt widoków i polling co 15 sekund nie odpytują API gry.
 
+Bieżący stan repozytorium i wdrożenia jest prowadzony w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md). Opisane niżej instrukcje nie oznaczają, że usługa systemd jest automatycznie instalowana lub uruchamiana przez pipeline.
+
 ## Granice bezpieczeństwa
 
 - Serwer wiąże socket wyłącznie z adresem Tailscale z zakresu IPv4 CGNAT używanego przez Tailscale albo z prefiksu ULA Tailscale IPv6.
@@ -16,7 +18,7 @@ Sam adres tailnetu nie zastępuje ACL. Dostęp do panelu należy ograniczyć ró
 
 ## Konfiguracja środowiska
 
-Jednostka systemd czyta opcjonalny plik /etc/idleclans/helm.env. Umieść w nim tylko konfigurację, nigdy wartości webhooków:
+Jednostka systemd korzysta z lokalnego pliku `.env` wskazanego w `deploy/helm-dashboard.service`. Umieść w nim wyłącznie konfigurację HELM; nie kopiuj do dokumentacji ani logów wartości webhooków, tokenów ani innych sekretów:
 
     HELM_BIND_HOST=<adres_IP_Tailscale_serwera>
     HELM_PORT=8080
@@ -42,11 +44,11 @@ Bez Tailscale lub poprawnego HELM_BIND_HOST serwer nie wystartuje. Domyślny por
 
 ## Jednostka systemd
 
-Plik wdrożeniowy to deploy/helm-dashboard.service. Oczekuje checkoutu w /opt/idleclans-market-scanner, środowiska w .venv i użytkownika systemowego ubuntu. Instalacja jednostki, restart serwera i konfiguracja hosta pozostają odrębną czynnością operatora. Ten etap nie zmienia UFW, Oracle Security List, cron ani istniejących jednostek.
+Plik wdrożeniowy to `deploy/helm-dashboard.service`. Wskazuje on katalog roboczy projektu, lokalny plik `.env` i interpreter z istniejącego środowiska wirtualnego. Przed instalacją operator musi porównać te ustawienia z rzeczywistym układem hosta; dokumentacja nie powiela prywatnych ścieżek VPS. Pipeline synchronizuje plik jednostki do katalogu projektu, ale **nie instaluje jej do systemd, nie włącza i nie uruchamia**. Instalacja jednostki, konfiguracja hosta i restart serwera pozostają odrębną czynnością operatora. Ten etap nie zmienia UFW, Oracle Security List, cron ani istniejących jednostek.
 
 ## Widoki i API
 
-- **Okazje & sizing:** ostatni zapisany Crafting TOP-5 i Market Flipper. C-lite używa przechowanych poziomów księgi, Decimal, budżetu konta i wartości sellTaxPercentage. `max_qty` oznacza największą ilość mieszczącą się jednocześnie w budżecie i widocznej głębokości, natomiast `optimal_qty` wybiera ilość z najwyższym ściśle dodatnim zyskiem netto po podatku. Dla Market Flipper optimum jest szukane na granicach poziomów ASK/BID (funkcja zysku jest odcinkami liniowa); dla Craftingu każda dopuszczalna wielkość jest ponownie wyceniana przez `evaluate_depth_path`. Karta pokazuje kapitał i zysk dla optimum, zachowując maksymalną ilość i zysk przy maksymalnej ilości jako kontekst. Gdy żadna ilość nie daje zysku netto `> 0`, `optimal_qty=0`, a rezerwacja jest wyłączona. Brak głębokości nie jest zamieniany w zero-płynność ani prognozę fillu.
+- **Okazje & sizing:** ostatni zapisany Crafting TOP-5 i Market Flipper. C-lite używa przechowanych poziomów księgi, Decimal, budżetu konta i wartości `sellTaxPercentage`. `max_qty` oznacza największą ilość mieszczącą się jednocześnie w budżecie i widocznej głębokości, natomiast `optimal_qty` wybiera ilość z najwyższym ściśle dodatnim zyskiem netto po podatku. Dla Market Flipper optimum jest szukane na granicach poziomów ASK/BID (funkcja zysku jest odcinkami liniowa). Dla Craftingu `_crafting_optimal_candidates` buduje kandydatów z `1`, `max_qty` oraz granic skumulowanej głębokości ASK każdego wymaganego wejścia i BID produktu (`cumulative` i `cumulative + 1`). Progi wyrażone w jednostkach składników są mapowane na pierwszą liczbę craftów, która osiąga dany próg, przez wyszukiwanie binarne; obejmuje to skokowe zapotrzebowanie ścieżki `expanded`. Pozwala to ominąć liniowe przeliczanie wszystkich ilości od 1 do maksimum. Karta pokazuje kapitał i zysk dla optimum, zachowując maksymalną ilość i zysk przy maksymalnej ilości jako kontekst. Gdy żadna ilość nie daje zysku netto `> 0`, `optimal_qty=0`, a rezerwacja jest wyłączona. Brak głębokości nie jest zamieniany w zero-płynność ani prognozę fillu.
 - **Ledger cykli:** ręczne utworzenie cyklu i ręczne zamknięcie przez faktyczny wpływ GP netto, faktyczny koszt zakupu GP (`actual_cost_gp`) oraz status FULL/PARTIAL. Pole kosztu domyślnie przyjmuje zachowany koszt prognozowany (`predicted_cost_gp`), a operator zmienia je tylko przy odchyleniu ceny zakupu. Czas slotów uwzględnia liczbę zarezerwowanych slotów. Cykl starszy niż HELM_SKIP_AFTER_HOURS bez zamknięcia otrzymuje status SKIPPED i nie trafia do statystyk realizacji.
 - **Status & telemetry:** liczba żądań w ostatnich 60 sekundach z tabeli wspólnego limitera, liczba ksiąg cache, aktywne lease, liczniki przebiegów zapisane przy skanie i read-only metadane market_history.db. Nazwy jednostek systemd pochodzą wyłącznie z HELM_SYSTEMD_UNITS.
 - **Konta & budżety:** edycja lokalnego budżetu GP i bieżącej liczby wolnych slotów.
