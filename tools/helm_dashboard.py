@@ -36,11 +36,11 @@ from idleclans_market_flipper.journal import (
     mark_stale_helm_cycles,
 )
 from tools.helm_dashboard_storage import (
+    ACCOUNT_DEFAULTS,
     DEFAULT_CACHE_DB_PATH,
     DEFAULT_HELM_DB_PATH,
     DEFAULT_JOURNAL_DB_PATH,
     DEFAULT_MARKET_HISTORY_DB_PATH,
-    ACCOUNT_DEFAULTS,
     active_cycle_counts,
     cache_telemetry,
     init_helm_storage,
@@ -738,7 +738,9 @@ def _build_analytics(
         event_dates = [
             _analytics_datetime(row["closed_at"]).date()
             for row in rows
-            if row["status"] in {"CLOSED_FULL", "CLOSED_PARTIAL"} and row["closed_at"]
+            if row["status"] in {"CLOSED_FULL", "CLOSED_PARTIAL"}
+            and row["closed_at"]
+            and (account_id == "all" or _normalize_analytics_account_id(row["account_id"]) == account_id)
         ]
         start_date = min(event_dates) if event_dates else None
     else:
@@ -1034,7 +1036,9 @@ async def analytics(period: str = "30d", account_id: str = "all") -> dict[str, A
     helm_db, journal_db, _, _ = _paths()
     accounts_list = _canonical_analytics_accounts(list_accounts(helm_db))
     normalized_account_id = (
-        "all" if account_id == "all" else _normalize_analytics_account_id(account_id)
+        "all"
+        if account_id.casefold() == "all"
+        else _normalize_analytics_account_id(account_id)
     )
     if normalized_account_id is None:
         raise HTTPException(status_code=422, detail="Unknown account_id")
