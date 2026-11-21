@@ -140,7 +140,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 .fleet-bar{gap:8px;padding:4px 0 6px}.fleet-pill{min-height:38px;padding:8px 13px;background:var(--surface-elevated);border-color:var(--border);color:var(--muted);font-size:12px}.fleet-pill.active{background:rgba(89,209,255,.12);color:var(--action);border-color:var(--action);box-shadow:0 0 0 1px var(--action)}
 .vault-filter-row button,nav button,.filter-chip,.price-chip{background:var(--surface-elevated);border:1px solid var(--border);color:var(--muted)}.vault-filter-row button.active,nav button.active{background:rgba(89,209,255,.12);color:var(--action);border-color:var(--action)}
 .vault-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.vault-kpi{padding:10px;min-width:0}.vault-kpi .metric{font-size:16px;overflow-wrap:anywhere;margin-top:5px}.vault-kpi--hero{grid-column:1/-1;padding:14px;background:linear-gradient(120deg,rgba(62,230,143,.12),var(--surface) 70%);border-color:rgba(62,230,143,.55)}.vault-kpi--hero .metric{font-size:clamp(28px,4vw,32px);line-height:1.1;color:var(--positive)}
-.vault-chart-card{position:relative;padding:12px}.vault-chart{display:block;width:100%;height:auto;margin-top:8px;touch-action:pan-y}.vault-chart-tooltip{position:absolute;z-index:3;max-width:min(90%,360px);padding:8px 10px;border:1px solid var(--border-strong);border-radius:9px;background:rgba(6,11,18,.96);color:var(--text);box-shadow:0 8px 22px rgba(0,0,0,.4);font-size:11px;line-height:1.4;pointer-events:none;font-variant-numeric:tabular-nums}.vault-chart-tooltip[hidden]{display:none}
+.vault-chart-card{position:relative;padding:12px}.vault-chart{display:block;width:100%;height:auto;margin-top:8px;touch-action:pan-y}.vault-chart-tooltip{position:absolute;z-index:3;max-width:min(90%,360px);padding:8px 10px;border:1px solid var(--border-strong);border-radius:9px;background:rgba(6,11,18,.96);color:var(--text);box-shadow:0 8px 22px rgba(0,0,0,.4);font-size:11px;line-height:1.4;pointer-events:none;font-variant-numeric:tabular-nums}.vault-chart-tooltip[hidden]{display:none}.vault-chart text{font-variant-numeric:tabular-nums}
 .vault-legend{color:var(--muted)}.vault-legend i{border-top-color:var(--positive)}.vault-legend i.expected{border-top-color:var(--action)}.vault-table-wrap{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--border) var(--bg)}.vault-table th,.vault-table td{border-bottom:1px solid var(--border);padding:8px}
 .cycle{border-left-color:var(--action)}.cycle-phase.phase-buy{color:var(--warning);border-color:var(--warning);background:rgba(255,176,32,.12)}.cycle-phase.phase-sell{color:var(--action);border-color:var(--action);background:rgba(89,209,255,.12)}.cycle-forecasts{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);color:var(--muted);opacity:.86}
 .section-heading{display:flex;align-items:center;gap:10px;margin:18px 0 10px;color:var(--action);font-size:12px;font-weight:850;letter-spacing:.08em;text-transform:uppercase}.section-heading::before{content:"///";letter-spacing:-.08em}.section-heading::after{content:"";height:1px;flex:1;background:var(--border)}.card h2{font-size:12px;margin:0 0 9px}
@@ -270,7 +270,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         if(match[1].trim()==="n/d")node.className+=" value-na";
       }else{
         node.textContent=textValue;
-        if(/\\bn\\/d\\b/.test(textValue))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
+        if(textValue.includes("n/d"))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
       }
     }
     parent.append(node);
@@ -288,7 +288,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       if(match[1].trim()==="n/d")node.className+=" value-na";
     }else{
       node.textContent=textValue;
-      if(/\\bn\\/d\\b/.test(textValue))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
+        if(textValue.includes("n/d"))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
     }
   }
   const kv = (parent, key, value) => {
