@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import time
 import unittest
