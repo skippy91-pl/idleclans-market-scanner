@@ -677,13 +677,11 @@ def add_helm_cycle_partial_fill(
     cycle_id: str,
     quantity: int,
     unit_price_gp: Any,
-    filled_at: str | None = None,
 ) -> dict[str, Any]:
     """Append an observed BUY fill and maintain its exact cumulative cost."""
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
         raise ValueError("Partial fill quantity must be a positive integer.")
     unit_price = _decimal(unit_price_gp, field="unit_price_gp", positive=True)
-    timestamp = utc_timestamp(filled_at)
     init_helm_ledger(db_path)
     with _connection(db_path) as conn:
         row = conn.execute(
