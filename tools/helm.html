@@ -531,6 +531,14 @@
       }
     }
   }
+  const cycleCloseDrafts = new Map();
+
+  function rememberCycleCloseDraft(cycleId, field, value) {
+    const draft = cycleCloseDrafts.get(cycleId) || {};
+    draft[field] = value;
+    cycleCloseDrafts.set(cycleId, draft);
+  }
+
   function renderCycles(cycles) {
     const root=$("#cycleList");root.replaceChildren();
     if(!cycles.length){add(root,"div","empty","Brak zarejestrowanych cykli.");return;}
@@ -545,16 +553,22 @@
       if(cycle.status==="ACTIVE"){
         const form=add(card,"div","");
         const costLabel=add(form,"label","","Faktyczny koszt zakupu GP");
-        const actualCost=add(form,"input");actualCost.type="text";actualCost.inputMode="decimal";actualCost.value=String(cycle.predicted_cost_gp??"");actualCost.placeholder="Domyślnie koszt prognozowany";costLabel.htmlFor="cost-"+cycle.cycle_id;actualCost.id="cost-"+cycle.cycle_id;
+        const draft=cycleCloseDrafts.get(cycle.cycle_id)||{};
+        const actualCost=add(form,"input");actualCost.type="text";actualCost.inputMode="decimal";actualCost.value=draft.actual_cost_gp??String(cycle.predicted_cost_gp??"");actualCost.placeholder="Domyślnie koszt prognozowany";costLabel.htmlFor="cost-"+cycle.cycle_id;actualCost.id="cost-"+cycle.cycle_id;
+        actualCost.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"actual_cost_gp",actualCost.value));
         const label=add(form,"label","","Faktycznie otrzymane GP netto");
-        const received=add(form,"input");received.type="text";received.inputMode="decimal";received.placeholder="np. 125000";label.htmlFor="actual-"+cycle.cycle_id;received.id="actual-"+cycle.cycle_id;
+        const received=add(form,"input");received.type="text";received.inputMode="decimal";received.value=draft.actual_received_net_gp??"";received.placeholder="np. 125000";label.htmlFor="actual-"+cycle.cycle_id;received.id="actual-"+cycle.cycle_id;
+        received.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"actual_received_net_gp",received.value));
         add(form,"label","","Status zamknięcia");
         const status=add(form,"select");for(const [value,text] of [["FULL","Sprzedane w całości"],["PARTIAL","Sprzedane częściowo"]]){const option=add(status,"option","",text);option.value=value;}
+        status.value=draft.status??"FULL";
+        status.addEventListener("change",()=>rememberCycleCloseDraft(cycle.cycle_id,"status",status.value));
         const close=add(form,"button","primary","Zamknij cykl");close.style.marginTop="10px";
         close.addEventListener("click",async()=>{
           close.disabled=true;
           try{
             await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{method:"POST",body:JSON.stringify({actual_received_net_gp:received.value,actual_cost_gp:actualCost.value,status:status.value})});
+            cycleCloseDrafts.delete(cycle.cycle_id);
             await load();
           }catch(error){alert(error.message);close.disabled=false;}
         });

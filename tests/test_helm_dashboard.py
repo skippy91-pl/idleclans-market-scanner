@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import time
 import unittest
@@ -67,6 +69,19 @@ class HelmStorageAndSizingTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.environment.stop()
         self.temporary.cleanup()
+
+
+    def test_ledger_close_form_values_survive_background_polling_rerender(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node.js is required for the HELM JavaScript DOM regression")
+        result = subprocess.run(
+            [node, "--test", "tests/helm_ledger_polling.test.mjs"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_three_accounts_default_to_six_plus_three_plus_three_slots(self) -> None:
         ordered_accounts = list_accounts(self.helm_db)
