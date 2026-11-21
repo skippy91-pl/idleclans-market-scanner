@@ -148,7 +148,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 @media(max-width:420px){.opportunity-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.opportunity-metric--profit{grid-column:1/-1}.quantity-stepper{grid-template-columns:44px minmax(0,1fr) 44px 48px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
-    .money{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .money{display:inline-flex;align-items:baseline;gap:0;white-space:nowrap;font-variant-numeric:tabular-nums}
     .vault-filter-label,footer{color:var(--muted);font-size:12px}
     nav,.fleet-bar,.vault-filter-row{scrollbar-width:thin;scrollbar-color:var(--border) var(--bg)}
     .money-amount{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -264,7 +264,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
       if(match){
         node.className=[node.className,"money"].filter(Boolean).join(" ");
-        const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1];
+        const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1]+" ";
         const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
         node.append(amount,unit);
         if(match[1].trim()==="n/d")node.className+=" value-na";
@@ -282,7 +282,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     node.className=node.className.replace(/\bvalue-na\b/g,"").trim();
     const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
     if(match){
-      const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1];
+      const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1]+" ";
       const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
       node.append(amount,unit);node.className=[node.className,"money"].filter(Boolean).join(" ");
       if(match[1].trim()==="n/d")node.className+=" value-na";
