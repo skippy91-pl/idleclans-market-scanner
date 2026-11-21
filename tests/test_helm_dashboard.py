@@ -1007,6 +1007,13 @@ class HelmApiIntegrationTests(unittest.TestCase):
             expected_break_even,
         )
         self.assertEqual(data["phase"], "BUY")
+        updated_dashboard = self.client.get("/api/dashboard").json()
+        main_account = next(
+            account for account in updated_dashboard["accounts"]
+            if account["account_id"] == "main"
+        )
+        self.assertEqual(Decimal(main_account["free_budget_gp"]), Decimal("68.50"))
+        self.assertEqual(main_account["occupied_slots"], 1)
 
         overfill = self.client.post(
             f"/api/cycles/{cycle_id}/partial-fill",
@@ -1073,6 +1080,21 @@ class HelmApiIntegrationTests(unittest.TestCase):
                 json={"scanners": ["flipper"]},
             )
             self.assertEqual(after_cooldown.status_code, 202, after_cooldown.text)
+
+    def test_helm_ui_exposes_fleet_freshness_and_manual_quick_actions(self) -> None:
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        for fragment in (
+            'id="fleetBar"',
+            'id="dataFreshness"',
+            "renderFleetHeader",
+            "renderFreshness",
+            "renderRefreshButton",
+            "+ Partial fill",
+            "Przejdź do SELL",
+            "cycleAge",
+        ):
+            self.assertIn(fragment, response.text)
 
     def test_refresh_rejects_parallel_jobs(self) -> None:
         started = Event()
