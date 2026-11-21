@@ -690,12 +690,14 @@
       const quantity=add(stepper,"input");
       quantity.type="number";quantity.inputMode="numeric";quantity.min="1";
       quantity.max=String(Math.max(1,maxQuantity));quantity.step="1";
-      const defaultQuantity=Number(summarySizing?.optimal_qty)||1;
+      const optimalQuantity=Number(summarySizing?.optimal_qty)||0;
+      const defaultQuantity=optimalQuantity||1;
       quantity.value=remembered?.quantity??String(Math.min(Math.max(1,defaultQuantity),Math.max(1,maxQuantity)));
       const plus=add(stepper,"button","secondary stepper-plus","+");
       plus.type="button";plus.setAttribute("aria-label","Zwiększ ilość");
       const maxButton=add(stepper,"button","max-button","MAX");
-      maxButton.type="button";
+      maxButton.type="button";maxButton.disabled=optimalQuantity<1;
+      maxButton.title=optimalQuantity>0?"Przywróć optymalny wolumen":"Brak rentownego wolumenu dla tego konta";
       const slotsLabel=add(controls,"label","","Sloty");
       const slots=add(slotsLabel,"input");slots.type="number";slots.min="1";
       slots.max=String(Math.max(1,...accounts.map(account=>Number(account.available_slots??account.free_slots)||0)));
@@ -768,7 +770,10 @@
       }
       wireStepper(minus,-1);wireStepper(plus,1);
       maxButton.addEventListener("click",()=>{
-        quantity.value=String(Math.max(1,Number(summarySizing?.optimal_qty)||1));scheduleQuote();
+        if(optimalQuantity<1){
+          showToast("Brak rentownego wolumenu dla tego konta.","warning");return;
+        }
+        quantity.value=String(optimalQuantity);scheduleQuote();
       });
       const planButton=add(card,"button","secondary copy-plan","Kopiuj plan");
       planButton.type="button";planButton.disabled=false;
