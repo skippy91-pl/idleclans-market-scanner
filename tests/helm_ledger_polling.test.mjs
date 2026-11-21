@@ -113,7 +113,7 @@ test('active cycle close form preserves edited values across background polling 
 
   // A failed POST must retain the draft for the next render.
   shouldFailClose = true;
-  const closeButton = controls.find(node => node.tagName === 'BUTTON');
+  const closeButton = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
   await closeButton.dispatchEvent('click');
   render([cycle]);
   controls = inputs();
@@ -121,7 +121,7 @@ test('active cycle close form preserves edited values across background polling 
 
   // Only a successful close clears the draft.
   shouldFailClose = false;
-  await inputs().find(node => node.tagName === 'BUTTON').dispatchEvent('click');
+  await inputs().find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl').dispatchEvent('click');
   assert.equal(loadCalls, 1);
   assert.equal(requests.length, 2);
   render([cycle]);
