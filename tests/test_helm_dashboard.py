@@ -1521,7 +1521,7 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertIn('id="hideZeroVolume" type="checkbox" checked', html)
         self.assertIn("Ukryj 0 wolumenu", html)
         self.assertIn('let hideZeroVolume=true;', html)
-        self.assertIn('!hideZeroVolume || item.scanner==="crafting" || hasPositiveVolume(item)', html)
+        self.assertIn('!hideZeroVolume||item.scanner==="crafting"||hasPositiveVolume(item)', html)
         self.assertIn('new Date(item.captured_at).toLocaleString("pl-PL")', html)
         self.assertIn('grid-template-columns:repeat(3,minmax(0,1fr))', html)
         self.assertIn('const accountLabels=["Konto 1","Konto 2","Konto 3"]', html)
