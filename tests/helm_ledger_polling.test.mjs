@@ -131,6 +131,27 @@ test('active cycle close form preserves edited values across background polling 
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'FULL');
 });
 
+test('cycle age uses the latest phase timestamp and marks positions older than 24 hours', () => {
+  const staleCycle = {
+    ...cycle,
+    phase: 'SELL',
+    phase_changed_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+  };
+  render([staleCycle]);
+  const visit = node => {
+    if (node.className.includes('cycle-age')) return node;
+    for (const child of node.children) {
+      const found = visit(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  const badge = visit(root);
+  assert.ok(badge);
+  assert.match(badge.className, /warning/);
+  assert.match(badge.textContent, /1d/);
+});
+
 test('partial BUY and quick SELL forms preserve drafts during polling rerenders', () => {
   const filledCycle = {
     ...cycle,
