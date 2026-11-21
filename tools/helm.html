@@ -223,7 +223,7 @@
     card.append(svg);
     const legend=add(card,"div","vault-legend");
     const actual=add(legend,"span");const actualLine=add(actual,"i");actualLine.style.borderTopColor="#75dfb2";actual.append(document.createTextNode("Zysk netto"));
-    const forecast=add(legend,"span");const forecastLine=add(forecast,"i expected");forecastLine.style.borderTopColor="#83bfe5";forecast.append(document.createTextNode("Prognoza skanera"));
+    const forecast=add(legend,"span");const forecastLine=add(forecast,"i","expected");forecastLine.style.borderTopColor="#83bfe5";forecast.append(document.createTextNode("Prognoza skanera"));
   }
   function renderDailyChart(series) {
     const card=add($("#vaultContent"),"article","card vault-chart-card");

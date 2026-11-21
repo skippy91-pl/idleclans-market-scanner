@@ -81,6 +81,8 @@ jobs:
           cat "$RUNNER_TEMP/ruff-format-check.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           echo '~~~' >> "$GITHUB_STEP_SUMMARY"
           exit "$format_status"
+      - name: Run HELM vault JavaScript DOM regression
+        run: node --test tests/helm_vault_chart.test.mjs
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
       - name: Run pytest suite
