@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import math
 import os
 import sqlite3
 import subprocess
@@ -1588,7 +1589,7 @@ async def refresh(payload: RefreshRequest) -> dict[str, Any]:
                 now_monotonic - _refresh_last_started_monotonic
             )
             if remaining > 0:
-                retry_after = max(1, int(remaining) + 1)
+                retry_after = max(1, math.ceil(remaining))
                 raise HTTPException(
                     status_code=429,
                     detail=f"Odświeżanie danych objęte cooldownem. Spróbuj ponownie za {retry_after} s.",
