@@ -23,6 +23,8 @@ from idleclans_market_flipper.core import analyze_order_book, parse_depth_payloa
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
 from idleclans_market_flipper.journal import (
+    add_helm_cycle_partial_fill,
+    advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
     get_helm_cycle,
@@ -30,6 +32,7 @@ from idleclans_market_flipper.journal import (
     list_helm_cycles,
     mark_stale_helm_cycles,
 )
+import tools.helm_dashboard as helm_dashboard_module
 from tools.helm_dashboard import app, calculate_c_lite
 from tools.helm_dashboard_server import resolve_bind_host
 from tools.helm_dashboard_storage import (
@@ -717,6 +720,18 @@ class HelmApiIntegrationTests(unittest.TestCase):
             },
         )
         self.environment.start()
+        helm_dashboard_module._refresh_last_started_monotonic = None
+        helm_dashboard_module._refresh_future = None
+        helm_dashboard_module._refresh_state.update(
+            {
+                "state": "idle",
+                "job_id": None,
+                "started_at": None,
+                "finished_at": None,
+                "message": None,
+                "cooldown_until": None,
+            }
+        )
         init_helm_storage(self.helm_db)
         update_account("main", budget_gp="100", free_slots=6, db_path=self.helm_db)
         save_scan_run(
@@ -751,6 +766,9 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(len(payload["opportunities"]), 1)
         self.assertEqual(payload["accounts"][0]["account_id"], "main")
         self.assertEqual(payload["accounts"][0]["max_slots"], 6)
+        self.assertEqual(payload["last_scan_at"], "2026-11-20T08:00:00+00:00")
+        self.assertEqual(payload["accounts"][0]["free_budget_gp"], "100")
+        self.assertEqual(payload["accounts"][0]["free_budget_label"], "100")
 
     def test_cycle_create_and_close_api_round_trip(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
@@ -884,6 +902,111 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(profitable.status_code, 200, profitable.text)
         self.assertEqual(profitable.json()["quantity"], sizing["optimal_qty"])
+
+    def test_partial_fill_weighted_average_break_even_and_sell_phase(self) -> None:
+        dashboard = self.client.get("/api/dashboard").json()
+        opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
+        created = self.client.post(
+            "/api/cycles",
+            json={
+                "opportunity_id": opportunity_id,
+                "account_id": "main",
+                "quantity": 5,
+                "reserved_slots": 1,
+            },
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        cycle_id = created.json()["cycle_id"]
+        self.assertIsNone(created.json()["break_even_sell_unit_gp"])
+        self.assertEqual(created.json()["predicted_sell_price_gp"], "15")
+
+        first = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 2, "unit_price_gp": "10.10"},
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(first.json()["filled_quantity"], 2)
+        self.assertEqual(Decimal(first.json()["actual_cost_gp"]), Decimal("20.20"))
+
+        second = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 1, "unit_price_gp": "11.30"},
+        )
+        self.assertEqual(second.status_code, 200, second.text)
+        data = second.json()
+        self.assertEqual(data["filled_quantity"], 3)
+        self.assertEqual(Decimal(data["actual_cost_gp"]), Decimal("31.50"))
+        self.assertEqual(Decimal(data["buy_unit_price_gp"]), Decimal("10.5"))
+        expected_break_even = (
+            Decimal("31.50") / Decimal("3") * Decimal("100") / Decimal("95")
+        )
+        self.assertEqual(
+            Decimal(data["break_even_sell_unit_gp"]),
+            expected_break_even,
+        )
+        self.assertEqual(data["phase"], "BUY")
+
+        overfill = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 3, "unit_price_gp": "12"},
+        )
+        self.assertEqual(overfill.status_code, 422)
+
+        previous_phase_time = data["phase_changed_at"]
+        moved = self.client.post(
+            f"/api/cycles/{cycle_id}/sell",
+            json={"sell_price_gp": "12.75"},
+        )
+        self.assertEqual(moved.status_code, 200, moved.text)
+        self.assertEqual(moved.json()["phase"], "SELL")
+        self.assertEqual(moved.json()["sell_price_gp"], "12.75")
+        self.assertIsNotNone(moved.json()["phase_changed_at"])
+        self.assertGreaterEqual(
+            datetime.fromisoformat(moved.json()["phase_changed_at"].replace("Z", "+00:00")),
+            datetime.fromisoformat(previous_phase_time.replace("Z", "+00:00")),
+        )
+        after_sell_fill = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 1, "unit_price_gp": "12"},
+        )
+        self.assertEqual(after_sell_fill.status_code, 422)
+
+    def test_refresh_enforces_cooldown_with_http_429(self) -> None:
+        finished = Event()
+
+        def completed_scan(scanners: list[str]) -> dict[str, str]:
+            finished.set()
+            return {"status": "completed"}
+
+        with (
+            patch("tools.helm_dashboard._run_scan", side_effect=completed_scan),
+            patch(
+                "tools.helm_dashboard._refresh_monotonic_now",
+                side_effect=[100.0, 159.0, 160.0],
+            ),
+        ):
+            first = self.client.post(
+                "/api/refresh",
+                json={"scanners": ["crafting", "flipper"]},
+            )
+            self.assertEqual(first.status_code, 202, first.text)
+            self.assertTrue(finished.wait(timeout=2))
+            future = helm_dashboard_module._refresh_future
+            self.assertIsNotNone(future)
+            self.assertTrue(future.done())
+
+            cooldown = self.client.post(
+                "/api/refresh",
+                json={"scanners": ["flipper"]},
+            )
+            self.assertEqual(cooldown.status_code, 429, cooldown.text)
+            self.assertEqual(cooldown.headers.get("Retry-After"), "1")
+
+            after_cooldown = self.client.post(
+                "/api/refresh",
+                json={"scanners": ["flipper"]},
+            )
+            self.assertEqual(after_cooldown.status_code, 202, after_cooldown.text)
 
     def test_refresh_rejects_parallel_jobs(self) -> None:
         started = Event()
