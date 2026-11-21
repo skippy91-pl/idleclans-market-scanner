@@ -584,9 +584,78 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
             str(row["name"])
             for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
         }
-        if "actual_cost_gp" not in columns:
-            conn.execute("ALTER TABLE helm_cycles ADD COLUMN actual_cost_gp TEXT")
+        migrations = {
+            "actual_cost_gp": "TEXT",
+            "filled_quantity": "INTEGER NOT NULL DEFAULT 0",
+            "phase": "TEXT NOT NULL DEFAULT 'BUY'",
+            "phase_changed_at": "TEXT",
+            "sell_price_gp": "TEXT",
+            "predicted_sell_price_gp": "TEXT",
+            "sell_units_per_cycle": "INTEGER NOT NULL DEFAULT 1",
+            "sell_quantity": "INTEGER",
+        }
+        for column, definition in migrations.items():
+            if column not in columns:
+                conn.execute(f"ALTER TABLE helm_cycles ADD COLUMN {column} {definition}")
     return path
+
+
+def _validate_helm_cycle_identity(
+    *,
+    cycle_id: str,
+    account_id: str,
+    opportunity_id: str,
+    scanner: str,
+    item_name: str,
+) -> None:
+    """Validate required identifiers and display metadata for a HELM cycle."""
+    if scanner not in {"crafting", "flipper"}:
+        raise ValueError("scanner must be crafting or flipper.")
+    if not all(str(value).strip() for value in (cycle_id, account_id, opportunity_id)):
+        raise ValueError("cycle_id, account_id and opportunity_id are required.")
+    if not str(item_name).strip():
+        raise ValueError("item_name is required.")
+
+
+def _validate_helm_cycle_quantities(
+    *,
+    quantity: int,
+    item_id: int | None,
+    reserved_slots: int,
+    sell_units_per_cycle: int,
+) -> None:
+    """Validate integer lot size, optional item ID, slot reservation and output yield."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("quantity must be a positive integer.")
+    if item_id is not None and (
+        isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 0
+    ):
+        raise ValueError("item_id must be a non-negative integer or None.")
+    if isinstance(reserved_slots, bool) or not isinstance(reserved_slots, int) or reserved_slots < 1:
+        raise ValueError("reserved_slots must be a positive integer.")
+    if isinstance(sell_units_per_cycle, bool) or not isinstance(sell_units_per_cycle, int) or sell_units_per_cycle < 1:
+        raise ValueError("sell_units_per_cycle must be a positive integer.")
+
+
+def _helm_cycle_financial_values(
+    *,
+    predicted_cost_gp: Any,
+    predicted_profit_gp: Any,
+    sell_tax_percentage: Any,
+    predicted_sell_price_gp: Any | None,
+) -> tuple[Decimal, Decimal, Decimal, Decimal | None]:
+    """Normalize and validate every monetary field before creating a HELM cycle."""
+    cost = _decimal(predicted_cost_gp, field="predicted_cost_gp", positive=True)
+    profit = _decimal(predicted_profit_gp, field="predicted_profit_gp")
+    tax = _decimal(sell_tax_percentage, field="sell_tax_percentage", nonnegative=True)
+    if tax > Decimal("100"):
+        raise ValueError("sell_tax_percentage must be in the range 0..100.")
+    sell_price = (
+        _decimal(predicted_sell_price_gp, field="predicted_sell_price_gp", positive=True)
+        if predicted_sell_price_gp is not None
+        else None
+    )
+    return cost, profit, tax, sell_price
 
 
 def create_helm_cycle(
@@ -604,38 +673,38 @@ def create_helm_cycle(
     sell_tax_percentage: Any,
     reserved_slots: int = 1,
     started_at: str | None = None,
+    predicted_sell_price_gp: Any | None = None,
+    sell_units_per_cycle: int = 1,
 ) -> dict[str, Any]:
     """Record an accepted scanner opportunity as a manual, not automated, cycle."""
-    init_helm_ledger(db_path)
-    if scanner not in {"crafting", "flipper"}:
-        raise ValueError("scanner must be crafting or flipper.")
-    if not str(cycle_id).strip() or not str(account_id).strip() or not str(opportunity_id).strip():
-        raise ValueError("cycle_id, account_id and opportunity_id are required.")
-    if not str(item_name).strip():
-        raise ValueError("item_name is required.")
-    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
-        raise ValueError("quantity must be a positive integer.")
-    if item_id is not None and (
-        isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 0
-    ):
-        raise ValueError("item_id must be a non-negative integer or None.")
-    if isinstance(reserved_slots, bool) or not isinstance(reserved_slots, int) or reserved_slots < 1:
-        raise ValueError("reserved_slots must be a positive integer.")
-    cost = _decimal(predicted_cost_gp, field="predicted_cost_gp", positive=True)
-    profit = _decimal(predicted_profit_gp, field="predicted_profit_gp")
-    tax_percentage = _decimal(
-        sell_tax_percentage, field="sell_tax_percentage", nonnegative=True
+    _validate_helm_cycle_identity(
+        cycle_id=cycle_id,
+        account_id=account_id,
+        opportunity_id=opportunity_id,
+        scanner=scanner,
+        item_name=item_name,
     )
-    if tax_percentage > Decimal("100"):
-        raise ValueError("sell_tax_percentage must be in the range 0..100.")
+    _validate_helm_cycle_quantities(
+        quantity=quantity,
+        item_id=item_id,
+        reserved_slots=reserved_slots,
+        sell_units_per_cycle=sell_units_per_cycle,
+    )
+    cost, profit, tax_percentage, predicted_sell_price = _helm_cycle_financial_values(
+        predicted_cost_gp=predicted_cost_gp,
+        predicted_profit_gp=predicted_profit_gp,
+        sell_tax_percentage=sell_tax_percentage,
+        predicted_sell_price_gp=predicted_sell_price_gp,
+    )
     timestamp = utc_timestamp(started_at)
+    init_helm_ledger(db_path)
     with _connection(db_path) as conn:
         conn.execute(
             """INSERT INTO helm_cycles (
                 cycle_id,account_id,opportunity_id,scanner,item_id,item_name,quantity,
                 predicted_cost_gp,predicted_profit_gp,sell_tax_percentage,reserved_slots,
-                started_at,status
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')""",
+                started_at,status,phase_changed_at,predicted_sell_price_gp,sell_units_per_cycle
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?)""",
             (
                 cycle_id,
                 account_id,
@@ -649,7 +718,95 @@ def create_helm_cycle(
                 str(tax_percentage),
                 reserved_slots,
                 timestamp,
+                timestamp,
+                str(predicted_sell_price) if predicted_sell_price is not None else None,
+                sell_units_per_cycle,
             ),
+        )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def add_helm_cycle_partial_fill(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    quantity: int,
+    unit_price_gp: Any,
+) -> dict[str, Any]:
+    """Append an observed BUY fill and maintain its exact cumulative cost."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("Partial fill quantity must be a positive integer.")
+    unit_price = _decimal(unit_price_gp, field="unit_price_gp", positive=True)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] != "ACTIVE":
+            raise ValueError("Partial fills are allowed only for ACTIVE cycles.")
+        if str(row["phase"] or "BUY") != "BUY":
+            raise ValueError("Partial fills are allowed only during the BUY phase.")
+        filled_quantity = int(row["filled_quantity"] or 0)
+        if filled_quantity + quantity > int(row["quantity"]):
+            raise ValueError("Partial fill quantity exceeds the outstanding BUY quantity.")
+        previous_cost = (
+            Decimal(str(row["actual_cost_gp"]))
+            if row["actual_cost_gp"] is not None
+            else Decimal("0")
+        )
+        actual_cost = previous_cost + unit_price * quantity
+        new_filled_quantity = filled_quantity + quantity
+        conn.execute(
+            """UPDATE helm_cycles
+               SET filled_quantity=?,actual_cost_gp=?
+               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY'""",
+            (new_filled_quantity, str(actual_cost), cycle_id),
+        )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def advance_helm_cycle_to_sell(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    sell_price_gp: Any,
+    quantity: int | None = None,
+    phase_changed_at: str | None = None,
+) -> dict[str, Any]:
+    """Record the operator's manual transition from BUY to SELL."""
+    sell_price = _decimal(sell_price_gp, field="sell_price_gp", positive=True)
+    timestamp = utc_timestamp(phase_changed_at)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] != "ACTIVE":
+            raise ValueError("Only an ACTIVE cycle can move to SELL.")
+        if str(row["phase"] or "BUY") != "BUY":
+            raise ValueError("Cycle is already in the SELL phase.")
+        filled_quantity = int(row["filled_quantity"] or 0)
+        if filled_quantity < 1:
+            raise ValueError("Record at least one actual BUY fill before moving to SELL.")
+        sell_quantity = (
+            filled_quantity * int(row["sell_units_per_cycle"] or 1)
+            if quantity is None
+            else quantity
+        )
+        max_sell_quantity = filled_quantity * int(row["sell_units_per_cycle"] or 1)
+        if isinstance(sell_quantity, bool) or not isinstance(sell_quantity, int) or sell_quantity < 1:
+            raise ValueError("sell quantity must be a positive integer.")
+        if sell_quantity > max_sell_quantity:
+            raise ValueError("sell quantity cannot exceed the actual BUY output quantity.")
+        conn.execute(
+            """UPDATE helm_cycles
+               SET phase='SELL',phase_changed_at=?,sell_price_gp=?,sell_quantity=?
+               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY'""",
+            (timestamp, str(sell_price), sell_quantity, cycle_id),
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
 
@@ -694,8 +851,15 @@ def close_helm_cycle(
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
             raise ValueError("Only an ACTIVE cycle can be closed.")
+        cost_source = (
+            actual_cost_gp
+            if actual_cost_gp is not None
+            else row["actual_cost_gp"]
+            if row["actual_cost_gp"] is not None
+            else row["predicted_cost_gp"]
+        )
         cost = _decimal(
-            row["predicted_cost_gp"] if actual_cost_gp is None else actual_cost_gp,
+            cost_source,
             field="actual_cost_gp",
             nonnegative=True,
         )

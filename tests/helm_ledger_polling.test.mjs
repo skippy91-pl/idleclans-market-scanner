@@ -113,7 +113,7 @@ test('active cycle close form preserves edited values across background polling 
 
   // A failed POST must retain the draft for the next render.
   shouldFailClose = true;
-  const closeButton = controls.find(node => node.tagName === 'BUTTON');
+  const closeButton = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
   await closeButton.dispatchEvent('click');
   render([cycle]);
   controls = inputs();
@@ -121,7 +121,7 @@ test('active cycle close form preserves edited values across background polling 
 
   // Only a successful close clears the draft.
   shouldFailClose = false;
-  await inputs().find(node => node.tagName === 'BUTTON').dispatchEvent('click');
+  await inputs().find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl').dispatchEvent('click');
   assert.equal(loadCalls, 1);
   assert.equal(requests.length, 2);
   render([cycle]);
@@ -129,4 +129,62 @@ test('active cycle close form preserves edited values across background polling 
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '1234');
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42').value, '');
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'FULL');
+});
+
+test('cycle age uses the latest phase timestamp and marks positions older than 24 hours', () => {
+  const staleCycle = {
+    ...cycle,
+    phase: 'SELL',
+    phase_changed_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+  };
+  render([staleCycle]);
+  const visit = node => {
+    if (node.className.includes('cycle-age')) return node;
+    for (const child of node.children) {
+      const found = visit(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  const badge = visit(root);
+  assert.ok(badge);
+  assert.match(badge.className, /warning/);
+  assert.match(badge.textContent, /1d/);
+});
+
+test('partial BUY and quick SELL forms preserve drafts during polling rerenders', () => {
+  const filledCycle = {
+    ...cycle,
+    filled_quantity: 1,
+    actual_cost_gp: '125',
+    buy_unit_price_gp: '125',
+    break_even_sell_unit_gp: '131.578947',
+    predicted_sell_price_gp: '150',
+    phase: 'BUY',
+    phase_changed_at: '2026-11-21T10:00:00Z',
+  };
+  render([filledCycle]);
+  let controls = inputs();
+  const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
+  const buyPrice = controls.find(node => node.id === 'partial-price-active-cycle-42');
+  const sellQuantity = controls.find(node => node.id === 'sell-qty-active-cycle-42');
+  const sellPrice = controls.find(node => node.id === 'sell-price-active-cycle-42');
+  assert.ok(quantity && buyPrice && sellQuantity && sellPrice);
+
+  quantity.value = '1';
+  quantity.dispatchEvent('input');
+  buyPrice.value = '126,50';
+  buyPrice.dispatchEvent('input');
+  sellQuantity.value = '1';
+  sellQuantity.dispatchEvent('input');
+  sellPrice.value = '155,75';
+  sellPrice.dispatchEvent('input');
+
+  // Re-render as the 15-second polling cycle would. The current drafts survive.
+  render([filledCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'partial-qty-active-cycle-42').value, '1');
+  assert.equal(controls.find(node => node.id === 'partial-price-active-cycle-42').value, '126,50');
+  assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
+  assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
 });
