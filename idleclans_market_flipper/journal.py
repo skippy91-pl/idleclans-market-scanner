@@ -743,11 +743,16 @@ def advance_helm_cycle_to_sell(
         filled_quantity = int(row["filled_quantity"] or 0)
         if filled_quantity < 1:
             raise ValueError("Record at least one actual BUY fill before moving to SELL.")
-        sell_quantity = filled_quantity if quantity is None else quantity
+        sell_quantity = (
+            filled_quantity * int(row["sell_units_per_cycle"] or 1)
+            if quantity is None
+            else quantity
+        )
+        max_sell_quantity = filled_quantity * int(row["sell_units_per_cycle"] or 1)
         if isinstance(sell_quantity, bool) or not isinstance(sell_quantity, int) or sell_quantity < 1:
             raise ValueError("sell quantity must be a positive integer.")
-        if sell_quantity > filled_quantity:
-            raise ValueError("sell quantity cannot exceed the actual BUY filled quantity.")
+        if sell_quantity > max_sell_quantity:
+            raise ValueError("sell quantity cannot exceed the actual BUY output quantity.")
         conn.execute(
             """UPDATE helm_cycles
                SET phase='SELL',phase_changed_at=?,sell_price_gp=?,sell_quantity=?
