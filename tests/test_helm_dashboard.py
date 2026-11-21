@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
+from idleclans_market_flipper.core import analyze_order_book, parse_depth_payload
 from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
@@ -29,10 +30,12 @@ from idleclans_market_flipper.journal import (
 )
 from tools.helm_dashboard import app, calculate_c_lite
 from tools.helm_dashboard_server import resolve_bind_host
+from tools.market_flipper import persist_helm_flipper_run
 from tools.helm_dashboard_storage import (
     cache_telemetry,
     init_helm_storage,
     list_accounts,
+    latest_opportunities,
     recent_scan_runs,
     save_scan_run,
     update_account,
@@ -87,8 +90,8 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         opportunity = {
             "scanner": "flipper",
             "sell_tax_percentage": "5",
-            "visible_ask_levels": [{"price": "10", "quantity": "10"}],
-            "visible_bid_levels": [{"price": "15", "quantity": "10"}],
+            "visible_ask_levels": [{"price": "15", "quantity": "10"}],
+            "visible_bid_levels": [{"price": "10", "quantity": "10"}],
         }
         main = calculate_c_lite(opportunity, accounts["main"])
         alt1 = calculate_c_lite(opportunity, accounts["alt1"])
@@ -104,7 +107,7 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         self.assertEqual(alt2["optimal_qty"], 4)
         self.assertEqual(Decimal(alt2["net_profit_gp"]), Decimal("17.00"))
 
-    def test_flipper_c_lite_selects_profit_peak_before_loss_making_book_depth(self) -> None:
+    def test_flipper_c_lite_finds_profit_when_deeper_passive_spread_covers_tax(self) -> None:
         account = update_account(
             "main", budget_gp="100000", free_slots=6, db_path=self.helm_db
         )
@@ -112,20 +115,20 @@ class HelmStorageAndSizingTests(unittest.TestCase):
             "scanner": "flipper",
             "sell_tax_percentage": "5",
             "visible_ask_levels": [
-                {"price": "10", "quantity": "200"},
-                {"price": "15", "quantity": "800"},
+                {"price": "10.4", "quantity": "200"},
+                {"price": "12", "quantity": "800"},
             ],
             "visible_bid_levels": [
-                {"price": "20", "quantity": "200"},
-                {"price": "10", "quantity": "800"},
+                {"price": "10", "quantity": "200"},
+                {"price": "5", "quantity": "800"},
             ],
         }
         result = calculate_c_lite(opportunity, account)
         self.assertEqual(result["max_qty"], 1000)
-        self.assertEqual(result["optimal_qty"], 200)
-        self.assertEqual(Decimal(result["optimal_invested_gp"]), Decimal("2000"))
-        self.assertEqual(Decimal(result["optimal_net_profit_gp"]), Decimal("1800"))
-        self.assertEqual(Decimal(result["max_net_profit_gp"]), Decimal("-2600"))
+        self.assertEqual(result["optimal_qty"], 1000)
+        self.assertEqual(Decimal(result["optimal_invested_gp"]), Decimal("6000"))
+        self.assertEqual(Decimal(result["optimal_net_profit_gp"]), Decimal("5096"))
+        self.assertEqual(Decimal(result["max_net_profit_gp"]), Decimal("5096"))
         self.assertTrue(result["sizable"])
         self.assertTrue(result["profitable"])
 
@@ -137,7 +140,7 @@ class HelmStorageAndSizingTests(unittest.TestCase):
             "scanner": "flipper",
             "sell_tax_percentage": "5",
             "visible_ask_levels": [{"price": "10", "quantity": "5"}],
-            "visible_bid_levels": [{"price": "9", "quantity": "5"}],
+            "visible_bid_levels": [{"price": "9.6", "quantity": "5"}],
         }
         result = calculate_c_lite(opportunity, account)
         self.assertEqual(result["max_qty"], 5)
@@ -653,8 +656,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
                     "scanner": "flipper",
                     "max_qty": 5,
                     "sell_tax_percentage": "5",
-                    "visible_ask_levels": [{"price": "10", "quantity": "5"}],
-                    "visible_bid_levels": [{"price": "15", "quantity": "5"}],
+                    "visible_ask_levels": [{"price": "15", "quantity": "5"}],
+                    "visible_bid_levels": [{"price": "10", "quantity": "5"}],
                 }
             ],
             db_path=self.helm_db,
@@ -702,6 +705,50 @@ class HelmApiIntegrationTests(unittest.TestCase):
 
 
 
+    def test_real_market_flipper_snapshot_sizes_positive_one_percent_after_tax(self) -> None:
+        depth = parse_depth_payload(
+            {
+                "itemId": 42,
+                "lowestSellPricesWithVolume": [{"key": 102, "value": 50}],
+                "highestBuyPricesWithVolume": [{"key": 100, "value": 50}],
+            },
+            expected_item_id=42,
+        )
+        candidate = analyze_order_book(
+            item_id=42,
+            name="Tomato",
+            depth=depth,
+            sell_tax_percentage=1.0,
+            quantities=(1,),
+            undercut_ticks=0,
+        )
+        persist_helm_flipper_run(
+            {"candidates": [candidate]},
+            wall_time_s=0.25,
+            cache_hits=0,
+        )
+        stored = latest_opportunities(self.helm_db)
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["sell_tax_percentage"], "1.0")
+        self.assertEqual(
+            stored[0]["visible_bid_levels"],
+            [{"price": "100.0", "quantity": "50.0"}],
+        )
+        self.assertEqual(
+            stored[0]["visible_ask_levels"],
+            [{"price": "102.0", "quantity": "50.0"}],
+        )
+
+        account = update_account(
+            "main", budget_gp="10000", free_slots=6, db_path=self.helm_db
+        )
+        result = calculate_c_lite(stored[0], account)
+        self.assertEqual(result["max_qty"], 50)
+        self.assertEqual(result["optimal_qty"], 50)
+        self.assertEqual(Decimal(result["optimal_invested_gp"]), Decimal("5000"))
+        self.assertEqual(Decimal(result["optimal_net_revenue_gp"]), Decimal("5049"))
+        self.assertEqual(Decimal(result["optimal_net_profit_gp"]), Decimal("49"))
+
     def test_flipper_dashboard_sizing_defaults_to_optimum_and_keeps_close_validation(self) -> None:
         save_scan_run(
             "flipper",
@@ -713,12 +760,12 @@ class HelmApiIntegrationTests(unittest.TestCase):
                     "scanner": "flipper",
                     "sell_tax_percentage": "5",
                     "visible_ask_levels": [
-                        {"price": "10", "quantity": "1"},
-                        {"price": "15", "quantity": "4"},
+                        {"price": "10.5", "quantity": "1"},
+                        {"price": "12", "quantity": "4"},
                     ],
                     "visible_bid_levels": [
-                        {"price": "20", "quantity": "1"},
-                        {"price": "10", "quantity": "4"},
+                        {"price": "10", "quantity": "1"},
+                        {"price": "8", "quantity": "4"},
                     ],
                 }
             ],
@@ -728,8 +775,9 @@ class HelmApiIntegrationTests(unittest.TestCase):
         dashboard = self.client.get("/api/dashboard").json()
         sizing = dashboard["opportunities"][0]["sizing"]["main"]
         self.assertEqual(sizing["max_qty"], 5)
-        self.assertEqual(sizing["optimal_qty"], 1)
-        self.assertEqual(Decimal(sizing["optimal_net_profit_gp"]), Decimal("9"))
+        self.assertEqual(sizing["optimal_qty"], 5)
+        self.assertEqual(Decimal(sizing["optimal_invested_gp"]), Decimal("42"))
+        self.assertEqual(Decimal(sizing["optimal_net_profit_gp"]), Decimal("13.575"))
 
         opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
         unprofitable = self.client.post(
@@ -737,7 +785,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             json={
                 "opportunity_id": opportunity_id,
                 "account_id": "main",
-                "quantity": sizing["max_qty"],
+                "quantity": 1,
                 "reserved_slots": 1,
             },
         )
@@ -998,9 +1046,12 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.text
 
-        self.assertIn('id="showZeroVolume" type="checkbox"', html)
-        self.assertIn("Pokaż z 0 wolumenu", html)
-        self.assertIn('let showZeroVolume=false;', html)
+        self.assertIn('id="hideZeroVolume" type="checkbox" checked', html)
+        self.assertIn("Ukryj 0 wolumenu", html)
+        self.assertIn('let hideZeroVolume=true;', html)
+        self.assertIn('!hideZeroVolume || item.scanner==="crafting" || hasPositiveVolume(item)', html)
+        self.assertIn('new Date(item.captured_at).toLocaleString("pl-PL")', html)
+        self.assertIn('grid-template-columns:repeat(3,minmax(0,1fr))', html)
         self.assertIn('const accountLabels=["Konto 1","Konto 2","Konto 3"]', html)
         self.assertIn('const summary=add(card,"div","opportunity-summary")', html)
         self.assertIn('const controls=add(card,"div","opportunity-controls")', html)
