@@ -592,6 +592,7 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
             "sell_price_gp": "TEXT",
             "predicted_sell_price_gp": "TEXT",
             "sell_units_per_cycle": "INTEGER NOT NULL DEFAULT 1",
+            "sell_quantity": "INTEGER",
         }
         for column, definition in migrations.items():
             if column not in columns:
@@ -722,6 +723,7 @@ def advance_helm_cycle_to_sell(
     db_path: str | Path = DEFAULT_DB_PATH,
     cycle_id: str,
     sell_price_gp: Any,
+    quantity: int | None = None,
     phase_changed_at: str | None = None,
 ) -> dict[str, Any]:
     """Record the operator's manual transition from BUY to SELL."""
@@ -738,12 +740,19 @@ def advance_helm_cycle_to_sell(
             raise ValueError("Only an ACTIVE cycle can move to SELL.")
         if str(row["phase"] or "BUY") != "BUY":
             raise ValueError("Cycle is already in the SELL phase.")
-        if int(row["filled_quantity"] or 0) < 1:
+        filled_quantity = int(row["filled_quantity"] or 0)
+        if filled_quantity < 1:
             raise ValueError("Record at least one actual BUY fill before moving to SELL.")
+        sell_quantity = filled_quantity if quantity is None else quantity
+        if isinstance(sell_quantity, bool) or not isinstance(sell_quantity, int) or sell_quantity < 1:
+            raise ValueError("sell quantity must be a positive integer.")
+        if sell_quantity > filled_quantity:
+            raise ValueError("sell quantity cannot exceed the actual BUY filled quantity.")
         conn.execute(
-            """UPDATE helm_cycles SET phase='SELL',phase_changed_at=?,sell_price_gp=?
+            """UPDATE helm_cycles
+               SET phase='SELL',phase_changed_at=?,sell_price_gp=?,sell_quantity=?
                WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY'""",
-            (timestamp, str(sell_price), cycle_id),
+            (timestamp, str(sell_price), sell_quantity, cycle_id),
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
 
