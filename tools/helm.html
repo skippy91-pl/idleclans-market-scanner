@@ -259,7 +259,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     if(cls) node.className=cls;
     if(value!==undefined){
       const textValue=String(value);
-      const match=/^(.*?)\\s+(GP(?:\\s*\\/.*)?)$/.exec(textValue);
+      const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
       if(match){
         node.className=[node.className,"money"].filter(Boolean).join(" ");
         const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1];
@@ -277,8 +277,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function setDisplayValue(node,value){
     const textValue=String(value??"");
     node.replaceChildren();
-    node.className=node.className.replace(/\\bvalue-na\\b/g,"").trim();
-    const match=/^(.*?)\\s+(GP(?:\\s*\\/.*)?)$/.exec(textValue);
+    node.className=node.className.replace(/\bvalue-na\b/g,"").trim();
+    const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
     if(match){
       const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1];
       const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
@@ -390,7 +390,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function formatCompactPl(value) {
     if(value===null||value===undefined||value==="")return "n/d";
-    const suffixMatch=String(value).trim().match(/^(-?\\d+(?:[.,]\\d+)?)\\s*([kKmM])$/);
+    const suffixMatch=String(value).trim().match(/^(-?\d+(?:[.,]\d+)?)\s*([kKmM])$/);
     if(suffixMatch){
       const numeric=Number(suffixMatch[1].replace(",","."));
       return new Intl.NumberFormat("pl-PL",{maximumFractionDigits:1}).format(numeric)+suffixMatch[2].toUpperCase();
