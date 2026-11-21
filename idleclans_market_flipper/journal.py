@@ -591,6 +591,7 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
             "phase_changed_at": "TEXT",
             "sell_price_gp": "TEXT",
             "predicted_sell_price_gp": "TEXT",
+            "sell_units_per_cycle": "INTEGER NOT NULL DEFAULT 1",
         }
         for column, definition in migrations.items():
             if column not in columns:
@@ -614,6 +615,7 @@ def create_helm_cycle(
     reserved_slots: int = 1,
     started_at: str | None = None,
     predicted_sell_price_gp: Any | None = None,
+    sell_units_per_cycle: int = 1,
 ) -> dict[str, Any]:
     """Record an accepted scanner opportunity as a manual, not automated, cycle."""
     init_helm_ledger(db_path)
@@ -631,6 +633,8 @@ def create_helm_cycle(
         raise ValueError("item_id must be a non-negative integer or None.")
     if isinstance(reserved_slots, bool) or not isinstance(reserved_slots, int) or reserved_slots < 1:
         raise ValueError("reserved_slots must be a positive integer.")
+    if isinstance(sell_units_per_cycle, bool) or not isinstance(sell_units_per_cycle, int) or sell_units_per_cycle < 1:
+        raise ValueError("sell_units_per_cycle must be a positive integer.")
     cost = _decimal(predicted_cost_gp, field="predicted_cost_gp", positive=True)
     profit = _decimal(predicted_profit_gp, field="predicted_profit_gp")
     tax_percentage = _decimal(
@@ -649,8 +653,8 @@ def create_helm_cycle(
             """INSERT INTO helm_cycles (
                 cycle_id,account_id,opportunity_id,scanner,item_id,item_name,quantity,
                 predicted_cost_gp,predicted_profit_gp,sell_tax_percentage,reserved_slots,
-                started_at,status,phase_changed_at,predicted_sell_price_gp
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?)""",
+                started_at,status,phase_changed_at,predicted_sell_price_gp,sell_units_per_cycle
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?)""",
             (
                 cycle_id,
                 account_id,
@@ -666,6 +670,7 @@ def create_helm_cycle(
                 timestamp,
                 timestamp,
                 str(predicted_sell_price) if predicted_sell_price is not None else None,
+                sell_units_per_cycle,
             ),
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
