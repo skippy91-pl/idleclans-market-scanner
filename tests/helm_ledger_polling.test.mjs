@@ -29,6 +29,7 @@ class Element {
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = [...nodes]; }
   addEventListener(type, callback) { this.listeners.set(type, callback); }
+  setAttribute(name, value) { this[name] = String(value); }
   dispatchEvent(type) { return this.listeners.get(type)?.({ target: this }); }
 }
 const root = new Element('div');
@@ -47,6 +48,12 @@ const requests = [];
 let loadCalls = 0;
 let shouldFailClose = false;
 const context = {
+  cycleAccordionState: new Map(),
+  latestCyclesData: [],
+  selectedLedgerAccount: null,
+  addTapCopy: () => null,
+  showToast: () => {},
+  window: { setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} },
   document,
   $: selector => selector === '#cycleList' ? root : null,
   add: (parent, tag, cls, value) => {
@@ -92,6 +99,14 @@ const inputs = () => {
 
 test('active cycle close form preserves edited values across background polling rerenders', async () => {
   render([cycle]);
+  const accordions = [];
+  const collectAccordions = node => {
+    if (node.className === 'cycle-accordion') accordions.push(node);
+    for (const child of node.children) collectAccordions(child);
+  };
+  collectAccordions(root);
+  assert.equal(accordions.length, 2, 'BUY cycle has Partial fill and close accordions');
+  assert.ok(accordions.every(node => node.children[1].hidden), 'ledger accordions start collapsed');
   let controls = inputs();
   const cost = controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42');
   const received = controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42');
