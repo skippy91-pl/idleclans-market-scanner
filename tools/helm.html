@@ -93,7 +93,7 @@
     <h1>Aktywne okazje</h1>
     <div class="opportunity-filter-controls">
       <div id="opportunityFilters" class="vault-filter-row opportunity-filter-row" aria-label="Filtr strategii okazji"></div>
-      <label class="opportunity-filter-toggle"><input id="showZeroVolume" type="checkbox">Pokaż z 0 wolumenu</label>
+      <label class="opportunity-filter-toggle"><input id="hideZeroVolume" type="checkbox" checked>Ukryj 0 wolumenu</label>
     </div>
     <p class="muted">Ostatnie zapisane wyniki Crafting TOP-5 i Market Flipper. Widok nie wykonuje zapytań do API gry.</p>
     <div id="opportunityList" class="grid"><div class="empty">Brak zapisanych skanów. Uruchom skan ręcznie.</div></div>
@@ -356,7 +356,7 @@
   }
 
   let opportunityStrategy="all";
-  let showZeroVolume=false;
+  let hideZeroVolume=true;
   let latestOpportunitiesData=null;
   const opportunityInputValues=new Map();
 
@@ -375,8 +375,8 @@
     }
   }
 
-  $("#showZeroVolume").addEventListener("change",event=>{
-    showZeroVolume=event.target.checked;
+  $("#hideZeroVolume").addEventListener("change",event=>{
+    hideZeroVolume=event.target.checked;
     if(latestOpportunitiesData)renderOpportunities(latestOpportunitiesData);
   });
 
@@ -393,13 +393,13 @@
       sizing=>Number(sizing.optimal_qty)>0
     );
     const opportunities=filteredByStrategy.filter(item=>
-      showZeroVolume || item.scanner==="crafting" || hasPositiveVolume(item)
+      !hideZeroVolume || item.scanner==="crafting" || hasPositiveVolume(item)
     );
     if(!opportunities.length){
       const onlyHiddenZeroVolume=filteredByStrategy.length>0 &&
         filteredByStrategy.every(item=>item.scanner!=="crafting" && !hasPositiveVolume(item));
       const message=onlyHiddenZeroVolume
-        ? "Brak okazji z dodatnim wolumenem po podatku. Włącz „Pokaż z 0 wolumenu”, aby zobaczyć wyłączone oferty."
+        ? "Brak okazji z dodatnim wolumenem po podatku. Wyłącz „Ukryj 0 wolumenu”, aby zobaczyć wyłączone oferty."
         : (allOpportunities.length
           ? "Brak zapisanych okazji dla wybranej strategii."
           : "Brak zapisanych okazji. Odśwież skan, aby pobrać aktualne wyniki.");
