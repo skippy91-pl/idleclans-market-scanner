@@ -152,7 +152,8 @@ function findByTag(root, tagName) {
 test('renderOpportunities keeps one shared card, routes account actions and hides zero-volume offers by default', async () => {
   const opportunityRoot = new TestElement('div');
   const filterRoot = new TestElement('div');
-  const zeroVolumeToggle = new TestElement('input');
+  const hideZeroVolumeToggle = new TestElement('input');
+  hideZeroVolumeToggle.checked = true;
   const opportunityDocument = {
     createElement: createDomElement,
     querySelector(selector) {
@@ -163,7 +164,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   const roots = new Map([
     ['#opportunityList', opportunityRoot],
     ['#opportunityFilters', filterRoot],
-    ['#showZeroVolume', zeroVolumeToggle],
+    ['#hideZeroVolume', hideZeroVolumeToggle],
   ]);
   const requests = [];
   const alerts = [];
@@ -240,6 +241,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     alert: message => alerts.push(message),
   }, { filename: 'tools/helm.html' });
 
+  assert.equal(hideZeroVolumeToggle.checked, true, 'zero-volume hiding should be enabled by default');
   const cardsByDefault = findByClass(opportunityRoot, 'card');
   assert.equal(cardsByDefault.length, 1, 'zero-volume Flipper offers should be hidden by default');
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-summary').length, 1);
@@ -257,11 +259,11 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   inputs[1].value = '2';
   inputs[0].dispatchEvent('input');
   inputs[1].dispatchEvent('input');
-  zeroVolumeToggle.checked = true;
-  zeroVolumeToggle.dispatchEvent('change');
+  hideZeroVolumeToggle.checked = false;
+  hideZeroVolumeToggle.dispatchEvent('change');
 
   const cardsWithZeroVolume = findByClass(opportunityRoot, 'card');
-  assert.equal(cardsWithZeroVolume.length, 2, 'the checkbox should reveal zero-volume offers');
+  assert.equal(cardsWithZeroVolume.length, 2, 'turning off the hide filter should reveal zero-volume offers');
   const refreshedInputs = findByTag(
     findByClass(cardsWithZeroVolume[0], 'opportunity-controls')[0],
     'INPUT',
