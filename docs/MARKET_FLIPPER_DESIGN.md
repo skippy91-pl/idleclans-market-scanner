@@ -1,9 +1,9 @@
 # Idle Clans Market Flipper — propozycja projektu
 
-**Status:** specyfikacja modułu eksperymentalnego v0.1; moduł wdrożony na VPS 2026-11-09, działanie potwierdzone przez właściciela. Nie jest częścią krytycznej ścieżki Market Scanner i nie wykonuje transakcji.  
-**Wersja dokumentu:** 0.1  
+**Status dokumentu:** pierwotna specyfikacja projektowa v0.1, przygotowana przed pełną implementacją modułu. Pierwsze wdrożenie Market Flipper na VPS zostało odnotowane 2026-11-09; aktualny kod i kontrakty opisują repozytorium oraz [specyfikacja skryptów](SCRIPT_SPECIFICATIONS.md). Bieżący stan wydania znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md). Moduł pozostaje poza krytyczną ścieżką Market Scanner i nie wykonuje transakcji.  
+**Wersja dokumentu:** 0.1 (historyczna baza projektowa)  
 **Data:** 2026-11-09  
-**Zakres:** nowy, niezależny moduł analityczny; handel pozostaje ręczny
+**Zakres:** pierwotny projekt niezależnego modułu analitycznego; handel pozostaje ręczny
 
 ## 1. Streszczenie
 
@@ -461,7 +461,9 @@ Moduł udostępnia jawnie wywoływane powiadomienia webhookiem i korzysta z istn
 - Wzmianki Discord są wyłączone. Raport JSON jest zapisywany przed próbą wysyłki; testy używają mocków i nie wykonują prawdziwych POST.
 
 Powiadomienie jest prezentacją potencjału pasywnej strategii Top 1, a nie sygnałem do wykonania transakcji. Moduł nie składa, nie edytuje, nie anuluje ani nie odbiera ofert w grze.
-## 14. Kolejność realizacji
+## 14. Kolejność realizacji — zakres historycznej wersji v0.1
+
+Poniższa tabela rejestruje pierwotną kolejność i stan realizacji koncepcji v0.1. Nie jest bieżącym backlogiem; aktualne zadania znajdują się w [PLAN_REALIZACJI.md](../PLAN_REALIZACJI.md).
 
 | Priorytet | Zadanie | Stan realizacji v0.1 |
 |---|---|---|

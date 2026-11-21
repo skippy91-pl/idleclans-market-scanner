@@ -1,9 +1,11 @@
 # Status projektu — IdleClans Market Suite
 
-**Stan na:** 2026-11-20  
-**Kod `main` po merge PR #82:** `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d`  
-**Ostatni potwierdzony CI:** PR #82, run #628 — success; 552 unittest, pytest, coverage 97%.  
-**Ostatnie wdrożenie zgłoszone przez operatora:** SHA `888a8413a6eee36cacb53f9bd007658935a46aad`, 2026-11-20 18:18; według raportu operatora deploy pominął pliki HELM. Poprawka pipeline'u jest scalona, ale po PR #82 nie wykonano kolejnego deployu.  
+**Stan na:** 2026-11-21  
+**Kod `main`:** `044301072ff4bfc6c05b706c306755631bd93aaf`  
+**Ostatni potwierdzony CI i deploy:** workflow [#647](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44838166497), SUCCESS; 565 testów unittest, pytest, coverage pakietu Market Flipper 97%, wszystkie bramki statyczne i składniowe zakończone sukcesem.  
+**Wdrożony SHA:** `044301072ff4bfc6c05b706c306755631bd93aaf`; job wdrożeniowy oraz audyty read-only zakończone sukcesem.  
+**HELM systemd:** pliki dashboardu i jednostki zostały wdrożone/skopiowane, ale jednostka `helm-dashboard.service` została wyłącznie przygotowana w katalogu projektu. Workflow jawnie nie instalował jej w systemd ani nie uruchamiał. Aktywność usługi, dostęp z tailnetu i RSS pozostają niepotwierdzone.  
+**Otwarte Pull Requesty:** 0 (sprawdzone 2026-11-21).  
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
 ## 1. Bieżący stan repozytorium
@@ -11,80 +13,104 @@
 | Element | Stan |
 |---|---|
 | Gałąź główna | `main` |
-| HEAD kodu po PR #82 | `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d` |
-| Commit | `fix(deploy): include HELM dashboard assets and runtime (#82)` |
-| Otwarte Pull Requesty | 0 po merge PR #82, sprawdzono 2026-11-20 |
-| PR #71 | Scalony squash |
-| PR #72 | Scalony squash |
-| PR #80 | Scalony squash — Actionable TOP-5 Crafting Alert, wspólny cache WAL i limiter 45 req/min |
-| PR #81 | Scalony squash — prywatny dashboard HELM, konta 6+3+3, ledger i telemetry; merge `888a8413a6eee36cacb53f9bd007658935a46aad` |
-| PR #82 | Scalony squash — pipeline synchronizuje pliki HELM, instaluje zależności do venv i dopasowuje jednostkę systemd; merge `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d` |
-| Aktywne branche | 8, lista poniżej |
+| Aktualny HEAD | `044301072ff4bfc6c05b706c306755631bd93aaf` |
+| Ostatni commit | `hotfix(helm): bound crafting C-lite optimization to depth breakpoints (#86)` |
+| Otwarte Pull Requesty | 0 |
+| Ostatni scalony PR | #86 |
+| Ostatni deploy potwierdzony w GitHub Actions | run #647, SHA zgodny z aktualnym `main` |
 
 ### Ostatnie scalenia
 
-| PR | Zakres | Stan | Commit scalający |
-|---|---|---|---|
-| [#71](https://github.com/skippy91-pl/idleclans-market-scanner/pull/71) | Poprawki audytu Crafting Arbitrage: walidacja, Decimal, cache, walidacja parametrów | Scalony 2026-11-16 | `3e1e4bd50966b77772792b2bc16451e9d73d7d7f` |
-| [#72](https://github.com/skippy91-pl/idleclans-market-scanner/pull/72) | Niezależna wycena ścieżek produkcji `expanded` i `direct`, wybór ścieżki, agregacja grafu DAG | Scalony 2026-11-16 | `09fce9fba50645894614a4d92a60cc2eab7f617b` |
+| PR | Zakres | Stan / commit |
+|---|---|---|
+| [#80](https://github.com/skippy91-pl/idleclans-market-scanner/pull/80) | Actionable TOP-5 Crafting Alert, wspólny szybki skan i cache WAL, limiter żądań | Scalony; `9c981d3096b693d105005d7f6dceaa35a4219ccf` |
+| [#81](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) | Prywatny dashboard HELM, konta 6+3+3, ledger i telemetry | Scalony; `888a8413a6eee36cacb53f9bd007658935a46aad` |
+| [#82](https://github.com/skippy91-pl/idleclans-market-scanner/pull/82) | Naprawa pipeline'u wdrożeniowego: pliki HELM, zależności runtime, rollback i synchronizacja jednostki | Scalony; `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d` |
+| [#83](https://github.com/skippy91-pl/idleclans-market-scanner/pull/83) | Rzeczywisty koszt zakupu w ledgerze, addytywna migracja SQLite, kolejność kart i telemetria czasu skanu | Scalony; `6d521dcd1b828217e914974710f79e60df470b6d` |
+| [#84](https://github.com/skippy91-pl/idleclans-market-scanner/pull/84) | Dobór optymalnej, rentownej ilości dla kart okazji | Scalony; `499e941f0d34fa4772317d363af7426e820ef802` |
+| [#85](https://github.com/skippy91-pl/idleclans-market-scanner/pull/85) | Zakładka Skarbiec Skippy'ego i endpoint analityki zamkniętych cykli | Scalony; `a440d03ee651eb88809d4bb5161b189e8dd29bc5` |
+| [#86](https://github.com/skippy91-pl/idleclans-market-scanner/pull/86) | Optymalizacja C-lite przez granice głębokości rynku zamiast liniowego sweepu ilości | Scalony; `044301072ff4bfc6c05b706c306755631bd93aaf` |
 
-Po scaleniu usunięto branche `fix/crafting-arbitrage-audit` i `feat/value-add-path-comparison`.
-
-### Aktywne branche sprawdzone na GitHub
-
-```text
-docs/api-contract-and-fixtures-2026-10-25
-docs/status-sync-and-repair-strategy-2026-10-25
-feat/full-crafting-recipe-catalog
-feat/full-verified-crafting-catalog
-feat/market-api-contract-2026-10-25
-feat/offline-economic-report-2026-10-28
-fix/deploy-rollback-guard
-feat/stage4-helm-dashboard
-main
-```
+Listę starych branchy pominięto celowo: nie jest źródłem bieżącego statusu i szybko się dezaktualizuje.
 
 ## 2. CI i wdrożenie
 
-### CI dla aktualnego kodu
+### Ostatni potwierdzony przebieg
 
-- Bazowy `main` po scaleniu PR #82: `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d`.
-- PR #81: [run #623](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44771917664) — success; 552 unittest, pytest, statyczne bramki, coverage 97%.
-- PR #82: [run #628](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44783427768) — success; 552 unittest, pytest, Ruff/security, mypy, vulture, Xenon, pip-audit, coverage 97%, py_compile.
-- Wdrożenie zgłoszone na 2026-11-20 18:18 dotyczyło wcześniejszego kodu `888a841` i według raportu operatora pominęło pliki HELM przez selektywną listę ścieżek.
-- PR #82 uzupełnia stage, backup, instalację, rollback i zależności. Deploy po scaleniu PR #82 **nie został uruchomiony**; job `deploy` wymaga jawnego `workflow_dispatch` z potwierdzeniem operatora.
-- W ramach tej poprawki nie wykonano SSH ani zdalnej inspekcji `.env`, właściciela `/var/lib/idleclans` lub stanu systemd.
+Workflow [#647](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44838166497) uruchomiono przez `workflow_dispatch` dla `main` i SHA `044301072ff4bfc6c05b706c306755631bd93aaf`. Zakończył się sukcesem 2026-11-20 23:41 UTC (2026-11-21 00:41 CET).
 
-### HELM — stan po scaleniu
+Wszystkie pięć jobów zakończyło się sukcesem:
 
-- PR #81 jest scalony. Dashboard, moduły `tools/helm_dashboard*.py`, `tools/helm.html`, rozszerzenia ledgeru w pakiecie oraz `deploy/helm-dashboard.service` znajdują się na `main`.
-- PR #82 jest scalony. Jawny deploy synchronizuje pliki HELM i `requirements.txt`, instaluje wymagania do istniejącego `/home/ubuntu/my_project/venv` i wykonuje import-smoke-test bez uruchamiania serwera.
-- Jednostka używa katalogu projektu, istniejącego venv i `/home/ubuntu/my_project/.env`. Pipeline tylko kopiuje jednostkę do `deploy/`; nie instaluje jej do systemd i nie uruchamia.
-- Weryfikacja wartości produkcyjnego `.env` oraz właściciela `/var/lib/idleclans` pozostaje do wykonania na VPS przed aktywacją usługi.
-- Nie zmieniono UFW, Oracle Security List, Tailscale ACL, crona, baz danych ani istniejących usług.
-### Ostatnie potwierdzone wdrożenie — historyczne
+1. **Lint, tests and syntax** — pip-audit, Ruff, kontrole bezpieczeństwa i uproszczeń, mypy, vulture, Xenon, testy unittest, pytest, coverage i py_compile.
+2. **Safe SSH connectivity test** — potwierdzono bezpieczne połączenie i katalog projektu, bez zmian na serwerze w tym jobie.
+3. **Read-only post-deploy and historical-data audit** — kontrola źródeł po wdrożeniu i audyt danych historycznych wyłącznie do odczytu.
+4. **Read-only scanner state audit** — kontrola metadanych stanu bez ujawniania wartości i bez zapisu.
+5. **Deploy tested main to VPS** — przygotowanie release'u, backup i instalacja kodu z mechanizmem rollbacku.
 
-Run #455 (2026-11-16) zakończył się sukcesem dla SHA `09fce9fba50645894614a4d92a60cc2eab7f617b`. Potwierdzenie obejmowało testy, bezpieczny test SSH, wdrożenie, audyt stanu skanera i audyt danych historycznych. To potwierdzenie nie obejmuje późniejszych zmian z PR #80.
+Wyniki bramek CI:
+
+- `unittest`: **565 testów**, wynik OK;
+- `pytest`: SUCCESS;
+- coverage pakietu `idleclans_market_flipper/*`: **97%** (wymagane minimum 90%);
+- Ruff, dodatkowe kontrole S/SIM/C4, mypy, vulture, Xenon, pip-audit i py_compile: SUCCESS.
+
+### Zakres wdrożenia i ograniczenia
+
+- Wdrożono kod skanera, analizatora, pakiet Market Flipper, narzędzia Crafting, zależności z `requirements.txt`, moduły HELM, `tools/helm.html` oraz plik jednostki `deploy/helm-dashboard.service`.
+- Zależności runtime zainstalowano w istniejącym środowisku projektu.
+- Kontrola po wdrożeniu i audyty read-only zakończyły się sukcesem.
+- **Jednostka systemd HELM nie została zainstalowana ani uruchomiona.** Log wdrożenia jawnie raportuje, że plik jednostki został tylko przygotowany w katalogu projektu.
+- Przed aktywacją HELM operator musi sprawdzić konfigurację środowiska, prawa dostępu do lokalnych baz i katalogów oraz poprawność adresu Tailscale. Dopiero potem może osobno zainstalować jednostkę i uruchomić usługę.
+- Nie ma potwierdzonego pomiaru RSS procesu HELM ani testu dostępności dashboardu z urządzenia operatora.
+- Workflow wykonał backup bazy i kontrolę integralności SQLite; wdrożeniowy skrypt nie modyfikuje aktywnej bazy aplikacyjnej.
+- Nie zmieniono UFW, Oracle Security List, Tailscale ACL, crona ani istniejących jednostek systemd.
+
+### Dodatkowa automatyzacja market-depth
+
+Workflow [Market depth pilot run #438](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44878261341) zakończył się sukcesem 2026-11-21. Jest to wynik wykonania automatyzacji, a nie nowy raport końcowy eksperymentu. Wiążący wynik siedmiodniowego pilotażu nadal pozostaje **NO-GO** dla zmian produkcyjnego rankingu i progów; szczegóły są w [raporcie końcowym](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md).
 
 ## 3. Architektura i decyzje produkcyjne
 
-Repozytorium zawiera trzy główne obszary:
+Repozytorium zawiera cztery współpracujące, ale logicznie odseparowane obszary:
 
-1. **Market Scanner** — `market_scanner.py`, tryb utrzymaniowy. Ranking produkcyjny i próg marży **8%** pozostają bez zmian.
+1. **Market Scanner** — `market_scanner.py`, tryb utrzymaniowy. Produkcyjny ranking i próg marży **8%** pozostają bez zmian.
 2. **Trend Analyzer** — `analyze_market_trends.py`, tryb utrzymaniowy; analizuje historię cen i publikuje raporty.
-3. **Market Flipper** — niezależny pakiet `idleclans_market_flipper/`, skan GET-only, analiza głębokości, opcjonalne powiadomienia oraz lokalny dziennik ręcznych ofert.
+3. **Market Flipper i Crafting Arbitrage** — niezależne narzędzia analityczne w `idleclans_market_flipper/`, skan GET-only, analiza głębokości, Crafting V3/V3.1, opcjonalne powiadomienia i lokalny dziennik ręcznych ofert.
+4. **HELM** — prywatny dashboard FastAPI, lokalny ledger cykli, konta/budżety, dane skanów i telemetry oraz analityka zrealizowanych transakcji.
 
 Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje ani nie odbiera ofert w grze.
 
 ### Niezmienne ograniczenia
 
-- Nie zmieniać rankingu produkcyjnego ani progu marży 8% bez odrębnej, jawnej decyzji operatora.
-- 7-dniowy pilotaż market-depth ma werdykt **NO-GO** dla zmian produkcyjnego rankingu/progów. Samo scalenie narzędzi eksperymentalnych nie odwraca tego werdyktu.
+- Nie zmieniać produkcyjnego rankingu ani progu marży 8% bez odrębnej, jawnej decyzji operatora.
+- Siedmiodniowy pilotaż market-depth ma werdykt **NO-GO** dla zmian produkcyjnego rankingu i progów. Samo scalenie narzędzi eksperymentalnych ani kolejny udany run automatyzacji nie odwracają tego werdyktu.
 - Dane księgi są pojedynczą obserwacją. Nie są gwarancją fillu, kolejki FIFO, ETA ani prawdopodobieństwa realizacji.
 - `idleclans_market_flipper/api.py` pozostaje GET-only.
+- Powiadomienia Discord są osobną, jawną akcją; nie są operacją handlową.
 - Nie commitować baz SQLite, logów, snapshotów, surowych odpowiedzi API, sekretów ani artefaktów runtime.
 
-## 4. Crafting Arbitrage — bieżąca implementacja na main
+## 4. HELM — stan funkcjonalny
+
+### Funkcje scalone na main
+
+- Prywatny, jednoprocesowy dashboard FastAPI z responsywnym interfejsem HTML/CSS/JS, bez Node.js, bundlera i CDN.
+- Bind serwera i kontrola klienta ograniczone do adresów tailnetu Tailscale. Sam adres tailnetu nie zastępuje ACL.
+- Widoki **Okazje & sizing**, **Ledger cykli**, **Status & telemetry**, **Konta & budżety** i **Skarbiec Skippy'ego**.
+- Osobny zapis wyników skanów, budżetów i slotów kont; odczyt telemetryczny cache i historii jest read-only.
+- Ręczne tworzenie i zamykanie cykli z faktycznym przychodem netto oraz faktycznym kosztem zakupu.
+- Skarbiec Skippy'ego korzysta z `GET /api/analytics`, filtrów okresu i konta, agreguje zamknięte cykle `CLOSED_FULL` i `CLOSED_PARTIAL`, a stany `ACTIVE` i `SKIPPED` raportuje oddzielnie.
+- Finansowe agregacje endpointu analitycznego używają `Decimal`; wykresy są renderowane lokalnie jako inline SVG.
+- Karty mogą pokazywać `max_qty` (największą ilość mieszczącą się w budżecie i widocznej głębokości) oraz `optimal_qty` (ilość z najwyższym ściśle dodatnim zyskiem netto po podatku). Gdy brak rentownej ilości, optimum wynosi 0 i rezerwacja jest wyłączona.
+- C-lite dla Market Flipper szuka optimum na granicach poziomów ASK/BID. C-lite dla Craftingu używa granic skumulowanej głębokości wejść i wyjścia; progi ilości składników mapuje na liczbę craftów przez wyszukiwanie binarne, z uwzględnieniem zaokrągleń pośrednich ścieżki `expanded`. Zamiast liniowo przeliczać każdą ilość, ocenia punkty załamania. Test dla ilości 150 000 potwierdza optimum na granicy księgi i maksymalnie 24 wywołania quote.
+- Zwykły GET dashboardu i polling nie odpytują API gry. Ręczne odświeżenie uruchamia istniejące programy CLI, sekwencyjnie, z limitem wspólnych żądań i bez automatycznego handlu.
+
+### Granice wdrożenia
+
+Kod HELM znajduje się na `main` i został uwzględniony w deployu run #647. **Nie oznacza to aktywnej usługi systemd.** Workflow skopiował plik jednostki do katalogu projektu, ale nie instalował go do systemd i nie uruchamiał. Weryfikacja konfiguracji hosta, Tailscale ACL, uprawnień do baz, aktywacji jednostki i pomiaru RSS pozostaje zadaniem operatora.
+
+Szczegóły architektury, endpointów i konfiguracji są w [docs/HELM_DASHBOARD.md](docs/HELM_DASHBOARD.md).
+
+## 5. Crafting Arbitrage — implementacja na main
 
 ### Katalog receptur
 
@@ -113,14 +139,11 @@ Pochodzenie danych, reguły kwalifikacji i ograniczenia katalogu opisuje [docs/c
 - `CraftingArbitrageResult.feasible` oznacza pełne pokrycie koszyka wejściowego i produktu wyjściowego przez widoczną księgę. Nie oznacza dodatniego zysku.
 - Dla czasu craftingu równego zero GP/h pozostaje `None` (`n/d`), a nie nieskończonością.
 - V3.1 używa pięciu scenariuszy: baza, ASK składników +5%, ASK składników +10%, produkt −10%, stres łączony (+10% wejścia / −10% wyjścia). Receptura jest odporna tylko wtedy, gdy wszystkie scenariusze są wykonalne i mają dodatni zysk netto.
+- C-lite HELM korzysta z tych samych ścieżek wyceny, ale dobór kandydatów do optymalizacji ilości jest ograniczony do punktów załamania widocznej głębokości.
 
 Publiczne funkcje `evaluate_recipe(...)` i `evaluate_recipes(...)` udostępniają `path_mode`. Obecne CLI `tools/crafting_arbitrage.py` nie ma flagi `--path-mode`; jego `--mode` wybiera wariant wykonania `instant`/ `passive`/ `both`, a nie ścieżkę produkcji.
 
-### Moduły i skrypty
-
-Pełne argumenty, formaty wejścia/wyjścia, tryby sieciowe i przykłady komend są w [docs/SCRIPT_SPECIFICATIONS.md](docs/SCRIPT_SPECIFICATIONS.md).
-
-## 5. Kontrakty Market Flipper
+## 6. Kontrakty Market Flipper
 
 - `api.py` pobiera ustawienia rynku, metadane przedmiotów, aktywność i głębokość księgi żądaniami GET.
 - `core.py` rozdziela `reference_prices` (potencjał pasywny Top 1) od `execution_feasibility` (pokrycie ilości przez widoczne poziomy).
@@ -130,31 +153,35 @@ Pełne argumenty, formaty wejścia/wyjścia, tryby sieciowe i przykłady komend 
 - `notification_state.py` przechowuje stan deduplikacji niezależnie per `(item_id, quantity)`. Cooldown i baseline przesuwają się dopiero po skutecznym POST.
 - `journal.py` zapisuje ręcznie obserwowane oferty, partial fille, zmiany, anulowania, zakończenia i faktyczne rozliczenie złota. Nie zapisuje symulowanych filli.
 
-## 6. Jakość, testy i konfiguracja
+## 7. Jakość, testy i konfiguracja
 
-- Ostatni znany baseline przed PR #80: **388 testów unittest**, coverage **96%**. Zmiany PR #80 miały osobny przebieg CI #605 zakończony sukcesem; nie przypisujemy starej liczby testów nowemu SHA bez raportu z tego runu.
+- Ostatni potwierdzony pełny przebieg CI to run #647: 565 testów unittest, pytest SUCCESS, 97% coverage pakietu `idleclans_market_flipper/*`.
 - Blokujące narzędzia CI: `pip-audit`, Ruff, Ruff S/SIM/C4, `mypy`, `vulture`, `xenon`, `unittest`, Coverage.py i `py_compile`.
 - Coverage CI egzekwuje minimum 90% dla `idleclans_market_flipper/*`.
 - Ruff format check jest raportem informacyjnym; nie uruchamiać globalnego formatowania bez osobnej zgody.
 - Zależności produkcyjne znajdują się w `requirements.txt`; narzędzia deweloperskie CI są instalowane osobno.
-- Nazwy zmiennych środowiskowych rozpoznawanych przez projekt: `DISCORD_WEBHOOK_URL`, `DISCORD_CRAFTING_WEBHOOK_URL`, `UPTIME_KUMA_MARKET_SCANNER_PUSH_URL`, `UPTIME_KUMA_MARKET_TRENDS_PUSH_URL`, `MIN_PROFIT_MARGIN_PCT`, `MIN_BUY_PRICE`, `MIN_DAILY_VOLUME`, `MEGA_FLIP_MARGIN_PCT`. Dokumentacja nie zawiera wartości sekretów.
+- Nazwy zmiennych środowiskowych rozpoznawanych przez skanery: `DISCORD_WEBHOOK_URL`, `DISCORD_CRAFTING_WEBHOOK_URL`, `UPTIME_KUMA_MARKET_SCANNER_PUSH_URL`, `UPTIME_KUMA_MARKET_TRENDS_PUSH_URL`, `MIN_PROFIT_MARGIN_PCT`, `MIN_BUY_PRICE`, `MIN_DAILY_VOLUME`, `MEGA_FLIP_MARGIN_PCT`.
+- HELM rozpoznaje: `HELM_BIND_HOST`, `HELM_PORT`, `HELM_BASE_URL`, `HELM_DB_PATH`, `HELM_JOURNAL_DB_PATH`, `IDLECLANS_CACHE_DB`, `MARKET_HISTORY_DB_PATH`, `HELM_SKIP_AFTER_HOURS`, `HELM_SYSTEMD_UNITS`.
+- Dokumentacja wymienia nazwy zmiennych, nigdy ich wartości.
 
 Podstawowa komenda regresji: `python -m unittest discover -s tests -v`. Pełny zestaw komend CI znajduje się w [AGENTS.md](AGENTS.md).
 
-## 7. Następny punkt pracy
+## 8. Następny punkt pracy
 
-1. **HELM — deploy i aktywacja:** po scaleniu PR #82 uruchomić jawny deploy `workflow_dispatch` z potwierdzeniem operatora, aby zsynchronizować pliki i wymagania. Następnie sprawdzić `.env`, właściciela `/var/lib/idleclans` i aktywność Tailscale, zainstalować jednostkę oraz wykonać `systemctl enable --now helm-dashboard.service`.
-2. Potwierdzić lokalny RSS procesu HELM (cel <60 MB) i dostęp z urządzenia operatora w tailnecie.
-3. Utrzymać działanie CLI Crafting Alert i Market Flipper niezależnie od procesu dashboardu.
-4. Nie zmieniać rankingu produkcyjnego ani progu 8% bez nowego eksperymentu i osobnej zgody operatora.
-## 8. Dokumenty referencyjne
+1. **HELM — aktywacja i odbiór operacyjny:** operator weryfikuje docelowy plik środowiskowy, uprawnienia do katalogów/baz, Tailscale ACL i konfigurację jednostki. Następnie osobno instaluje i uruchamia usługę. Po aktywacji sprawdzić dostęp z urządzenia operatora oraz zmierzyć RSS; limit <60 MB jest celem projektowym, nie zmierzonym wynikiem.
+2. **Market Flipper — walidacja realizacji:** uzupełniać kompletne ręcznie rejestrowane cykle BUY → SELL, w tym partial fille, zmianę ceny, anulowania, faktyczny koszt zakupu i wpływ netto. Obliczenia PnL i czasu slotów opierać na zamkniętych, zbilansowanych cyklach.
+3. **Crafting Arbitrage — raporty:** rozważyć dalsze ulepszenia embedu Discord oraz raportowanie wielu wielkości partii; zachować wycenę na rzeczywistych poziomach i oznaczanie niekompletnej płynności.
+4. **Uptime Kuma:** kontynuować obserwację logów PUSH/timeout. Historyczne wpisy z wcześniejszych audytów nie są same w sobie dowodem aktualnej awarii.
+5. Nie zmieniać rankingu produkcyjnego ani progu 8% bez prerejestrowanego eksperymentu, niezależnej oceny i osobnej zgody operatora.
+
+## 9. Dokumenty referencyjne
 
 - [Kontrakt operacyjny agenta](AGENTS.md)
 - [Plan dalszej realizacji](PLAN_REALIZACJI.md)
 - [Specyfikacja skryptów](docs/SCRIPT_SPECIFICATIONS.md)
+- [HELM — dashboard i operacje](docs/HELM_DASHBOARD.md)
 - [Instrukcja Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md)
 - [Projekt i ograniczenia Market Flipper](docs/MARKET_FLIPPER_DESIGN.md)
 - [Kontrakt API rynku](docs/MARKET_API_CONTRACT.md)
-- [HELM — dashboard i operacje](docs/HELM_DASHBOARD.md)
 - [Katalog receptur](docs/crafting-recipe-catalog.md)
 - [Wyniki 7-dniowego pilotażu market-depth](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md)

@@ -10,9 +10,9 @@ Przed rozpoczęciem pracy przeczytaj dokumenty w kolejności:
 4. [docs/SCRIPT_SPECIFICATIONS.md](docs/SCRIPT_SPECIFICATIONS.md) — specyfikacja wejść, argumentów, wyjść i skutków ubocznych skryptów.
 5. [docs/MERRY_BAND_OF_PIRATES.md](docs/MERRY_BAND_OF_PIRATES.md) — skład Bandy Wesołych Piratów, podział odpowiedzialności i Protokół Łączności.
 
-## Stan wydania
+## Status i źródło prawdy
 
-Aktualny `main`: `9c981d3096b693d105005d7f6dceaa35a4219ccf`. PR #80 (Actionable TOP-5 Crafting Alert i wspólny szybki skan) jest scalony. Ostatni potwierdzony CI tej zmiany: run #605, wynik success; coverage pakietu `idleclans_market_flipper/*`: 96%. Bieżący SHA main nie jest w tym dokumencie deklarowany jako wdrożony na VPS.
+Bieżący stan repozytorium, SHA `main`, wyniki CI, wdrożenia, otwarte PR-y i decyzje produkcyjne są utrzymywane wyłącznie w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Nie kopiuj tych zmiennych w czasie informacji do README.
 
 ## Architektura
 
@@ -39,16 +39,17 @@ Repozytorium zawiera trzy niezależne obszary:
 - `data/crafting_recipes.json` — katalog 168 receptur.
 - `tools/fetch_crafting_snapshot.py`, `tools/crafting_arbitrage.py`, `tools/run_crafting_alert.py` — snapshot GET-only, analiza offline i opcjonalne powiadomienie Discord. Dokładne kontrakty CLI znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
-### HELM — Stage 4 (branch in progress)
+### HELM — Stage 4
 
-- `tools/helm_dashboard.py` — lekki panel FastAPI i wewnętrzne REST API, z jednym widokiem HTML/CSS/JS.
-- `tools/helm_dashboard_server.py` — bind wyłącznie do adresu Tailscale; bez poprawnego adresu tailnetu serwer odmawia startu.
+- `tools/helm_dashboard.py` — lekki panel FastAPI i wewnętrzne REST API.
+- `tools/helm_dashboard_server.py` — serwer ograniczony do adresu Tailscale i klientów z tailnetu.
 - `tools/helm_dashboard_storage.py` — osobna baza wyników skanów, budżetów i slotów kont; odczyt telemetryczny cache oraz historii jest read-only.
 - `tools/helm.html` — responsywny, bezbundlowy interfejs mobilny.
-- `deploy/helm-dashboard.service` — jednostka systemd dla użytkownika ubuntu.
-- `docs/HELM_DASHBOARD.md` — granice bezpieczeństwa, konfiguracja i ograniczenia ledgeru.
+- `deploy/helm-dashboard.service` — jednostka systemd; procedura instalacji i warunki aktywacji są opisane w [docs/HELM_DASHBOARD.md](docs/HELM_DASHBOARD.md).
+- Widoki obejmują okazje i dobór ilości, ledger cykli, status/telemetry, konta/budżety oraz **Skarbiec Skippy'ego** z analityką zamkniętych cykli.
+- C-lite dobiera `optimal_qty` na granicach głębokości rynku. Dla Craftingu punkty załamania księgi są mapowane na liczbę craftów bez liniowego przeglądania wszystkich ilości.
 
-HELM nie jest wymagany do pracy CLI. Odświeżenie skanów uruchamia dotychczasowe skrypty z opcjonalnym `--helm-store`; zwykły GET dashboardu nie odpytuje API gry. Stage 4 nie zmienia rankingu produkcyjnego ani progu 8%, nie dodaje endpointów historii i nie automatyzuje handlu. Prace na branchu nie oznaczają wdrożenia na VPS.
+HELM nie jest wymagany do pracy CLI. Odświeżenie skanów uruchamia dotychczasowe skrypty z opcjonalnym `--helm-store`; zwykły GET dashboardu nie odpytuje API gry. Wewnętrzne `GET /api/analytics` agreguje dane ledgeru, nie udostępnia historii transakcji gry. HELM nie zmienia produkcyjnego rankingu ani progu 8% i nie automatyzuje handlu. Stan aktywacji usługi w środowisku produkcyjnym jest prowadzony w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
 
 ## Najważniejsze narzędzia CLI
 
@@ -81,7 +82,13 @@ Dokumentacja wymienia wyłącznie nazwy; wartości webhooków i URL-i push pozos
 
 ## Testy i jakość
 
-Ostatni CI dla aktualnego `main` wykonał **388 testów** i osiągnął **96% coverage** pakietu `idleclans_market_flipper/*`. [Run #454](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43954901894). Pełne bramki, wersje narzędzi i ograniczenia formatowania opisuje [AGENTS.md](AGENTS.md).
+Podstawowa komenda regresji:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Aktualny wynik wykonania CI, coverage i stan bramek są raportowane w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Pełne bramki, wersje narzędzi i ograniczenia formatowania opisuje [AGENTS.md](AGENTS.md).
 
 ```bash
 python -m unittest discover -s tests -v

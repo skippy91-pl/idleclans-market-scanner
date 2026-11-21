@@ -2,7 +2,19 @@
 
 Ten dokument opisuje wyłącznie przyszłe zadania. Bieżący stan, wdrożenie, decyzje produkcyjne i metryki znajdują się w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Obowiązujący kontrakt agenta znajduje się w [AGENTS.md](AGENTS.md), a specyfikacje skryptów w [docs/SCRIPT_SPECIFICATIONS.md](docs/SCRIPT_SPECIFICATIONS.md).
 
-## 1. Market Flipper — walidacja rzeczywistych realizacji
+## 1. HELM — aktywacja i odbiór operacyjny
+
+Kod dashboardu, zakładka Skarbiec Skippy'ego i endpoint analityczny są scalone na `main` oraz uwzględnione w wdrożeniu run #647. Plik jednostki systemd został jednak tylko przygotowany w katalogu projektu; workflow nie instalował go ani nie uruchamiał.
+
+- Zweryfikować docelowy plik środowiskowy i wszystkie wymagane zmienne HELM bez ujawniania wartości sekretów.
+- Potwierdzić prawa zapisu do katalogów baz i read-only dostęp do historii/cache zgodnie z dokumentacją.
+- Sprawdzić adres bind i ACL Tailscale; nie otwierać portu w UFW ani Oracle Security List.
+- Dopiero po kontroli operatora zainstalować jednostkę i uruchomić usługę osobną, jawną operacją.
+- Zweryfikować dostęp z urządzenia operatora oraz zmierzyć RSS procesu. Budżet <60 MB jest celem, a nie potwierdzonym pomiarem.
+
+Nie uruchamiać SSH, instalacji jednostki ani zmian na VPS w ramach samej pracy dokumentacyjnej.
+
+## 2. Market Flipper — walidacja rzeczywistych realizacji
 
 Najważniejszym zadaniem analitycznym jest wykorzystanie lokalnego dziennika `journal.py` do porównania potencjału Top 1 i `priority_passive` z ręcznie zarejestrowanymi wynikami.
 
@@ -13,7 +25,7 @@ Najważniejszym zadaniem analitycznym jest wykorzystanie lokalnego dziennika `jo
 
 Prace pozostają analityczne; składanie ofert jest ręczne.
 
-## 2. Crafting Arbitrage — dopracowanie raportów
+## 3. Crafting Arbitrage — dopracowanie raportów
 
 V3, V3.1, 168-recepturowy katalog, porównanie ścieżek `expanded`/ `direct` i CLI są już scalone na `main` oraz wdrożone. Dalsze prace powinny rozwijać czytelność raportów i walidację założeń, bez automatycznego handlu.
 
@@ -38,16 +50,16 @@ V3, V3.1, 168-recepturowy katalog, porównanie ścieżek `expanded`/ `direct` i 
 - Zachować jawne rozróżnienie braku księgi, niepełnej płynności, zerowej ceny i rzeczywistego zera.
 - Utrzymywać testy DAG, wspólnych półproduktów, powtarzających się wejść, zaokrągleń partii i wymuszonych trybów `path_mode`.
 
-## 3. Uptime Kuma — obserwacja łączności
+## 4. Uptime Kuma — obserwacja łączności
 
-Audyt po wdrożeniu run #455 zakończył się sukcesem, ale w zastanych logach znalazł wpisy błędów PUSH/timeout. To nie jest dowód bieżącej awarii.
+Audyt z run #455 (2026-11-16) jest historycznym punktem odniesienia i wykazał wcześniejsze wpisy PUSH/timeout. Nie stanowi to dowodu bieżącej awarii. Ostatni audyt read-only z deployu #647 również zakończył się sukcesem; monitorowanie należy kontynuować na kolejnych logach.
 
-- Sprawdzić kolejne logi po wdrożeniu i porównać nowe wpisy z czasem runu #455.
+- Sprawdzić kolejne logi po wdrożeniu #647 i odróżniać nowe wpisy od historycznych zdarzeń.
 - Zweryfikować dostępność endpointów push przez autoryzowane środowisko operacyjne.
 - Nie zapisywać wartości URL ani tokenów w dokumentacji, Issue, logach lub raportach.
 - Nie zmieniać konfiguracji produkcyjnej ani workflow bez osobnego polecenia operatora.
 
-## 4. Niezmienne ograniczenia produkcyjne
+## 5. Niezmienne ograniczenia produkcyjne
 
 - `market_scanner.py` i `analyze_market_trends.py` pozostają w trybie utrzymaniowym.
 - Ranking produkcyjny i próg marży **8%** nie są przedmiotem prac w tym planie.

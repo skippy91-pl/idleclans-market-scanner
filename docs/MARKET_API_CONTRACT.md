@@ -9,6 +9,7 @@
 1. Kod repozytorium ustala faktyczne ścieżki żądań i pola odczytywane przez aplikację.
 2. Dostarczony plik `swagger.json` opisuje OpenAPI 3.0.1, tytuł `IdleClansLeaderboardsService`, wersję `v1` oraz 43 operacje. Określa schematy dla `MarketSettingsInfo` i `ItemMetadata`, ale wiele operacji PlayerMarket ma odpowiedź `200` bez schematu.
 3. Ręczny, tylko do odczytu test z Androida/Google Colab otrzymał HTTP 200 dla wszystkich sześciu endpointów dnia 2026-10-25. Próbka potwierdziła nazwy pól i kształty opisane poniżej. Zapisano jedynie skrócony raport kształtu, nie pełne payloady.
+4. Dodatkowo 2026-11-21 ponownie sprawdzono przekazany egzemplarz OpenAPI: nadal deklaruje wersję 3.0.1, API `v1` i 43 operacje. `MarketSettingsInfo` oraz `ItemMetadata` mają jawne schematy, natomiast odpowiedzi 200 większości endpointów PlayerMarket nadal nie opisują schematu JSON. Ten przegląd specyfikacji nie jest nowym testem na żywo i nie potwierdza zmian zachowania API.
 4. Wnioski o semantyce, której próbka nie dowodzi (np. kolejność próbek cenowych), pozostają oznaczone jako niepotwierdzone. Testy na syntetycznych fixture'ach nadal nie dowodzą zgodności całego payloadu serwera.
 
 ## Wspólne zasady

@@ -1,7 +1,7 @@
 # Specyfikacja skryptów — IdleClans Market Suite
 
-**Wersja dokumentacji:** 2026-11-17  
-**Zweryfikowany kod:** `main` / `09fce9fba50645894614a4d92a60cc2eab7f617b`  
+**Wersja dokumentacji:** 2026-11-21  
+**Zweryfikowany kod:** `main` / `044301072ff4bfc6c05b706c306755631bd93aaf`  
 **Zakres:** wejścia, argumenty CLI, wyjścia, tryb sieciowy i skutki uboczne skryptów dostępnych w repozytorium.
 
 To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment i decyzje produkcyjne opisuje wyłącznie [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md). Oficjalny i kliencki kontrakt API opisuje [MARKET_API_CONTRACT.md](MARKET_API_CONTRACT.md).
@@ -26,6 +26,9 @@ To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment
 | `tools/fetch_crafting_snapshot.py` | Jednorazowe pobranie ksiąg wymaganych przez katalog receptur | Katalog JSON → snapshot JSON `books` | GET-only; zapisuje wskazany plik, bez DB i webhooków |
 | `tools/crafting_arbitrage.py` | Offline wycena receptur i ranking wariantów | Katalog JSON + snapshot JSON → tabela lub JSON | Offline; bez HTTP, DB i webhooków |
 | `tools/run_crafting_alert.py` | Pipeline Crafting V3/V3.1 oraz raport głębokości wielopartiowej | Katalog + snapshot (lub fetch) → tekst V3.1 lub embedy Discord/stdout | GET, jeśli nie `--skip-fetch`/ `--dry-run`; Discord POST bez `--dry-run` |
+| `tools/helm_dashboard.py` | Aplikacja FastAPI dashboardu HELM i wewnętrzne REST API | Lokalne bazy kont, skanów i ledgeru → JSON/HTML dashboardu | Lokalne SQLite; bez odpytywania API gry przy GET widoków |
+| `tools/helm_dashboard_server.py` | Punkt wejścia serwera HELM | Konfiguracja bind/portu → proces Uvicorn | Nasłuch wyłącznie na poprawnym adresie Tailscale; odmowa startu przy braku bezpiecznego bindu |
+| `tools/helm_dashboard_storage.py` | Trwały zapis kont, budżetów, slotów i wyników skanów | Dane dashboardu → osobna baza HELM | Lokalny zapis SQLite; odczyt telemetryczny cache/historii jest read-only |
 | `tools/analyze_flipper_thresholds.py` | Offline analiza progów Market Flipper | Jedna lub wiele migawek → JSON/Markdown/CSV | Offline; nie otwiera DB ani sieci |
 | `tools/replay_market_ranking.py` | Offline replay rankingu i eksperymentalnej analizy depth | Zamrożona migawka JSON → raport JSON | Offline; raport na stdout i opcjonalny plik |
 | `tools/capture_market_depth_snapshot.py` | Zbieranie snapshotu rynku i depth do analizy | API rynku → katalog i ZIP z manifestem/odpowiedziami | GET-only; nie używa DB, nie wysyła alertów i nie składa ofert |
@@ -245,6 +248,28 @@ python tools/run_crafting_alert.py \
 - `--dry-run` w tym trybie wypisuje komplet payloadów JSON i nie wykonuje GET ani POST. Bez `--dry-run` wysyłka wymaga `DISCORD_CRAFTING_WEBHOOK_URL` lub fallbacku `DISCORD_WEBHOOK_URL`. Samo `--skip-fetch` nie wyłącza POST.
 - Tryb pozostaje raportem diagnostycznym. Nie składa ofert, nie zapisuje do SQLite i nie zmienia rankingu produkcyjnego.
 
+### 4.9 HELM — dashboard i analityka cykli
+
+Uruchomienie ręczne z katalogu repozytorium po instalacji zależności:
+
+```bash
+python -m tools.helm_dashboard_server
+```
+
+Serwer wymaga prawidłowego adresu bind należącego do tailnetu Tailscale. Nie używać `0.0.0.0`, loopback ani publicznego adresu. Szczegóły walidacji bindu, wymaganych zmiennych środowiskowych, bazy ledgeru i granic dostępu opisuje [HELM_DASHBOARD.md](HELM_DASHBOARD.md).
+
+Wewnętrzne endpointy dashboardu obejmują:
+
+- `GET /`, `GET /api/dashboard` — interfejs i dane widoku;
+- `GET /api/analytics` — agregaty zamkniętych cykli, filtrowane przez `period=7d|30d|90d|all` i `account_id=all|main|alt1|alt2`;
+- `GET /api/accounts`, `PUT /api/accounts/{account_id}` — lokalne konta i budżety;
+- `GET /api/cycles`, `POST /api/cycles`, `POST /api/cycles/{cycle_id}/close` — ręczny ledger cykli;
+- `GET /api/status`, `GET /api/refresh`, `POST /api/refresh` — status i ręczne odświeżenie skanów.
+
+Wszystkie endpointy są ograniczone do klientów z tailnetu. `GET /api/analytics` odczytuje ledger w SQLite read-only i liczy wartości finansowe przez `Decimal`. Ręczne `POST /api/refresh` uruchamia istniejące CLI sekwencyjnie; nie składa ofert ani nie wykonuje transakcji w grze.
+
+Plik `deploy/helm-dashboard.service` jest dostarczany w repozytorium. Pipeline wdrożeniowy kopiuje go jako artefakt projektu, ale nie instaluje jednostki do systemd i nie uruchamia usługi. Instalacja, aktywacja i pomiar RSS wymagają osobnej weryfikacji operatora. Bieżący stan wdrożenia znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 ## 5. Narzędzia analizy i diagnostyki
 
 ### Offline
@@ -290,10 +315,13 @@ Dokumentacja może wymieniać nazwy, nigdy wartości:
 - `UPTIME_KUMA_MARKET_SCANNER_PUSH_URL`;
 - `UPTIME_KUMA_MARKET_TRENDS_PUSH_URL`;
 - `MIN_PROFIT_MARGIN_PCT`, `MIN_BUY_PRICE`, `MIN_DAILY_VOLUME`, `MEGA_FLIP_MARGIN_PCT`;
-- `IDLECLANS_PROJECT_DIR`, `IDLECLANS_HOME_DIR` — lokalizacje wejściowe wyłącznie skryptu audytu read-only.
+- `IDLECLANS_PROJECT_DIR`, `IDLECLANS_HOME_DIR` — lokalizacje wejściowe wyłącznie skryptu audytu read-only;
+- `HELM_BIND_HOST`, `HELM_PORT`, `HELM_BASE_URL` — adres bind, port i bazowy URL dashboardu;
+- `HELM_DB_PATH`, `HELM_JOURNAL_DB_PATH`, `IDLECLANS_CACHE_DB`, `MARKET_HISTORY_DB_PATH` — lokalizacje baz odczytu/zapisu HELM;
+- `HELM_SKIP_AFTER_HOURS`, `HELM_SYSTEMD_UNITS` — pomijanie starych cykli i jawna lista jednostek telemetrycznych.
 
 Skrypty `tools/market_flipper.py` i `tools/run_crafting_alert.py` ładują lokalny `.env` bez nadpisywania już ustawionych zmiennych procesu. Nie commitować `.env` ani nie kopiować wartości do logów.
 
 ## 8. Weryfikacja wydania
 
-Specyfikacja została sprawdzona względem kodu na `main` SHA `09fce9fba50645894614a4d92a60cc2eab7f617b`. CI [#454](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43954901894) i workflow wdrożeniowy [#455](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/43955809299) zakończyły się sukcesem; pełny zestaw wykonał 388 testów, coverage pakietu wyniósł 96%. Run #455 potwierdził także wykonanie jobu deploy i audytów read-only.
+Specyfikacja została ponownie sprawdzona względem kodu na `main` SHA `044301072ff4bfc6c05b706c306755631bd93aaf`. Workflow [#647](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44838166497) zakończył się sukcesem: 565 testów unittest, pytest SUCCESS, coverage pakietu Market Flipper 97%, wszystkie bramki statyczne i składniowe oraz job deploy i audyty read-only. Deploy skopiował pliki HELM, ale jawnie nie instalował ani nie uruchamiał jednostki systemd. Bieżący stan usługi opisuje [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
