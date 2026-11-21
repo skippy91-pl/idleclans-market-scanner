@@ -17,9 +17,9 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from idleclans_market_flipper.core import analyze_order_book, parse_depth_payload
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
-from idleclans_market_flipper.core import analyze_order_book, parse_depth_payload
 from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
