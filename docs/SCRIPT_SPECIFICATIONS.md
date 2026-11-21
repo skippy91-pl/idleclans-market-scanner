@@ -1,7 +1,7 @@
 # Specyfikacja skryptów — IdleClans Market Suite
 
 **Wersja dokumentacji:** 2026-11-21  
-**Zweryfikowany kod:** `main` / `044301072ff4bfc6c05b706c306755631bd93aaf`  
+**Zweryfikowany kod:** bazowy `main` po PR #91–#93 / `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`  
 **Zakres:** wejścia, argumenty CLI, wyjścia, tryb sieciowy i skutki uboczne skryptów dostępnych w repozytorium.
 
 To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment i decyzje produkcyjne opisuje wyłącznie [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md). Oficjalny i kliencki kontrakt API opisuje [MARKET_API_CONTRACT.md](MARKET_API_CONTRACT.md).
@@ -270,6 +270,13 @@ Wszystkie endpointy są ograniczone do klientów z tailnetu. `GET /api/analytics
 
 Plik `deploy/helm-dashboard.service` jest dostarczany w repozytorium. Pipeline wdrożeniowy kopiuje go jako artefakt projektu, ale nie instaluje jednostki do systemd i nie uruchamia usługi. Instalacja, aktywacja i pomiar RSS wymagają osobnej weryfikacji operatora. Bieżący stan wdrożenia znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
 
+#### Zmiany HELM scalone w PR #91–#93
+
+- **PR #91 — kierunek wyceny Flippera:** C-lite kupuje po stronie BID i sprzedaje po stronie ASK, odejmując podatek od przychodu. Wspólny helper zapewnia ten sam sposób wyceny przy sizingu oraz tworzeniu cyklu.
+- **PR #92 — polling Ledgeru:** draft formularza zamknięcia cyklu jest przechowywany per `cycle_id`, przywracany po odświeżeniu widoku i usuwany dopiero po udanym `POST /api/cycles/{cycle_id}/close`.
+- **PR #93 — limit i ceny jednostkowe:** ilość pojedynczego cyklu jest ograniczana minimum z budżetu konta, widocznej płynności dwóch pierwszych poziomów BID/ASK oraz 15% dziennego obrotu (minimum 1 sztuka przy dodatnim obrocie). `buy_unit_price_gp` i `sell_unit_price_gp` są cenami średnimi ważonymi dla optymalnej ilości konta; ASK jest ceną brutto przed podatkiem. Surowy wolumen pozostaje oznaczony jako jednostka niezweryfikowana.
+- **PR #93 — Skarbiec Skippy'ego:** kafelki kont są deduplikowane po kanonicznym `account_id`; dla duplikatów zachowywany jest ostatni rekord.
+
 ## 5. Narzędzia analizy i diagnostyki
 
 ### Offline
@@ -286,8 +293,10 @@ Plik `deploy/helm-dashboard.service` jest dostarczany w repozytorium. Pipeline w
 
 | Skrypt | Argumenty główne | Działanie |
 |---|---|---|
-| `tools/capture_market_depth_snapshot.py` | `--base-url`, `--timeout 15`, `--max-depth-requests 20`, `--top-n 5`, `--include-item-ids 946,367,446,54,226`, `--output-dir` | Pobiera ustawienia, metadata, ceny, wolumen, historię 7d i wybrane depth; tworzy katalog, manifest, raw responses, znormalizowany snapshot i ZIP. Przy częściowym niepowodzeniu zachowuje ZIP z `capture_errors.json`. Nie używa DB i nie wysyła alertów. |
+| `tools/capture_market_depth_snapshot.py` | `--base-url`, `--timeout 15`, `--max-depth-requests 20`, `--top-n 5`, `--include-item-ids 946,367,446,54,226`, `--output-dir` | Pobiera ustawienia, metadata, ceny, wolumen, historię 7d i wybrane depth; tworzy katalog, manifest, raw responses, znormalizowany snapshot i ZIP. Przy częściowym niepowodzeniu zachowuje ZIP z `capture_errors.json`. Nie używa DB i nie wysyła alertów; uruchamiany ręcznie. |
 | `tools/probe_market_api_contract.py` | `--base-url`, `--timeout 15`, opcjonalne `--item-id` | Sprawdza market-settings, metadata, latest prices, summary 1d, history 7d i comprehensive depth; drukuje podsumowanie kształtu odpowiedzi na stdout, bez plików/DB/webhooka. |
+
+Workflow `.github/workflows/market-depth-pilot.yml` zachowuje wyłącznie `workflow_dispatch`; harmonogram cykliczny został usunięty po zakończeniu siedmiodniowego okna (2026-11-04 23:17 UTC). Ręczny dispatch omija historyczną bramkę dat pilota. Skrypt capture i jego testy regresyjne pozostają bez zmian.
 
 ### Read-only audit
 
@@ -324,4 +333,4 @@ Skrypty `tools/market_flipper.py` i `tools/run_crafting_alert.py` ładują lokal
 
 ## 8. Weryfikacja wydania
 
-Specyfikacja została ponownie sprawdzona względem kodu na `main` SHA `044301072ff4bfc6c05b706c306755631bd93aaf`. Workflow [#647](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44838166497) zakończył się sukcesem: 565 testów unittest, pytest SUCCESS, coverage pakietu Market Flipper 97%, wszystkie bramki statyczne i składniowe oraz job deploy i audyty read-only. Deploy skopiował pliki HELM, ale jawnie nie instalował ani nie uruchamiał jednostki systemd. Bieżący stan usługi opisuje [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+Specyfikacja została sprawdzona względem bazowego `main` po scaleniu PR #91–#93, SHA `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`. Workflow [#677](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44915289395) zakończył się sukcesem dla tego SHA: wszystkie joby testowe, audyty read-only, test SSH i deploy zakończyły się SUCCESS. Weryfikacja PR #93, [run #675](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44914120283), wykazała 571 testów unittest, pytest SUCCESS i 97% coverage (workflow egzekwuje minimum 96%). Deploy skopiował pliki HELM, ale nie instalował ani nie uruchamiał jednostki systemd. Harmonogram market-depth jest wyłączany w tym housekeeping PR; ręczny workflow i skrypt capture pozostają. Bieżący stan opisuje [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
