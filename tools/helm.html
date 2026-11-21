@@ -672,7 +672,7 @@
         add(row,"span","pill cycle-phase",cycle.phase||"BUY");
         add(row,"span","pill cycle-age"+(age.warning?" warning":""),"Wiek "+age.label);
       }
-      add(card,"div","small","Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" szt. BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
+      add(card,"div","small","Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
       kv(card,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP");
       kv(card,"Zysk prognozowany",fmt2(cycle.predicted_profit_gp)+" GP");
       const draft=cycleCloseDrafts.get(cycle.cycle_id)||{};
@@ -712,6 +712,12 @@
           if(Number(cycle.filled_quantity||0)>0){
             const sellForm=add(card,"div","cycle-form");
             add(sellForm,"strong","","Szybkie przejście do SELL");
+            const sellQuantityLabel=add(sellForm,"label","","Ilość SELL");
+            const sellQuantity=add(sellQuantityLabel,"input");
+            sellQuantity.type="number";sellQuantity.id="sell-qty-"+cycle.cycle_id;sellQuantity.min="1";sellQuantity.max=String(cycle.filled_quantity);sellQuantity.step="1";
+            sellQuantity.value=draft.sell_quantity??String(cycle.sell_quantity??cycle.filled_quantity);
+            sellQuantityLabel.htmlFor=sellQuantity.id;
+            sellQuantity.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_quantity",sellQuantity.value));
             const sellLabel=add(sellForm,"label","","Prognozowana cena SELL brutto / szt. GP");
             const sellPrice=add(sellLabel,"input");
             sellPrice.type="text";sellPrice.id="sell-price-"+cycle.cycle_id;sellPrice.inputMode="decimal";sellLabel.htmlFor=sellPrice.id;
@@ -724,14 +730,17 @@
               if(cycleActionsInFlight.has(cycle.cycle_id))return;
               cycleActionsInFlight.add(cycle.cycle_id);sellButton.disabled=true;
               try{
-                await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{method:"POST",body:JSON.stringify({sell_price_gp:sellPrice.value})});
-                clearCycleDraftFields(cycle.cycle_id,["sell_price_gp"]);
+                const quantity=Number(sellQuantity.value);
+                if(!Number.isSafeInteger(quantity)||quantity<1||quantity>Number(cycle.filled_quantity)){alert("Ilość SELL musi mieścić się w zrealizowanym BUY.");return;}
+                await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{method:"POST",body:JSON.stringify({quantity,sell_price_gp:sellPrice.value})});
+                clearCycleDraftFields(cycle.cycle_id,["sell_quantity","sell_price_gp"]);
               }catch(error){alert(error.message);sellButton.disabled=false;return;}
               finally{cycleActionsInFlight.delete(cycle.cycle_id);}
               await load();
             });
           }
         }else{
+          kv(card,"Ilość SELL",cycle.sell_quantity===null?"n/d":fmt(cycle.sell_quantity)+" szt.");
           kv(card,"Cena SELL brutto / szt.",cycle.sell_price_gp===null?"n/d":fmt2(cycle.sell_price_gp)+" GP");
         }
 
