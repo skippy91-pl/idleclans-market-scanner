@@ -10,9 +10,9 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
 from threading import Event
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -1098,6 +1098,7 @@ def test_analytics_normalizes_legacy_account_aliases_without_duplicate_buckets(
             "INSERT INTO helm_accounts "
             "(account_id,label,max_slots,free_slots,budget_gp) VALUES (?,?,?,?,?)",
             [
+                ("account_1", "Konto 1 — Główne / Premium", 6, 6, "0"),
                 ("account_2", "Konto 2 — Alt 1 / Free", 3, 3, "0"),
                 ("account_3", "Konto 3 — Alt 2 / Free", 3, 3, "0"),
             ],
@@ -1105,6 +1106,7 @@ def test_analytics_normalizes_legacy_account_aliases_without_duplicate_buckets(
 
     now = datetime.now(UTC).replace(microsecond=0)
     cycles = (
+        ("legacy-account-1", "account_1", "10", "20"),
         ("legacy-account-2", "account_2", "100", "130"),
         ("legacy-account-3", "account_3", "200", "250"),
     )
@@ -1142,9 +1144,9 @@ def test_analytics_normalizes_legacy_account_aliases_without_duplicate_buckets(
             "alt2",
         ]
         assert len(data["by_account"]) == 3
-        assert [row["cycles_count"] for row in data["by_account"]] == [0, 1, 1]
+        assert [row["cycles_count"] for row in data["by_account"]] == [1, 1, 1]
         assert [Decimal(row["net_profit_gp"]) for row in data["by_account"]] == [
-            Decimal("0"),
+            Decimal("10"),
             Decimal("30"),
             Decimal("50"),
         ]
