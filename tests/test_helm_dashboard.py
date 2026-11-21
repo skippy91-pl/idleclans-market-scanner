@@ -987,6 +987,13 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(updated.json()["max_slots"], 3)
         self.assertEqual(updated.json()["occupied_slots"], 2)
         self.assertEqual(updated.json()["available_slots"], 1)
+        legacy = self.client.put(
+            "/api/accounts/main",
+            json={"budget_gp": "125", "free_slots": 0},
+        )
+        self.assertEqual(legacy.status_code, 200, legacy.text)
+        self.assertEqual(legacy.json()["max_slots"], 3)
+        self.assertEqual(legacy.json()["available_slots"], 1)
 
     def test_cycle_create_and_close_api_round_trip(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
