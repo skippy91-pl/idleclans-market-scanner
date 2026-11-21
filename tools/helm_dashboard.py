@@ -40,6 +40,7 @@ from tools.helm_dashboard_storage import (
     DEFAULT_HELM_DB_PATH,
     DEFAULT_JOURNAL_DB_PATH,
     DEFAULT_MARKET_HISTORY_DB_PATH,
+    ACCOUNT_DEFAULTS,
     active_cycle_counts,
     cache_telemetry,
     init_helm_storage,
@@ -681,6 +682,48 @@ def _analytics_group_result(
     return result
 
 
+def _normalize_analytics_account_id(value: object) -> str | None:
+    """Map legacy account identifiers and display labels to the three HELM accounts."""
+    token = "".join(character for character in str(value).casefold() if character.isalnum())
+    aliases = {
+        "main": "main",
+        "account1": "main",
+        "konto1": "main",
+        "alt1": "alt1",
+        "account2": "alt1",
+        "konto2": "alt1",
+        "alt2": "alt2",
+        "account3": "alt2",
+        "konto3": "alt2",
+    }
+    canonical = aliases.get(token)
+    if canonical is not None:
+        return canonical
+    for prefix, canonical in aliases.items():
+        if prefix.startswith(("konto", "account", "alt")) and token.startswith(prefix):
+            suffix = token[len(prefix):]
+            if suffix and not suffix[0].isdigit():
+                return canonical
+    return None
+
+
+def _canonical_analytics_accounts(
+    accounts: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    """Expose exactly the three configured accounts, ignoring legacy duplicate rows."""
+    configured_labels = {
+        account_id: label for account_id, label, _ in ACCOUNT_DEFAULTS
+    }
+    for account in accounts:
+        account_id = str(account.get("account_id", ""))
+        if account_id in configured_labels:
+            configured_labels[account_id] = str(account.get("label", configured_labels[account_id]))
+    return [
+        {"account_id": account_id, "label": configured_labels[account_id]}
+        for account_id, _, _ in ACCOUNT_DEFAULTS
+    ]
+
+
 def _build_analytics(
     *,
     rows: list[sqlite3.Row],
@@ -718,6 +761,9 @@ def _build_analytics(
     operational_counts = {"open_count": 0, "skipped_count": 0}
 
     for row in rows:
+        account_key = _normalize_analytics_account_id(row["account_id"])
+        if account_id != "all" and account_key != account_id:
+            continue
         status = str(row["status"])
         if status == "ACTIVE":
             if in_window(row["started_at"]):
@@ -758,7 +804,6 @@ def _build_analytics(
         cycle_hours = _analytics_elapsed_hours(row["started_at"], row["closed_at"])
         quantity = int(row["quantity"])
         source = str(row["scanner"]).upper()
-        account_key = str(row["account_id"])
         item_id = int(row["item_id"]) if row["item_id"] is not None else None
         item_name = str(row["item_name"])
         _analytics_add_cycle(
@@ -987,25 +1032,23 @@ async def analytics(period: str = "30d", account_id: str = "all") -> dict[str, A
     if period not in {"7d", "30d", "90d", "all"}:
         raise HTTPException(status_code=422, detail="period must be 7d, 30d, 90d or all")
     helm_db, journal_db, _, _ = _paths()
-    accounts_list = list_accounts(helm_db)
-    valid_accounts = {row["account_id"] for row in accounts_list}
-    if account_id != "all" and account_id not in valid_accounts:
+    accounts_list = _canonical_analytics_accounts(list_accounts(helm_db))
+    normalized_account_id = (
+        "all" if account_id == "all" else _normalize_analytics_account_id(account_id)
+    )
+    if normalized_account_id is None:
         raise HTTPException(status_code=422, detail="Unknown account_id")
     query = (
         "SELECT account_id,scanner,item_id,item_name,quantity,predicted_cost_gp,"
         "predicted_profit_gp,started_at,status,closed_at,actual_received_net_gp,"
         "actual_cost_gp,realized_profit_gp,slot_hours FROM helm_cycles"
     )
-    parameters: tuple[str, ...] = ()
-    if account_id != "all":
-        query += " WHERE account_id = ?"
-        parameters = (account_id,)
     try:
         database_uri = f"file:{Path(journal_db).expanduser().as_posix()}?mode=ro"
         connection = sqlite3.connect(database_uri, uri=True, timeout=5.0)
         connection.row_factory = sqlite3.Row
         try:
-            rows = connection.execute(query, parameters).fetchall()
+            rows = connection.execute(query).fetchall()
         finally:
             connection.close()
     except sqlite3.Error as exc:
@@ -1014,7 +1057,7 @@ async def analytics(period: str = "30d", account_id: str = "all") -> dict[str, A
         rows=rows,
         accounts=accounts_list,
         period=period,
-        account_id=account_id,
+        account_id=normalized_account_id,
     )
 
 
