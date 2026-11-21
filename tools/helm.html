@@ -729,11 +729,14 @@
             sellButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
             sellButton.addEventListener("click",async()=>{
               if(cycleActionsInFlight.has(cycle.cycle_id))return;
+              const quantity=Number(sellQuantity.value);
+              const maxSellQuantity=Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1);
+              if(!Number.isSafeInteger(quantity)||quantity<1||quantity>maxSellQuantity){
+                alert("Ilość SELL musi mieścić się w zrealizowanym BUY.");
+                return;
+              }
               cycleActionsInFlight.add(cycle.cycle_id);sellButton.disabled=true;
               try{
-                const quantity=Number(sellQuantity.value);
-                const maxSellQuantity=Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1);
-              if(!Number.isSafeInteger(quantity)||quantity<1||quantity>maxSellQuantity){alert("Ilość SELL musi mieścić się w zrealizowanym BUY.");return;}
                 await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{method:"POST",body:JSON.stringify({quantity,sell_price_gp:sellPrice.value})});
                 clearCycleDraftFields(cycle.cycle_id,["sell_quantity","sell_price_gp"]);
               }catch(error){alert(error.message);sellButton.disabled=false;return;}
