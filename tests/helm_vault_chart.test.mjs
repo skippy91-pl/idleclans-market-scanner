@@ -26,6 +26,10 @@ class TestElement {
     this.style = {};
     this.className = '';
     this.textContent = '';
+    this.listeners = new Map();
+    this.value = '';
+    this.checked = false;
+    this.disabled = false;
   }
 
   append(...nodes) {
@@ -38,6 +42,15 @@ class TestElement {
 
   setAttribute(name, value) {
     this.attributes.set(name, String(value));
+  }
+
+  addEventListener(type, callback) {
+    this.listeners.set(type, callback);
+  }
+
+  dispatchEvent(type, event = {}) {
+    const listener = this.listeners.get(type);
+    return listener?.({ ...event, target: event.target ?? this });
   }
 }
 
@@ -114,3 +127,176 @@ test('renderVault renders a non-empty daily_series without invalid DOM element n
   assert.ok(forecastIcon, 'forecast legend marker should be an <i> element');
   assert.equal(forecastIcon.className, 'expected');
 });
+
+
+function findByClass(root, className) {
+  const matches = [];
+  const visit = node => {
+    if (node.className?.split(/\s+/).includes(className)) matches.push(node);
+    for (const child of node.children || []) visit(child);
+  };
+  visit(root);
+  return matches;
+}
+
+function findByTag(root, tagName) {
+  const matches = [];
+  const visit = node => {
+    if (node.tagName === tagName.toUpperCase()) matches.push(node);
+    for (const child of node.children || []) visit(child);
+  };
+  visit(root);
+  return matches;
+}
+
+test('renderOpportunities keeps one shared card, routes account actions and hides zero-volume offers by default', async () => {
+  const opportunityRoot = new TestElement('div');
+  const filterRoot = new TestElement('div');
+  const zeroVolumeToggle = new TestElement('input');
+  const opportunityDocument = {
+    createElement: createDomElement,
+    querySelector(selector) {
+      assert.equal(selector, '[data-tab="ledger"]');
+      return { click() { ledgerClicks += 1; } };
+    },
+  };
+  const roots = new Map([
+    ['#opportunityList', opportunityRoot],
+    ['#opportunityFilters', filterRoot],
+    ['#showZeroVolume', zeroVolumeToggle],
+  ]);
+  const requests = [];
+  const alerts = [];
+  let loadCalls = 0;
+  let ledgerClicks = 0;
+
+  const sizing = (overrides = {}) => ({
+    profitable: false,
+    sizable: true,
+    optimal_qty: 0,
+    max_qty: 0,
+    optimal_invested_gp: '0',
+    optimal_net_profit_gp: '0',
+    quantity_kind: 'units',
+    free_slots: 3,
+    ...overrides,
+  });
+  const accounts = [
+    { account_id: 'main', label: 'Konto 1 — Premium', free_slots: 4 },
+    { account_id: 'alt1', label: 'Konto 2 — Free', free_slots: 3 },
+    { account_id: 'alt2', label: 'Konto 3 — Free', free_slots: 3 },
+  ];
+  const payload = {
+    accounts,
+    opportunities: [
+      {
+        opportunity_id: 'flipper:profitable',
+        scanner: 'flipper',
+        captured_at: '2026-11-21T10:00:00+00:00',
+        item_id: 7,
+        name: 'Test commodity',
+        sizing: {
+          main: sizing({
+            profitable: true, optimal_qty: 5, max_qty: 8,
+            optimal_invested_gp: '100', optimal_net_profit_gp: '20', free_slots: 4,
+          }),
+          alt1: sizing({
+            profitable: true, optimal_qty: 2, max_qty: 5,
+            optimal_invested_gp: '40', optimal_net_profit_gp: '12', free_slots: 3,
+          }),
+          alt2: sizing({ free_slots: 3 }),
+        },
+      },
+      {
+        opportunity_id: 'flipper:zero',
+        scanner: 'flipper',
+        captured_at: '2026-11-21T10:01:00+00:00',
+        item_id: 8,
+        name: 'After-tax zero',
+        sizing: {
+          main: sizing({ max_qty: 4, free_slots: 4 }),
+          alt1: sizing({ max_qty: 2, free_slots: 3 }),
+          alt2: sizing({ max_qty: 3, free_slots: 3 }),
+        },
+      },
+    ],
+  };
+
+  const source = [
+    extractBetween('  const esc = value =>', '  const setState ='),
+    extractBetween('  let opportunityStrategy="all";', '\n  function renderCycles(cycles)'),
+    'renderOpportunityFilters(); renderOpportunities(payload);',
+  ].join('\n\n');
+
+  vm.runInNewContext(source, {
+    document: opportunityDocument,
+    payload,
+    $: selector => roots.get(selector),
+    api: async (path, options) => {
+      requests.push({ path, options });
+      return {};
+    },
+    load: async () => { loadCalls += 1; },
+    alert: message => alerts.push(message),
+  }, { filename: 'tools/helm.html' });
+
+  const cardsByDefault = findByClass(opportunityRoot, 'card');
+  assert.equal(cardsByDefault.length, 1, 'zero-volume Flipper offers should be hidden by default');
+  assert.equal(findByClass(cardsByDefault[0], 'opportunity-summary').length, 1);
+  assert.equal(findByClass(cardsByDefault[0], 'opportunity-controls').length, 1);
+  const summaryValues = findByClass(cardsByDefault[0], 'opportunity-metric');
+  assert.equal(summaryValues.length, 3, 'the C-lite summary should be rendered once per offer');
+
+  const controls = findByClass(cardsByDefault[0], 'opportunity-controls')[0];
+  const inputs = findByTag(controls, 'INPUT');
+  assert.equal(inputs.length, 2, 'one shared quantity input and one shared slots input');
+  assert.equal(inputs[0].value, '5', 'quantity should default to the best account optimum');
+  assert.equal(inputs[1].value, '1', 'slot count should default to one');
+
+  inputs[0].value = '3';
+  inputs[1].value = '2';
+  inputs[0].dispatchEvent('input');
+  inputs[1].dispatchEvent('input');
+  zeroVolumeToggle.checked = true;
+  zeroVolumeToggle.dispatchEvent('change');
+
+  const cardsWithZeroVolume = findByClass(opportunityRoot, 'card');
+  assert.equal(cardsWithZeroVolume.length, 2, 'the checkbox should reveal zero-volume offers');
+  const refreshedInputs = findByTag(
+    findByClass(cardsWithZeroVolume[0], 'opportunity-controls')[0],
+    'INPUT',
+  );
+  assert.equal(refreshedInputs[0].value, '3', 'quantity should survive a card re-render');
+  assert.equal(refreshedInputs[1].value, '2', 'slot count should survive a card re-render');
+
+  const activeButtons = findByClass(cardsWithZeroVolume[0], 'account-action');
+  assert.deepEqual(activeButtons.map(button => button.textContent), [
+    'Konto 1 (4)', 'Konto 2 (3)', 'Konto 3 (3)',
+  ]);
+  assert.equal(activeButtons.length, 3);
+  assert.equal(activeButtons[0].disabled, false);
+  assert.equal(activeButtons[1].disabled, false);
+  assert.equal(activeButtons[2].disabled, true, 'account without positive C-lite sizing should be disabled');
+
+  const zeroCard = cardsWithZeroVolume[1];
+  const zeroButtons = findByClass(zeroCard, 'account-action');
+  assert.equal(zeroButtons.length, 3);
+  assert.ok(zeroButtons.every(button => button.disabled), 'all account actions should be disabled at zero volume');
+  const statusMessages = findByClass(zeroCard, 'opportunity-status');
+  assert.equal(statusMessages.length, 1, 'one card-level status message should replace per-account messages');
+  assert.match(statusMessages[0].textContent, /Brak dodatniego wolumenu po podatku/);
+
+  await activeButtons[1].dispatchEvent('click');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].path, '/api/cycles');
+  assert.deepEqual(JSON.parse(requests[0].options.body), {
+    opportunity_id: 'flipper:profitable',
+    account_id: 'alt1',
+    quantity: 3,
+    reserved_slots: 2,
+  });
+  assert.equal(loadCalls, 1, 'slot state should refresh after a successful account action');
+  assert.equal(ledgerClicks, 1, 'successful reservation should open the ledger');
+  assert.deepEqual(alerts, []);
+});
+

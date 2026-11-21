@@ -33,8 +33,20 @@
     label{font-size:11px;color:#aabaca;display:block;margin:10px 0 5px}
     .fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
     .op-name{font-weight:800;font-size:17px;margin:8px 0}.kv{display:grid;grid-template-columns:1fr auto;gap:6px;padding:5px 0;border-bottom:1px solid #2a3b4d;font-size:12px}.kv strong{text-align:right;font-variant-numeric:tabular-nums}
-    .account-box{padding:10px;margin-top:9px;border:1px solid #31475a;border-radius:11px;background:#14202b}
-    .account-box .row{align-items:start}.empty{border:1px dashed #405366;border-radius:14px;padding:20px;color:#92a6b8;text-align:center}
+    .opportunity-filter-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .opportunity-filter-row{flex:1 1 auto;flex-wrap:wrap;overflow:visible;padding-bottom:8px}
+    .opportunity-filter-toggle{display:flex;align-items:center;gap:7px;white-space:nowrap;padding:8px 4px;font-size:12px;color:#aabaca;margin:0}
+    .opportunity-filter-toggle input{width:16px;height:16px;margin:0;accent-color:#b7e4fa}
+    .opportunity-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+    .opportunity-metric{background:#14202b;border:1px solid #31475a;border-radius:10px;padding:9px;min-width:0}
+    .opportunity-metric .small{display:block;line-height:1.25;overflow-wrap:anywhere}
+    .opportunity-metric strong{display:block;font-size:15px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:4px}
+    .opportunity-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+    .opportunity-controls label{margin:0}
+    .opportunity-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:9px}
+    .account-action{width:100%;min-width:0;min-height:40px;padding:8px 3px;font-size:12px;white-space:nowrap}
+    .opportunity-status{margin-top:10px}
+    .empty{border:1px dashed #405366;border-radius:14px;padding:20px;color:#92a6b8;text-align:center}
     .status-dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#788b9b;margin-right:6px}.status-dot.ok{background:#65d9a6}.status-dot.bad{background:#ff7777}
     .cycle{border-left:3px solid #78bde0;padding-left:12px;margin:12px 0}
     footer{text-align:center;color:#71879b;font-size:11px;padding:22px 0}
@@ -79,7 +91,10 @@
 
   <section id="opportunities" class="active">
     <h1>Aktywne okazje</h1>
-    <div id="opportunityFilters" class="vault-filter-row" aria-label="Filtr strategii okazji"></div>
+    <div class="opportunity-filter-controls">
+      <div id="opportunityFilters" class="vault-filter-row opportunity-filter-row" aria-label="Filtr strategii okazji"></div>
+      <label class="opportunity-filter-toggle"><input id="showZeroVolume" type="checkbox">Pokaż z 0 wolumenu</label>
+    </div>
     <p class="muted">Ostatnie zapisane wyniki Crafting TOP-5 i Market Flipper. Widok nie wykonuje zapytań do API gry.</p>
     <div id="opportunityList" class="grid"><div class="empty">Brak zapisanych skanów. Uruchom skan ręcznie.</div></div>
   </section>
@@ -341,7 +356,10 @@
   }
 
   let opportunityStrategy="all";
+  let showZeroVolume=false;
   let latestOpportunitiesData=null;
+  const opportunityInputValues=new Map();
+
   function renderOpportunityFilters() {
     const root=$("#opportunityFilters");
     if(!root)return;
@@ -357,71 +375,162 @@
     }
   }
 
+  $("#showZeroVolume").addEventListener("change",event=>{
+    showZeroVolume=event.target.checked;
+    if(latestOpportunitiesData)renderOpportunities(latestOpportunitiesData);
+  });
+
   function renderOpportunities(data) {
     latestOpportunitiesData=data;
-    const root=$("#opportunityList"); root.replaceChildren();
+    const root=$("#opportunityList");
+    root.replaceChildren();
     const allOpportunities=data.opportunities||[];
-    const opportunities=allOpportunities.filter(item=>
+    const filteredByStrategy=allOpportunities.filter(item=>
       opportunityStrategy==="all" ||
       (opportunityStrategy==="crafting" ? item.scanner==="crafting" : item.scanner!=="crafting")
     );
+    const hasPositiveVolume=item=>Object.values(item.sizing||{}).some(
+      sizing=>Number(sizing.optimal_qty)>0
+    );
+    const opportunities=filteredByStrategy.filter(item=>
+      showZeroVolume || item.scanner==="crafting" || hasPositiveVolume(item)
+    );
     if(!opportunities.length){
-      const message=allOpportunities.length
-        ? "Brak zapisanych okazji dla strategii "+(opportunityStrategy==="crafting"?"Crafting":"Flipper")+"."
-        : "Brak zapisanych okazji. Odśwież skan, aby pobrać aktualne wyniki.";
+      const onlyHiddenZeroVolume=filteredByStrategy.length>0 &&
+        filteredByStrategy.every(item=>item.scanner!=="crafting" && !hasPositiveVolume(item));
+      const message=onlyHiddenZeroVolume
+        ? "Brak okazji z dodatnim wolumenem po podatku. Włącz „Pokaż z 0 wolumenu”, aby zobaczyć wyłączone oferty."
+        : (allOpportunities.length
+          ? "Brak zapisanych okazji dla wybranej strategii."
+          : "Brak zapisanych okazji. Odśwież skan, aby pobrać aktualne wyniki.");
       add(root,"div","empty",message);
       return;
     }
+
+    const accountLabels=["Konto 1","Konto 2","Konto 3"];
     for(const item of opportunities){
       const card=add(root,"article","card");
       const top=add(card,"div","row");
-      add(top,"span","pill",item.scanner==="crafting"?"CRAFTING TOP-5":"MARKET FLIPPER");
+      add(top,"span","pill",item.scanner==="crafting"?"CRAFTING":"FLIPPER");
       add(top,"span","small",new Date(item.captured_at).toLocaleString("pl-PL"));
       add(card,"div","op-name",item.name || "Nieznany przedmiot");
-      add(card,"div","small",item.recipe_id ? "Receptura: "+item.recipe_id+" · ścieżka "+esc(item.path) : "Item ID: "+esc(item.item_id));
-      const accountOrder = new Map((data.accounts||[]).map((account,index)=>[account.account_id,index]));
-      const sizingEntries = Object.entries(item.sizing || {}).sort(([left],[right])=>{
-        const leftOrder=accountOrder.get(left) ?? Number.MAX_SAFE_INTEGER;
-        const rightOrder=accountOrder.get(right) ?? Number.MAX_SAFE_INTEGER;
-        return leftOrder-rightOrder || left.localeCompare(right);
-      });
-      for(const [accountId,sizing] of sizingEntries){
-        const box=add(card,"div","account-box");
-        const account=(data.accounts||[]).find(x=>x.account_id===accountId);
-        const row=add(box,"div","row");
-        add(row,"strong","",account?account.label:accountId);
-        add(row,"span","pill",sizing.profitable?"C-lite OK":(sizing.sizable?"Brak dodatniego wolumenu po podatku":"Brak budżetu / głębokości"));
-        const quantityUnit=sizing.quantity_kind==="crafts"?"craftów":"szt.";
-        kv(box,"Optymalny wolumen",fmt(sizing.optimal_qty)+" "+quantityUnit);
-        kv(box,"Maks. ilość (budżet / księga)",fmt(sizing.max_qty)+" "+quantityUnit);
-        kv(box,"Wymagany kapitał",fmt2(sizing.optimal_invested_gp)+" GP");
-        kv(box,"Prognoza zysku netto",fmt2(sizing.optimal_net_profit_gp)+" GP");
-        if(sizing.optimal_qty===0 && sizing.sizable){
-          add(box,"div","small","Księga nie ma dodatniego wolumenu po podatku.");
-        }else if(sizing.optimal_qty>0 && sizing.optimal_qty<sizing.max_qty){
-          kv(box,"Zysk przy maks. ilości",fmt2(sizing.max_net_profit_gp)+" GP");
-        }
-        kv(box,"Wolne sloty",fmt(sizing.free_slots));
-        const controls=add(box,"div","fields");
-        const quantity=add(controls,"input");quantity.type="number";quantity.min="1";quantity.max=String(sizing.max_qty);quantity.value=String(sizing.optimal_qty);quantity.setAttribute("aria-label","Ilość");
-        const slots=add(controls,"input");slots.type="number";slots.min="1";slots.max=String(Math.max(1,sizing.free_slots));slots.value="1";slots.setAttribute("aria-label","Sloty do rezerwacji");
-        const button=add(box,"button","primary","Biorę na "+(account?account.label.split(" — ")[0]:accountId));
-        button.disabled=!sizing.profitable;
+      add(card,"div","small",item.recipe_id
+        ? "Receptura: "+item.recipe_id+" · ścieżka "+esc(item.path)
+        : "Item ID: "+esc(item.item_id)
+      );
+
+      const accounts=(data.accounts||[]).slice(0,3);
+      const sizingByAccount=item.sizing||{};
+      const sizingEntries=accounts
+        .map(account=>[account,sizingByAccount[account.account_id]])
+        .filter(([,sizing])=>Boolean(sizing));
+      const profitableEntries=sizingEntries.filter(([,sizing])=>
+        sizing.profitable && Number(sizing.optimal_qty)>0
+      );
+      const bestEntry=[...profitableEntries].sort((left,right)=>
+        Number(right[1].optimal_net_profit_gp)-Number(left[1].optimal_net_profit_gp) ||
+        Number(right[1].optimal_qty)-Number(left[1].optimal_qty)
+      )[0];
+      const fallbackEntry=sizingEntries[0];
+      const summaryEntry=bestEntry||fallbackEntry;
+      const summaryAccount=summaryEntry?summaryEntry[0]:null;
+      const summarySizing=summaryEntry?summaryEntry[1]:null;
+      const quantityUnit=summarySizing?.quantity_kind==="crafts"?"craftów":"szt.";
+      const summary=add(card,"div","opportunity-summary");
+      const optimalLabel=summaryAccount
+        ? "Optymalny wolumen · "+(accountLabels[accounts.indexOf(summaryAccount)]||summaryAccount.label)
+        : "Optymalny wolumen";
+      for(const [label,value] of [
+        [optimalLabel,fmt(summarySizing?.optimal_qty??0)+" "+quantityUnit],
+        ["Wymagany kapitał",fmt2(summarySizing?.optimal_invested_gp??"0")+" GP"],
+        ["Prognoza zysku netto",fmt2(summarySizing?.optimal_net_profit_gp??"0")+" GP"]
+      ]){
+        const metric=add(summary,"div","opportunity-metric");
+        add(metric,"span","small",label);
+        add(metric,"strong","",value);
+      }
+
+      const opportunityKey=String(item.opportunity_id||item.item_id||item.recipe_id||item.name);
+      const remembered=opportunityInputValues.get(opportunityKey);
+      const maxQuantity=Math.max(0,...sizingEntries.map(([,sizing])=>Number(sizing.max_qty)||0));
+      const maxFreeSlots=Math.max(0,...accounts.map(account=>
+        Number(sizingByAccount[account.account_id]?.free_slots??account.free_slots)||0
+      ));
+      const controls=add(card,"div","opportunity-controls");
+      const quantityLabel=add(controls,"label","","Ilość");
+      const quantity=add(quantityLabel,"input");
+      quantity.type="number";quantity.min="1";quantity.max=String(Math.max(1,maxQuantity));quantity.step="1";
+      quantity.value=remembered?.quantity??String(summarySizing?.optimal_qty??0);
+      const slotsLabel=add(controls,"label","","Sloty");
+      const slots=add(slotsLabel,"input");
+      slots.type="number";slots.min="1";slots.max=String(Math.max(1,maxFreeSlots));slots.step="1";
+      slots.value=remembered?.slots??"1";
+      const rememberInputs=()=>{
+        opportunityInputValues.set(opportunityKey,{quantity:quantity.value,slots:slots.value});
+      };
+      quantity.addEventListener("input",rememberInputs);
+      slots.addEventListener("input",rememberInputs);
+
+      const allZeroVolume=profitableEntries.length===0;
+      const actions=add(card,"div","opportunity-actions");
+      for(const [index,account] of accounts.entries()){
+        const sizing=sizingByAccount[account.account_id];
+        const freeSlots=Number(sizing?.free_slots??account.free_slots)||0;
+        const accountLabel=accountLabels[index]||String(account.label||account.account_id);
+        const accountUnavailable=!sizing || !sizing.profitable ||
+          Number(sizing.optimal_qty)<1 || freeSlots<1;
+        const button=add(actions,"button","primary account-action",
+          accountLabel+" ("+fmt(freeSlots)+")"
+        );
+        button.disabled=allZeroVolume || accountUnavailable;
+        button.title=accountUnavailable
+          ? "Brak dodatniego wolumenu, budżetu lub wolnego slotu dla tego konta"
+          : "Zarezerwuj okazję na "+accountLabel;
         button.addEventListener("click",async()=>{
+          const requestedQuantity=Number(quantity.value);
+          const requestedSlots=Number(slots.value);
+          if(!Number.isSafeInteger(requestedQuantity)||requestedQuantity<1){
+            alert("Ilość musi być dodatnią liczbą całkowitą.");
+            return;
+          }
+          if(!Number.isSafeInteger(requestedSlots)||requestedSlots<1){
+            alert("Liczba slotów musi być dodatnią liczbą całkowitą.");
+            return;
+          }
+          if(requestedQuantity>Number(sizing.max_qty)){
+            alert("Ilość przekracza aktualny limit C-lite dla "+accountLabel+".");
+            return;
+          }
+          if(requestedSlots>freeSlots){
+            alert(accountLabel+" ma tylko "+freeSlots+" wolnych slotów.");
+            return;
+          }
           button.disabled=true;
           try{
             await api("/api/cycles",{method:"POST",body:JSON.stringify({
-              opportunity_id:item.opportunity_id,account_id:accountId,
-              quantity:Number(quantity.value),reserved_slots:Number(slots.value)
+              opportunity_id:item.opportunity_id,
+              account_id:account.account_id,
+              quantity:requestedQuantity,
+              reserved_slots:requestedSlots
             })});
+            opportunityInputValues.delete(opportunityKey);
             await load();
             document.querySelector('[data-tab="ledger"]').click();
-          }catch(error){alert(error.message);button.disabled=false;}
+          }catch(error){
+            alert(error.message);
+            button.disabled=false;
+          }
         });
+      }
+      if(allZeroVolume){
+        const hasMarketDepth=sizingEntries.some(([,sizing])=>sizing.sizable);
+        const statusMessage=hasMarketDepth
+          ? "Brak dodatniego wolumenu po podatku. Rezerwacja na wszystkich kontach jest wyłączona."
+          : "Brak budżetu, wolnych slotów lub widocznej głębokości. Rezerwacja jest wyłączona.";
+        add(card,"div","note opportunity-status",statusMessage);
       }
     }
   }
-
   function renderCycles(cycles) {
     const root=$("#cycleList");root.replaceChildren();
     if(!cycles.length){add(root,"div","empty","Brak zarejestrowanych cykli.");return;}
