@@ -74,6 +74,52 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         self.temporary.cleanup()
 
 
+    def test_fleet_slots_derive_from_limit_and_active_ledger_reservations(self) -> None:
+        update_account("main", budget_gp="1000", max_slots=6, db_path=self.helm_db)
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="slot-reservation",
+            account_id="main",
+            opportunity_id="flipper:slot-reservation",
+            scanner="flipper",
+            item_id=7,
+            item_name="Slot item",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="0",
+            reserved_slots=2,
+        )
+        fleet, reserved = helm_dashboard_module._fleet_accounts(
+            list_accounts(self.helm_db),
+            list_helm_cycles(self.journal_db),
+        )
+        main = next(account for account in fleet if account["account_id"] == "main")
+        self.assertEqual(reserved["main"], 2)
+        self.assertEqual(main["occupied_slots"], 2)
+        self.assertEqual(main["available_slots"], 4)
+        self.assertEqual(main["free_slots"], 4)
+        sized = calculate_c_lite(
+            {
+                "scanner": "flipper",
+                "sell_tax_percentage": "0",
+                "visible_ask_levels": [{"price": "10", "quantity": "10"}],
+                "visible_bid_levels": [{"price": "15", "quantity": "10"}],
+            },
+            {**main, "budget_gp": main["free_budget_gp"]},
+            occupied_slots=2,
+        )
+        self.assertEqual(sized["free_slots"], 4, "active reservations must not be deducted twice")
+        update_account("main", budget_gp="1000", max_slots=1, db_path=self.helm_db)
+        reduced_fleet, _ = helm_dashboard_module._fleet_accounts(
+            list_accounts(self.helm_db),
+            list_helm_cycles(self.journal_db),
+        )
+        reduced = next(account for account in reduced_fleet if account["account_id"] == "main")
+        self.assertEqual(reduced["occupied_slots"], 2)
+        self.assertEqual(reduced["available_slots"], 0)
+        self.assertEqual(reduced["free_slots"], 0)
+
     def test_ledger_close_form_values_survive_background_polling_rerender(self) -> None:
         node = shutil.which("node")
         if node is None:
@@ -910,6 +956,38 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(payload["accounts"][0]["free_budget_gp"], "100")
         self.assertEqual(payload["accounts"][0]["free_budget_label"], "100")
 
+    def test_opportunity_quote_endpoint_recalculates_quantity_from_visible_depth(self) -> None:
+        opportunity_id = self.client.get("/api/dashboard").json()["opportunities"][0]["opportunity_id"]
+        response = self.client.post(
+            "/api/opportunities/quote",
+            json={"opportunity_id": opportunity_id, "account_id": "main", "quantity": 2},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        quote = response.json()
+        self.assertEqual(Decimal(quote["required_capital_gp"]), Decimal("20"))
+        self.assertEqual(Decimal(quote["net_profit_gp"]), Decimal("8.5"))
+        self.assertEqual(Decimal(quote["buy_unit_cost_gp"]), Decimal("10"))
+        self.assertEqual(Decimal(quote["sell_unit_price_gp"]), Decimal("15"))
+
+    def test_accounts_api_uses_open_cycles_for_available_slots_and_edits_slot_limit(self) -> None:
+        opportunity_id = self.client.get("/api/dashboard").json()["opportunities"][0]["opportunity_id"]
+        created = self.client.post(
+            "/api/cycles",
+            json={"opportunity_id": opportunity_id, "account_id": "main", "quantity": 1, "reserved_slots": 2},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        current = self.client.get("/api/accounts").json()["accounts"][0]
+        self.assertEqual(current["occupied_slots"], 2)
+        self.assertEqual(current["available_slots"], 4)
+        updated = self.client.put(
+            "/api/accounts/main",
+            json={"budget_gp": "100", "max_slots": 3},
+        )
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(updated.json()["max_slots"], 3)
+        self.assertEqual(updated.json()["occupied_slots"], 2)
+        self.assertEqual(updated.json()["available_slots"], 1)
+
     def test_cycle_create_and_close_api_round_trip(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
         opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
@@ -1183,6 +1261,12 @@ class HelmApiIntegrationTests(unittest.TestCase):
             "renderRefreshButton",
             "+ Partial fill",
             "Przejdź do SELL",
+            "Otwórz formularz zamknięcia",
+            "tap-to-copy",
+            "Kopiuj plan",
+            "MAX",
+            "pointerdown",
+            "cycleAccordionState",
             "cycleAge",
             'id="sell-qty-"',
         ):
