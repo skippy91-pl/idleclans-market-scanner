@@ -1177,11 +1177,13 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
 
     actual_cost = _decimal(actual_cost_value, "actual filled BUY cost")
     result["buy_unit_price_gp"] = str(actual_cost / Decimal(filled_quantity))
+    sell_units_per_cycle = int(result.get("sell_units_per_cycle") or 1)
+    sell_quantity = Decimal(filled_quantity * max(1, sell_units_per_cycle))
     tax = _decimal(result.get("sell_tax_percentage", "0"), "sell tax percentage")
     if tax < Decimal("100"):
         break_even = (
             actual_cost
-            / Decimal(filled_quantity)
+            / sell_quantity
             * Decimal("100")
             / (Decimal("100") - tax)
         )
@@ -1410,6 +1412,11 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
             sell_tax_percentage=tax,
             reserved_slots=payload.reserved_slots,
             predicted_sell_price_gp=_predicted_sell_unit_price(opportunity, quantity),
+            sell_units_per_cycle=(
+                int(_decimal(opportunity.get("output_qty_each", 1), "crafting output quantity"))
+                if opportunity.get("scanner") == "crafting"
+                else 1
+            ),
         )
     except (ValueError, sqlite3.Error) as exc:
         raise HTTPException(status_code=422, detail="Could not create the cycle") from exc
