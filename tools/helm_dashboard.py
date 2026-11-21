@@ -223,12 +223,19 @@ def _depth_units(levels: list[dict[str, Any]]) -> int:
     return total
 
 
-def _sweep_cost(levels: list[dict[str, Any]], quantity: int) -> Decimal | None:
+def _book_value(
+    levels: list[dict[str, Any]],
+    quantity: int,
+    *,
+    reverse_price: bool,
+) -> Decimal | None:
+    """Value a quantity against one side of the visible order book."""
     remaining = quantity
     total = Decimal("0")
     for level in sorted(
         levels,
-        key=lambda row: _decimal(row.get("price"), "price"),
+        key=lambda row: _positive_decimal(row.get("price"), "price"),
+        reverse=reverse_price,
     ):
         price = _positive_decimal(level.get("price"), "price")
         units_value = _decimal(level.get("quantity"), "quantity")
@@ -243,36 +250,30 @@ def _sweep_cost(levels: list[dict[str, Any]], quantity: int) -> Decimal | None:
     return total if remaining == 0 else None
 
 
-def _sweep_revenue(levels: list[dict[str, Any]], quantity: int) -> Decimal | None:
-    remaining = quantity
-    total = Decimal("0")
-    for level in sorted(
-        levels,
-        key=lambda row: _decimal(row.get("price"), "price"),
-        reverse=True,
-    ):
-        price = _positive_decimal(level.get("price"), "price")
-        units_value = _decimal(level.get("quantity"), "quantity")
-        units = int(units_value)
-        if units_value != Decimal(units) or units < 0:
-            raise ValueError("order-book quantities must be non-negative integers")
-        taken = min(remaining, units)
-        total += price * taken
-        remaining -= taken
-        if remaining == 0:
-            return total
-    return total if remaining == 0 else None
-
-
-def _max_sweep_qty(
-    asks: list[dict[str, Any]],
+def _flipper_quote(
     bids: list[dict[str, Any]],
+    asks: list[dict[str, Any]],
+    quantity: int,
+    tax_percentage: Decimal,
+) -> tuple[Decimal, Decimal, Decimal] | None:
+    """Quote a passive flip: buy at BID, sell at ASK, then tax the sale."""
+    invested = _book_value(bids, quantity, reverse_price=True)
+    gross_revenue = _book_value(asks, quantity, reverse_price=False)
+    if invested is None or gross_revenue is None:
+        return None
+    net_revenue = gross_revenue * (Decimal("1") - tax_percentage / Decimal("100"))
+    return invested, net_revenue, net_revenue - invested
+
+
+def _max_flipper_qty(
+    bids: list[dict[str, Any]],
+    asks: list[dict[str, Any]],
     budget: Decimal,
     tax_percentage: Decimal,
 ) -> dict[str, Any]:
-    ask_depth = _depth_units(asks)
     bid_depth = _depth_units(bids)
-    high = min(ask_depth, bid_depth)
+    ask_depth = _depth_units(asks)
+    high = min(bid_depth, ask_depth)
     low = 0
     best: tuple[int, Decimal, Decimal, Decimal] | None = None
     while low <= high:
@@ -280,13 +281,13 @@ def _max_sweep_qty(
         if middle == 0:
             low = 1
             continue
-        cost = _sweep_cost(asks, middle)
-        revenue = _sweep_revenue(bids, middle)
-        if cost is None or revenue is None:
+        quote = _flipper_quote(bids, asks, middle, tax_percentage)
+        if quote is None:
             high = middle - 1
             continue
-        if cost <= budget:
-            best = (middle, cost, revenue, revenue * (Decimal("1") - tax_percentage / Decimal("100")) - cost)
+        invested, net_revenue, profit = quote
+        if invested <= budget:
+            best = (middle, invested, net_revenue, profit)
             low = middle + 1
         else:
             high = middle - 1
@@ -297,39 +298,36 @@ def _max_sweep_qty(
             "net_profit_gp": "0",
             "net_revenue_gp": "0",
         }
-    qty, cost, gross, profit = best
+    quantity, invested, net_revenue, profit = best
     return {
-        "max_qty": qty,
-        "invested_gp": str(cost),
+        "max_qty": quantity,
+        "invested_gp": str(invested),
         "net_profit_gp": str(profit),
-        "net_revenue_gp": str(gross * (Decimal("1") - tax_percentage / Decimal("100"))),
+        "net_revenue_gp": str(net_revenue),
     }
 
 
-def _optimal_sweep_quote(
-    asks: list[dict[str, Any]],
+def _optimal_flipper_quote(
     bids: list[dict[str, Any]],
+    asks: list[dict[str, Any]],
     max_qty: int,
     tax_percentage: Decimal,
 ) -> tuple[int, Decimal, Decimal, Decimal] | None:
-    """Return the largest strictly profitable volume with maximum total net profit.
+    """Find the most profitable passive volume at visible BID/ASK depth breakpoints.
 
-    Ask prices are consumed from low to high and bid prices from high to low.
-    Therefore marginal after-tax profit per unit is non-increasing by quantity.
-    Total profit is piecewise linear, so its maximum is attained at a book-depth
-    boundary (or the first unit after one); checking those exact breakpoints is
-    sufficient and avoids iterating through every unit in a deep book.
+    Buy-side BID levels are considered from highest to lowest and sell-side ASK
+    levels from lowest to highest. The quote is advisory and does not predict fills.
     """
     if max_qty < 1:
         return None
 
     candidates = {1, max_qty}
-    for levels, reverse in ((asks, False), (bids, True)):
+    for levels, reverse_price in ((bids, True), (asks, False)):
         cumulative = 0
         ordered = sorted(
             levels,
             key=lambda row: _positive_decimal(row.get("price"), "price"),
-            reverse=reverse,
+            reverse=reverse_price,
         )
         for level in ordered:
             amount = _decimal(level.get("quantity"), "quantity")
@@ -342,14 +340,11 @@ def _optimal_sweep_quote(
                     candidates.add(candidate)
 
     best: tuple[int, Decimal, Decimal, Decimal] | None = None
-    tax_multiplier = Decimal("1") - tax_percentage / Decimal("100")
     for quantity in sorted(candidates):
-        cost = _sweep_cost(asks, quantity)
-        gross_revenue = _sweep_revenue(bids, quantity)
-        if cost is None or gross_revenue is None:
+        quote = _flipper_quote(bids, asks, quantity, tax_percentage)
+        if quote is None:
             continue
-        net_revenue = gross_revenue * tax_multiplier
-        profit = net_revenue - cost
+        invested, net_revenue, profit = quote
         if profit <= 0:
             continue
         if (
@@ -357,9 +352,8 @@ def _optimal_sweep_quote(
             or profit > best[3]
             or (profit == best[3] and quantity > best[0])
         ):
-            best = (quantity, cost, net_revenue, profit)
+            best = (quantity, invested, net_revenue, profit)
     return best
-
 
 def calculate_c_lite(
     opportunity: dict[str, Any],
@@ -473,9 +467,9 @@ def calculate_c_lite(
     asks = opportunity.get("visible_ask_levels")
     bids = opportunity.get("visible_bid_levels")
     if isinstance(asks, list) and isinstance(bids, list):
-        sized = _max_sweep_qty(asks, bids, budget, tax_percentage)
+        sized = _max_flipper_qty(bids, asks, budget, tax_percentage)
         max_quantity = int(sized["max_qty"])
-        optimal_sweep = _optimal_sweep_quote(asks, bids, max_quantity, tax_percentage)
+        optimal_sweep = _optimal_flipper_quote(bids, asks, max_quantity, tax_percentage)
         optimal_quantity = optimal_sweep[0] if optimal_sweep is not None else 0
         optimal_cost = optimal_sweep[1] if optimal_sweep is not None else Decimal("0")
         optimal_revenue = optimal_sweep[2] if optimal_sweep is not None else Decimal("0")
@@ -1126,13 +1120,11 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
         bids = opportunity.get("visible_bid_levels")
         if not isinstance(asks, list) or not isinstance(bids, list):
             raise HTTPException(status_code=422, detail="Order-book depth is unavailable")
-        swept_cost = _sweep_cost(asks, quantity)
-        gross_revenue = _sweep_revenue(bids, quantity)
-        if swept_cost is None or gross_revenue is None:
-            raise HTTPException(status_code=422, detail="Visible book depth does not cover this quantity")
-        total_cost = swept_cost
         tax_pct = _decimal(opportunity["sell_tax_percentage"], "sell tax")
-        total_profit = gross_revenue * (Decimal("1") - tax_pct / Decimal("100")) - total_cost
+        quote = _flipper_quote(bids, asks, quantity, tax_pct)
+        if quote is None:
+            raise HTTPException(status_code=422, detail="Visible book depth does not cover this quantity")
+        total_cost, _net_revenue, total_profit = quote
     if total_profit <= 0:
         raise HTTPException(status_code=422, detail="Selected quantity is not profitable after tax")
     tax = _decimal(
