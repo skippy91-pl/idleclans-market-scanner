@@ -600,6 +600,64 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
     return path
 
 
+def _validate_helm_cycle_identity(
+    *,
+    cycle_id: str,
+    account_id: str,
+    opportunity_id: str,
+    scanner: str,
+    item_name: str,
+) -> None:
+    """Validate required identifiers and display metadata for a HELM cycle."""
+    if scanner not in {"crafting", "flipper"}:
+        raise ValueError("scanner must be crafting or flipper.")
+    if not all(str(value).strip() for value in (cycle_id, account_id, opportunity_id)):
+        raise ValueError("cycle_id, account_id and opportunity_id are required.")
+    if not str(item_name).strip():
+        raise ValueError("item_name is required.")
+
+
+def _validate_helm_cycle_quantities(
+    *,
+    quantity: int,
+    item_id: int | None,
+    reserved_slots: int,
+    sell_units_per_cycle: int,
+) -> None:
+    """Validate integer lot size, optional item ID, slot reservation and output yield."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("quantity must be a positive integer.")
+    if item_id is not None and (
+        isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 0
+    ):
+        raise ValueError("item_id must be a non-negative integer or None.")
+    if isinstance(reserved_slots, bool) or not isinstance(reserved_slots, int) or reserved_slots < 1:
+        raise ValueError("reserved_slots must be a positive integer.")
+    if isinstance(sell_units_per_cycle, bool) or not isinstance(sell_units_per_cycle, int) or sell_units_per_cycle < 1:
+        raise ValueError("sell_units_per_cycle must be a positive integer.")
+
+
+def _helm_cycle_financial_values(
+    *,
+    predicted_cost_gp: Any,
+    predicted_profit_gp: Any,
+    sell_tax_percentage: Any,
+    predicted_sell_price_gp: Any | None,
+) -> tuple[Decimal, Decimal, Decimal, Decimal | None]:
+    """Normalize and validate every monetary field before creating a HELM cycle."""
+    cost = _decimal(predicted_cost_gp, field="predicted_cost_gp", positive=True)
+    profit = _decimal(predicted_profit_gp, field="predicted_profit_gp")
+    tax = _decimal(sell_tax_percentage, field="sell_tax_percentage", nonnegative=True)
+    if tax > Decimal("100"):
+        raise ValueError("sell_tax_percentage must be in the range 0..100.")
+    sell_price = (
+        _decimal(predicted_sell_price_gp, field="predicted_sell_price_gp", positive=True)
+        if predicted_sell_price_gp is not None
+        else None
+    )
+    return cost, profit, tax, sell_price
+
+
 def create_helm_cycle(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
@@ -619,36 +677,27 @@ def create_helm_cycle(
     sell_units_per_cycle: int = 1,
 ) -> dict[str, Any]:
     """Record an accepted scanner opportunity as a manual, not automated, cycle."""
-    init_helm_ledger(db_path)
-    if scanner not in {"crafting", "flipper"}:
-        raise ValueError("scanner must be crafting or flipper.")
-    if not str(cycle_id).strip() or not str(account_id).strip() or not str(opportunity_id).strip():
-        raise ValueError("cycle_id, account_id and opportunity_id are required.")
-    if not str(item_name).strip():
-        raise ValueError("item_name is required.")
-    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
-        raise ValueError("quantity must be a positive integer.")
-    if item_id is not None and (
-        isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 0
-    ):
-        raise ValueError("item_id must be a non-negative integer or None.")
-    if isinstance(reserved_slots, bool) or not isinstance(reserved_slots, int) or reserved_slots < 1:
-        raise ValueError("reserved_slots must be a positive integer.")
-    if isinstance(sell_units_per_cycle, bool) or not isinstance(sell_units_per_cycle, int) or sell_units_per_cycle < 1:
-        raise ValueError("sell_units_per_cycle must be a positive integer.")
-    cost = _decimal(predicted_cost_gp, field="predicted_cost_gp", positive=True)
-    profit = _decimal(predicted_profit_gp, field="predicted_profit_gp")
-    tax_percentage = _decimal(
-        sell_tax_percentage, field="sell_tax_percentage", nonnegative=True
+    _validate_helm_cycle_identity(
+        cycle_id=cycle_id,
+        account_id=account_id,
+        opportunity_id=opportunity_id,
+        scanner=scanner,
+        item_name=item_name,
     )
-    if tax_percentage > Decimal("100"):
-        raise ValueError("sell_tax_percentage must be in the range 0..100.")
-    predicted_sell_price = (
-        _decimal(predicted_sell_price_gp, field="predicted_sell_price_gp", positive=True)
-        if predicted_sell_price_gp is not None
-        else None
+    _validate_helm_cycle_quantities(
+        quantity=quantity,
+        item_id=item_id,
+        reserved_slots=reserved_slots,
+        sell_units_per_cycle=sell_units_per_cycle,
+    )
+    cost, profit, tax_percentage, predicted_sell_price = _helm_cycle_financial_values(
+        predicted_cost_gp=predicted_cost_gp,
+        predicted_profit_gp=predicted_profit_gp,
+        sell_tax_percentage=sell_tax_percentage,
+        predicted_sell_price_gp=predicted_sell_price_gp,
     )
     timestamp = utc_timestamp(started_at)
+    init_helm_ledger(db_path)
     with _connection(db_path) as conn:
         conn.execute(
             """INSERT INTO helm_cycles (
