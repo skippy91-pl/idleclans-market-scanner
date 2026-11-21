@@ -422,7 +422,7 @@
     }
     const ageMinutes=Math.max(0,Math.floor((Date.now()-captured)/60000));
     badge.textContent=ageMinutes<1?"Dane aktualne":"Dane sprzed "+ageMinutes+" min";
-    if(ageMinutes>60){
+    if(Date.now()-captured>3600000){
       badge.classList.add("warning");
       badge.textContent+=" · sprawdź";
     }
@@ -683,11 +683,11 @@
           const fillGrid=add(fillForm,"div","cycle-inline-grid");
           const fillQtyLabel=add(fillGrid,"label","","Ilość fillu");
           const fillQty=add(fillQtyLabel,"input");
-          fillQty.type="number";fillQty.min="1";fillQty.max=String(Math.max(1,cycle.quantity-(cycle.filled_quantity||0)));fillQty.step="1";
+          fillQty.type="number";fillQty.id="partial-qty-"+cycle.cycle_id;fillQty.min="1";fillQty.max=String(Math.max(1,cycle.quantity-(cycle.filled_quantity||0)));fillQty.step="1";fillQtyLabel.htmlFor=fillQty.id;
           fillQty.value=draft.partial_quantity??String(Math.max(1,cycle.quantity-(cycle.filled_quantity||0)));
           const fillPriceLabel=add(fillGrid,"label","","Cena BUY / szt. GP");
           const fillPrice=add(fillPriceLabel,"input");
-          fillPrice.type="text";fillPrice.inputMode="decimal";fillPrice.value=draft.partial_unit_price_gp??"";fillPrice.placeholder="np. 125000";
+          fillPrice.type="text";fillPrice.id="partial-price-"+cycle.cycle_id;fillPrice.inputMode="decimal";fillPrice.value=draft.partial_unit_price_gp??"";fillPrice.placeholder="np. 125000";fillPriceLabel.htmlFor=fillPrice.id;
           fillQty.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"partial_quantity",fillQty.value));
           fillPrice.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"partial_unit_price_gp",fillPrice.value));
           const partialButton=add(fillForm,"button","secondary","+ Partial fill");
@@ -708,7 +708,7 @@
             add(sellForm,"strong","","Szybkie przejście do SELL");
             const sellLabel=add(sellForm,"label","","Prognozowana cena SELL brutto / szt. GP");
             const sellPrice=add(sellLabel,"input");
-            sellPrice.type="text";sellPrice.inputMode="decimal";
+            sellPrice.type="text";sellPrice.id="sell-price-"+cycle.cycle_id;sellPrice.inputMode="decimal";sellLabel.htmlFor=sellPrice.id;
             sellPrice.value=draft.sell_price_gp??String(cycle.sell_price_gp??cycle.predicted_sell_price_gp??"");
             sellPrice.placeholder="Wpisz cenę SELL";
             sellPrice.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_price_gp",sellPrice.value));
