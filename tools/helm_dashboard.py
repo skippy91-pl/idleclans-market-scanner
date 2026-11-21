@@ -1244,18 +1244,21 @@ async def dashboard() -> dict[str, Any]:
         db_path=journal_db,
         older_than_hours=int(os.getenv("HELM_SKIP_AFTER_HOURS", "48")),
     )
+    cycles = list_helm_cycles(journal_db, limit=200)
+    fleet_accounts, reserved_by_account = _fleet_accounts(
+        list_accounts(helm_db),
+        cycles,
+    )
+    scan_runs = recent_scan_runs(helm_db, limit=10)
     return _safe_json(
         {
-            "accounts": _fleet_accounts(
-                list_accounts(helm_db),
-                cycles := list_helm_cycles(journal_db, limit=200),
-            )[0],
+            "accounts": fleet_accounts,
             "opportunities": _opportunities_with_sizing(
-                _fleet_accounts(list_accounts(helm_db), cycles)[0],
-                _fleet_accounts(list_accounts(helm_db), cycles)[1],
+                fleet_accounts,
+                reserved_by_account,
             ),
             "cycles": [_cycle_payload(cycle) for cycle in cycles[:50]],
-            "scan_runs": scan_runs := recent_scan_runs(helm_db, limit=10),
+            "scan_runs": scan_runs,
             "last_scan_at": _latest_scan_at(scan_runs),
             "cache": cache_telemetry(cache_db),
             "market_history": market_history_status(history_db),
@@ -1454,7 +1457,7 @@ async def close_cycle(cycle_id: str, payload: CycleClose) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return _safe_json(result)
+    return _safe_json(_cycle_payload(result))
 
 
 def _run_scan(scanners: list[str]) -> dict[str, Any]:
@@ -1608,8 +1611,7 @@ async def refresh(payload: RefreshRequest) -> dict[str, Any]:
     return {"job_id": job_id, "state": "running"}
 
 
-@app.get("/api/refresh")
-async def refresh_state() -> dict[str, Any]:
+def _refresh_status_payload() -> dict[str, Any]:
     state = _refresh_state.copy()
     cooldown_until = state.get("cooldown_until")
     state["retry_after_seconds"] = (
@@ -1620,6 +1622,11 @@ async def refresh_state() -> dict[str, Any]:
     return state
 
 
+@app.get("/api/refresh")
+async def refresh_state() -> dict[str, Any]:
+    return _refresh_status_payload()
+
+
 @app.get("/api/status")
 async def status() -> dict[str, Any]:
     helm_db, _, cache_db, history_db = _paths()
@@ -1628,7 +1635,7 @@ async def status() -> dict[str, Any]:
         "market_history": market_history_status(history_db),
         "services": systemd_unit_status(),
         "scan_runs": recent_scan_runs(helm_db, limit=10),
-        "refresh": _refresh_state.copy(),
+        "refresh": _refresh_status_payload(),
         "process_rss_mb": process_rss_mb(),
         "process_rss_target_mb": 60,
     }
