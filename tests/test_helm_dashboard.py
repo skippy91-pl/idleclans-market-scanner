@@ -571,6 +571,13 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(moved["phase"], "SELL")
         self.assertEqual(moved["sell_quantity"], 2)
         self.assertEqual(moved["sell_price_gp"], "120.5")
+        with self.assertRaisesRegex(ValueError, "cannot exceed"):
+            advance_helm_cycle_to_sell(
+                db_path=self.database,
+                cycle_id="partial-fill-cycle",
+                sell_price_gp="121",
+                quantity=4,
+            )
         self.assertEqual(moved["phase_changed_at"], "2026-11-20T11:00:00Z")
         closed = close_helm_cycle(
             db_path=self.database,
@@ -1101,6 +1108,11 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(moved.json()["phase"], "SELL")
         self.assertEqual(moved.json()["sell_price_gp"], "12.75")
         self.assertEqual(moved.json()["sell_quantity"], 3)
+        too_many_sells = self.client.post(
+            f"/api/cycles/{cycle_id}/sell",
+            json={"sell_price_gp": "12.75", "quantity": 4},
+        )
+        self.assertEqual(too_many_sells.status_code, 422)
         self.assertIsNotNone(moved.json()["phase_changed_at"])
         self.assertGreaterEqual(
             datetime.fromisoformat(moved.json()["phase_changed_at"].replace("Z", "+00:00")),
