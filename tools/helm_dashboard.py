@@ -636,6 +636,7 @@ class PartialFill(BaseModel):
 
 class CycleSell(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    quantity: int = Field(gt=0)
     sell_price_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
 
 
@@ -1446,6 +1447,7 @@ async def advance_cycle_to_sell(cycle_id: str, payload: CycleSell) -> dict[str, 
             db_path=journal_db,
             cycle_id=cycle_id,
             sell_price_gp=payload.sell_price_gp,
+            quantity=payload.quantity,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
