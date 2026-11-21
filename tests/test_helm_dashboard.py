@@ -449,6 +449,68 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed["forecast_deviation_pct"]), Decimal("25"))
 
 
+    def test_partial_fill_weighted_average_and_sell_phase_are_persisted(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            account_id="main",
+            opportunity_id="flipper:partial-fill",
+            scanner="flipper",
+            item_id=42,
+            item_name="Partial fill item",
+            quantity=5,
+            predicted_cost_gp="500",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+            started_at="2026-11-20T10:00:00+00:00",
+            predicted_sell_price_gp="120",
+        )
+        first = add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            quantity=2,
+            unit_price_gp="100.25",
+        )
+        self.assertEqual(first["filled_quantity"], 2)
+        second = add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            quantity=1,
+            unit_price_gp="100.75",
+        )
+        self.assertEqual(second["filled_quantity"], 3)
+        self.assertEqual(Decimal(second["actual_cost_gp"]), Decimal("301.25"))
+        self.assertEqual(
+            Decimal(second["actual_cost_gp"]) / Decimal(second["filled_quantity"]),
+            (Decimal("100.25") * 2 + Decimal("100.75")) / Decimal("3"),
+        )
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="partial-fill-cycle",
+                quantity=3,
+                unit_price_gp="99",
+            )
+
+        moved = advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            sell_price_gp="120.5",
+            phase_changed_at="2026-11-20T11:00:00+00:00",
+        )
+        self.assertEqual(moved["phase"], "SELL")
+        self.assertEqual(moved["sell_price_gp"], "120.5")
+        self.assertEqual(moved["phase_changed_at"], "2026-11-20T11:00:00Z")
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            actual_received_net_gp="400",
+            status="FULL",
+            closed_at="2026-11-20T12:00:00+00:00",
+        )
+        self.assertEqual(closed["actual_cost_gp"], "301.25")
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("98.75"))
+
     def test_actual_purchase_cost_recalculates_profit_roi_and_slot_hour(self) -> None:
         create_helm_cycle(
             db_path=self.database,
