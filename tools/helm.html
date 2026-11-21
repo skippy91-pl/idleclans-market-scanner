@@ -148,6 +148,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 @media(max-width:420px){.opportunity-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.opportunity-metric--profit{grid-column:1/-1}.quantity-stepper{grid-template-columns:44px minmax(0,1fr) 44px 48px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
+    .money{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .money-amount{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .money-unit{font:600 11px system-ui,-apple-system,"Segoe UI",sans-serif;opacity:.75;color:var(--muted)}
+    .value-na{color:var(--dim)!important;font-style:italic;font-size:12px}
   </style>
 </head>
 <body>
@@ -253,17 +257,45 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   const add = (parent, tag, cls, value) => {
     const node=document.createElement(tag);
     if(cls) node.className=cls;
-    if(value!==undefined) node.textContent=value;
+    if(value!==undefined){
+      const textValue=String(value);
+      const match=/^(.*?)\\s+(GP(?:\\s*\\/.*)?)$/.exec(textValue);
+      if(match){
+        node.className=[node.className,"money"].filter(Boolean).join(" ");
+        const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1];
+        const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
+        node.append(amount,unit);
+        if(match[1].trim()==="n/d")node.className+=" value-na";
+      }else{
+        node.textContent=textValue;
+        if(textValue.trim()==="n/d")node.className=[node.className,"value-na"].filter(Boolean).join(" ");
+      }
+    }
     parent.append(node);
     return node;
   };
+  function setDisplayValue(node,value){
+    const textValue=String(value??"");
+    node.replaceChildren();
+    node.className=node.className.replace(/\\bvalue-na\\b/g,"").trim();
+    const match=/^(.*?)\\s+(GP(?:\\s*\\/.*)?)$/.exec(textValue);
+    if(match){
+      const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1];
+      const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
+      node.append(amount,unit);node.className=[node.className,"money"].filter(Boolean).join(" ");
+      if(match[1].trim()==="n/d")node.className+=" value-na";
+    }else{
+      node.textContent=textValue;
+      if(textValue.trim()==="n/d")node.className=[node.className,"value-na"].filter(Boolean).join(" ");
+    }
+  }
   const kv = (parent, key, value) => {
     const line=add(parent,"div","kv");
     add(line,"span","",key); add(line,"strong","",value);
   };
   const setState = (text, ok=true) => {
-    $("#linkState").textContent=text;
-    $("#linkState").style.color=ok?"#75dfb2":"#ff9a9a";
+    const state=$("#linkState");state.textContent=text;
+    state.className="pill "+(ok?"status-state--ok":"status-state--error");
   };
 
   let toastTimer=null;
@@ -785,19 +817,19 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       let quoteTimer=null,quoteVersion=0;
       function clearQuote() {
         liveQuote={};
-        metricNodes[0].textContent="n/d";metricNodes[1].textContent="n/d";metricNodes[2].textContent="n/d";
+        setDisplayValue(metricNodes[0],"n/d");setDisplayValue(metricNodes[1],"n/d");setDisplayValue(metricNodes[2],"n/d");
         for(const index of [0,1,2])updateTapCopy(copyButtons[index],null);
         updatePriceChip(buyChip,buyLabel,null);updatePriceChip(sellChip,"SELL ≥",null);
         planButton.disabled=true;
       }
       function applyQuote(quote) {
         liveQuote=quote;
-        metricNodes[0].textContent=fmt(quote.quantity)+" "+quantityUnit;
-        metricNodes[1].textContent=fmt2(quote.required_capital_gp)+" GP";
-        metricNodes[2].textContent=fmt2(quote.net_profit_gp)+" GP";
-        updateTapCopy(copyButtons[0],quote.quantity);
+        setDisplayValue(metricNodes[0],fmt2(quote.net_profit_gp)+" GP");
+        setDisplayValue(metricNodes[1],fmt2(quote.required_capital_gp)+" GP");
+        setDisplayValue(metricNodes[2],fmt(quote.quantity)+" "+quantityUnit);
+        updateTapCopy(copyButtons[0],quote.net_profit_gp);
         updateTapCopy(copyButtons[1],quote.required_capital_gp);
-        updateTapCopy(copyButtons[2],quote.net_profit_gp);
+        updateTapCopy(copyButtons[2],quote.quantity);
         updatePriceChip(buyChip,buyLabel,quote.buy_unit_cost_gp);
         updatePriceChip(sellChip,"SELL ≥",quote.sell_unit_price_gp);
         planButton.disabled=false;
