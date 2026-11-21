@@ -714,8 +714,9 @@
             add(sellForm,"strong","","Szybkie przejście do SELL");
             const sellQuantityLabel=add(sellForm,"label","","Ilość SELL");
             const sellQuantity=add(sellQuantityLabel,"input");
-            sellQuantity.type="number";sellQuantity.id="sell-qty-"+cycle.cycle_id;sellQuantity.min="1";sellQuantity.max=String(cycle.filled_quantity);sellQuantity.step="1";
-            sellQuantity.value=draft.sell_quantity??String(cycle.sell_quantity??cycle.filled_quantity);
+            const defaultSellQuantity=Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1);
+            sellQuantity.type="number";sellQuantity.id="sell-qty-"+cycle.cycle_id;sellQuantity.min="1";sellQuantity.max=String(defaultSellQuantity);sellQuantity.step="1";
+            sellQuantity.value=draft.sell_quantity??String(cycle.sell_quantity??defaultSellQuantity);
             sellQuantityLabel.htmlFor=sellQuantity.id;
             sellQuantity.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_quantity",sellQuantity.value));
             const sellLabel=add(sellForm,"label","","Prognozowana cena SELL brutto / szt. GP");
@@ -731,7 +732,8 @@
               cycleActionsInFlight.add(cycle.cycle_id);sellButton.disabled=true;
               try{
                 const quantity=Number(sellQuantity.value);
-                if(!Number.isSafeInteger(quantity)||quantity<1||quantity>Number(cycle.filled_quantity)){alert("Ilość SELL musi mieścić się w zrealizowanym BUY.");return;}
+                const maxSellQuantity=Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1);
+              if(!Number.isSafeInteger(quantity)||quantity<1||quantity>maxSellQuantity){alert("Ilość SELL musi mieścić się w zrealizowanym BUY.");return;}
                 await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{method:"POST",body:JSON.stringify({quantity,sell_price_gp:sellPrice.value})});
                 clearCycleDraftFields(cycle.cycle_id,["sell_quantity","sell_price_gp"]);
               }catch(error){alert(error.message);sellButton.disabled=false;return;}
