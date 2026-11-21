@@ -130,3 +130,36 @@ test('active cycle close form preserves edited values across background polling 
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42').value, '');
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'FULL');
 });
+
+test('partial BUY and quick SELL forms preserve drafts during polling rerenders', () => {
+  const filledCycle = {
+    ...cycle,
+    filled_quantity: 1,
+    actual_cost_gp: '125',
+    buy_unit_price_gp: '125',
+    break_even_sell_unit_gp: '131.578947',
+    predicted_sell_price_gp: '150',
+    phase: 'BUY',
+    phase_changed_at: '2026-11-21T10:00:00Z',
+  };
+  render([filledCycle]);
+  let controls = inputs();
+  const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
+  const buyPrice = controls.find(node => node.id === 'partial-price-active-cycle-42');
+  const sellPrice = controls.find(node => node.id === 'sell-price-active-cycle-42');
+  assert.ok(quantity && buyPrice && sellPrice);
+
+  quantity.value = '1';
+  quantity.dispatchEvent('input');
+  buyPrice.value = '126,50';
+  buyPrice.dispatchEvent('input');
+  sellPrice.value = '155,75';
+  sellPrice.dispatchEvent('input');
+
+  // Re-render as the 15-second polling cycle would. The current drafts survive.
+  render([filledCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'partial-qty-active-cycle-42').value, '1');
+  assert.equal(controls.find(node => node.id === 'partial-price-active-cycle-42').value, '126,50');
+  assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
+});
