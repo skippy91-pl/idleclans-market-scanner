@@ -167,13 +167,16 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   let controls = inputs();
   const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
   const buyPrice = controls.find(node => node.id === 'partial-price-active-cycle-42');
+  const sellQuantity = controls.find(node => node.id === 'sell-qty-active-cycle-42');
   const sellPrice = controls.find(node => node.id === 'sell-price-active-cycle-42');
-  assert.ok(quantity && buyPrice && sellPrice);
+  assert.ok(quantity && buyPrice && sellQuantity && sellPrice);
 
   quantity.value = '1';
   quantity.dispatchEvent('input');
   buyPrice.value = '126,50';
   buyPrice.dispatchEvent('input');
+  sellQuantity.value = '1';
+  sellQuantity.dispatchEvent('input');
   sellPrice.value = '155,75';
   sellPrice.dispatchEvent('input');
 
@@ -182,5 +185,6 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'partial-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'partial-price-active-cycle-42').value, '126,50');
+  assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
 });
