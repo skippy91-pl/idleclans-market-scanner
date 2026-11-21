@@ -584,8 +584,17 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
             str(row["name"])
             for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
         }
-        if "actual_cost_gp" not in columns:
-            conn.execute("ALTER TABLE helm_cycles ADD COLUMN actual_cost_gp TEXT")
+        migrations = {
+            "actual_cost_gp": "TEXT",
+            "filled_quantity": "INTEGER NOT NULL DEFAULT 0",
+            "phase": "TEXT NOT NULL DEFAULT 'BUY'",
+            "phase_changed_at": "TEXT",
+            "sell_price_gp": "TEXT",
+            "predicted_sell_price_gp": "TEXT",
+        }
+        for column, definition in migrations.items():
+            if column not in columns:
+                conn.execute(f"ALTER TABLE helm_cycles ADD COLUMN {column} {definition}")
     return path
 
 
@@ -604,6 +613,7 @@ def create_helm_cycle(
     sell_tax_percentage: Any,
     reserved_slots: int = 1,
     started_at: str | None = None,
+    predicted_sell_price_gp: Any | None = None,
 ) -> dict[str, Any]:
     """Record an accepted scanner opportunity as a manual, not automated, cycle."""
     init_helm_ledger(db_path)
@@ -628,14 +638,19 @@ def create_helm_cycle(
     )
     if tax_percentage > Decimal("100"):
         raise ValueError("sell_tax_percentage must be in the range 0..100.")
+    predicted_sell_price = (
+        _decimal(predicted_sell_price_gp, field="predicted_sell_price_gp", positive=True)
+        if predicted_sell_price_gp is not None
+        else None
+    )
     timestamp = utc_timestamp(started_at)
     with _connection(db_path) as conn:
         conn.execute(
             """INSERT INTO helm_cycles (
                 cycle_id,account_id,opportunity_id,scanner,item_id,item_name,quantity,
                 predicted_cost_gp,predicted_profit_gp,sell_tax_percentage,reserved_slots,
-                started_at,status
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')""",
+                started_at,status,phase_changed_at,predicted_sell_price_gp
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?)""",
             (
                 cycle_id,
                 account_id,
@@ -649,7 +664,83 @@ def create_helm_cycle(
                 str(tax_percentage),
                 reserved_slots,
                 timestamp,
+                timestamp,
+                str(predicted_sell_price) if predicted_sell_price is not None else None,
             ),
+        )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def add_helm_cycle_partial_fill(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    quantity: int,
+    unit_price_gp: Any,
+    filled_at: str | None = None,
+) -> dict[str, Any]:
+    """Append an observed BUY fill and maintain its exact cumulative cost."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("Partial fill quantity must be a positive integer.")
+    unit_price = _decimal(unit_price_gp, field="unit_price_gp", positive=True)
+    timestamp = utc_timestamp(filled_at)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] != "ACTIVE":
+            raise ValueError("Partial fills are allowed only for ACTIVE cycles.")
+        if str(row["phase"] or "BUY") != "BUY":
+            raise ValueError("Partial fills are allowed only during the BUY phase.")
+        filled_quantity = int(row["filled_quantity"] or 0)
+        if filled_quantity + quantity > int(row["quantity"]):
+            raise ValueError("Partial fill quantity exceeds the outstanding BUY quantity.")
+        previous_cost = (
+            Decimal(str(row["actual_cost_gp"]))
+            if row["actual_cost_gp"] is not None
+            else Decimal("0")
+        )
+        actual_cost = previous_cost + unit_price * quantity
+        new_filled_quantity = filled_quantity + quantity
+        conn.execute(
+            """UPDATE helm_cycles
+               SET filled_quantity=?,actual_cost_gp=?
+               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY'""",
+            (new_filled_quantity, str(actual_cost), cycle_id),
+        )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def advance_helm_cycle_to_sell(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    sell_price_gp: Any,
+    phase_changed_at: str | None = None,
+) -> dict[str, Any]:
+    """Record the operator's manual transition from BUY to SELL."""
+    sell_price = _decimal(sell_price_gp, field="sell_price_gp", positive=True)
+    timestamp = utc_timestamp(phase_changed_at)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] != "ACTIVE":
+            raise ValueError("Only an ACTIVE cycle can move to SELL.")
+        if str(row["phase"] or "BUY") != "BUY":
+            raise ValueError("Cycle is already in the SELL phase.")
+        if int(row["filled_quantity"] or 0) < 1:
+            raise ValueError("Record at least one actual BUY fill before moving to SELL.")
+        conn.execute(
+            """UPDATE helm_cycles SET phase='SELL',phase_changed_at=?,sell_price_gp=?
+               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY'""",
+            (timestamp, str(sell_price), cycle_id),
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
 
@@ -694,8 +785,15 @@ def close_helm_cycle(
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
             raise ValueError("Only an ACTIVE cycle can be closed.")
+        cost_source = (
+            actual_cost_gp
+            if actual_cost_gp is not None
+            else row["actual_cost_gp"]
+            if row["actual_cost_gp"] is not None
+            else row["predicted_cost_gp"]
+        )
         cost = _decimal(
-            row["predicted_cost_gp"] if actual_cost_gp is None else actual_cost_gp,
+            cost_source,
             field="actual_cost_gp",
             nonnegative=True,
         )
