@@ -307,22 +307,61 @@ def _max_flipper_qty(
     }
 
 
+def _daily_trade_volume(opportunity: dict[str, Any]) -> Decimal | None:
+    """Return an available positive raw 24h volume without assuming its unit."""
+    for key in ("trade_volume_1d_raw", "volume_24h"):
+        value = opportunity.get(key)
+        if value is None:
+            continue
+        try:
+            volume = _decimal(value, "daily trade volume")
+        except ValueError:
+            continue
+        if volume > 0:
+            return volume
+    return None
+
+
+def _flipper_cycle_qty_cap(
+    bids: list[dict[str, Any]],
+    asks: list[dict[str, Any]],
+    budget_qty: int,
+    daily_volume: Decimal | None,
+) -> int:
+    """Cap one cycle to budget, top-two book depth and 15% of raw daily volume."""
+    limits = [
+        max(0, budget_qty),
+        _depth_units(bids[:2]),
+        _depth_units(asks[:2]),
+    ]
+    if daily_volume is not None and daily_volume > 0:
+        limits.append(max(1, int(daily_volume * Decimal("0.15"))))
+    return min(limits)
+
+
 def _optimal_flipper_quote(
     bids: list[dict[str, Any]],
     asks: list[dict[str, Any]],
     max_qty: int,
     tax_percentage: Decimal,
+    *,
+    daily_volume: Decimal | None = None,
 ) -> tuple[int, Decimal, Decimal, Decimal] | None:
-    """Find the most profitable passive volume at visible BID/ASK depth breakpoints.
+    """Find the most profitable passive volume using at most two levels per side.
 
+    The cycle is capped by the account budget, cumulative liquidity in the first
+    two BID and ASK levels, and (when available) 15% of raw 24h trade volume.
     Buy-side BID levels are considered from highest to lowest and sell-side ASK
     levels from lowest to highest. The quote is advisory and does not predict fills.
     """
+    top_bids = bids[:2]
+    top_asks = asks[:2]
+    max_qty = _flipper_cycle_qty_cap(top_bids, top_asks, max_qty, daily_volume)
     if max_qty < 1:
         return None
 
     candidates = {1, max_qty}
-    for levels, reverse_price in ((bids, True), (asks, False)):
+    for levels, reverse_price in ((top_bids, True), (top_asks, False)):
         cumulative = 0
         ordered = sorted(
             levels,
@@ -341,7 +380,7 @@ def _optimal_flipper_quote(
 
     best: tuple[int, Decimal, Decimal, Decimal] | None = None
     for quantity in sorted(candidates):
-        quote = _flipper_quote(bids, asks, quantity, tax_percentage)
+        quote = _flipper_quote(top_bids, top_asks, quantity, tax_percentage)
         if quote is None:
             continue
         invested, net_revenue, profit = quote
@@ -469,26 +508,67 @@ def calculate_c_lite(
     bids = opportunity.get("visible_bid_levels")
     if isinstance(asks, list) and isinstance(bids, list):
         sized = _max_flipper_qty(bids, asks, budget, tax_percentage)
-        max_quantity = int(sized["max_qty"])
-        optimal_sweep = _optimal_flipper_quote(bids, asks, max_quantity, tax_percentage)
+        daily_volume = _daily_trade_volume(opportunity)
+        top_bids = bids[:2]
+        top_asks = asks[:2]
+        max_quantity = _flipper_cycle_qty_cap(
+            top_bids, top_asks, int(sized["max_qty"]), daily_volume
+        )
+        max_quote = (
+            _flipper_quote(top_bids, top_asks, max_quantity, tax_percentage)
+            if max_quantity > 0
+            else None
+        )
+        max_cost = max_quote[0] if max_quote is not None else Decimal("0")
+        max_revenue = max_quote[1] if max_quote is not None else Decimal("0")
+        max_profit = max_quote[2] if max_quote is not None else Decimal("0")
+        optimal_sweep = _optimal_flipper_quote(
+            top_bids,
+            top_asks,
+            max_quantity,
+            tax_percentage,
+            daily_volume=daily_volume,
+        )
         optimal_quantity = optimal_sweep[0] if optimal_sweep is not None else 0
         optimal_cost = optimal_sweep[1] if optimal_sweep is not None else Decimal("0")
         optimal_revenue = optimal_sweep[2] if optimal_sweep is not None else Decimal("0")
         optimal_profit = optimal_sweep[3] if optimal_sweep is not None else Decimal("0")
+        buy_total = (
+            _book_value(top_bids, optimal_quantity, reverse_price=True)
+            if optimal_quantity > 0
+            else None
+        )
+        sell_total = (
+            _book_value(top_asks, optimal_quantity, reverse_price=False)
+            if optimal_quantity > 0
+            else None
+        )
+        buy_unit_price = (
+            str(buy_total / Decimal(optimal_quantity))
+            if buy_total is not None
+            else None
+        )
+        sell_unit_price = (
+            str(sell_total / Decimal(optimal_quantity))
+            if sell_total is not None
+            else None
+        )
         return {
             **base,
             "max_qty": max_quantity,
             "optimal_qty": optimal_quantity,
             "quantity_kind": "units",
-            "max_invested_gp": sized["invested_gp"],
-            "max_net_profit_gp": sized["net_profit_gp"],
-            "max_net_revenue_gp": sized["net_revenue_gp"],
+            "max_invested_gp": str(max_cost),
+            "max_net_profit_gp": str(max_profit),
+            "max_net_revenue_gp": str(max_revenue),
             "optimal_invested_gp": str(optimal_cost),
             "optimal_net_profit_gp": str(optimal_profit),
             "optimal_net_revenue_gp": str(optimal_revenue),
             "invested_gp": str(optimal_cost),
             "net_profit_gp": str(optimal_profit),
             "net_revenue_gp": str(optimal_revenue),
+            "buy_unit_price_gp": buy_unit_price,
+            "sell_unit_price_gp": sell_unit_price,
             "sizable": max_quantity > 0,
             "profitable": optimal_sweep is not None,
         }

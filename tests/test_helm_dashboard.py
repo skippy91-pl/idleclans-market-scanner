@@ -122,6 +122,64 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         self.assertEqual(alt2["optimal_qty"], 4)
         self.assertEqual(Decimal(alt2["net_profit_gp"]), Decimal("17.00"))
 
+    def test_flipper_c_lite_caps_single_cycle_at_top_two_book_levels(self) -> None:
+        account = update_account(
+            "main", budget_gp="1000000", free_slots=6, db_path=self.helm_db
+        )
+        opportunity = {
+            "scanner": "flipper",
+            "sell_tax_percentage": "0",
+            "visible_bid_levels": [
+                {"price": "20", "quantity": "10"},
+                {"price": "19", "quantity": "20"},
+                {"price": "18", "quantity": "10000"},
+            ],
+            "visible_ask_levels": [
+                {"price": "30", "quantity": "40"},
+                {"price": "31", "quantity": "40"},
+                {"price": "32", "quantity": "10000"},
+            ],
+        }
+
+        result = calculate_c_lite(opportunity, account)
+
+        self.assertEqual(result["max_qty"], 30)
+        self.assertEqual(result["optimal_qty"], 30)
+        self.assertEqual(
+            Decimal(result["buy_unit_price_gp"]),
+            (Decimal("20") * 10 + Decimal("19") * 20) / Decimal("30"),
+        )
+        self.assertEqual(
+            Decimal(result["sell_unit_price_gp"]),
+            (Decimal("30") * 30) / Decimal("30"),
+        )
+
+    def test_flipper_c_lite_caps_single_cycle_at_fifteen_percent_of_daily_volume(self) -> None:
+        account = update_account(
+            "main", budget_gp="1000000", free_slots=6, db_path=self.helm_db
+        )
+        book = {
+            "scanner": "flipper",
+            "sell_tax_percentage": "0",
+            "visible_bid_levels": [
+                {"price": "10", "quantity": "500"},
+                {"price": "9", "quantity": "500"},
+            ],
+            "visible_ask_levels": [
+                {"price": "20", "quantity": "500"},
+                {"price": "21", "quantity": "500"},
+            ],
+        }
+        cases = (
+            ({"trade_volume_1d_raw": "1000"}, 150),
+            ({"trade_volume_1d_raw": "0", "volume_24h": "6"}, 1),
+        )
+        for volume_fields, expected_quantity in cases:
+            with self.subTest(volume_fields=volume_fields):
+                result = calculate_c_lite({**book, **volume_fields}, account)
+                self.assertEqual(result["max_qty"], expected_quantity)
+                self.assertEqual(result["optimal_qty"], expected_quantity)
+
     def test_flipper_c_lite_finds_profit_when_deeper_passive_spread_covers_tax(self) -> None:
         account = update_account(
             "main", budget_gp="100000", free_slots=6, db_path=self.helm_db
@@ -734,6 +792,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             name="Tomato",
             depth=depth,
             sell_tax_percentage=1.0,
+            activity={"trade_volume_1d_raw": 6000, "trade_volume_unit": "unverified"},
             quantities=(1,),
             undercut_ticks=0,
         )
@@ -745,6 +804,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
         stored = latest_opportunities(self.helm_db)
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0]["sell_tax_percentage"], "1.0")
+        self.assertEqual(stored[0]["trade_volume_1d_raw"], 6000)
+        self.assertEqual(stored[0]["trade_volume_unit"], "unverified")
         self.assertEqual(
             stored[0]["visible_bid_levels"],
             [{"price": "100.0", "quantity": "50.0"}],
@@ -793,6 +854,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(sizing["optimal_qty"], 5)
         self.assertEqual(Decimal(sizing["optimal_invested_gp"]), Decimal("42"))
         self.assertEqual(Decimal(sizing["optimal_net_profit_gp"]), Decimal("13.575"))
+        self.assertEqual(Decimal(sizing["buy_unit_price_gp"]), Decimal("8.4"))
+        self.assertEqual(Decimal(sizing["sell_unit_price_gp"]), Decimal("11.7"))
 
         opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
         unprofitable = self.client.post(

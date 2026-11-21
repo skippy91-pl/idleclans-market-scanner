@@ -440,11 +440,24 @@
       const optimalLabel=summaryAccount
         ? "Optymalny wolumen · "+(accountLabels[accounts.indexOf(summaryAccount)]||summaryAccount.label)
         : "Optymalny wolumen";
-      for(const [label,value] of [
+      const summaryMetrics = [
         [optimalLabel,fmt(summarySizing?.optimal_qty??0)+" "+quantityUnit],
         ["Wymagany kapitał",fmt2(summarySizing?.optimal_invested_gp??"0")+" GP"],
         ["Prognoza zysku netto",fmt2(summarySizing?.optimal_net_profit_gp??"0")+" GP"]
-      ]){
+      ];
+      if(item.scanner==="flipper"){
+        const buyUnitPrice=summarySizing?.buy_unit_price_gp==null
+          ? "n/d"
+          : fmt2(summarySizing.buy_unit_price_gp)+" GP";
+        const sellUnitPrice=summarySizing?.sell_unit_price_gp==null
+          ? "n/d"
+          : fmt2(summarySizing.sell_unit_price_gp)+" GP";
+        summaryMetrics.push(
+          ["Kupuj (BID)",buyUnitPrice],
+          ["Sprzedawaj (ASK)",sellUnitPrice]
+        );
+      }
+      for(const [label,value] of summaryMetrics){
         const metric=add(summary,"div","opportunity-metric");
         add(metric,"span","small",label);
         add(metric,"strong","",value);

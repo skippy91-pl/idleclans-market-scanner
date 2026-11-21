@@ -199,7 +199,8 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
         sizing: {
           main: sizing({
             profitable: true, optimal_qty: 5, max_qty: 8,
-            optimal_invested_gp: '100', optimal_net_profit_gp: '20', free_slots: 4,
+            optimal_invested_gp: '100', optimal_net_profit_gp: '20',
+            buy_unit_price_gp: '20', sell_unit_price_gp: '25', free_slots: 4,
           }),
           alt1: sizing({
             profitable: true, optimal_qty: 2, max_qty: 5,
@@ -229,7 +230,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     'renderOpportunityFilters(); renderOpportunities(payload);',
   ].join('\n\n');
 
-  vm.runInNewContext(source, {
+  const vmContext = {
     document: opportunityDocument,
     payload,
     $: selector => roots.get(selector),
@@ -239,7 +240,8 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     },
     load: async () => { loadCalls += 1; },
     alert: message => alerts.push(message),
-  }, { filename: 'tools/helm.html' });
+  };
+  vm.runInNewContext(source, vmContext, { filename: 'tools/helm.html' });
 
   assert.equal(hideZeroVolumeToggle.checked, true, 'zero-volume hiding should be enabled by default');
   const cardsByDefault = findByClass(opportunityRoot, 'card');
@@ -247,7 +249,11 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-summary').length, 1);
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-controls').length, 1);
   const summaryValues = findByClass(cardsByDefault[0], 'opportunity-metric');
-  assert.equal(summaryValues.length, 3, 'the C-lite summary should be rendered once per offer');
+  assert.equal(summaryValues.length, 5, 'Flipper cards should add two unit-price metrics');
+  assert.deepEqual(
+    summaryValues.slice(3).map(metric => metric.children.map(child => child.textContent)),
+    [['Kupuj (BID)', '20,00 GP'], ['Sprzedawaj (ASK)', '25,00 GP']],
+  );
 
   const controls = findByClass(cardsByDefault[0], 'opportunity-controls')[0];
   const inputs = findByTag(controls, 'INPUT');
@@ -300,5 +306,30 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(loadCalls, 1, 'slot state should refresh after a successful account action');
   assert.equal(ledgerClicks, 1, 'successful reservation should open the ledger');
   assert.deepEqual(alerts, []);
+
+  const renderOpportunities = vm.runInNewContext('renderOpportunities', vmContext);
+  renderOpportunities({
+    accounts,
+    opportunities: [{
+      opportunity_id: 'crafting:unchanged',
+      scanner: 'crafting',
+      captured_at: '2026-11-21T10:02:00+00:00',
+      recipe_id: 'fixture-recipe',
+      name: 'Crafting fixture',
+      sizing: {
+        main: sizing({
+          profitable: true, optimal_qty: 2, max_qty: 3,
+          quantity_kind: 'crafts',
+          optimal_invested_gp: '60', optimal_net_profit_gp: '20', free_slots: 4,
+        }),
+      },
+    }],
+  });
+  const craftingCard = findByClass(opportunityRoot, 'card')[0];
+  assert.equal(
+    findByClass(craftingCard, 'opportunity-metric').length,
+    3,
+    'Crafting cards must retain the existing three summary metrics',
+  );
 });
 
