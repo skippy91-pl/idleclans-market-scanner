@@ -132,7 +132,7 @@ test('renderVault renders a non-empty daily_series without invalid DOM element n
 function findByClass(root, className) {
   const matches = [];
   const visit = node => {
-    if (node.className?.split(/\\s+/).includes(className)) matches.push(node);
+    if (node.className?.split(/\s+/).includes(className)) matches.push(node);
     for (const child of node.children || []) visit(child);
   };
   visit(root);
@@ -224,9 +224,9 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
 
   const source = [
     extractBetween('  const esc = value =>', '  const setState ='),
-    extractBetween('  let opportunityStrategy="all";', '\\n  function renderCycles(cycles)'),
+    extractBetween('  let opportunityStrategy="all";', '\n  function renderCycles(cycles)'),
     'renderOpportunityFilters(); renderOpportunities(payload);',
-  ].join('\\n\\n');
+  ].join('\n\n');
 
   vm.runInNewContext(source, {
     document: opportunityDocument,
