@@ -630,6 +630,7 @@
     }
   }
   const cycleCloseDrafts = new Map();
+  const cycleActionsInFlight = new Set();
 
   function rememberCycleCloseDraft(cycleId, field, value) {
     const draft = cycleCloseDrafts.get(cycleId) || {};
@@ -656,7 +657,10 @@
   }
 
   function renderCycles(cycles) {
-    const root=$("#cycleList");root.replaceChildren();
+    const root=$("#cycleList");
+    const editing=document.activeElement;
+    if(editing && root.contains(editing) && ["INPUT","SELECT","TEXTAREA"].includes(editing.tagName))return;
+    root.replaceChildren();
     if(!cycles.length){add(root,"div","empty","Brak zarejestrowanych cykli.");return;}
     for(const cycle of cycles){
       const card=add(root,"article","card");
@@ -691,16 +695,18 @@
           fillQty.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"partial_quantity",fillQty.value));
           fillPrice.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"partial_unit_price_gp",fillPrice.value));
           const partialButton=add(fillForm,"button","secondary","+ Partial fill");
-          partialButton.disabled=Number(cycle.filled_quantity||0)>=Number(cycle.quantity);
+          partialButton.disabled=Number(cycle.filled_quantity||0)>=Number(cycle.quantity)||cycleActionsInFlight.has(cycle.cycle_id);
           partialButton.addEventListener("click",async()=>{
+            if(cycleActionsInFlight.has(cycle.cycle_id))return;
             const quantity=Number(fillQty.value);
             if(!Number.isSafeInteger(quantity)||quantity<1){alert("Ilość fillu musi być dodatnią liczbą całkowitą.");return;}
-            partialButton.disabled=true;
+            cycleActionsInFlight.add(cycle.cycle_id);partialButton.disabled=true;
             try{
               await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/partial-fill",{method:"POST",body:JSON.stringify({quantity,unit_price_gp:fillPrice.value})});
               clearCycleDraftFields(cycle.cycle_id,["partial_quantity","partial_unit_price_gp"]);
-              await load();
-            }catch(error){alert(error.message);partialButton.disabled=false;}
+            }catch(error){alert(error.message);partialButton.disabled=false;return;}
+            finally{cycleActionsInFlight.delete(cycle.cycle_id);}
+            await load();
           });
 
           if(Number(cycle.filled_quantity||0)>0){
@@ -713,13 +719,16 @@
             sellPrice.placeholder="Wpisz cenę SELL";
             sellPrice.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_price_gp",sellPrice.value));
             const sellButton=add(sellForm,"button","primary","Przejdź do SELL");
+            sellButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
             sellButton.addEventListener("click",async()=>{
-              sellButton.disabled=true;
+              if(cycleActionsInFlight.has(cycle.cycle_id))return;
+              cycleActionsInFlight.add(cycle.cycle_id);sellButton.disabled=true;
               try{
                 await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{method:"POST",body:JSON.stringify({sell_price_gp:sellPrice.value})});
                 clearCycleDraftFields(cycle.cycle_id,["sell_price_gp"]);
-                await load();
-              }catch(error){alert(error.message);sellButton.disabled=false;}
+              }catch(error){alert(error.message);sellButton.disabled=false;return;}
+              finally{cycleActionsInFlight.delete(cycle.cycle_id);}
+              await load();
             });
           }
         }else{
@@ -746,13 +755,16 @@
         status.value=draft.status??"FULL";
         status.addEventListener("change",()=>rememberCycleCloseDraft(cycle.cycle_id,"status",status.value));
         const close=add(form,"button","primary",(cycle.phase||"BUY")==="SELL"?"Zamknij SELL":"Zamknij cykl");
+        close.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         close.addEventListener("click",async()=>{
-          close.disabled=true;
+          if(cycleActionsInFlight.has(cycle.cycle_id))return;
+          cycleActionsInFlight.add(cycle.cycle_id);close.disabled=true;
           try{
             await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{method:"POST",body:JSON.stringify({actual_received_net_gp:received.value,actual_cost_gp:actualCost.value,status:status.value})});
             cycleCloseDrafts.delete(cycle.cycle_id);
-            await load();
-          }catch(error){alert(error.message);close.disabled=false;}
+          }catch(error){alert(error.message);close.disabled=false;return;}
+          finally{cycleActionsInFlight.delete(cycle.cycle_id);}
+          await load();
         });
       }else{
         if(cycle.actual_cost_gp!==null && cycle.actual_cost_gp!==undefined){
