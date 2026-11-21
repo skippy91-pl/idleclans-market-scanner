@@ -830,9 +830,10 @@ def _build_analytics(
                 cycle_hours=cycle_hours,
                 quantity=quantity,
             )
-        if account_key in account_groups:
+        account_group = account_groups.get(account_key) if account_key is not None else None
+        if account_group is not None:
             _analytics_add_cycle(
-                account_groups[account_key],
+                account_group,
                 cost=cost,
                 revenue=revenue,
                 profit=profit,
