@@ -474,6 +474,8 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertIsNone(legacy["phase_changed_at"])
         self.assertIsNone(legacy["actual_cost_gp"])
         self.assertIsNone(legacy["sell_price_gp"])
+        self.assertEqual(legacy["sell_units_per_cycle"], 1)
+        self.assertIsNone(legacy["sell_quantity"])
 
     def test_two_click_cycle_uses_decimal_and_slot_hours(self) -> None:
         create_helm_cycle(
@@ -524,6 +526,7 @@ class HelmLedgerTests(unittest.TestCase):
             sell_tax_percentage="5",
             started_at="2026-11-20T10:00:00+00:00",
             predicted_sell_price_gp="120",
+            sell_units_per_cycle=2,
         )
         first = add_helm_cycle_partial_fill(
             db_path=self.database,
@@ -539,7 +542,13 @@ class HelmLedgerTests(unittest.TestCase):
             unit_price_gp="100.75",
         )
         self.assertEqual(second["filled_quantity"], 3)
+        self.assertEqual(second["sell_units_per_cycle"], 2)
         self.assertEqual(Decimal(second["actual_cost_gp"]), Decimal("301.25"))
+        payload = helm_dashboard_module._cycle_payload(second)
+        self.assertEqual(
+            Decimal(payload["break_even_sell_unit_gp"]),
+            Decimal("301.25") / Decimal("6") * Decimal("100") / Decimal("95"),
+        )
         self.assertEqual(
             Decimal(second["actual_cost_gp"]) / Decimal(second["filled_quantity"]),
             (Decimal("100.25") * 2 + Decimal("100.75")) / Decimal("3"),
@@ -556,9 +565,11 @@ class HelmLedgerTests(unittest.TestCase):
             db_path=self.database,
             cycle_id="partial-fill-cycle",
             sell_price_gp="120.5",
+            quantity=2,
             phase_changed_at="2026-11-20T11:00:00+00:00",
         )
         self.assertEqual(moved["phase"], "SELL")
+        self.assertEqual(moved["sell_quantity"], 2)
         self.assertEqual(moved["sell_price_gp"], "120.5")
         self.assertEqual(moved["phase_changed_at"], "2026-11-20T11:00:00Z")
         closed = close_helm_cycle(
@@ -1084,11 +1095,12 @@ class HelmApiIntegrationTests(unittest.TestCase):
         previous_phase_time = data["phase_changed_at"]
         moved = self.client.post(
             f"/api/cycles/{cycle_id}/sell",
-            json={"sell_price_gp": "12.75"},
+            json={"sell_price_gp": "12.75", "quantity": 3},
         )
         self.assertEqual(moved.status_code, 200, moved.text)
         self.assertEqual(moved.json()["phase"], "SELL")
         self.assertEqual(moved.json()["sell_price_gp"], "12.75")
+        self.assertEqual(moved.json()["sell_quantity"], 3)
         self.assertIsNotNone(moved.json()["phase_changed_at"])
         self.assertGreaterEqual(
             datetime.fromisoformat(moved.json()["phase_changed_at"].replace("Z", "+00:00")),
@@ -1160,6 +1172,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             "+ Partial fill",
             "Przejdź do SELL",
             "cycleAge",
+            'id="sell-qty-"',
         ):
             self.assertIn(fragment, response.text)
 
