@@ -134,7 +134,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 .primary{background:linear-gradient(115deg,#59D1FF,#3BA8E8);color:var(--ink);border:1px solid transparent;border-radius:10px;padding:10px 13px;font-weight:850}.gold{background:var(--capital);color:var(--ink);border:1px solid var(--capital);border-radius:10px;padding:10px 13px;font-weight:850}
 .secondary{background:var(--surface-elevated);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 11px;font-weight:700}.ghost{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:9px;padding:8px 10px}
 .primary:focus-visible,.secondary:focus-visible,.gold:focus-visible,.ghost:focus-visible,nav button:focus-visible,.fleet-pill:focus-visible{outline:2px solid var(--action);outline-offset:2px}input,select{background:var(--surface-elevated);color:var(--text);border:1px solid var(--border-strong);border-radius:9px}label{color:var(--muted)}
-.opportunity-card--crafting,.source-card--crafting{border-left:3px solid var(--crafting)}.opportunity-card--flipper,.source-card--flipper{border-left:3px solid var(--flipper)}
+.card--crafting,.opportunity-card--crafting,.source-card--crafting{border-left:3px solid var(--crafting)}.card--flipper,.opportunity-card--flipper,.source-card--flipper{border-left:3px solid var(--flipper)}
 .opportunity-summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.opportunity-metric{background:var(--surface-elevated);padding:9px}.opportunity-metric--profit strong{font-size:20px;color:var(--positive)}.opportunity-metric--capital strong{font-size:16px;color:var(--capital)}.opportunity-metric--volume strong{font-size:14px;color:var(--muted)}
 .account-action{min-height:44px;white-space:normal}.account-action--best{background:linear-gradient(115deg,#59D1FF,#3BA8E8);color:var(--ink)}.account-action.blocked{opacity:.45;background:var(--surface-elevated);border:1px dashed var(--border-strong);color:var(--muted)}.account-lock-reason{font-size:11px;line-height:1.35}
 .fleet-bar{gap:8px;padding:4px 0 6px}.fleet-pill{min-height:38px;padding:8px 13px;background:var(--surface-elevated);border-color:var(--border);color:var(--muted);font-size:12px}.fleet-pill.active{background:rgba(89,209,255,.12);color:var(--action);border-color:var(--action);box-shadow:0 0 0 1px var(--action)}
@@ -483,7 +483,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const peakIndex=series.reduce((best,row,index)=>Number(row.cumulative_net_gp)>Number(series[best].cumulative_net_gp)?index:best,0);
     const peak=series[peakIndex],peakY=Math.max(15,yAt(Number(peak.cumulative_net_gp))-10);
     svgElement(svg,"circle",{cx:xAt(peakIndex),cy:yAt(Number(peak.cumulative_net_gp)),r:"4.5",fill:"#FFC24D",stroke:"#060B12","stroke-width":"2"});
-    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,xAt(peakIndex))),y:peakY,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#FFC24D","font-size":"11","font-weight":"700"},"Szczyt: "+fmt2(peak.cumulative_net_gp)+" GP");
+    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,xAt(peakIndex))),y:peakY,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#FFC24D","font-size":"11","font-weight":"700"},"Szczyt: "+formatCompactPl(peak.cumulative_net_gp)+" GP");
     attachVaultTooltip(svg,card,series,row=>row.date+" · Rzeczywisty: "+fmt2(row.cumulative_net_gp)+" GP · Prognoza: "+fmt2(row.cumulative_expected_gp)+" GP",left,width);
     card.append(svg);
     const legend=add(card,"div","vault-legend");
@@ -1004,7 +1004,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       add(root,"div","empty",selectedLedgerAccount?"Brak cykli dla wybranego konta.":"Brak zarejestrowanych cykli.");return;
     }
     for(const cycle of visibleCycles){
-      const card=add(root,"article","card"),row=add(card,"div","row");
+      const sourceKind=String(cycle.opportunity_id||"").split(":")[0].toLowerCase();
+      const category=["crafting","flipper"].includes(sourceKind)?sourceKind:"";
+      const card=add(root,"article","card"+(category?" card--"+category:"")),row=add(card,"div","row");
+      if(category)add(row,"span","category-badge category-badge--"+category,category.toUpperCase());
       add(row,"strong","",cycle.item_name);add(row,"span","pill",cycle.status);
       if(cycle.status==="ACTIVE"){
         const age=cycleAge(cycle),phase=cycle.phase||"BUY";add(row,"span","pill cycle-phase "+(phase==="BUY"?"phase-buy":"phase-sell"),phase);
