@@ -252,7 +252,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(summaryValues.length, 5, 'Flipper cards should add two unit-price metrics');
   assert.deepEqual(
     summaryValues.slice(3).map(metric => metric.children.map(child => child.textContent)),
-    [['Kupuj (BID)', '20,00 GP'], ['Sprzedawaj (ASK)', '25,00 GP']],
+    [['Kupuj (BID):', '20,00 GP'], ['Sprzedawaj (ASK):', '25,00 GP']],
   );
 
   const controls = findByClass(cardsByDefault[0], 'opportunity-controls')[0];

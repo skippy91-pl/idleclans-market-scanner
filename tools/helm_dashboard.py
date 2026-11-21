@@ -533,6 +533,7 @@ def calculate_c_lite(
         optimal_cost = optimal_sweep[1] if optimal_sweep is not None else Decimal("0")
         optimal_revenue = optimal_sweep[2] if optimal_sweep is not None else Decimal("0")
         optimal_profit = optimal_sweep[3] if optimal_sweep is not None else Decimal("0")
+        # Both displayed quotes are volume-weighted; ASK is gross before sell tax.
         buy_total = (
             _book_value(top_bids, optimal_quantity, reverse_price=True)
             if optimal_quantity > 0

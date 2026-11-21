@@ -453,8 +453,8 @@
           ? "n/d"
           : fmt2(summarySizing.sell_unit_price_gp)+" GP";
         summaryMetrics.push(
-          ["Kupuj (BID)",buyUnitPrice],
-          ["Sprzedawaj (ASK)",sellUnitPrice]
+          ["Kupuj (BID):",buyUnitPrice],
+          ["Sprzedawaj (ASK):",sellUnitPrice]
         );
       }
       for(const [label,value] of summaryMetrics){
