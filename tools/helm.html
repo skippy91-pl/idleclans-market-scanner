@@ -271,7 +271,7 @@
   function addTapCopy(parent,value,label="Kopiuj liczbę") {
     if(value===null||value===undefined||value==="")return null;
     const raw=String(value).trim().replace(/,/g,".");
-    if(!/^-?\\d+(?:\\.\\d+)?$/.test(raw))return null;
+    if(!/^-?\d+(?:\.\d+)?$/.test(raw))return null;
     const button=add(parent,"button","tap-to-copy","⧉");
     button.type="button";button.setAttribute("data-tap-to-copy","true");
     button.setAttribute("data-copy-value",raw);button.setAttribute("aria-label",label);
@@ -284,7 +284,7 @@
       return;
     }
     const raw=String(value).trim().replace(/,/g,".");
-    if(!/^-?\\d+(?:\\.\\d+)?$/.test(raw)){
+    if(!/^-?\d+(?:\.\d+)?$/.test(raw)){
       button.hidden=true;button.removeAttribute("data-tap-to-copy");button.removeAttribute("data-copy-value");
       return;
     }
