@@ -355,6 +355,7 @@ def _optimal_flipper_quote(
             best = (quantity, invested, net_revenue, profit)
     return best
 
+
 def calculate_c_lite(
     opportunity: dict[str, Any],
     account: dict[str, Any],
