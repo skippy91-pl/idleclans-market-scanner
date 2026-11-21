@@ -120,6 +120,9 @@ def persist_helm_flipper_run(
                     "sell_tax_percentage": str(
                         Decimal(str(candidate.get("sell_tax_percentage", 0)))
                     ),
+                    "trade_volume_1d_raw": candidate.get("trade_volume_1d_raw"),
+                    "volume_24h": candidate.get("volume_24h"),
+                    "trade_volume_unit": candidate.get("trade_volume_unit", "unverified"),
                     "visible_ask_levels": asks,
                     "visible_bid_levels": bids,
                     "depth_status": candidate.get("depth_status"),

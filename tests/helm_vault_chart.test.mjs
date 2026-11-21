@@ -87,11 +87,28 @@ const payload = {
     CRAFTING: { cycles_count: 1, net_profit_gp: '30', weighted_roi_pct: '30', avg_gp_per_slot_hour: '15' },
     FLIPPER: { cycles_count: 1, net_profit_gp: '20', weighted_roi_pct: '20', avg_gp_per_slot_hour: '10' },
   },
-  by_account: [],
+  by_account: [
+    {
+      account_id: 'main', label: 'Konto 1 — Premium',
+      net_profit_gp: '100', cycles_count: 4, avg_gp_per_slot_hour: '25',
+    },
+    {
+      account_id: 'alt1', label: 'Konto 2 — Free',
+      net_profit_gp: '60', cycles_count: 3, avg_gp_per_slot_hour: '15',
+    },
+    {
+      account_id: 'alt2', label: 'Konto 3 — Free',
+      net_profit_gp: '45', cycles_count: 2, avg_gp_per_slot_hour: '15',
+    },
+    {
+      account_id: 'alt2', label: 'Konto 3 — Free',
+      net_profit_gp: '30', cycles_count: 1, avg_gp_per_slot_hour: '9',
+    },
+  ],
   top_items: [],
 };
 
-test('renderVault renders a non-empty daily_series without invalid DOM element names', () => {
+test('renderVault renders charts and exactly three unique account cards from duplicated API rows', () => {
   assert.ok(payload.daily_series.length > 0, 'fixture must contain daily_series');
   const source = [
     extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
@@ -126,6 +143,25 @@ test('renderVault renders a non-empty daily_series without invalid DOM element n
   const forecastIcon = legend.children[1].children.find(node => node.tagName === 'I');
   assert.ok(forecastIcon, 'forecast legend marker should be an <i> element');
   assert.equal(forecastIcon.className, 'expected');
+
+  const accountTitleIndex = root.children.findIndex(
+    node => node.tagName === 'H2' && node.textContent === 'Konta 1–3',
+  );
+  assert.notEqual(accountTitleIndex, -1, 'the account section title should render');
+  const accountGrid = root.children[accountTitleIndex + 1];
+  assert.equal(accountGrid.className, 'grid');
+  assert.equal(accountGrid.children.length, 3, 'the account section must contain exactly three cards');
+
+  const accountCards = accountGrid.children;
+  assert.deepEqual(
+    accountCards.map(card => card.children[0].textContent),
+    ['Konto 1 — Premium', 'Konto 2 — Free', 'Konto 3 — Free'],
+  );
+  assert.deepEqual(
+    accountCards.map(card => findByClass(card, 'vault-rate')[0].textContent),
+    ['25,00', '15,00', '9,00'],
+    'each account card must retain its own API GP / slot-hour value; the final alt2 row is authoritative',
+  );
 });
 
 
@@ -199,7 +235,8 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
         sizing: {
           main: sizing({
             profitable: true, optimal_qty: 5, max_qty: 8,
-            optimal_invested_gp: '100', optimal_net_profit_gp: '20', free_slots: 4,
+            optimal_invested_gp: '100', optimal_net_profit_gp: '20',
+            buy_unit_price_gp: '20', sell_unit_price_gp: '25', free_slots: 4,
           }),
           alt1: sizing({
             profitable: true, optimal_qty: 2, max_qty: 5,
@@ -229,7 +266,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     'renderOpportunityFilters(); renderOpportunities(payload);',
   ].join('\n\n');
 
-  vm.runInNewContext(source, {
+  const vmContext = {
     document: opportunityDocument,
     payload,
     $: selector => roots.get(selector),
@@ -239,7 +276,8 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     },
     load: async () => { loadCalls += 1; },
     alert: message => alerts.push(message),
-  }, { filename: 'tools/helm.html' });
+  };
+  vm.runInNewContext(source, vmContext, { filename: 'tools/helm.html' });
 
   assert.equal(hideZeroVolumeToggle.checked, true, 'zero-volume hiding should be enabled by default');
   const cardsByDefault = findByClass(opportunityRoot, 'card');
@@ -247,7 +285,11 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-summary').length, 1);
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-controls').length, 1);
   const summaryValues = findByClass(cardsByDefault[0], 'opportunity-metric');
-  assert.equal(summaryValues.length, 3, 'the C-lite summary should be rendered once per offer');
+  assert.equal(summaryValues.length, 5, 'Flipper cards should add two unit-price metrics');
+  assert.deepEqual(
+    summaryValues.slice(3).map(metric => metric.children.map(child => child.textContent)),
+    [['Kupuj (BID):', '20,00 GP'], ['Sprzedawaj (ASK):', '25,00 GP']],
+  );
 
   const controls = findByClass(cardsByDefault[0], 'opportunity-controls')[0];
   const inputs = findByTag(controls, 'INPUT');
@@ -300,5 +342,30 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(loadCalls, 1, 'slot state should refresh after a successful account action');
   assert.equal(ledgerClicks, 1, 'successful reservation should open the ledger');
   assert.deepEqual(alerts, []);
+
+  const renderOpportunities = vm.runInNewContext('renderOpportunities', vmContext);
+  renderOpportunities({
+    accounts,
+    opportunities: [{
+      opportunity_id: 'crafting:unchanged',
+      scanner: 'crafting',
+      captured_at: '2026-11-21T10:02:00+00:00',
+      recipe_id: 'fixture-recipe',
+      name: 'Crafting fixture',
+      sizing: {
+        main: sizing({
+          profitable: true, optimal_qty: 2, max_qty: 3,
+          quantity_kind: 'crafts',
+          optimal_invested_gp: '60', optimal_net_profit_gp: '20', free_slots: 4,
+        }),
+      },
+    }],
+  });
+  const craftingCard = findByClass(opportunityRoot, 'card')[0];
+  assert.equal(
+    findByClass(craftingCard, 'opportunity-metric').length,
+    3,
+    'Crafting cards must retain the existing three summary metrics',
+  );
 });
 
