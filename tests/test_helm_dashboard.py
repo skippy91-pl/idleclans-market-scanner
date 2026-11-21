@@ -415,6 +415,66 @@ class HelmLedgerTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    def test_additive_ledger_migration_preserves_existing_active_cycle(self) -> None:
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """CREATE TABLE helm_cycles (
+                    cycle_id TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    opportunity_id TEXT NOT NULL,
+                    scanner TEXT NOT NULL,
+                    item_id INTEGER,
+                    item_name TEXT NOT NULL,
+                    quantity INTEGER NOT NULL,
+                    predicted_cost_gp TEXT NOT NULL,
+                    predicted_profit_gp TEXT NOT NULL,
+                    sell_tax_percentage TEXT NOT NULL,
+                    reserved_slots INTEGER NOT NULL DEFAULT 1,
+                    started_at TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    closed_at TEXT,
+                    actual_received_net_gp TEXT,
+                    realized_profit_gp TEXT,
+                    realized_roi_pct TEXT,
+                    slot_hours TEXT,
+                    realized_gp_per_hour TEXT,
+                    forecast_deviation_gp TEXT,
+                    forecast_deviation_pct TEXT,
+                    skip_reason TEXT
+                )"""
+            )
+            connection.execute(
+                """INSERT INTO helm_cycles (
+                    cycle_id,account_id,opportunity_id,scanner,item_id,item_name,quantity,
+                    predicted_cost_gp,predicted_profit_gp,sell_tax_percentage,reserved_slots,
+                    started_at,status
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    "legacy-cycle",
+                    "main",
+                    "flipper:legacy",
+                    "flipper",
+                    42,
+                    "Legacy item",
+                    5,
+                    "500",
+                    "50",
+                    "5",
+                    1,
+                    "2026-11-20T10:00:00Z",
+                    "ACTIVE",
+                ),
+            )
+
+        init_helm_ledger(self.database)
+        legacy = get_helm_cycle("legacy-cycle", db_path=self.database)
+        self.assertEqual(legacy["item_name"], "Legacy item")
+        self.assertEqual(legacy["filled_quantity"], 0)
+        self.assertEqual(legacy["phase"], "BUY")
+        self.assertIsNone(legacy["phase_changed_at"])
+        self.assertIsNone(legacy["actual_cost_gp"])
+        self.assertIsNone(legacy["sell_price_gp"])
+
     def test_two_click_cycle_uses_decimal_and_slot_hours(self) -> None:
         create_helm_cycle(
             db_path=self.database,
@@ -1080,6 +1140,13 @@ class HelmApiIntegrationTests(unittest.TestCase):
                 json={"scanners": ["flipper"]},
             )
             self.assertEqual(after_cooldown.status_code, 202, after_cooldown.text)
+            after_future = helm_dashboard_module._refresh_future
+            self.assertIsNotNone(after_future)
+            for _ in range(200):
+                if after_future.done():
+                    break
+                time.sleep(0.01)
+            self.assertTrue(after_future.done())
 
     def test_helm_ui_exposes_fleet_freshness_and_manual_quick_actions(self) -> None:
         response = self.client.get("/")
