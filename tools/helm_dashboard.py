@@ -406,7 +406,8 @@ def calculate_c_lite(
     """Calculate an advisory budget/depth sizing from the saved scanner snapshot."""
     budget = _decimal(account["budget_gp"], "account budget")
     max_slots = int(account.get("max_slots", account.get("free_slots", 0)))
-    occupied = max(0, int(account.get("occupied_slots", occupied_slots)))
+    account_occupied = int(account.get("occupied_slots") or 0)
+    occupied = max(0, account_occupied, int(occupied_slots))
     free_slots = max(0, max_slots - occupied)
     base: dict[str, Any] = {
         "account_id": account["account_id"],
