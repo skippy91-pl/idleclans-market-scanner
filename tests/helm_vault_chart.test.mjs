@@ -338,6 +338,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(requests.length, 0, 'blocked account tap must not create a cycle');
 
   const zeroCard = cardsWithZeroVolume[1];
+  assert.equal(findByClass(zeroCard, 'max-button')[0].disabled, true, 'MAX is disabled when no profitable optimum exists');
   const zeroButtons = findByClass(zeroCard, 'account-action');
   assert.equal(zeroButtons.length, 3);
   assert.ok(zeroButtons.every(button => button.getAttribute('aria-disabled') === 'true'), 'zero-volume account actions expose blocked state');
