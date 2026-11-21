@@ -19,6 +19,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+import tools.helm_dashboard as helm_dashboard_module
 from idleclans_market_flipper.core import analyze_order_book, parse_depth_payload
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
@@ -32,7 +33,6 @@ from idleclans_market_flipper.journal import (
     list_helm_cycles,
     mark_stale_helm_cycles,
 )
-import tools.helm_dashboard as helm_dashboard_module
 from tools.helm_dashboard import app, calculate_c_lite
 from tools.helm_dashboard_server import resolve_bind_host
 from tools.helm_dashboard_storage import (
