@@ -14,7 +14,7 @@
     .head{max-width:1180px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:14px}
     .brand{font-size:20px;font-weight:850;letter-spacing:.12em}.sub{color:#8ea1b5;font-size:11px;letter-spacing:.12em}
     main{max-width:1180px;padding:18px 14px 70px;margin:auto}
-    nav{display:flex;gap:8px;overflow:auto;padding:3px 0 14px;scrollbar-width:none}
+    nav{display:flex;gap:8px;overflow:auto;padding:5px 0 14px;scrollbar-width:none}
     nav button{flex:0 0 auto;border:1px solid #304356;background:#182431;color:#b7c7d6;border-radius:999px;padding:9px 14px;font-weight:700}
     nav button.active{background:#b7e4fa;color:#0e202e;border-color:#b7e4fa}
     section{display:none}section.active{display:block}
@@ -79,6 +79,7 @@
 
   <section id="opportunities" class="active">
     <h1>Aktywne okazje</h1>
+    <div id="opportunityFilters" class="vault-filter-row" aria-label="Filtr strategii okazji"></div>
     <p class="muted">Ostatnie zapisane wyniki Crafting TOP-5 i Market Flipper. Widok nie wykonuje zapytań do API gry.</p>
     <div id="opportunityList" class="grid"><div class="empty">Brak zapisanych skanów. Uruchom skan ręcznie.</div></div>
   </section>
@@ -133,6 +134,18 @@
     const integer = match[2].replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
     const fraction = (match[3] || "").replace(/0+$/, "");
     return match[1] + integer + (fraction ? "," + fraction : "");
+  };
+  const fmt2 = value => {
+    if (value === null || value === undefined) return "n/d";
+    const raw = String(value).trim();
+    const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(raw);
+    if (!match) return fmt(raw);
+    const fraction = match[3] || "";
+    let scaled = BigInt(match[2]) * 100n + BigInt((fraction + "00").slice(0, 2));
+    if ((fraction[2] || "0") >= "5") scaled += 1n;
+    const integer = (scaled / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+    const decimals = (scaled % 100n).toString().padStart(2, "0");
+    return match[1] + integer + "," + decimals;
   };
   const add = (parent, tag, cls, value) => {
     const node=document.createElement(tag);
@@ -219,7 +232,7 @@
     const peak=series[peakIndex];
     const peakY=Math.max(15,yAt(Number(peak.cumulative_net_gp))-10);
     svgElement(svg,"circle",{cx:xAt(peakIndex),cy:yAt(Number(peak.cumulative_net_gp)),r:"4.5",fill:"#75dfb2",stroke:"#101721","stroke-width":"2"});
-    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,xAt(peakIndex))),y:peakY,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#b8f4d5","font-size":"11","font-weight":"700"},"Szczyt: "+fmt(peak.cumulative_net_gp)+" GP");
+    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,xAt(peakIndex))),y:peakY,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#b8f4d5","font-size":"11","font-weight":"700"},"Szczyt: "+fmt2(peak.cumulative_net_gp)+" GP");
     card.append(svg);
     const legend=add(card,"div","vault-legend");
     const actual=add(legend,"span");const actualLine=add(actual,"i");actualLine.style.borderTopColor="#75dfb2";actual.append(document.createTextNode("Zysk netto"));
@@ -259,15 +272,15 @@
     const root=$("#vaultContent");root.replaceChildren();
     const kpi=data.kpi||{},operational=data.operational_counts||{};
     const metrics=[
-      ["Netto zysk",fmt(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
-      ["Koszt",fmt(kpi.total_cost_gp)+" GP","Koszt faktyczny; historycznie prognozowany"],
-      ["Przychód",fmt(kpi.total_revenue_gp)+" GP","Faktyczny wpływ GP netto"],
-      ["Weighted ROI",fmt(kpi.weighted_roi_pct)+"%","Zysk / łączny koszt"],
-      ["GP / slot-hour",fmt(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
-      ["Śr. czas cyklu",fmt(kpi.avg_cycle_hours)+" h","Czas zegarowy cyklu"],
+      ["Netto zysk",fmt2(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
+      ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Koszt faktyczny; historycznie prognozowany"],
+      ["Przychód",fmt2(kpi.total_revenue_gp)+" GP","Faktyczny wpływ GP netto"],
+      ["Weighted ROI",fmt2(kpi.weighted_roi_pct)+"%","Zysk / łączny koszt"],
+      ["GP / slot-hour",fmt2(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
+      ["Śr. czas cyklu",fmt2(kpi.avg_cycle_hours)+" h","Czas zegarowy cyklu"],
       ["Zamknięte",fmt(kpi.closed_count),"Cykle FULL + PARTIAL"],
-      ["Win rate",fmt(kpi.win_rate_pct)+"%","Udział cykli z dodatnim zyskiem"],
-      ["Forecast accuracy",fmt(kpi.forecast_accuracy_pct)+"%","Zysk rzeczywisty / prognozowany"]
+      ["Win rate",fmt2(kpi.win_rate_pct)+"%","Udział cykli z dodatnim zyskiem"],
+      ["Forecast accuracy",fmt2(kpi.forecast_accuracy_pct)+"%","Zysk rzeczywisty / prognozowany"]
     ];
     const kpis=add(root,"div","vault-kpis");
     for(const [label,value,note] of metrics){
@@ -289,16 +302,16 @@
       const values=(data.by_source||{})[name]||{};
       const card=add(sourceGrid,"article","card");
       const header=add(card,"div","row");add(header,"strong","",name);add(header,"span","pill",fmt(values.cycles_count)+" cykli");
-      kv(card,"Zysk netto",fmt(values.net_profit_gp)+" GP");kv(card,"Weighted ROI",fmt(values.weighted_roi_pct)+"%");
-      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt(values.avg_gp_per_slot_hour));
+      kv(card,"Zysk netto",fmt2(values.net_profit_gp)+" GP");kv(card,"Weighted ROI",fmt2(values.weighted_roi_pct)+"%");
+      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt2(values.avg_gp_per_slot_hour));
     }
     const accountTitle=add(root,"h2","","Konta 1–3");accountTitle.style.marginTop="18px";
     const accountGrid=add(root,"div","grid");
     for(const account of data.by_account||[]){
       const card=add(accountGrid,"article","card");
       add(card,"strong","",account.label||account.account_id);
-      kv(card,"Zysk netto",fmt(account.net_profit_gp)+" GP");kv(card,"Cykle",fmt(account.cycles_count));
-      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt(account.avg_gp_per_slot_hour));
+      kv(card,"Zysk netto",fmt2(account.net_profit_gp)+" GP");kv(card,"Cykle",fmt(account.cycles_count));
+      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt2(account.avg_gp_per_slot_hour));
     }
     const itemsTitle=add(root,"h2","","Ranking TOP przedmiotów");itemsTitle.style.marginTop="18px";
     const itemsCard=add(root,"article","card"),tableWrap=add(itemsCard,"div","vault-table-wrap");
@@ -309,8 +322,8 @@
       const row=add(tbody,"tr");
       add(row,"td","",item.item_name+" · #"+(item.item_id===null?"n/d":item.item_id));
       add(row,"td","",fmt(item.cycles_count));add(row,"td","",fmt(item.total_qty));
-      add(row,"td","",fmt(item.net_profit_gp)+" GP");add(row,"td","",fmt(item.weighted_roi_pct)+"%");
-      add(row,"td","vault-rate",fmt(item.avg_gp_per_slot_hour));
+      add(row,"td","",fmt2(item.net_profit_gp)+" GP");add(row,"td","",fmt2(item.weighted_roi_pct)+"%");
+      add(row,"td","vault-rate",fmt2(item.avg_gp_per_slot_hour));
     }
     if(!(data.top_items||[]).length){
       const row=add(tbody,"tr");add(row,"td","","Brak danych przedmiotów");
@@ -327,10 +340,39 @@
     }
   }
 
+  let opportunityStrategy="all";
+  let latestOpportunitiesData=null;
+  function renderOpportunityFilters() {
+    const root=$("#opportunityFilters");
+    if(!root)return;
+    root.replaceChildren();
+    for(const [value,label] of [["all","Wszystkie"],["crafting","Crafting"],["flipper","Flipper"]]){
+      const button=add(root,"button",opportunityStrategy===value?"active":"",label);
+      button.type="button";
+      button.addEventListener("click",()=>{
+        opportunityStrategy=value;
+        renderOpportunityFilters();
+        if(latestOpportunitiesData)renderOpportunities(latestOpportunitiesData);
+      });
+    }
+  }
+
   function renderOpportunities(data) {
+    latestOpportunitiesData=data;
     const root=$("#opportunityList"); root.replaceChildren();
-    if(!data.opportunities.length){add(root,"div","empty","Brak zapisanych okazji. Odśwież skan, aby pobrać aktualne wyniki.");return;}
-    for(const item of data.opportunities){
+    const allOpportunities=data.opportunities||[];
+    const opportunities=allOpportunities.filter(item=>
+      opportunityStrategy==="all" ||
+      (opportunityStrategy==="crafting" ? item.scanner==="crafting" : item.scanner!=="crafting")
+    );
+    if(!opportunities.length){
+      const message=allOpportunities.length
+        ? "Brak zapisanych okazji dla strategii "+(opportunityStrategy==="crafting"?"Crafting":"Flipper")+"."
+        : "Brak zapisanych okazji. Odśwież skan, aby pobrać aktualne wyniki.";
+      add(root,"div","empty",message);
+      return;
+    }
+    for(const item of opportunities){
       const card=add(root,"article","card");
       const top=add(card,"div","row");
       add(top,"span","pill",item.scanner==="crafting"?"CRAFTING TOP-5":"MARKET FLIPPER");
@@ -352,12 +394,12 @@
         const quantityUnit=sizing.quantity_kind==="crafts"?"craftów":"szt.";
         kv(box,"Optymalny wolumen",fmt(sizing.optimal_qty)+" "+quantityUnit);
         kv(box,"Maks. ilość (budżet / księga)",fmt(sizing.max_qty)+" "+quantityUnit);
-        kv(box,"Wymagany kapitał",fmt(sizing.optimal_invested_gp)+" GP");
-        kv(box,"Prognoza zysku netto",fmt(sizing.optimal_net_profit_gp)+" GP");
+        kv(box,"Wymagany kapitał",fmt2(sizing.optimal_invested_gp)+" GP");
+        kv(box,"Prognoza zysku netto",fmt2(sizing.optimal_net_profit_gp)+" GP");
         if(sizing.optimal_qty===0 && sizing.sizable){
           add(box,"div","small","Księga nie ma dodatniego wolumenu po podatku.");
         }else if(sizing.optimal_qty>0 && sizing.optimal_qty<sizing.max_qty){
-          kv(box,"Zysk przy maks. ilości",fmt(sizing.max_net_profit_gp)+" GP");
+          kv(box,"Zysk przy maks. ilości",fmt2(sizing.max_net_profit_gp)+" GP");
         }
         kv(box,"Wolne sloty",fmt(sizing.free_slots));
         const controls=add(box,"div","fields");
@@ -389,8 +431,8 @@
       add(row,"strong","",cycle.item_name);
       add(row,"span","pill",cycle.status);
       add(card,"div","small","Konto "+cycle.account_id+" · "+cycle.quantity+" szt. · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
-      kv(card,"Koszt prognozowany",fmt(cycle.predicted_cost_gp)+" GP");
-      kv(card,"Zysk prognozowany",fmt(cycle.predicted_profit_gp)+" GP");
+      kv(card,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP");
+      kv(card,"Zysk prognozowany",fmt2(cycle.predicted_profit_gp)+" GP");
       if(cycle.status==="ACTIVE"){
         const form=add(card,"div","");
         const costLabel=add(form,"label","","Faktyczny koszt zakupu GP");
@@ -409,15 +451,15 @@
         });
       }else{
         if(cycle.actual_cost_gp!==null && cycle.actual_cost_gp!==undefined){
-          kv(card,"Faktyczny koszt zakupu",fmt(cycle.actual_cost_gp)+" GP");
+          kv(card,"Faktyczny koszt zakupu",fmt2(cycle.actual_cost_gp)+" GP");
         }else{
-          kv(card,"Koszt rozliczenia (historyczny)",fmt(cycle.predicted_cost_gp)+" GP · brak zapisanej ceny faktycznej");
+          kv(card,"Koszt rozliczenia (historyczny)",fmt2(cycle.predicted_cost_gp)+" GP · brak zapisanej ceny faktycznej");
         }
-        kv(card,"Rzeczywisty zysk netto",fmt(cycle.realized_profit_gp)+" GP");
-        kv(card,"ROI",fmt(cycle.realized_roi_pct)+"%");
-        kv(card,"Czas slotów",fmt(cycle.slot_hours)+" h");
-        kv(card,"GP / slot-hour",fmt(cycle.realized_gp_per_hour));
-        kv(card,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt(cycle.forecast_deviation_pct)+"%");
+        kv(card,"Rzeczywisty zysk netto",fmt2(cycle.realized_profit_gp)+" GP");
+        kv(card,"ROI",fmt2(cycle.realized_roi_pct)+"%");
+        kv(card,"Czas slotów",fmt2(cycle.slot_hours)+" h");
+        kv(card,"GP / slot-hour",fmt2(cycle.realized_gp_per_hour));
+        kv(card,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt2(cycle.forecast_deviation_pct)+"%");
       }
     }
   }
@@ -454,7 +496,7 @@
     kv(historyCard,"Rekordy cen",fmt(history.price_history_rows));kv(historyCard,"Ostatnia cena",esc(history.last_price_at));
     kv(historyCard,"Snapshoty depth",fmt(history.market_depth_rows));
     const rssCard=add(root,"article","card");add(rssCard,"h2","","Pamięć procesu HELM");
-    add(rssCard,"div","metric",data.process_rss_mb===null?"n/d":fmt(data.process_rss_mb)+" MB");
+    add(rssCard,"div","metric",data.process_rss_mb===null?"n/d":fmt2(data.process_rss_mb)+" MB");
     add(rssCard,"div","small","Cel projektowy: poniżej "+fmt(data.process_rss_target_mb||60)+" MB · pomiar RSS");
     const refresh=data.refresh||{};
     const refreshCard=add(root,"article","card");add(refreshCard,"h2","","Przebieg skanera");
@@ -471,7 +513,7 @@
       const card=add(runs,"article","card");const m=run.metrics||{};
       add(card,"strong","",run.scanner.toUpperCase());
       add(card,"div","small",new Date(run.captured_at).toLocaleString("pl-PL"));
-      kv(card,"Czas",esc(m.wall_time_s)+" s");kv(card,"HTTP",fmt(m.http_requests_made));
+      kv(card,"Czas",fmt2(m.wall_time_s)+" s");kv(card,"HTTP",fmt(m.http_requests_made));
       kv(card,"Cache hits",fmt(m.cache_hits));kv(card,"Funnel kept / rejected",fmt(m.funnel_kept)+" / "+fmt(m.funnel_rejected));
       kv(card,"HTTP 429",fmt(m.http_429_count));
     }
@@ -494,6 +536,7 @@
     finally{button.disabled=false;button.textContent="Odśwież skan teraz";await load();}
   });
   renderVaultFilters();
+  renderOpportunityFilters();
   load();loadVault();
   window.setInterval(()=>{load();if($("#vault").classList.contains("active"))loadVault();},15000);
 })();
