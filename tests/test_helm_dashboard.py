@@ -1141,6 +1141,18 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertIn('slots.value=remembered?.slots??"1";', html)
         self.assertNotIn("account-box", html)
 
+    def test_vault_account_cards_dom_render_three_unique_accounts(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node.js is required for the HELM vault account-card DOM regression")
+        result = subprocess.run(
+            [node, "--test", "tests/helm_vault_chart.test.mjs"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_vault_tab_uses_inline_svg_and_same_origin_api_only(self) -> None:
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)

@@ -322,7 +322,12 @@
     }
     const accountTitle=add(root,"h2","","Konta 1–3");accountTitle.style.marginTop="18px";
     const accountGrid=add(root,"div","grid");
+    const uniqueAccounts=new Map();
     for(const account of data.by_account||[]){
+      const accountId=String(account.account_id||"").trim();
+      if(accountId) uniqueAccounts.set(accountId,account);
+    }
+    for(const account of uniqueAccounts.values()){
       const card=add(accountGrid,"article","card");
       add(card,"strong","",account.label||account.account_id);
       kv(card,"Zysk netto",fmt2(account.net_profit_gp)+" GP");kv(card,"Cykle",fmt(account.cycles_count));
