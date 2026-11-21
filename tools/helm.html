@@ -277,6 +277,19 @@
     button.setAttribute("data-copy-value",raw);button.setAttribute("aria-label",label);
     button.title=label;button.addEventListener("click",()=>copyText(raw,button));return button;
   }
+  function updateTapCopy(button,value) {
+    if(!button)return;
+    if(value===null||value===undefined||value===""){
+      button.hidden=true;button.removeAttribute("data-tap-to-copy");button.removeAttribute("data-copy-value");
+      return;
+    }
+    const raw=String(value).trim().replace(/,/g,".");
+    if(!/^-?\\d+(?:\\.\\d+)?$/.test(raw)){
+      button.hidden=true;button.removeAttribute("data-tap-to-copy");button.removeAttribute("data-copy-value");
+      return;
+    }
+    button.hidden=false;button.setAttribute("data-tap-to-copy","true");button.setAttribute("data-copy-value",raw);
+  }
   function addPriceChip(parent,label,value) {
     const button=add(parent,"button","price-chip",label+" "+(value===null||value===undefined?"n/d":fmt2(value)+" GP"));
     button.type="button";button.setAttribute("data-price-label",label);
@@ -641,7 +654,7 @@
       const accountLabel=summaryAccount?(accountLabels[summaryIndex]||summaryAccount.label):"n/d";
       const quantityUnit=summarySizing?.quantity_kind==="crafts"?"craftów":"szt.";
       const summary=add(card,"div","opportunity-summary");
-      const metricNodes={};
+      const metricNodes={},copyButtons={};
       const metricValues=[
         [(bestEntry&&bestEntry[0].account_id===summaryAccount?.account_id?"★ ":"")+"Optymalny wolumen · "+accountLabel,fmt(summarySizing?.optimal_qty??"n/d")+" "+quantityUnit,summarySizing?.optimal_qty],
         ["Wymagany kapitał",fmt2(summarySizing?.optimal_invested_gp??null)+" GP",summarySizing?.optimal_invested_gp],
@@ -650,7 +663,7 @@
       for(const [index,[label,value,raw]] of metricValues.entries()){
         const metric=add(summary,"div","opportunity-metric");
         add(metric,"span","small",label);metricNodes[index]=add(metric,"strong","",value);
-        addTapCopy(metric,raw,index===0?"Kopiuj ilość":index===1?"Kopiuj wymagany kapitał":"Kopiuj zysk netto");
+        copyButtons[index]=addTapCopy(metric,raw,index===0?"Kopiuj ilość":index===1?"Kopiuj wymagany kapitał":"Kopiuj zysk netto");
       }
       const buyLabel=item.scanner==="crafting"?"Koszt/szt ≤":"BUY ≤";
       const initialBuy=item.scanner==="crafting"?summarySizing?.buy_unit_cost_gp:summarySizing?.buy_unit_price_gp;
@@ -689,18 +702,30 @@
       slots.step="1";slots.value=remembered?.slots??"1";
       const rememberInputs=()=>opportunityInputValues.set(opportunityKey,{quantity:quantity.value,slots:slots.value});
       let quoteTimer=null,quoteVersion=0;
+      function clearQuote() {
+        liveQuote={};
+        metricNodes[0].textContent="n/d";metricNodes[1].textContent="n/d";metricNodes[2].textContent="n/d";
+        for(const index of [0,1,2])updateTapCopy(copyButtons[index],null);
+        updatePriceChip(buyChip,buyLabel,null);updatePriceChip(sellChip,"SELL ≥",null);
+        planButton.disabled=true;
+      }
       function applyQuote(quote) {
         liveQuote=quote;
         metricNodes[0].textContent=fmt(quote.quantity)+" "+quantityUnit;
         metricNodes[1].textContent=fmt2(quote.required_capital_gp)+" GP";
         metricNodes[2].textContent=fmt2(quote.net_profit_gp)+" GP";
+        updateTapCopy(copyButtons[0],quote.quantity);
+        updateTapCopy(copyButtons[1],quote.required_capital_gp);
+        updateTapCopy(copyButtons[2],quote.net_profit_gp);
         updatePriceChip(buyChip,buyLabel,quote.buy_unit_cost_gp);
         updatePriceChip(sellChip,"SELL ≥",quote.sell_unit_price_gp);
+        planButton.disabled=false;
       }
       function scheduleQuote() {
         rememberInputs();quoteVersion+=1;
         const version=quoteVersion;
         if(quoteTimer!==null)window.clearTimeout(quoteTimer);
+        clearQuote();
         const requested=Number(quantity.value);
         if(!Number.isSafeInteger(requested)||requested<1){
           showToast("Ilość musi być dodatnią liczbą całkowitą.","warning");return;
@@ -715,8 +740,7 @@
             if(version===quoteVersion)applyQuote(quote);
           }catch(error){
             if(version!==quoteVersion)return;
-            metricNodes[1].textContent="n/d";metricNodes[2].textContent="n/d";
-            updatePriceChip(buyChip,buyLabel,null);updatePriceChip(sellChip,"SELL ≥",null);
+            clearQuote();
             showToast(error.message,"warning");
           }
         },200);
@@ -747,7 +771,7 @@
         quantity.value=String(Math.max(1,Number(summarySizing?.optimal_qty)||1));scheduleQuote();
       });
       const planButton=add(card,"button","secondary copy-plan","Kopiuj plan");
-      planButton.type="button";
+      planButton.type="button";planButton.disabled=false;
       planButton.addEventListener("click",()=>{
         if(!summaryAccount||liveQuote.required_capital_gp===undefined){
           showToast("Brak kompletnej wyceny planu.","warning");return;
