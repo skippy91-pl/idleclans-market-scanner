@@ -1398,11 +1398,18 @@ async def opportunity_quote(payload: OpportunityQuote) -> dict[str, Any]:
     if payload.quantity > int(sizing["max_qty"]):
         raise HTTPException(status_code=422, detail="Ilość przekracza aktualny limit C-lite wybranego konta.")
 
+    total_cost: Decimal
+    net_revenue: Decimal
+    total_profit: Decimal
+    output_units: int
+    buy_unit_cost: Decimal | None = None
+    sell_unit_price: Decimal | None = None
+    quantity_kind: str
     if opportunity.get("scanner") == "crafting":
-        quote = _crafting_quote(opportunity, payload.quantity)
-        if quote is None:
+        crafting_quote = _crafting_quote(opportunity, payload.quantity)
+        if crafting_quote is None:
             raise HTTPException(status_code=422, detail="Głębokość Craftingu nie pokrywa wybranej ilości.")
-        total_cost, total_profit = quote
+        total_cost, total_profit = crafting_quote
         output_units = payload.quantity * int(opportunity.get("output_qty_each", 1))
         buy_unit_cost = total_cost / Decimal(output_units)
         sell_unit_price = _predicted_sell_unit_price(opportunity, payload.quantity)
@@ -1417,10 +1424,10 @@ async def opportunity_quote(payload: OpportunityQuote) -> dict[str, Any]:
             opportunity.get("sell_tax_percentage", opportunity.get("tax_percentage", "0")),
             "sell tax percentage",
         )
-        quote = _flipper_quote(bids, asks, payload.quantity, tax_percentage)
-        if quote is None:
+        flipper_quote = _flipper_quote(bids, asks, payload.quantity, tax_percentage)
+        if flipper_quote is None:
             raise HTTPException(status_code=422, detail="Widoczna głębokość nie pokrywa wybranej ilości.")
-        total_cost, net_revenue, total_profit = quote
+        total_cost, net_revenue, total_profit = flipper_quote
         buy_total = _book_value(bids, payload.quantity, reverse_price=True)
         sell_total = _book_value(asks, payload.quantity, reverse_price=False)
         buy_unit_cost = buy_total / Decimal(payload.quantity) if buy_total is not None else None
