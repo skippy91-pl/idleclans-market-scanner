@@ -356,6 +356,41 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     parent.append(node);
     return node;
   }
+  function formatCompactPl(value) {
+    if(value===null||value===undefined||value==="")return "n/d";
+    const suffixMatch=String(value).trim().match(/^(-?\\d+(?:[.,]\\d+)?)\\s*([kKmM])$/);
+    if(suffixMatch){
+      const numeric=Number(suffixMatch[1].replace(",","."));
+      return new Intl.NumberFormat("pl-PL",{maximumFractionDigits:1}).format(numeric)+suffixMatch[2].toUpperCase();
+    }
+    const numeric=Number(value);
+    if(!Number.isFinite(numeric))return String(value);
+    const divisor=Math.abs(numeric)>=1000000?1000000:Math.abs(numeric)>=1000?1000:1;
+    const unit=divisor===1000000?"M":divisor===1000?"k":"";
+    return new Intl.NumberFormat("pl-PL",{maximumFractionDigits:1}).format(numeric/divisor)+unit;
+  }
+  function attachVaultTooltip(svg,card,series,formatter,left,width) {
+    const tooltip=add(card,"div","vault-chart-tooltip");
+    tooltip.hidden=true;tooltip.setAttribute("role","status");
+    const showAt=(clientX,clientY)=>{
+      const rect=svg.getBoundingClientRect?.();
+      if(!rect||!rect.width||!series.length||!Number.isFinite(clientX)||!Number.isFinite(clientY))return;
+      const viewX=(clientX-rect.left)/rect.width*720;
+      const index=Math.max(0,Math.min(series.length-1,Math.round((viewX-left)/width*(series.length-1))));
+      tooltip.textContent=formatter(series[index]);
+      tooltip.style.left=Math.max(8,Math.min(rect.width-8,clientX-rect.left+8))+"px";
+      tooltip.style.top=Math.max(8,clientY-rect.top-48)+"px";
+      tooltip.hidden=false;
+    };
+    svg.style.touchAction="pan-y";
+    svg.addEventListener("pointermove",event=>showAt(event.clientX,event.clientY));
+    svg.addEventListener("pointerleave",()=>{tooltip.hidden=true;});
+    svg.addEventListener("touchmove",event=>{
+      const touch=event.touches?.[0];
+      if(touch)showAt(touch.clientX,touch.clientY);
+    },{passive:true});
+    svg.addEventListener("touchend",()=>{tooltip.hidden=true;},{passive:true});
+  }
   function renderVaultFilters() {
     const periods=[["7d","7D"],["30d","30D"],["90d","90D"],["all","Całość"]];
     const accounts=[["all","Wszystkie"],["main","Konto 1"],["alt1","Konto 2"],["alt2","Konto 3"]];
@@ -379,69 +414,77 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function renderCumulativeChart(series) {
     const card=add($("#vaultContent"),"article","card vault-chart-card");
-    add(card,"h2","","Cumulative Net PnL GP");
+    add(card,"h2","section-heading","Cumulative Net PnL GP");
     add(card,"div","small","Skumulowany wynik rzeczywisty i skumulowana prognoza skanera");
+    if(!series.length){add(card,"div","empty","Brak danych szeregu czasowego.");return;}
     const svg=vaultSvgFrame("Cumulative Net PnL GP","Linia ciągła oznacza zysk rzeczywisty, przerywana oznacza prognozę");
     const values=series.flatMap(row=>[Number(row.cumulative_net_gp),Number(row.cumulative_expected_gp)]);
     const rawMin=Math.min(0,...values),rawMax=Math.max(0,...values);
     const span=Math.max(1,rawMax-rawMin),min=rawMin-span*.12,max=rawMax+span*.16;
-    const left=68,top=22,width=606,height=172;
+    const left=52,top=22,width=648,height=172;
     const xAt=index=>series.length<2?left+width/2:left+index*width/(series.length-1);
     const yAt=value=>top+height-(value-min)/(max-min)*height;
     for(let tick=0;tick<=4;tick++){
       const value=min+(max-min)*tick/4,y=yAt(value);
-      svgElement(svg,"line",{x1:left,y1:y,x2:left+width,y2:y,stroke:"#304457","stroke-width":"1"});
-      svgElement(svg,"text",{x:left-9,y:y+4,"text-anchor":"end",fill:"#8ea1b5","font-size":"11"},fmt2(String(Math.round(value*100)/100)));
+      svgElement(svg,"line",{x1:left,y1:y,x2:left+width,y2:y,stroke:"#2C4A6B","stroke-width":"1"});
+      svgElement(svg,"text",{x:left-8,y:y+4,"text-anchor":"end",fill:"#A7BACC","font-size":"11","data-axis":"y"},formatCompactPl(value));
     }
     const zeroY=yAt(0);
-    svgElement(svg,"line",{x1:left,y1:zeroY,x2:left+width,y2:zeroY,stroke:"#71879b","stroke-width":"1.2"});
+    svgElement(svg,"line",{x1:left,y1:zeroY,x2:left+width,y2:zeroY,stroke:"#6E87A0","stroke-width":"1.2"});
     const netPath=series.map((row,index)=>(index===0?"M":"L")+xAt(index).toFixed(2)+","+yAt(Number(row.cumulative_net_gp)).toFixed(2)).join(" ");
     const expectedPath=series.map((row,index)=>(index===0?"M":"L")+xAt(index).toFixed(2)+","+yAt(Number(row.cumulative_expected_gp)).toFixed(2)).join(" ");
-    svgElement(svg,"path",{d:expectedPath,fill:"none",stroke:"#83bfe5","stroke-width":"2.5","stroke-dasharray":"7 5","stroke-linejoin":"round"});
-    svgElement(svg,"path",{d:netPath,fill:"none",stroke:"#75dfb2","stroke-width":"3","stroke-linejoin":"round","stroke-linecap":"round"});
+    const areaPath=netPath+" L"+xAt(series.length-1).toFixed(2)+","+zeroY.toFixed(2)+" L"+xAt(0).toFixed(2)+","+zeroY.toFixed(2)+" Z";
+    const defs=svgElement(svg,"defs");
+    const gradient=svgElement(defs,"linearGradient",{id:"vaultNetGradient",x1:"0",x2:"0",y1:"0",y2:"1"});
+    svgElement(gradient,"stop",{offset:"0%","stop-color":"#3EE68F","stop-opacity":".25"});
+    svgElement(gradient,"stop",{offset:"100%","stop-color":"#3EE68F","stop-opacity":"0"});
+    svgElement(svg,"path",{d:areaPath,fill:"url(#vaultNetGradient)",stroke:"none"});
+    svgElement(svg,"path",{d:expectedPath,fill:"none",stroke:"#59D1FF","stroke-width":"2","stroke-dasharray":"4 4","stroke-linejoin":"round"});
+    svgElement(svg,"path",{d:netPath,fill:"none",stroke:"#3EE68F","stroke-width":"2.5","stroke-linejoin":"round","stroke-linecap":"round"});
     const labelIndexes=[0,Math.floor((series.length-1)/2),series.length-1].filter((value,index,array)=>array.indexOf(value)===index);
     for(const index of labelIndexes){
       const x=xAt(index);
-      svgElement(svg,"text",{x,y:top+height+24,"text-anchor":index===0?"start":index===series.length-1?"end":"middle",fill:"#8ea1b5","font-size":"11"},series[index].date.slice(5));
+      svgElement(svg,"text",{x,y:top+height+24,"text-anchor":index===0?"start":index===series.length-1?"end":"middle",fill:"#A7BACC","font-size":"11"},series[index].date.slice(5));
     }
     const peakIndex=series.reduce((best,row,index)=>Number(row.cumulative_net_gp)>Number(series[best].cumulative_net_gp)?index:best,0);
-    const peak=series[peakIndex];
-    const peakY=Math.max(15,yAt(Number(peak.cumulative_net_gp))-10);
-    svgElement(svg,"circle",{cx:xAt(peakIndex),cy:yAt(Number(peak.cumulative_net_gp)),r:"4.5",fill:"#75dfb2",stroke:"#101721","stroke-width":"2"});
-    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,xAt(peakIndex))),y:peakY,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#b8f4d5","font-size":"11","font-weight":"700"},"Szczyt: "+fmt2(peak.cumulative_net_gp)+" GP");
+    const peak=series[peakIndex],peakY=Math.max(15,yAt(Number(peak.cumulative_net_gp))-10);
+    svgElement(svg,"circle",{cx:xAt(peakIndex),cy:yAt(Number(peak.cumulative_net_gp)),r:"4.5",fill:"#FFC24D",stroke:"#060B12","stroke-width":"2"});
+    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,xAt(peakIndex))),y:peakY,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#FFC24D","font-size":"11","font-weight":"700"},"Szczyt: "+fmt2(peak.cumulative_net_gp)+" GP");
+    attachVaultTooltip(svg,card,series,row=>row.date+" · Rzeczywisty: "+fmt2(row.cumulative_net_gp)+" GP · Prognoza: "+fmt2(row.cumulative_expected_gp)+" GP",left,width);
     card.append(svg);
     const legend=add(card,"div","vault-legend");
-    const actual=add(legend,"span");const actualLine=add(actual,"i");actualLine.style.borderTopColor="#75dfb2";actual.append(document.createTextNode("Zysk netto"));
-    const forecast=add(legend,"span");const forecastLine=add(forecast,"i","expected");forecastLine.style.borderTopColor="#83bfe5";forecast.append(document.createTextNode("Prognoza skanera"));
+    const actual=add(legend,"span");const actualLine=add(actual,"i");actualLine.style.borderTopColor="#3EE68F";actual.append(document.createTextNode("Zysk netto"));
+    const forecast=add(legend,"span");const forecastLine=add(forecast,"i","expected");forecastLine.style.borderTopColor="#59D1FF";forecast.append(document.createTextNode("Prognoza skanera"));
   }
   function renderDailyChart(series) {
     const card=add($("#vaultContent"),"article","card vault-chart-card");
-    add(card,"h2","","Daily Net PnL GP");
+    add(card,"h2","section-heading","Daily Net PnL GP");
     add(card,"div","small","Dzienny zysk netto: zielony powyżej zera, czerwony poniżej zera");
+    if(!series.length){add(card,"div","empty","Brak danych szeregu czasowego.");return;}
     const svg=vaultSvgFrame("Daily Net PnL GP","Dzienny zysk netto. Zielone słupki są dodatnie, czerwone ujemne");
     const values=series.map(row=>Number(row.daily_net_gp));
     const rawMin=Math.min(0,...values),rawMax=Math.max(0,...values);
     const span=Math.max(1,rawMax-rawMin),min=rawMin-span*.12,max=rawMax+span*.12;
-    const left=68,top=18,width=606,height=176;
+    const left=52,top=18,width=648,height=176;
     const yAt=value=>top+height-(value-min)/(max-min)*height;
     for(let tick=0;tick<=4;tick++){
       const value=min+(max-min)*tick/4,y=yAt(value);
-      svgElement(svg,"line",{x1:left,y1:y,x2:left+width,y2:y,stroke:"#304457","stroke-width":"1"});
-      svgElement(svg,"text",{x:left-9,y:y+4,"text-anchor":"end",fill:"#8ea1b5","font-size":"11"},fmt2(String(Math.round(value*100)/100)));
+      svgElement(svg,"line",{x1:left,y1:y,x2:left+width,y2:y,stroke:"#2C4A6B","stroke-width":"1"});
+      svgElement(svg,"text",{x:left-8,y:y+4,"text-anchor":"end",fill:"#A7BACC","font-size":"11","data-axis":"y"},formatCompactPl(value));
     }
     const zeroY=yAt(0),step=width/Math.max(1,series.length),barWidth=Math.min(34,Math.max(4,step*.56));
-    svgElement(svg,"line",{x1:left,y1:zeroY,x2:left+width,y2:zeroY,stroke:"#a8bac9","stroke-width":"1.4"});
+    svgElement(svg,"line",{x1:left,y1:zeroY,x2:left+width,y2:zeroY,stroke:"#A7BACC","stroke-width":"1.4"});
     series.forEach((row,index)=>{
       const value=Number(row.daily_net_gp),x=left+step*index+(step-barWidth)/2;
-      const barTop=value>=0?yAt(value):zeroY;
-      const barHeight=Math.max(1,Math.abs(yAt(value)-zeroY));
-      svgElement(svg,"rect",{x,y:barTop,width:barWidth,height:barHeight,rx:"3",fill:value>0?"#63d7a2":value<0?"#ff8585":"#71879b",opacity:"0.92"});
+      const barTop=value>=0?yAt(value):zeroY,barHeight=Math.max(1,Math.abs(yAt(value)-zeroY));
+      svgElement(svg,"rect",{x,y:barTop,width:barWidth,height:barHeight,rx:"3",fill:value>0?"#3EE68F":value<0?"#FF6B81":"#6E87A0",opacity:"0.92"});
     });
     const labelIndexes=[0,Math.floor((series.length-1)/2),series.length-1].filter((value,index,array)=>array.indexOf(value)===index);
     for(const index of labelIndexes){
       const x=left+step*(index+.5);
-      svgElement(svg,"text",{x,y:top+height+24,"text-anchor":index===0?"start":index===series.length-1?"end":"middle",fill:"#8ea1b5","font-size":"11"},series[index].date.slice(5));
+      svgElement(svg,"text",{x,y:top+height+24,"text-anchor":index===0?"start":index===series.length-1?"end":"middle",fill:"#A7BACC","font-size":"11"},series[index].date.slice(5));
     }
+    attachVaultTooltip(svg,card,series,row=>row.date+" · Dzienny: "+fmt2(row.daily_net_gp)+" GP · Rzeczywisty narastająco: "+fmt2(row.cumulative_net_gp)+" GP · Prognoza: "+fmt2(row.cumulative_expected_gp)+" GP",left,width);
     card.append(svg);
   }
   function renderVault(data) {
@@ -459,9 +502,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       ["Forecast accuracy",fmt2(kpi.forecast_accuracy_pct)+"%","Zysk rzeczywisty / prognozowany"]
     ];
     const kpis=add(root,"div","vault-kpis");
-    for(const [label,value,note] of metrics){
+    const hero=add(kpis,"article","vault-kpi vault-kpi--hero");
+    add(hero,"div","small",metrics[0][0]);add(hero,"div","metric positive",metrics[0][1]);hero.title=metrics[0][2];
+    for(const [label,value,note] of metrics.slice(1)){
       const card=add(kpis,"article","vault-kpi");
-      add(card,"div","small",label);add(card,"div","metric",value);add(card,"div","small",note);
+      add(card,"div","small",label);add(card,"div","metric",value);card.title=note;
     }
     const operations=add(root,"div","vault-ops");
     add(operations,"span","pill","Otwarte / aktywne: "+fmt(operational.open_count));
@@ -476,12 +521,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const sourceGrid=add(root,"div","grid");
     for(const name of ["CRAFTING","FLIPPER"]){
       const values=(data.by_source||{})[name]||{};
-      const card=add(sourceGrid,"article","card");
-      const header=add(card,"div","row");add(header,"strong","",name);add(header,"span","pill",fmt(values.cycles_count)+" cykli");
+      const category=name.toLowerCase();
+      const card=add(sourceGrid,"article","card source-card source-card--"+category);
+      const header=add(card,"div","row");add(header,"strong","category-badge category-badge--"+category,name);add(header,"span","pill",fmt(values.cycles_count)+" cykli");
       kv(card,"Zysk netto",fmt2(values.net_profit_gp)+" GP");kv(card,"Weighted ROI",fmt2(values.weighted_roi_pct)+"%");
       add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt2(values.avg_gp_per_slot_hour));
     }
-    const accountTitle=add(root,"h2","","Konta 1–3");accountTitle.style.marginTop="18px";
+    const accountTitle=add(root,"h2","section-heading","Konta 1–3");
     const accountGrid=add(root,"div","grid");
     const uniqueAccounts=new Map();
     for(const account of data.by_account||[]){
@@ -494,7 +540,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       kv(card,"Zysk netto",fmt2(account.net_profit_gp)+" GP");kv(card,"Cykle",fmt(account.cycles_count));
       add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt2(account.avg_gp_per_slot_hour));
     }
-    const itemsTitle=add(root,"h2","","Ranking TOP przedmiotów");itemsTitle.style.marginTop="18px";
+    const itemsTitle=add(root,"h2","section-heading","Ranking TOP przedmiotów");
     const itemsCard=add(root,"article","card"),tableWrap=add(itemsCard,"div","vault-table-wrap");
     const table=add(tableWrap,"table","vault-table"),thead=add(table,"thead"),header=add(thead,"tr");
     for(const label of ["Przedmiot","Cykle","Ilość","Zysk netto","ROI","GP / slot-hour"])add(header,"th","",label);
