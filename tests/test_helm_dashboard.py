@@ -787,6 +787,7 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("200"))
         self.assertEqual(Decimal(closed["cogs_gp"]), Decimal("100"))
         self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("20"))
+        self.assertEqual(Decimal(closed["realized_roi_pct"]), Decimal("20"))
 
         make_cycle("manual-partial-over-target", 1)
         with self.assertRaisesRegex(ValueError, "target_quantity"):
@@ -858,6 +859,36 @@ class HelmLedgerTests(unittest.TestCase):
                 predicted_profit_gp="10",
                 sell_tax_percentage="5",
                 sell_units_per_cycle=2,
+            )
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="flipper-corrupt-output",
+            account_id="main",
+            opportunity_id="flipper:corrupt-output",
+            scanner="flipper",
+            item_id=42,
+            item_name="Legacy Flipper output",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="10",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="flipper-corrupt-output",
+            quantity=1,
+            total_cost_gp="100",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET sell_units_per_cycle=2 WHERE cycle_id=?",
+                ("flipper-corrupt-output",),
+            )
+        with self.assertRaisesRegex(ValueError, "Flipper cycles must use"):
+            advance_helm_cycle_to_sell(
+                db_path=self.database,
+                cycle_id="flipper-corrupt-output",
+                sell_price_gp="120",
             )
 
     def test_partial_tranche_compare_and_swap_conflicts_are_rejected(self) -> None:
@@ -962,6 +993,7 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("300"))
         self.assertEqual(Decimal(closed["cogs_gp"]), Decimal("100"))
         self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("250"))
+        self.assertEqual(Decimal(closed["realized_roi_pct"]), Decimal("250"))
         payload = helm_dashboard_module._cycle_payload(closed)
         self.assertEqual(Decimal(payload["buy_unit_price_gp"]), Decimal("100"))
         self.assertEqual(
