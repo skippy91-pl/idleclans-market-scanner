@@ -481,6 +481,8 @@ class HelmLedgerTests(unittest.TestCase):
                     reserved_slots INTEGER NOT NULL DEFAULT 1,
                     started_at TEXT NOT NULL,
                     status TEXT NOT NULL,
+                    filled_quantity INTEGER,
+                    phase TEXT,
                     closed_at TEXT,
                     actual_received_net_gp TEXT,
                     realized_profit_gp TEXT,
@@ -543,19 +545,14 @@ class HelmLedgerTests(unittest.TestCase):
         init_helm_ledger(self.database)
         legacy = get_helm_cycle("legacy-cycle", db_path=self.database)
         self.assertEqual(legacy["item_name"], "Legacy item")
-        self.assertEqual(legacy["filled_quantity"], 0)
-        self.assertEqual(legacy["phase"], "BUY")
+        self.assertIsNone(legacy["filled_quantity"])
+        self.assertIsNone(legacy["phase"])
         self.assertIsNone(legacy["phase_changed_at"])
         self.assertIsNone(legacy["actual_cost_gp"])
         self.assertIsNone(legacy["sell_price_gp"])
         self.assertEqual(legacy["sell_units_per_cycle"], 1)
         self.assertIsNone(legacy["sell_quantity"])
         self.assertEqual(legacy["sold_quantity"], 0)
-        with sqlite3.connect(self.database) as connection:
-            connection.execute(
-                "UPDATE helm_cycles SET phase=NULL,filled_quantity=NULL WHERE cycle_id=?",
-                ("legacy-cycle",),
-            )
         closed_legacy_active = close_helm_cycle(
             db_path=self.database,
             cycle_id="legacy-cycle",
@@ -563,7 +560,7 @@ class HelmLedgerTests(unittest.TestCase):
             status="FULL",
         )
         self.assertEqual(closed_legacy_active["status"], "CLOSED_FULL")
-        self.assertEqual(closed_legacy_active["filled_quantity"], 0)
+        self.assertIsNone(closed_legacy_active["filled_quantity"])
         legacy_closed = get_helm_cycle("legacy-closed-cycle", db_path=self.database)
         self.assertEqual(legacy_closed["status"], "CLOSED_FULL")
         self.assertEqual(legacy_closed["closed_at"], "2026-11-19T12:00:00Z")
