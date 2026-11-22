@@ -892,12 +892,10 @@ def _close_helm_cycle_in_transaction(
 
 
 def _partial_sell_quantities(
-    row: sqlite3.Row | None,
+    row: sqlite3.Row,
     cycle_id: str,
 ) -> tuple[int, int]:
     """Validate an active SELL-phase row and return its target and progress."""
-    if row is None:
-        raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
     if row["status"] != "ACTIVE":
         raise ValueError("Partial sells are allowed only for ACTIVE cycles.")
     if str(row["phase"] or "BUY") != "SELL":
@@ -1007,6 +1005,8 @@ def add_helm_cycle_partial_sell(
         row = conn.execute(
             "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
         ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         target_quantity, sold_quantity = _partial_sell_quantities(row, cycle_id)
         new_sold_quantity, actual_received = _record_partial_sell_tranche(
             conn,
