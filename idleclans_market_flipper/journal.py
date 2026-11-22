@@ -763,8 +763,8 @@ def add_helm_cycle_partial_fill(
         cursor = conn.execute(
             """UPDATE helm_cycles
                SET filled_quantity=?,actual_cost_gp=?
-               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY'""",
-            (new_filled_quantity, str(actual_cost), cycle_id),
+               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?""",
+            (new_filled_quantity, str(actual_cost), cycle_id, filled_quantity),
         )
         if cursor.rowcount != 1:
             raise ValueError("Cycle changed while recording the partial BUY.")
