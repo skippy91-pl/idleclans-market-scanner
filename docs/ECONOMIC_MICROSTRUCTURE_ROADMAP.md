@@ -8,7 +8,7 @@ Priorytetem jest poprawa jakości oceny pasywnego spreadu, płynności, ryzyka z
 
 Kolejność niezależnych prac:
 
-1. Ujednolicić offline raportowanie per unikalny \`item_id\`: mediana, percentyle, IQR/rozrzut i stabilność obserwacji.
+1. Ujednolicić offline raportowanie per unikalny `item_id`: mediana, percentyle, IQR/rozrzut i stabilność obserwacji.
 2. Rozdzielić potencjał ceny od ilości dostępnej na kolejnych poziomach księgi oraz od rzeczywistych zdarzeń fill/partial fill.
 3. Rozszerzyć statystyki sweepu o jawne przypadki niekompletne i powody odrzucenia.
 4. Przeanalizować dane z dziennika ofert: czas zajęcia slotu, rotację kapitału i wynik netto po podatku.
@@ -64,35 +64,35 @@ Ta sekcja opisuje specyfikację docelową. Nie oznacza rozpoczęcia implementacj
 
 Kod Fazy 2 może powstać dopiero po jednoczesnym spełnieniu wszystkich warunków:
 
-1. PR #98 i PR #99 są scalone, a model księgowy obsługuje rzeczywisty koszt własny sprzedanych towarów (\`cogs_gp\`) oraz sprzedaż częściową (\`partial-sell\`).
+1. PR #98 i PR #99 są scalone, a model księgowy obsługuje rzeczywisty koszt własny sprzedanych towarów (`cogs_gp`) oraz sprzedaż częściową (`partial-sell`).
 2. Na VPS, po tych zmianach, zostanie wykonany i udokumentowany pomiar pamięci procesu HELM potwierdzający **RSS < 60 MB**.
-3. Skarbiec zgromadzi minimum **20–30 zamkniętych cykli** rozliczonych według nowego modelu księgowego. Do próby wchodzą wyłącznie cykle \`CLOSED_FULL\` i \`CLOSED_PARTIAL\` zarejestrowane po migracji na \`cogs_gp\`.
+3. Skarbiec zgromadzi minimum **20–30 zamkniętych cykli** rozliczonych według nowego modelu księgowego. Do próby wchodzą wyłącznie cykle `CLOSED_FULL` i `CLOSED_PARTIAL` zarejestrowane po migracji na `cogs_gp`.
 
 Dane sprzed migracji nie mogą być mieszane z nową próbą ani używane do kalibracji. Jeżeli choć jeden warunek nie jest spełniony, kalibrator pozostaje nieaktywny, a prognoza nie jest korygowana na podstawie niepełnej próby.
 
 ### 6.3. Charakter modelu i źródło danych
 
-- Źródłem obserwacji jest tabela SQLite \`helm_cycles\`.
-- Obliczenia są wykonywane w czystym Pythonie z użyciem \`Decimal\`; bez bibliotek ML i bez ciężkich zależności.
-- Model ma być deterministyczny: implementacja musi jawnie ustalić precyzję kontekstu \`Decimal\`, reguły zaokrąglania i kolejność operacji.
+- Źródłem obserwacji jest tabela SQLite `helm_cycles`.
+- Obliczenia są wykonywane w czystym Pythonie z użyciem `Decimal`; bez bibliotek ML i bez ciężkich zależności.
+- Model ma być deterministyczny: implementacja musi jawnie ustalić precyzję kontekstu `Decimal`, reguły zaokrąglania i kolejność operacji.
 - Odczyt danych do kalibracji nie może modyfikować ledgeru ani produkcyjnej bazy. Kalibrator jest warstwą analityczną.
 - Wszystkie obserwacje muszą należeć do nowego modelu księgowego i kwalifikujących się statusów zamknięcia. Cykl aktywny, niekompletny lub sprzed migracji nie jest obserwacją kalibracyjną.
 
 ### 6.4. Próg aktywacji — Anti-Overfitting Guard
 
-Kalibracja jest rozpatrywana osobno dla każdej pary \`(scanner, item_id)\`, w kroczącym oknie:
+Kalibracja jest rozpatrywana osobno dla każdej pary `(scanner, item_id)`, w kroczącym oknie:
 
 \[
 T = 30\ \text{dni}
 \]
 
-Do kohorty wchodzą wyłącznie cykle \`CLOSED_FULL\` i \`CLOSED_PARTIAL\` z nowego modelu \`cogs_gp\`. Dla co najmniej trzech kwalifikujących się zamkniętych cykli (\(n \ge 3\)) można uruchomić estymację. Dla \(n < 3\) współczynnik pozostaje neutralny:
+Do kohorty wchodzą wyłącznie cykle `CLOSED_FULL` i `CLOSED_PARTIAL` z nowego modelu `cogs_gp`. Dla co najmniej trzech kwalifikujących się zamkniętych cykli (\(n \ge 3\)) można uruchomić estymację. Dla \(n < 3\) współczynnik pozostaje neutralny:
 
 \[
 C = 1.00
 \]
 
-Współczynnik zaufania wyznacza się niezależnie dla każdej pary \`(scanner, item_id)\`; historia innego skanera ani innego przedmiotu nie może zwiększać jej próby.
+Współczynnik zaufania wyznacza się niezależnie dla każdej pary `(scanner, item_id)`; historia innego skanera ani innego przedmiotu nie może zwiększać jej próby.
 
 **Rozróżnienie próby:** do ratio można włączyć tylko rekordy z dodatnią prognozą \(P_i > 0\). Nie wolno wyliczać ilorazu dla niedodatniego mianownika ani zastępować go zerem. Przed implementacją należy jawnie rozstrzygnąć przypadek, w którym kohorta ma co najmniej trzy zamknięte cykle, ale mniej niż trzy obserwacje z \(P_i > 0\). Specyfikacja nie definiuje osobnego fallbacku dla takiej sytuacji; do czasu rozstrzygnięcia nie wolno tworzyć sztucznych ratio ani przedstawiać takiej próby jako kompletnej.
 
@@ -169,7 +169,7 @@ gdzie \(P_{\text{raw}}\) jest surową prognozą zysku netto przed kalibracją.
 
 ### 6.7. Bezpiecznik trwale stratnych pozycji — NO_TRADE / RISK
 
-Clamp współczynnika do minimum \(0.50\) nie może maskować przedmiotu, który historycznie przynosi straty. Dla pary \`(scanner, item_id)\`, przy \(n \ge 3\), należy oznaczyć pozycję jako **\`NO_TRADE / RISK\`**, jeżeli zachodzi co najmniej jeden warunek:
+Clamp współczynnika do minimum \(0.50\) nie może maskować przedmiotu, który historycznie przynosi straty. Dla pary `(scanner, item_id)`, przy \(n \ge 3\), należy oznaczyć pozycję jako **`NO_TRADE / RISK`**, jeżeli zachodzi co najmniej jeden warunek:
 
 1. Estymator centralny spełnia \(\tilde r \le 0\).
 2. Udział cykli ze stratą, dla których \(\text{realized\_profit\_gp}_i < 0\), przekracza 40%:
@@ -182,11 +182,11 @@ Clamp współczynnika do minimum \(0.50\) nie może maskować przedmiotu, który
 > 0.40
 \]
 
-Flaga ryzyka ma pierwszeństwo przed clampem i korektą prognozy. Pozycja \`NO_TRADE / RISK\` jest wykluczona z domyślnego rankingu okazji; nie może wrócić do rankingu tylko dlatego, że współczynnik został ograniczony do \(0.50\).
+Flaga ryzyka ma pierwszeństwo przed clampem i korektą prognozy. Pozycja `NO_TRADE / RISK` jest wykluczona z domyślnego rankingu okazji; nie może wrócić do rankingu tylko dlatego, że współczynnik został ograniczony do \(0.50\).
 
 ### 6.8. Tempo obrotu kapitału — GP / slot-h
 
-Ranking efektywności powinien uwzględniać medianę historycznego czasu trwania cyklu (\`slot_hours\`) dla danej pary \`(scanner, item_id)\`. Celem jest premiowanie szybkiej rotacji kapitału zamiast zamrażania GP w długich cyklach.
+Ranking efektywności powinien uwzględniać medianę historycznego czasu trwania cyklu (`slot_hours`) dla danej pary `(scanner, item_id)`. Celem jest premiowanie szybkiej rotacji kapitału zamiast zamrażania GP w długich cyklach.
 
 Wskaźnik efektywności:
 
@@ -197,12 +197,12 @@ Wskaźnik efektywności:
      {\operatorname{median}(\text{slot\_hours})}
 \]
 
-Do mianownika wolno włączać wyłącznie prawidłowe, dodatnie pomiary czasu cyklu. Brak pomiaru pozostaje brakiem danych (\`n/d\`), a nie zerem. Ranking powinien uwzględniać jednocześnie skorygowany zysk netto, flagę ryzyka i tempo obrotu.
+Do mianownika wolno włączać wyłącznie prawidłowe, dodatnie pomiary czasu cyklu. Brak pomiaru pozostaje brakiem danych (`n/d`), a nie zerem. Ranking powinien uwzględniać jednocześnie skorygowany zysk netto, flagę ryzyka i tempo obrotu.
 
 ### 6.9. Granice wdrożenia i zakres decyzji
 
 - Faza 2 nie jest zgodą na automatyczne składanie, edytowanie ani anulowanie ofert. Handel pozostaje ręczny.
-- Sama specyfikacja nie upoważnia do zmiany produkcyjnego rankingu \`market_scanner.py\`, progu marży 8% ani innych parametrów skanera działającego w trybie utrzymaniowym.
-- Implementacja wymaga osobnej zmiany kodu, testów przypadków brzegowych i pełnego CI. Należy pokryć co najmniej: próg \(n=3\), przejście \(n=4 \rightarrow 5\), winsoryzację obu krańców, świeżość, shrinkage przed clampem, obie reguły \`NO_TRADE / RISK\`, brak dodatniego \(P_i\), brak \`slot_hours\` i izolację par skaner/przedmiot.
+- Sama specyfikacja nie upoważnia do zmiany produkcyjnego rankingu `market_scanner.py`, progu marży 8% ani innych parametrów skanera działającego w trybie utrzymaniowym.
+- Implementacja wymaga osobnej zmiany kodu, testów przypadków brzegowych i pełnego CI. Należy pokryć co najmniej: próg \(n=3\), przejście \(n=4 \rightarrow 5\), winsoryzację obu krańców, świeżość, shrinkage przed clampem, obie reguły `NO_TRADE / RISK`, brak dodatniego \(P_i\), brak `slot_hours` i izolację par skaner/przedmiot.
 - Przed uruchomieniem w środowisku produkcyjnym wymagane są niezależna weryfikacja matematyczna Nagathy, akceptacja Joego oraz osobny rozkaz dla każdej operacji wymagającej dostępu do VPS.
 
