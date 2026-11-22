@@ -950,8 +950,12 @@ def _build_analytics(
         if row["actual_received_net_gp"] is None:
             continue
 
+        row_keys = row.keys()
+        cogs_value = row["cogs_gp"] if "cogs_gp" in row_keys else None
         cost_value = (
-            row["actual_cost_gp"]
+            cogs_value
+            if cogs_value is not None
+            else row["actual_cost_gp"]
             if row["actual_cost_gp"] is not None
             else row["predicted_cost_gp"]
         )
@@ -1342,7 +1346,7 @@ async def analytics(period: str = "30d", account_id: str = "all") -> dict[str, A
     query = (
         "SELECT account_id,scanner,item_id,item_name,quantity,predicted_cost_gp,"
         "predicted_profit_gp,started_at,status,closed_at,actual_received_net_gp,"
-        "actual_cost_gp,realized_profit_gp,slot_hours FROM helm_cycles"
+        "actual_cost_gp,cogs_gp,realized_profit_gp,slot_hours FROM helm_cycles"
     )
     try:
         database_uri = f"file:{Path(journal_db).expanduser().as_posix()}?mode=ro"
