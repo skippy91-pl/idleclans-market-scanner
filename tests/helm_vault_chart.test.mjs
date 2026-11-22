@@ -228,6 +228,39 @@ function findByTag(root, tagName) {
   return matches;
 }
 
+
+test('vault renders loot rank, efficiency badges and cruise record markers', () => {
+  const vaultRoot = new TestElement('div');
+  const strongPayload = {
+    ...payload,
+    kpi: { ...payload.kpi, total_net_profit_gp: '25000000', weighted_roi_pct: '325', avg_gp_per_slot_hour: '85000', win_rate_pct: '100', forecast_accuracy_pct: '99' },
+    top_items: [
+      { item_name: 'Best item', item_id: 7, cycles_count: 4, total_qty: 10, net_profit_gp: '500000', weighted_roi_pct: '300', avg_gp_per_slot_hour: '80000' },
+      { item_name: 'Second item', item_id: 8, cycles_count: 2, total_qty: 5, net_profit_gp: '100000', weighted_roi_pct: '100', avg_gp_per_slot_hour: '40000' },
+    ],
+  };
+  const source = [
+    extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
+    extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
+    extractBetween('  const kv = (parent, key, value) => {', '  const setState ='),
+    extractBetween('  const svgNamespace=', '  function svgElement('),
+    extractBetween('  function svgElement(parent,name,attributes={},value) {', '  function renderVaultFilters()'),
+    extractBetween('  function vaultSvgFrame(title,description) {', '  function renderCumulativeChart(series) {'),
+    extractBetween('  function renderCumulativeChart(series) {', '  function renderDailyChart(series) {'),
+    extractBetween('  function renderDailyChart(series) {', '  function renderVault(data) {'),
+    extractBetween('  function renderVault(data) {', '  async function loadVault() {'),
+    'renderVault(payload);',
+  ].join('\\n\\n');
+  vm.runInNewContext(source, { document, payload: strongPayload, $: selector => selector === '#vaultContent' ? vaultRoot : null }, { filename: 'tools/helm.html' });
+  assert.equal(findByClass(vaultRoot, 'loot-rank-name')[0].textContent, 'Wspaniały');
+  assert.equal(findByClass(vaultRoot, 'loot-progress-fill')[0].style.width, '100.0%');
+  assert.deepEqual(findByClass(vaultRoot, 'loot-badge').map(node => node.textContent), [
+    '✦ Łup królewski', '✦ Tempo Holendra', '✦ Klątwa zdjęta', "✦ Oko Skippy'ego",
+  ]);
+  assert.equal(findByClass(vaultRoot, 'vault-record-row').length, 1);
+  assert.ok(findByTag(findByClass(vaultRoot, 'vault-chart-card')[0], 'text').some(node => node.textContent === 'REKORD REJSU'));
+});
+
 test('renderOpportunities keeps one shared card, routes account actions and hides zero-volume offers by default', async () => {
   const opportunityRoot = new TestElement('div');
   const filterRoot = new TestElement('div');
@@ -341,6 +374,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.ok(copyControls.length >= 5, 'key financial values expose tap-to-copy controls');
   assert.equal(copyControls[0].getAttribute('data-tap-to-copy'), 'true');
   assert.equal(findByClass(cardsByDefault[0], 'copy-plan').length, 1);
+  assert.equal(findByClass(cardsByDefault[0], 'opportunity-sector')[0].textContent, 'SEKTOR #7');
 
   const controls = findByClass(cardsByDefault[0], 'opportunity-controls')[0];
   const inputs = findByTag(controls, 'INPUT');
