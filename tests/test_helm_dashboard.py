@@ -19,8 +19,8 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-import tools.helm_dashboard as helm_dashboard_module
 import idleclans_market_flipper.journal as journal_module
+import tools.helm_dashboard as helm_dashboard_module
 from idleclans_market_flipper.core import analyze_order_book, parse_depth_payload
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
@@ -704,12 +704,16 @@ class HelmLedgerTests(unittest.TestCase):
                     total_cost_gp="300",
                 )
 
-                def mutate_before_close(*_args: object) -> Decimal:
-                    changed_value = 2 if changed_field == "filled_quantity" else 1
+                def mutate_before_close(
+                    *_args: object,
+                    field: str = changed_field,
+                    target_cycle_id: str = cycle_id,
+                ) -> Decimal:
+                    changed_value = 2 if field == "filled_quantity" else 1
                     with sqlite3.connect(self.database) as concurrent:
                         concurrent.execute(
-                            f"UPDATE helm_cycles SET {changed_field}=? WHERE cycle_id=?",
-                            (changed_value, cycle_id),
+                            f"UPDATE helm_cycles SET {field}=? WHERE cycle_id=?",
+                            (changed_value, target_cycle_id),
                         )
                     return Decimal("1")
 
