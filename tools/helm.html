@@ -111,6 +111,7 @@
     .account-limit-field{margin-top:10px}
     .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));z-index:20;max-width:min(92vw,520px);transform:translate(-50%,14px);opacity:0;pointer-events:none;background:#20352e;border:1px solid #438767;color:#c3f5da;border-radius:12px;padding:11px 15px;font-size:13px;font-weight:750;box-shadow:0 12px 32px #0006;transition:opacity .16s ease,transform .16s ease}
     .toast.visible{opacity:1;transform:translate(-50%,0)}.toast.warning{background:#342c1e;border-color:#92713a;color:#f5d99c}.toast.error{background:#351f25;border-color:#934d57;color:#ffc1c1}
+    .toast-technical{display:block}.toast-lore{display:block;margin-top:3px;font-size:10px;line-height:1.3;opacity:.82}
     .ledger-note,.cycle-details{background:#14202b;border:1px solid #304457;border-radius:10px;padding:10px;margin:10px 0}
     .ledger-note summary,.cycle-details summary{cursor:pointer;color:#b8dff2;font-size:12px;font-weight:800;user-select:none}
     .ledger-note p{font-size:12px;margin:8px 0 0}
@@ -267,6 +268,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   const SKIPPY_MODE_KEY="helm.skippyMode";
   let skippyModeEnabled=true;
   let activeToastTechnical="",activeToastLore="";
+  let sonarTechnical="Skaner: n/d",sonarLore="Sonar w uśpieniu";
   const api = async (path, options={}) => {
     const response = await fetch(path, {headers:{"Content-Type":"application/json"}, ...options});
     const data = await response.json().catch(() => ({}));
@@ -339,9 +341,24 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     add(line,"span","",key); add(line,"strong","",value);
   };
   function renderToastMessage(){
-    const host=$("#toastHost");if(!host||!activeToastTechnical)return;
-    host.textContent=skippyModeEnabled&&activeToastLore?activeToastLore:activeToastTechnical;
+    const host=$("#toastHost");if(!host)return;
+    host.replaceChildren();
+    if(!activeToastTechnical)return;
+    add(host,"span","toast-technical",activeToastTechnical);
+    if(skippyModeEnabled&&activeToastLore)add(host,"span","toast-lore",activeToastLore);
   }
+  function renderSonarStatus(){
+    const node=$("#sonarLore");if(node)node.textContent=skippyModeEnabled?sonarLore:sonarTechnical;
+  }
+  function setSonarStatus(refresh){
+    const state=String(refresh?.state||"idle").toLowerCase();
+    if(state==="running"||state==="queued"){sonarTechnical="Skaner: "+state;sonarLore="Sweep sonaru…";}
+    else if(state==="completed"||state==="success"){sonarTechnical="Skaner: gotowy";sonarLore="Namiary zebrane";}
+    else if(state==="failed"||state==="error"){sonarTechnical="Skaner: błąd";sonarLore="Sonar utracił namiary";}
+    else{sonarTechnical="Skaner: idle";sonarLore="Sonar w uśpieniu";}
+    renderSonarStatus();
+  }
+  function addLoreLine(parent,message){return add(parent,"div","skippy-lore",message);}
   function applySkippyMode(enabled,persist=true){
     skippyModeEnabled=Boolean(enabled);
     document.body?.setAttribute("data-skippy-mode",skippyModeEnabled?"on":"off");
@@ -355,6 +372,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       try{window.localStorage?.setItem(SKIPPY_MODE_KEY,skippyModeEnabled?"on":"off");}catch(_error){}
     }
     renderToastMessage();
+    renderSonarStatus();
   }
   function initSkippyMode(){
     let stored=null;
@@ -569,9 +587,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       svgElement(svg,"text",{x,y:top+height+24,"text-anchor":index===0?"start":index===series.length-1?"end":"middle",fill:"#A7BACC","font-size":"11"},series[index].date.slice(5));
     }
     const peakIndex=series.reduce((best,row,index)=>Number(row.cumulative_net_gp)>Number(series[best].cumulative_net_gp)?index:best,0);
-    const peak=series[peakIndex],peakY=Math.max(15,yAt(Number(peak.cumulative_net_gp))-10);
-    svgElement(svg,"circle",{cx:xAt(peakIndex),cy:yAt(Number(peak.cumulative_net_gp)),r:"4.5",fill:"#FFC24D",stroke:"#060B12","stroke-width":"2"});
-    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,xAt(peakIndex))),y:peakY,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#FFC24D","font-size":"11","font-weight":"700"},"Szczyt: "+formatCompactPl(peak.cumulative_net_gp)+" GP");
+    const peak=series[peakIndex],peakX=xAt(peakIndex),peakValueY=yAt(Number(peak.cumulative_net_gp)),peakY=Math.max(15,peakValueY-10);
+    svgElement(svg,"circle",{cx:peakX,cy:peakValueY,r:"4.5",fill:"#FFC24D",stroke:"#060B12","stroke-width":"2"});
+    svgElement(svg,"path",{d:"M"+(peakX-9)+" "+(peakValueY-9)+"h5 M"+(peakX-9)+" "+(peakValueY-9)+"v5 M"+(peakX+9)+" "+(peakValueY-9)+"h-5 M"+(peakX+9)+" "+(peakValueY-9)+"v5 M"+(peakX-9)+" "+(peakValueY+9)+"h5 M"+(peakX-9)+" "+(peakValueY+9)+"v-5 M"+(peakX+9)+" "+(peakValueY+9)+"h-5 M"+(peakX+9)+" "+(peakValueY+9)+"v-5",fill:"none",stroke:"#FFC24D","stroke-width":"1.5","stroke-linecap":"square"});
+    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,peakX)),y:peakY,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#FFC24D","font-size":"9","font-weight":"900","letter-spacing":".7"},"REKORD REJSU");
+    svgElement(svg,"text",{x:Math.min(left+width-4,Math.max(left+4,peakX)),y:peakY+13,"text-anchor":peakIndex===0?"start":peakIndex===series.length-1?"end":"middle",fill:"#FFC24D","font-size":"10","font-weight":"700"},"Szczyt: "+formatCompactPl(peak.cumulative_net_gp)+" GP");
     attachVaultTooltip(svg,card,series,row=>row.date+" · Rzeczywisty: "+fmt2(row.cumulative_net_gp)+" GP · Prognoza: "+fmt2(row.cumulative_expected_gp)+" GP",left,width);
     card.append(svg);
     const legend=add(card,"div","vault-legend");
@@ -623,6 +643,34 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       ["Win rate",fmt2(kpi.win_rate_pct)+"%","Udział cykli z dodatnim zyskiem"],
       ["Forecast accuracy",fmt2(kpi.forecast_accuracy_pct)+"%","Zysk rzeczywisty / prognozowany"]
     ];
+    const netProfit=Number(kpi.total_net_profit_gp);
+    const rankTiers=[
+      {name:"Pokładowy szczur",floor:0,ceiling:100000},
+      {name:"Majtek",floor:100000,ceiling:1000000},
+      {name:"Bosman",floor:1000000,ceiling:5000000},
+      {name:"Kapitan",floor:5000000,ceiling:20000000},
+      {name:"Wspaniały",floor:20000000,ceiling:null},
+    ];
+    const rankIndex=Number.isFinite(netProfit)?rankTiers.reduce((index,tier,i)=>netProfit>=tier.floor?i:index,0):0;
+    const rank=rankTiers[rankIndex],rankProgress=rank.ceiling===null?100:Math.max(0,Math.min(100,(Math.max(0,netProfit)-rank.floor)/(rank.ceiling-rank.floor)*100));
+    const rankCard=add(root,"article","card loot-rank-card");
+    const rankHead=add(rankCard,"div","loot-rank-head");
+    add(rankHead,"span","loot-rank-name",rank.name);
+    add(rankHead,"span","loot-rank-value",fmt2(kpi.total_net_profit_gp)+" GP");
+    const progress=add(rankCard,"div","loot-progress");progress.setAttribute("role","progressbar");
+    progress.setAttribute("aria-valuemin","0");progress.setAttribute("aria-valuemax","100");progress.setAttribute("aria-valuenow",String(Math.round(rankProgress)));
+    const progressFill=add(progress,"div","loot-progress-fill");progressFill.style.width=rankProgress.toFixed(1)+"%";
+    const progressLabel=add(rankCard,"div","loot-progress-label");
+    add(progressLabel,"span","",rank.ceiling===null?"Ranga maksymalna":"Postęp do kolejnej rangi");
+    add(progressLabel,"span","",rank.ceiling===null?"100%":Math.round(rankProgress)+"% · "+rankTiers[rankIndex+1].name);
+    const badges=add(rankCard,"div","loot-badges");
+    const badgeSpecs=[
+      [Number(kpi.weighted_roi_pct)>=300,"Łup królewski"],
+      [Number(kpi.avg_gp_per_slot_hour)>=80000,"Tempo Holendra"],
+      [Number(kpi.win_rate_pct)===100,"Klątwa zdjęta"],
+      [Number(kpi.forecast_accuracy_pct)>=95&&Number(kpi.forecast_accuracy_pct)<=105,"Oko Skippy'ego"],
+    ];
+    for(const [earned,label] of badgeSpecs)if(earned)add(badges,"span","loot-badge","✦ "+label);
     const kpis=add(root,"div","vault-kpis");
     const hero=add(kpis,"article","vault-kpi vault-kpi--hero");
     add(hero,"div","small",metrics[0][0]);add(hero,"div","metric positive",metrics[0][1]);hero.title=metrics[0][2];
@@ -667,8 +715,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const table=add(tableWrap,"table","vault-table"),thead=add(table,"thead"),header=add(thead,"tr");
     for(const label of ["Przedmiot","Cykle","Ilość","Zysk netto","ROI","GP / slot-hour"])add(header,"th","",label);
     const tbody=add(table,"tbody");
-    for(const item of data.top_items||[]){
+    const topItems=data.top_items||[];
+    const bestItemIndex=topItems.reduce((best,item,index)=>Number(item.net_profit_gp)>Number(topItems[best]?.net_profit_gp)?index:best,0);
+    for(const [index,item] of topItems.entries()){
       const row=add(tbody,"tr");
+      if(topItems.length&&index===bestItemIndex)row.className="vault-record-row";
       add(row,"td","",item.item_name+" · #"+(item.item_id===null?"n/d":item.item_id));
       add(row,"td","",fmt(item.cycles_count));add(row,"td","",fmt(item.total_qty));
       add(row,"td","",fmt2(item.net_profit_gp)+" GP");add(row,"td","",fmt2(item.weighted_roi_pct)+"%");
@@ -702,14 +753,18 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const root=$("#fleetBar");
     if(!root)return;
     root.replaceChildren();
+    const coordinates={main:"K1=042",alt1:"K2=137",alt2:"K3=251"};
     for(const account of accounts){
       const accountNumber=account.account_id==="main"?"K1":account.account_id==="alt1"?"K2":account.account_id==="alt2"?"K3":String(account.label||account.account_id);
       const active=selectedFleetAccount===account.account_id;
       const budget=String(account.free_budget_label??"n/d").replace(/(\d)[.](\d)(?=M$)/g,"$1,$2");
-      const button=add(root,"button","fleet-pill"+(active?" active":""),accountNumber+": "+fmt(account.occupied_slots??0)+"/"+fmt(account.max_slots)+" | "+budget+(active?" ✕":""));
+      const button=add(root,"button","fleet-pill has-budget"+(active?" active":""),accountNumber+": "+fmt(account.occupied_slots??0)+"/"+fmt(account.max_slots)+" | "+budget+(active?" ✕":""));
       button.type="button";
+      const totalBudget=Number(account.budget_gp),freeBudget=Number(account.free_budget_gp);
+      const ratio=Number.isFinite(totalBudget)&&totalBudget>0&&Number.isFinite(freeBudget)?Math.max(0,Math.min(1,freeBudget/totalBudget)):0;
+      button.style.setProperty?.("--budget-ratio",String(ratio));
       button.setAttribute("aria-pressed",String(selectedFleetAccount===account.account_id));
-      button.title="Filtruj okazje według budżetu i wolnych slotów konta";
+      button.title=(coordinates[account.account_id]?coordinates[account.account_id]+" · ":"")+"Filtruj okazje według budżetu i wolnych slotów konta";
       button.addEventListener("click",()=>{
         selectedFleetAccount=selectedFleetAccount===account.account_id?null:account.account_id;
         renderFleetHeader(accounts);
@@ -815,7 +870,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           ?"Brak okazji z dodatnim wolumenem po podatku. Wyłącz „Ukryj 0 wolumenu”, aby zobaczyć wyłączone oferty."
           :(allOpportunities.length?"Brak zapisanych okazji dla wybranej strategii."
             :"Brak zapisanych okazji. Odśwież dane, aby pobrać aktualne wyniki."));
-      add(root,"div","empty",message);return;
+      const empty=add(root,"div","empty",message);
+      addLoreLine(empty,"Sonar czysty. Albo rynek śpi, albo małpy źle patrzą.");
+      return;
     }
 
     for(const item of opportunities){
@@ -829,6 +886,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         ?"Receptura: "+item.recipe_id+" · ścieżka "+esc(item.path)
         :"Item ID: "+esc(item.item_id)
       );
+      const sectorId=item.item_id??item.recipe_id??item.opportunity_id??"n/d";
+      add(card,"div","opportunity-sector","SEKTOR #"+esc(sectorId));
       const accounts=(data.accounts||[]).slice(0,3);
       const accountLabels=["Konto 1","Konto 2","Konto 3"];
       const sizingByAccount=item.sizing||{};
@@ -1007,7 +1066,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         button.type="button";button.setAttribute("aria-disabled",String(Boolean(reason)));
         button.title=reason||"Zarezerwuj okazję na "+label;
         button.addEventListener("click",async()=>{
-          if(reason){showToast(reason,"warning");return;}
+          if(reason){
+            const noCapital=/budżet|kapitał|złot/i.test(reason);
+            showToast(reason,"warning",noCapital?"Piraci bez złota to tylko mokra załoga.":null);return;
+          }
           const requestedQuantity=Number(quantity.value),requestedSlots=Number(slots.value);
           if(!Number.isSafeInteger(requestedQuantity)||requestedQuantity<1){
             showToast("Ilość musi być dodatnią liczbą całkowitą.","warning");return;
@@ -1085,11 +1147,17 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function renderCycles(cycles) {
     latestCyclesData=cycles;
     const root=$("#cycleList"),editing=document.activeElement;
-    if(editing&&root.contains(editing)&&["INPUT","SELECT","TEXTAREA"].includes(editing.tagName))return;
+    if(editing&&root.contains(editing)&&["INPUT","SELECT","TEXTAREA"].includes(editing.tagName)){
+      root.title=skippyModeEnabled?"Małpa edytuje pole — wstrzymuję sweep.":"Auto-odświeżanie wstrzymane podczas edycji formularza";
+      return;
+    }
+    root.title="";
     renderLedgerAccountFilter();root.replaceChildren();
     const visibleCycles=selectedLedgerAccount?cycles.filter(cycle=>cycle.account_id===selectedLedgerAccount):cycles;
     if(!visibleCycles.length){
-      add(root,"div","empty",selectedLedgerAccount?"Brak cykli dla wybranego konta.":"Brak zarejestrowanych cykli.");return;
+      const empty=add(root,"div","empty",selectedLedgerAccount?"Brak cykli dla wybranego konta.":"Brak zarejestrowanych cykli.");
+      addLoreLine(empty,"Dziennik pokładowy pusty. Holender dryfuje bez łupu.");
+      return;
     }
     for(const cycle of visibleCycles){
       const sourceKind=String(cycle.opportunity_id||"").split(":")[0].toLowerCase();
@@ -1099,7 +1167,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       add(row,"strong","",cycle.item_name);add(row,"span","pill",cycle.status);
       if(cycle.status==="ACTIVE"){
         const age=cycleAge(cycle),phase=cycle.phase||"BUY";add(row,"span","pill cycle-phase "+(phase==="BUY"?"phase-buy":"phase-sell"),phase);
-        add(row,"span","pill cycle-age"+(age.warning?" warning":""),"Wiek "+age.label);
+        const agePill=add(row,"span","pill cycle-age"+(age.warning?" warning":""),"Wiek "+age.label);
+        agePill.title=age.warning?(skippyModeEnabled?"Dryf >24 h":"Wiek cyklu przekracza 24 godziny"):"Wiek cyklu";
       }
       add(card,"div","small","Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
       const details=add(card,"details","cycle-details");add(details,"summary","","ⓘ Szczegóły / nota");
@@ -1193,6 +1262,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             cycleCloseDrafts.delete(cycle.cycle_id);cycleAccordionState.delete(cycle.cycle_id);
           }catch(error){showToast(error.message,"error");close.disabled=false;return;}
           finally{cycleActionsInFlight.delete(cycle.cycle_id);}
+          const parseGp=value=>Number(String(value??"").trim().replace(/\s/g,"").replace(",","."));
+          const receivedGp=parseGp(received.value),costGp=parseGp(actualCost.value);
+          if(Number.isFinite(receivedGp)&&Number.isFinite(costGp)){
+            const net=receivedGp-costGp;
+            showToast("Cykl zamknięty · zysk netto: "+fmt2(net)+" GP",net>=0?"success":"error",net>=0?"Łup zaksięgowany":"Łup poszedł z dnem");
+          }
           await load();
         });
         const phaseButton=add(card,"button","primary phase-action",
@@ -1282,13 +1357,16 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     kv(cacheCard,"Księgi w cache",fmt(cache.cached_books));kv(cacheCard,"Aktywne lease",fmt(cache.active_leases));
     const history=data.market_history||{};
     const historyCard=add(root,"article","card");add(historyCard,"h2","","market_history.db");
-    add(historyCard,"div","metric",esc(history.status));
+    const historyUnavailable=String(history.status??"unavailable").toLowerCase()==="unavailable";
+    add(historyCard,"div","metric"+(historyUnavailable?" service-state service-state--unavailable":""),esc(history.status));
+    if(historyUnavailable)addLoreLine(historyCard,"Skippy: Nie widzę księgi. Albo awaria, albo znowu usiadłeś na kablu, małpo.");
     kv(historyCard,"Rekordy cen",fmt(history.price_history_rows));kv(historyCard,"Ostatnia cena",esc(history.last_price_at));
     kv(historyCard,"Snapshoty depth",fmt(history.market_depth_rows));
     const rssCard=add(root,"article","card");add(rssCard,"h2","","Pamięć procesu HELM");
     add(rssCard,"div","metric",data.process_rss_mb===null?"n/d":fmt2(data.process_rss_mb)+" MB");
     add(rssCard,"div","small","Cel projektowy: poniżej "+fmt(data.process_rss_target_mb||60)+" MB · pomiar RSS");
     const refresh=data.refresh||{};
+    setSonarStatus(refresh);
     const refreshCard=add(root,"article","card");add(refreshCard,"h2","","Przebieg skanera");
     add(refreshCard,"div","metric",esc(refresh.state));
     kv(refreshCard,"Start",refresh.started_at?new Date(refresh.started_at*1000).toLocaleTimeString("pl-PL"):"n/d");
@@ -1331,7 +1409,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     button.disabled=true;button.textContent="Skan w toku…";
     try{
       await api("/api/refresh",{method:"POST",body:JSON.stringify({scanners:["crafting","flipper"]})});
-      setState("Skan uruchomiony");
+      setState("Skan uruchomiony",true,true);
     }catch(error){
       if(error.status===429)showToast(error.message,"warning");
       else showToast(error.message,"error");
@@ -1343,6 +1421,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   freshnessChip.addEventListener("keydown",event=>{
     if(event.key==="Enter"||event.key===" "){event.preventDefault();triggerRefresh();}
   });
+  initSkippyMode();
   renderVaultFilters();
   renderOpportunityFilters();
   load();loadVault();
