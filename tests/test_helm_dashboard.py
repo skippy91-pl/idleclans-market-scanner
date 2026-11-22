@@ -1320,14 +1320,15 @@ class HelmLedgerTests(unittest.TestCase):
         closed = close_helm_cycle(
             db_path=self.database,
             cycle_id="partial-zero",
-            actual_received_net_gp="10",
+            actual_received_net_gp="0",
             actual_cost_gp="0",
             status="PARTIAL",
             closed_at="2026-11-20T10:00:00+00:00",
         )
         self.assertEqual(closed["status"], "CLOSED_PARTIAL")
         self.assertEqual(closed["actual_cost_gp"], "0")
-        self.assertEqual(closed["realized_profit_gp"], "10")
+        self.assertEqual(closed["cogs_gp"], "0")
+        self.assertEqual(closed["realized_profit_gp"], "0")
         self.assertIsNone(closed["realized_roi_pct"])
         self.assertIsNone(closed["realized_gp_per_hour"])
         self.assertIsNone(closed["forecast_deviation_pct"])
