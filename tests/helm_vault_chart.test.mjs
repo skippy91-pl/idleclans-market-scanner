@@ -173,7 +173,7 @@ test('renderVault renders charts and exactly three unique account cards from dup
 
   const cumulativeSvg = chartCards[0].children.find(node => node.tagName === 'SVG');
   assert.ok(cumulativeSvg, 'cumulative SVG should be attached to the vault');
-  assert.equal(cumulativeSvg.children.filter(node => node.tagName === 'PATH').length, 3, 'actual filled area and two trend lines should render');
+  assert.equal(cumulativeSvg.children.filter(node => node.tagName === 'PATH').length, 4, 'actual filled area, two trend lines and the gold record reticle should render');
   assert.equal(cumulativeSvg.style.touchAction, 'pan-y');
   assert.ok(cumulativeSvg.listeners.has('pointermove'), 'pointer movement should expose chart tooltip');
   assert.ok(cumulativeSvg.listeners.has('touchmove'), 'touch movement should expose chart tooltip');
@@ -250,7 +250,7 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
     extractBetween('  function renderDailyChart(series) {', '  function renderVault(data) {'),
     extractBetween('  function renderVault(data) {', '  async function loadVault() {'),
     'renderVault(payload);',
-  ].join('\\n\\n');
+  ].join('\n\n');
   vm.runInNewContext(source, { document, payload: strongPayload, $: selector => selector === '#vaultContent' ? vaultRoot : null }, { filename: 'tools/helm.html' });
   assert.equal(findByClass(vaultRoot, 'loot-rank-name')[0].textContent, 'Wspaniały');
   assert.equal(findByClass(vaultRoot, 'loot-progress-fill')[0].style.width, '100.0%');
