@@ -1355,7 +1355,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           if(status.value==="PARTIAL"&&(!Number.isSafeInteger(soldQuantity)||soldQuantity<0||soldQuantity>maxSoldQuantity)){
             showToast("Ilość sprzedana musi mieścić się w docelowej puli.","warning");return;
           }
-          const actualReceived=Number(String(received.value??"").trim().replace(/\\s/g,"").replace(",","."));
+          const actualReceived=Number(String(received.value??"").trim().replace(/\s/g,"").replace(",","."));
           if(status.value==="PARTIAL"&&soldQuantity===0&&Number.isFinite(actualReceived)&&actualReceived>0){
             showToast("sold_quantity must be positive when proceeds were received.","warning");return;
           }
