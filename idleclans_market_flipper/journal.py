@@ -1029,6 +1029,73 @@ def add_helm_cycle_partial_sell(
     return get_helm_cycle(cycle_id, db_path=db_path)
 
 
+def _manual_close_final_sold_quantity(
+    row: sqlite3.Row,
+    *,
+    status: str,
+    sold_quantity: int | None,
+    sell_target: int,
+) -> int:
+    """Resolve and validate the operator-supplied final sold quantity."""
+    if status == "FULL":
+        if sold_quantity is not None and (
+            isinstance(sold_quantity, bool)
+            or not isinstance(sold_quantity, int)
+            or sold_quantity != sell_target
+        ):
+            raise ValueError("sold_quantity must match the full-close target.")
+        return sell_target
+
+    final_sold_quantity = (
+        int(row["sold_quantity"] or 0)
+        if sold_quantity is None
+        else sold_quantity
+    )
+    if (
+        isinstance(final_sold_quantity, bool)
+        or not isinstance(final_sold_quantity, int)
+        or final_sold_quantity < 0
+    ):
+        raise ValueError("sold_quantity must be a non-negative integer.")
+    if final_sold_quantity > sell_target:
+        raise ValueError("sold_quantity cannot exceed target_quantity.")
+    return final_sold_quantity
+
+
+def _manual_close_effective_status(
+    row: sqlite3.Row,
+    *,
+    status: str,
+    sell_target: int,
+    max_output_quantity: int,
+) -> str:
+    """Preserve partial status when the configured SELL target is below output."""
+    if (
+        status == "FULL"
+        and str(row["phase"] or "BUY") == "SELL"
+        and row["sell_quantity"] is not None
+        and sell_target < max_output_quantity
+    ):
+        return "PARTIAL"
+    return status
+
+
+def _validate_manual_close_proceeds(
+    *,
+    status: str,
+    effective_status: str,
+    sold_quantity: int,
+    actual_received: Decimal,
+) -> None:
+    """Reject proceeds that cannot be attributed to a positive sold quantity."""
+    if (
+        (effective_status == "PARTIAL" or status == "PARTIAL")
+        and sold_quantity == 0
+        and actual_received > 0
+    ):
+        raise ValueError("sold_quantity must be positive when proceeds were received.")
+
+
 def _manual_close_quantity_state(
     row: sqlite3.Row,
     *,
@@ -1044,44 +1111,26 @@ def _manual_close_quantity_state(
         if row["sell_quantity"] is not None
         else filled_quantity
     )
-    if status == "FULL":
-        if sold_quantity is not None and (
-            isinstance(sold_quantity, bool)
-            or not isinstance(sold_quantity, int)
-            or sold_quantity != sell_target
-        ):
-            raise ValueError("sold_quantity must match the full-close target.")
-        final_sold_quantity = sell_target
-        effective_status = "FULL"
-        if (
-            str(row["phase"] or "BUY") == "SELL"
-            and row["sell_quantity"] is not None
-            and sell_target < max_output_quantity
-        ):
-            effective_status = "PARTIAL"
-    else:
-        final_sold_quantity = (
-            int(row["sold_quantity"] or 0)
-            if sold_quantity is None
-            else sold_quantity
-        )
-        if (
-            isinstance(final_sold_quantity, bool)
-            or not isinstance(final_sold_quantity, int)
-            or final_sold_quantity < 0
-        ):
-            raise ValueError("sold_quantity must be a non-negative integer.")
-        if final_sold_quantity > sell_target:
-            raise ValueError("sold_quantity cannot exceed target_quantity.")
-        effective_status = "PARTIAL"
+    final_sold_quantity = _manual_close_final_sold_quantity(
+        row,
+        status=status,
+        sold_quantity=sold_quantity,
+        sell_target=sell_target,
+    )
+    effective_status = _manual_close_effective_status(
+        row,
+        status=status,
+        sell_target=sell_target,
+        max_output_quantity=max_output_quantity,
+    )
     if final_sold_quantity > max_output_quantity:
         raise ValueError("sold_quantity cannot exceed the actual BUY output quantity.")
-    if (
-        (effective_status == "PARTIAL" or status == "PARTIAL")
-        and final_sold_quantity == 0
-        and actual_received > 0
-    ):
-        raise ValueError("sold_quantity must be positive when proceeds were received.")
+    _validate_manual_close_proceeds(
+        status=status,
+        effective_status=effective_status,
+        sold_quantity=final_sold_quantity,
+        actual_received=actual_received,
+    )
     return final_sold_quantity, effective_status, max_output_quantity
 
 
