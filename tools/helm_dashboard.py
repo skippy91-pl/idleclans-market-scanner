@@ -661,13 +661,13 @@ class CycleClose(BaseModel):
 class PartialFill(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quantity: int = Field(gt=0, strict=True)
-    total_cost_gp: str = Field(pattern=r"^(?=.*[1-9])\d+(?:\.\d+)?$")
+    total_cost_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
 
 
 class PartialSell(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quantity: int = Field(gt=0, strict=True)
-    total_revenue_gp: str = Field(pattern=r"^(?=.*[1-9])\d+(?:\.\d+)?$")
+    total_revenue_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
 
 
 class CycleSell(BaseModel):
