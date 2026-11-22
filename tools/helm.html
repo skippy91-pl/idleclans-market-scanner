@@ -394,7 +394,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function showToast(message,variant="success",loreMessage=null) {
     const host=$("#toastHost");if(!host)return;
     activeToastTechnical=String(message);
-    activeToastLore=loreMessage?String(loreMessage):"";
+    const defaultLore=/budżet|kapitał|złot/i.test(activeToastTechnical)
+      ?"Piraci bez złota to tylko mokra załoga."
+      :/undo|cofnię|cofnie/i.test(activeToastTechnical)
+        ?"Skippy przewrócił oczami i cofnął czas."
+        :"";
+    activeToastLore=loreMessage?String(loreMessage):defaultLore;
     renderToastMessage();
     host.className="toast visible"+(variant==="warning"?" warning":variant==="error"?" error":"");
     if(toastTimer!==null)window.clearTimeout(toastTimer);
