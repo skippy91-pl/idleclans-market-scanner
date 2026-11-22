@@ -51,6 +51,8 @@ Repozytorium zawiera trzy niezależne obszary:
 
 HELM nie jest wymagany do pracy CLI. Odświeżenie skanów uruchamia dotychczasowe skrypty z opcjonalnym `--helm-store`; zwykły GET dashboardu nie odpytuje API gry. Wewnętrzne `GET /api/analytics` agreguje dane ledgeru, nie udostępnia historii transakcji gry. HELM nie zmienia produkcyjnego rankingu ani progu 8% i nie automatyzuje handlu. Stan aktywacji usługi w środowisku produkcyjnym jest prowadzony w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
 
+Szczegółowa mapa badań nad modelami ekonomicznymi, kalibracją prognoz, ryzykiem i rotacją kapitału znajduje się w [mapie dalszego rozwoju ekonomicznego](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
+
 ## Najważniejsze narzędzia CLI
 
 - `python tools/market_flipper.py scan` — GET-only skan Market Flippera; opcjonalnie `--discord`.
