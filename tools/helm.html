@@ -1198,13 +1198,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           totalCost.type="text";totalCost.id="partial-cost-"+cycle.cycle_id;totalCost.inputMode="decimal";
           totalCost.value=draft.partial_total_cost_gp??"";totalCost.placeholder="Całkowity koszt tej transzy";
           totalCostLabel.htmlFor=totalCost.id;
-          const buyPreview=add(fillForm,"div","small cycle-inline-preview","Cena BUY / szt. po transzy: n/d");
+          const buyPreview=add(fillForm,"div","small cycle-inline-preview","Cena BUY / szt. w tej transzy: n/d");
           const parseGp=value=>Number(String(value??"").trim().replace(/\s/g,"").replace(",","."));
           const updateBuyPreview=()=>{
             const quantity=Number(fillQty.value),amount=parseGp(totalCost.value);
             const unitPrice=Number.isSafeInteger(quantity)&&quantity>0&&Number.isFinite(amount)&&amount>0
               ?fmt2(amount/quantity)+" GP / szt.":"n/d";
-            buyPreview.textContent="Cena BUY / szt. po transzy: "+unitPrice;
+            buyPreview.textContent="Cena BUY / szt. w tej transzy: "+unitPrice;
           };
           fillQty.addEventListener("input",()=>{
             rememberCycleCloseDraft(cycle.cycle_id,"partial_quantity",fillQty.value);updateBuyPreview();
@@ -1218,7 +1218,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           partialButton.addEventListener("click",async()=>{
             if(cycleActionsInFlight.has(cycle.cycle_id))return;
             const quantity=Number(fillQty.value),amount=parseGp(totalCost.value);
-            if(!Number.isSafeInteger(quantity)||quantity<1){showToast("Ilość BUY musi być dodatnią liczbą całkowitą.","warning");return;}
+            const remaining=Math.max(0,Number(cycle.quantity)-Number(cycle.filled_quantity||0));
+            if(!Number.isSafeInteger(quantity)||quantity<1||quantity>remaining){
+              showToast("Ilość BUY musi mieścić się w pozostałej puli.","warning");return;
+            }
             if(!Number.isFinite(amount)||amount<=0){showToast("Koszt całkowity BUY musi być większy od zera.","warning");return;}
             cycleActionsInFlight.add(cycle.cycle_id);partialButton.disabled=true;
             try{
@@ -1226,6 +1229,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
                 method:"POST",body:JSON.stringify({quantity,total_cost_gp:String(totalCost.value).trim().replace(/\s/g,"").replace(",",".")})
               });
               clearCycleDraftFields(cycle.cycle_id,["partial_quantity","partial_total_cost_gp"]);
+              cycleAccordionState.delete(cycle.cycle_id);
             }catch(error){showToast(error.message,"error");partialButton.disabled=false;return;}
             finally{cycleActionsInFlight.delete(cycle.cycle_id);}
             await load();
@@ -1326,15 +1330,35 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           const option=add(status,"option","",label);option.value=value;
         }
         status.value=draft.status??"FULL";
-        status.addEventListener("change",()=>rememberCycleCloseDraft(cycle.cycle_id,"status",status.value));
+        const soldQuantityLabel=add(closeForm,"label","","Ilość sprzedana (częściowe zamknięcie)");
+        const soldQuantityInput=add(soldQuantityLabel,"input");
+        soldQuantityInput.type="number";soldQuantityInput.min="0";soldQuantityInput.step="1";
+        soldQuantityInput.id="sold-quantity-"+cycle.cycle_id;
+        soldQuantityInput.value=draft.sold_quantity??String(cycle.sold_quantity||0);
+        soldQuantityInput.disabled=status.value!=="PARTIAL";
+        soldQuantityLabel.htmlFor=soldQuantityInput.id;
+        soldQuantityInput.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sold_quantity",soldQuantityInput.value));
+        status.addEventListener("change",()=>{
+          rememberCycleCloseDraft(cycle.cycle_id,"status",status.value);
+          soldQuantityInput.disabled=status.value!=="PARTIAL";
+        });
         const close=add(closeForm,"button","gold","Zamknij cykl");
         close.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         close.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
+          const soldQuantity=Number(soldQuantityInput.value);
+          const maxSoldQuantity=cycle.sell_quantity===null||cycle.sell_quantity===undefined
+            ?Number(cycle.filled_quantity||0):Number(cycle.sell_quantity);
+          if(status.value==="PARTIAL"&&(!Number.isSafeInteger(soldQuantity)||soldQuantity<0||soldQuantity>maxSoldQuantity)){
+            showToast("Ilość sprzedana musi mieścić się w docelowej puli.","warning");return;
+          }
           cycleActionsInFlight.add(cycle.cycle_id);close.disabled=true;
           try{
             await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{
-              method:"POST",body:JSON.stringify({actual_received_net_gp:received.value,actual_cost_gp:actualCost.value,status:status.value})
+              method:"POST",body:JSON.stringify({
+                actual_received_net_gp:received.value,actual_cost_gp:actualCost.value,status:status.value,
+                sold_quantity:status.value==="PARTIAL"?soldQuantity:null
+              })
             });
             cycleCloseDrafts.delete(cycle.cycle_id);cycleAccordionState.delete(cycle.cycle_id);
           }catch(error){showToast(error.message,"error");close.disabled=false;return;}

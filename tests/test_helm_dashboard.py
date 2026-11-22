@@ -20,6 +20,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 import tools.helm_dashboard as helm_dashboard_module
+import idleclans_market_flipper.journal as journal_module
 from idleclans_market_flipper.core import analyze_order_book, parse_depth_payload
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
@@ -590,6 +591,235 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed["forecast_deviation_pct"]), Decimal("25"))
 
 
+    def test_helm_journal_connection_keeps_wal_and_30_second_busy_timeout(self) -> None:
+        connection = journal_module._connect(self.database)
+        try:
+            self.assertEqual(
+                str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower(),
+                "wal",
+            )
+            self.assertEqual(
+                connection.execute("PRAGMA busy_timeout").fetchone()[0],
+                30000,
+            )
+        finally:
+            connection.close()
+
+    def test_manual_full_close_tracks_actual_sold_quantity(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="manual-full-close",
+            account_id="main",
+            opportunity_id="flipper:manual-full-close",
+            scanner="flipper",
+            item_id=42,
+            item_name="Manual full close item",
+            quantity=3,
+            predicted_cost_gp="300",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="manual-full-close",
+            quantity=3,
+            total_cost_gp="300",
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="manual-full-close",
+            sell_price_gp="120",
+            quantity=3,
+        )
+        partial = add_helm_cycle_partial_sell(
+            db_path=self.database,
+            cycle_id="manual-full-close",
+            quantity=1,
+            total_revenue_gp="100",
+        )
+        self.assertEqual(partial["sold_quantity"], 1)
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="manual-full-close",
+            actual_received_net_gp="350",
+            status="FULL",
+        )
+        self.assertEqual(closed["sold_quantity"], 3)
+        payload = helm_dashboard_module._cycle_payload(closed)
+        self.assertEqual(
+            Decimal(payload["sell_unit_price_gp"]),
+            Decimal("350") / Decimal("3"),
+        )
+
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="manual-buy-close",
+            account_id="main",
+            opportunity_id="flipper:manual-buy-close",
+            scanner="flipper",
+            item_id=43,
+            item_name="Manual BUY close item",
+            quantity=5,
+            predicted_cost_gp="500",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="manual-buy-close",
+            quantity=2,
+            total_cost_gp="200",
+        )
+        buy_closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="manual-buy-close",
+            actual_received_net_gp="250",
+            status="FULL",
+        )
+        self.assertIsNone(buy_closed["sell_quantity"])
+        self.assertEqual(buy_closed["filled_quantity"], 2)
+        self.assertEqual(buy_closed["sold_quantity"], 2)
+
+    def test_manual_close_rejects_compare_and_swap_conflicts(self) -> None:
+        for changed_field in ("filled_quantity", "sold_quantity"):
+            with self.subTest(changed_field=changed_field):
+                cycle_id = f"cas-close-{changed_field}"
+                create_helm_cycle(
+                    db_path=self.database,
+                    cycle_id=cycle_id,
+                    account_id="main",
+                    opportunity_id=f"flipper:{cycle_id}",
+                    scanner="flipper",
+                    item_id=42,
+                    item_name="CAS close item",
+                    quantity=3,
+                    predicted_cost_gp="300",
+                    predicted_profit_gp="30",
+                    sell_tax_percentage="5",
+                )
+                add_helm_cycle_partial_fill(
+                    db_path=self.database,
+                    cycle_id=cycle_id,
+                    quantity=3,
+                    total_cost_gp="300",
+                )
+
+                def mutate_before_close(*_args: object) -> Decimal:
+                    changed_value = 2 if changed_field == "filled_quantity" else 1
+                    with sqlite3.connect(self.database) as concurrent:
+                        concurrent.execute(
+                            f"UPDATE helm_cycles SET {changed_field}=? WHERE cycle_id=?",
+                            (changed_value, cycle_id),
+                        )
+                    return Decimal("1")
+
+                with (
+                    patch(
+                        "idleclans_market_flipper.journal._elapsed_hours",
+                        side_effect=mutate_before_close,
+                    ),
+                    self.assertRaisesRegex(ValueError, "Cycle is no longer ACTIVE"),
+                ):
+                    close_helm_cycle(
+                        db_path=self.database,
+                        cycle_id=cycle_id,
+                        actual_received_net_gp="350",
+                        status="FULL",
+                    )
+                self.assertEqual(get_helm_cycle(cycle_id, db_path=self.database)["status"], "ACTIVE")
+
+    def test_partial_sell_auto_close_allocates_cost_for_partial_output(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-output-cycle",
+            account_id="main",
+            opportunity_id="flipper:partial-output",
+            scanner="flipper",
+            item_id=44,
+            item_name="Partial output item",
+            quantity=3,
+            predicted_cost_gp="300",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+            sell_units_per_cycle=2,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-output-cycle",
+            quantity=3,
+            total_cost_gp="300",
+        )
+        with self.assertRaisesRegex(ValueError, "cannot exceed"):
+            advance_helm_cycle_to_sell(
+                db_path=self.database,
+                cycle_id="partial-output-cycle",
+                sell_price_gp="120",
+                quantity=7,
+            )
+        moved = advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="partial-output-cycle",
+            sell_price_gp="120",
+            quantity=2,
+        )
+        self.assertEqual(moved["sell_units_per_cycle"], 2)
+        closed = add_helm_cycle_partial_sell(
+            db_path=self.database,
+            cycle_id="partial-output-cycle",
+            quantity=2,
+            total_revenue_gp="350",
+        )
+        self.assertEqual(closed["status"], "CLOSED_PARTIAL")
+        self.assertEqual(closed["sold_quantity"], 2)
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("100"))
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("250"))
+
+    def test_partial_sell_auto_close_requires_actual_buy_cost(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="missing-actual-cost",
+            account_id="main",
+            opportunity_id="flipper:missing-cost",
+            scanner="flipper",
+            item_id=45,
+            item_name="Missing cost item",
+            quantity=2,
+            predicted_cost_gp="200",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="missing-actual-cost",
+            quantity=2,
+            total_cost_gp="200",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
+                ("missing-actual-cost",),
+            )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="missing-actual-cost",
+            sell_price_gp="120",
+            quantity=2,
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            "Cannot auto-close: actual BUY cost is missing. Record partial BUY fills or close manually.",
+        ):
+            add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="missing-actual-cost",
+                quantity=2,
+                total_revenue_gp="240",
+            )
+        unchanged = get_helm_cycle("missing-actual-cost", db_path=self.database)
+        self.assertEqual(unchanged["status"], "ACTIVE")
+        self.assertEqual(unchanged["sold_quantity"], 0)
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+
     def test_partial_fill_weighted_average_and_sell_phase_are_persisted(self) -> None:
         create_helm_cycle(
             db_path=self.database,
@@ -677,8 +907,16 @@ class HelmLedgerTests(unittest.TestCase):
             status="FULL",
             closed_at="2026-11-20T12:00:00+00:00",
         )
-        self.assertEqual(closed["actual_cost_gp"], "301.25")
-        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("98.75"))
+        self.assertEqual(closed["status"], "CLOSED_PARTIAL")
+        self.assertEqual(closed["sold_quantity"], 2)
+        self.assertEqual(
+            Decimal(closed["actual_cost_gp"]),
+            Decimal("301.25") * Decimal("2") / Decimal("6"),
+        )
+        self.assertEqual(
+            Decimal(closed["realized_profit_gp"]),
+            Decimal("400") - Decimal("301.25") * Decimal("2") / Decimal("6"),
+        )
 
     def test_partial_sell_accumulates_revenue_unlocks_budget_and_auto_closes(self) -> None:
         create_helm_cycle(
@@ -1138,6 +1376,66 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(legacy.json()["max_slots"], 3)
         self.assertEqual(legacy.json()["available_slots"], 1)
 
+    def test_partial_sell_auto_close_missing_actual_cost_returns_http_422(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-missing-actual-cost",
+            account_id="main",
+            opportunity_id="flipper:api-missing-cost",
+            scanner="flipper",
+            item_id=46,
+            item_name="API missing cost item",
+            quantity=2,
+            predicted_cost_gp="200",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="api-missing-actual-cost",
+            quantity=2,
+            total_cost_gp="200",
+        )
+        with sqlite3.connect(self.journal_db) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
+                ("api-missing-actual-cost",),
+            )
+        advance_helm_cycle_to_sell(
+            db_path=self.journal_db,
+            cycle_id="api-missing-actual-cost",
+            sell_price_gp="120",
+            quantity=2,
+        )
+        response = self.client.post(
+            "/api/cycles/api-missing-actual-cost/partial-sell",
+            json={"quantity": 2, "total_revenue_gp": "240"},
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(
+            response.json()["detail"],
+            "Cannot auto-close: actual BUY cost is missing. Record partial BUY fills or close manually.",
+        )
+        unchanged = get_helm_cycle("api-missing-actual-cost", db_path=self.journal_db)
+        self.assertEqual(unchanged["sold_quantity"], 0)
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+
+    def test_partial_buy_and_sell_api_reject_non_decimal_gp_formats(self) -> None:
+        invalid_amounts = ("1e5", "1E5", "1_0", "1 000")
+        for amount in invalid_amounts:
+            with self.subTest(endpoint="partial-fill", amount=amount):
+                response = self.client.post(
+                    "/api/cycles/nonexistent/partial-fill",
+                    json={"quantity": 1, "total_cost_gp": amount},
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+            with self.subTest(endpoint="partial-sell", amount=amount):
+                response = self.client.post(
+                    "/api/cycles/nonexistent/partial-sell",
+                    json={"quantity": 1, "total_revenue_gp": amount},
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+
     def test_cycle_create_and_close_api_round_trip(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
         opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
@@ -1534,9 +1832,14 @@ class HelmApiIntegrationTests(unittest.TestCase):
         outside = TestClient(app, client=("127.0.0.1", 12345))
         try:
             response = outside.get("/api/dashboard")
+            partial_sell = outside.post(
+                "/api/cycles/not-authorized/partial-sell",
+                json={"quantity": 1, "total_revenue_gp": "100"},
+            )
         finally:
             outside.close()
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(partial_sell.status_code, 403)
 
 
 class HelmBindHostTests(unittest.TestCase):

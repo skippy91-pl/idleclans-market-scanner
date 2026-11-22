@@ -45,6 +45,7 @@ const cycle = {
   predicted_profit_gp: '200',
 };
 const requests = [];
+const toasts = [];
 let loadCalls = 0;
 let shouldFailClose = false;
 const context = {
@@ -52,7 +53,7 @@ const context = {
   latestCyclesData: [],
   selectedLedgerAccount: null,
   addTapCopy: () => null,
-  showToast: () => {},
+  showToast: (message, type) => { toasts.push({ message, type }); },
   window: { setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} },
   document,
   $: selector => selector === '#cycleList' ? root : null,
@@ -189,6 +190,7 @@ test('SELL phase exposes partial sell fields and preserves the tranche draft', a
     quantity: 2,
     total_revenue_gp: '275.50',
   });
+  assert.equal(context.cycleAccordionState.has(sellingCycle.cycle_id), false);
 });
 
 test('partial BUY submits the total tranche cost contract', async () => {
@@ -203,6 +205,30 @@ test('partial BUY submits the total tranche cost contract', async () => {
     quantity: 2,
     total_cost_gp: '42.50',
   });
+  assert.equal(context.cycleAccordionState.has(cycle.cycle_id), false);
+});
+
+test('partial BUY rejects a quantity above the remaining pool without sending a request', async () => {
+  const partiallyFilled = {
+    ...cycle,
+    quantity: 3,
+    filled_quantity: 2,
+  };
+  render([partiallyFilled]);
+  const controls = inputs();
+  const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
+  const cost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
+  assert.ok(quantity && cost && save);
+  quantity.value = '2';
+  cost.value = '20';
+  const requestCount = requests.length;
+  const toastCount = toasts.length;
+  await save.dispatchEvent('click');
+  assert.equal(requests.length, requestCount);
+  assert.equal(toasts.length, toastCount + 1);
+  assert.equal(toasts.at(-1).type, 'warning');
+  assert.match(toasts.at(-1).message, /pozostałej puli/);
 });
 
 test('cycle age uses the latest phase timestamp and marks positions older than 24 hours', () => {

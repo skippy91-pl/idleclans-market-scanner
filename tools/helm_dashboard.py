@@ -656,6 +656,7 @@ class CycleClose(BaseModel):
     actual_received_net_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
     actual_cost_gp: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+)?$")
     status: str
+    sold_quantity: int | None = Field(default=None, ge=0, strict=True)
 
 
 class PartialFill(BaseModel):
@@ -1636,6 +1637,7 @@ async def close_cycle(cycle_id: str, payload: CycleClose) -> dict[str, Any]:
             actual_received_net_gp=payload.actual_received_net_gp,
             actual_cost_gp=payload.actual_cost_gp,
             status=payload.status,
+            sold_quantity=payload.sold_quantity,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
