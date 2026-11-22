@@ -45,6 +45,7 @@ const cycle = {
   predicted_profit_gp: '200',
 };
 const requests = [];
+const toasts = [];
 let loadCalls = 0;
 let shouldFailClose = false;
 const context = {
@@ -52,7 +53,7 @@ const context = {
   latestCyclesData: [],
   selectedLedgerAccount: null,
   addTapCopy: () => null,
-  showToast: () => {},
+  showToast: (message, type) => { toasts.push({ message, type }); },
   window: { setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} },
   document,
   $: selector => selector === '#cycleList' ? root : null,
@@ -96,41 +97,57 @@ const inputs = () => {
   visit(root);
   return found;
 };
+const byClass = (node, className) => {
+  if (node.className.split(' ').includes(className)) return node;
+  for (const child of node.children) {
+    const found = byClass(child, className);
+    if (found) return found;
+  }
+  return null;
+};
 
 test('active cycle close form preserves edited values across background polling rerenders', async () => {
-  render([cycle]);
+  const closeCycle = { ...cycle, filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
+  render([closeCycle]);
   const accordions = [];
   const collectAccordions = node => {
     if (node.className === 'cycle-accordion') accordions.push(node);
     for (const child of node.children) collectAccordions(child);
   };
   collectAccordions(root);
-  assert.equal(accordions.length, 2, 'BUY cycle has Partial fill and close accordions');
+  assert.equal(accordions.length, 3, 'filled BUY cycle has Partial fill, quick SELL and close accordions');
   assert.ok(accordions.every(node => node.children[1].hidden), 'ledger accordions start collapsed');
   let controls = inputs();
   const cost = controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42');
   const received = controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42');
   const status = controls.find(node => node.tagName === 'SELECT');
-  assert.ok(cost && received && status);
+  const soldQuantity = controls.find(node => node.id === 'sold-quantity-active-cycle-42');
+  assert.ok(cost && received && status && soldQuantity);
+  assert.equal(soldQuantity.disabled, true, 'FULL close disables sold quantity');
   cost.value = '9876,50';
   cost.dispatchEvent('input');
   received.value = '11223,75';
   received.dispatchEvent('input');
   status.value = 'PARTIAL';
   status.dispatchEvent('change');
+  assert.equal(soldQuantity.disabled, false, 'PARTIAL close enables sold quantity');
+  assert.equal(soldQuantity.value, '1', 'PARTIAL close defaults to at least one sold item');
 
   // Simulate the 15-second polling cycle replacing the Ledger DOM.
-  render([cycle]);
+  render([closeCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '9876,50');
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42').value, '11223,75');
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'PARTIAL');
+  const rerenderedSoldQuantity = controls.find(node => node.id === 'sold-quantity-active-cycle-42');
+  assert.equal(rerenderedSoldQuantity.disabled, false);
+  assert.equal(rerenderedSoldQuantity.value, '1');
 
   // A failed POST must retain the draft for the next render.
   shouldFailClose = true;
   const closeButton = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
   await closeButton.dispatchEvent('click');
-  render([cycle]);
+  render([closeCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '9876,50');
 
@@ -139,11 +156,126 @@ test('active cycle close form preserves edited values across background polling 
   await inputs().find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl').dispatchEvent('click');
   assert.equal(loadCalls, 1);
   assert.equal(requests.length, 2);
-  render([cycle]);
+  assert.equal(JSON.parse(requests.at(-1).options.body).sold_quantity, 1);
+  render([closeCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '1234');
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42').value, '');
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'FULL');
+});
+
+test('FULL close sends null sold quantity and PARTIAL blocks zero proceeds and pool overflow', async () => {
+  const closeCycle = {
+    ...cycle,
+    cycle_id: 'zero-proceeds-cycle',
+    filled_quantity: 2,
+    sell_quantity: 2,
+    actual_received_net_gp: '50',
+  };
+  render([closeCycle]);
+  let controls = inputs();
+  const sold = controls.find(node => node.id === 'sold-quantity-zero-proceeds-cycle');
+  const status = controls.find(node => node.tagName === 'SELECT');
+  assert.ok(sold && status);
+  assert.equal(sold.disabled, true);
+  await controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl').dispatchEvent('click');
+  assert.equal(JSON.parse(requests.at(-1).options.body).sold_quantity, null);
+
+  render([closeCycle]);
+  controls = inputs();
+  const partialStatus = controls.find(node => node.tagName === 'SELECT');
+  const partialSold = controls.find(node => node.id === 'sold-quantity-zero-proceeds-cycle');
+  partialStatus.value = 'PARTIAL';
+  partialStatus.dispatchEvent('change');
+  assert.equal(partialSold.value, '1');
+  partialSold.value = '0';
+  partialSold.dispatchEvent('input');
+  const requestCount = requests.length;
+  await controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl').dispatchEvent('click');
+  assert.equal(requests.length, requestCount);
+  assert.match(toasts.at(-1).message, /sold_quantity must be positive/);
+
+  partialSold.value = '3';
+  partialSold.dispatchEvent('input');
+  await controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl').dispatchEvent('click');
+  assert.equal(requests.length, requestCount);
+  assert.match(toasts.at(-1).message, /docelowej puli/);
+});
+
+test('SELL phase exposes partial sell fields and preserves the tranche draft', async () => {
+  const sellingCycle = {
+    ...cycle,
+    phase: 'SELL',
+    filled_quantity: 3,
+    actual_cost_gp: '300',
+    sell_quantity: 5,
+    sold_quantity: 2,
+    actual_received_net_gp: '240',
+    sell_unit_price_gp: '120',
+    sell_price_gp: '130',
+  };
+  render([sellingCycle]);
+  let controls = inputs();
+  const sellQty = controls.find(node => node.id === 'partial-sell-qty-active-cycle-42');
+  const revenue = controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42');
+  assert.ok(sellQty && revenue);
+  assert.equal(sellQty.value, '3', 'SELL quantity defaults to the unsold remainder');
+  sellQty.value = '2';
+  sellQty.dispatchEvent('input');
+  revenue.value = '275,50';
+  revenue.dispatchEvent('input');
+  assert.match(byClass(root, 'cycle-inline-preview').textContent, /137\.75 GP \/ szt\./);
+  render([sellingCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'partial-sell-qty-active-cycle-42').value, '2');
+  assert.equal(controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42').value, '275,50');
+  const partialSellButton = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial sell');
+  assert.ok(partialSellButton);
+  await partialSellButton.dispatchEvent('click');
+  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/partial-sell');
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
+    quantity: 2,
+    total_revenue_gp: '275.50',
+  });
+  assert.equal(context.cycleAccordionState.has(sellingCycle.cycle_id), false);
+});
+
+test('partial BUY submits the total tranche cost contract', async () => {
+  render([cycle]);
+  let controls = inputs();
+  controls.find(node => node.id === 'partial-qty-active-cycle-42').value = '2';
+  controls.find(node => node.id === 'partial-cost-active-cycle-42').value = '42,50';
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
+  await save.dispatchEvent('click');
+  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/partial-fill');
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
+    quantity: 2,
+    total_cost_gp: '42.50',
+  });
+  assert.equal(context.cycleAccordionState.has(cycle.cycle_id), false);
+});
+
+test('partial BUY rejects a quantity above the remaining pool without sending a request', async () => {
+  const partiallyFilled = {
+    ...cycle,
+    quantity: 3,
+    filled_quantity: 2,
+  };
+  render([partiallyFilled]);
+  const controls = inputs();
+  const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
+  const cost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
+  assert.ok(quantity && cost && save);
+  quantity.value = '2';
+  cost.value = '20';
+  const requestCount = requests.length;
+  const toastCount = toasts.length;
+  await save.dispatchEvent('click');
+  assert.equal(requests.length, requestCount);
+  assert.equal(toasts.length, toastCount + 1);
+  assert.equal(toasts.at(-1).type, 'warning');
+  assert.match(toasts.at(-1).message, /pozostałej puli/);
 });
 
 test('cycle age uses the latest phase timestamp and marks positions older than 24 hours', () => {
@@ -181,15 +313,16 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   render([filledCycle]);
   let controls = inputs();
   const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
-  const buyPrice = controls.find(node => node.id === 'partial-price-active-cycle-42');
+  const buyCost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
   const sellQuantity = controls.find(node => node.id === 'sell-qty-active-cycle-42');
   const sellPrice = controls.find(node => node.id === 'sell-price-active-cycle-42');
-  assert.ok(quantity && buyPrice && sellQuantity && sellPrice);
+  assert.ok(quantity && buyCost && sellQuantity && sellPrice);
 
   quantity.value = '1';
   quantity.dispatchEvent('input');
-  buyPrice.value = '126,50';
-  buyPrice.dispatchEvent('input');
+  buyCost.value = '126,50';
+  buyCost.dispatchEvent('input');
+  assert.match(byClass(root, 'cycle-inline-preview').textContent, /126\.5 GP \/ szt\./);
   sellQuantity.value = '1';
   sellQuantity.dispatchEvent('input');
   sellPrice.value = '155,75';
@@ -199,7 +332,8 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   render([filledCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'partial-qty-active-cycle-42').value, '1');
-  assert.equal(controls.find(node => node.id === 'partial-price-active-cycle-42').value, '126,50');
+  assert.equal(controls.find(node => node.id === 'partial-cost-active-cycle-42').value, '126,50');
+  assert.match(byClass(root, 'cycle-inline-preview').textContent, /126\.5 GP \/ szt\./);
   assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
 });

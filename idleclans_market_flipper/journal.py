@@ -60,7 +60,6 @@ def _connect(db_path: str | Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = connect_sqlite(path)
     connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA busy_timeout = 5000")
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
@@ -567,7 +566,9 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                 status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'CLOSED_FULL', 'CLOSED_PARTIAL', 'SKIPPED')),
                 closed_at TEXT,
                 actual_received_net_gp TEXT,
+                sold_quantity INTEGER NOT NULL DEFAULT 0,
                 actual_cost_gp TEXT,
+                cogs_gp TEXT,
                 realized_profit_gp TEXT,
                 realized_roi_pct TEXT,
                 slot_hours TEXT,
@@ -586,6 +587,7 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
         }
         migrations = {
             "actual_cost_gp": "TEXT",
+            "cogs_gp": "TEXT",
             "filled_quantity": "INTEGER NOT NULL DEFAULT 0",
             "phase": "TEXT NOT NULL DEFAULT 'BUY'",
             "phase_changed_at": "TEXT",
@@ -593,6 +595,7 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
             "predicted_sell_price_gp": "TEXT",
             "sell_units_per_cycle": "INTEGER NOT NULL DEFAULT 1",
             "sell_quantity": "INTEGER",
+            "sold_quantity": "INTEGER NOT NULL DEFAULT 0",
         }
         for column, definition in migrations.items():
             if column not in columns:
@@ -690,6 +693,8 @@ def create_helm_cycle(
         reserved_slots=reserved_slots,
         sell_units_per_cycle=sell_units_per_cycle,
     )
+    if scanner == "flipper" and sell_units_per_cycle != 1:
+        raise ValueError("Flipper cycles must use sell_units_per_cycle=1.")
     cost, profit, tax_percentage, predicted_sell_price = _helm_cycle_financial_values(
         predicted_cost_gp=predicted_cost_gp,
         predicted_profit_gp=predicted_profit_gp,
@@ -731,12 +736,12 @@ def add_helm_cycle_partial_fill(
     db_path: str | Path = DEFAULT_DB_PATH,
     cycle_id: str,
     quantity: int,
-    unit_price_gp: Any,
+    total_cost_gp: Any,
 ) -> dict[str, Any]:
-    """Append an observed BUY fill and maintain its exact cumulative cost."""
+    """Append an observed BUY tranche using its total GP cost."""
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
-        raise ValueError("Partial fill quantity must be a positive integer.")
-    unit_price = _decimal(unit_price_gp, field="unit_price_gp", positive=True)
+        raise ValueError("Partial BUY quantity must be a positive integer.")
+    total_cost = _decimal(total_cost_gp, field="total_cost_gp", positive=True)
     init_helm_ledger(db_path)
     with _connection(db_path) as conn:
         row = conn.execute(
@@ -745,25 +750,27 @@ def add_helm_cycle_partial_fill(
         if row is None:
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
-            raise ValueError("Partial fills are allowed only for ACTIVE cycles.")
+            raise ValueError("Partial BUY fills are allowed only for ACTIVE cycles.")
         if str(row["phase"] or "BUY") != "BUY":
-            raise ValueError("Partial fills are allowed only during the BUY phase.")
+            raise ValueError("Partial BUY fills are allowed only during the BUY phase.")
         filled_quantity = int(row["filled_quantity"] or 0)
         if filled_quantity + quantity > int(row["quantity"]):
-            raise ValueError("Partial fill quantity exceeds the outstanding BUY quantity.")
+            raise ValueError("Partial BUY quantity exceeds the outstanding BUY quantity.")
         previous_cost = (
             Decimal(str(row["actual_cost_gp"]))
             if row["actual_cost_gp"] is not None
             else Decimal("0")
         )
-        actual_cost = previous_cost + unit_price * quantity
+        actual_cost = previous_cost + total_cost
         new_filled_quantity = filled_quantity + quantity
-        conn.execute(
+        cursor = conn.execute(
             """UPDATE helm_cycles
                SET filled_quantity=?,actual_cost_gp=?
-               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY'""",
-            (new_filled_quantity, str(actual_cost), cycle_id),
+               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?""",
+            (new_filled_quantity, str(actual_cost), cycle_id, filled_quantity),
         )
+        if cursor.rowcount != 1:
+            raise ValueError("Cycle changed while recording the partial BUY.")
     return get_helm_cycle(cycle_id, db_path=db_path)
 
 
@@ -787,6 +794,8 @@ def advance_helm_cycle_to_sell(
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
             raise ValueError("Only an ACTIVE cycle can move to SELL.")
+        if row["scanner"] == "flipper" and int(row["sell_units_per_cycle"] or 1) != 1:
+            raise ValueError("Flipper cycles must use sell_units_per_cycle=1.")
         if str(row["phase"] or "BUY") != "BUY":
             raise ValueError("Cycle is already in the SELL phase.")
         filled_quantity = int(row["filled_quantity"] or 0)
@@ -824,6 +833,324 @@ def _elapsed_hours(started_at: str, closed_at: str) -> Decimal:
     return seconds / Decimal("3600")
 
 
+def _close_helm_cycle_in_transaction(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row | dict[str, Any],
+    *,
+    actual_received: Decimal,
+    actual_cost: Decimal,
+    cogs: Decimal | None,
+    timestamp: str,
+    status: str,
+    sold_quantity: int,
+    expected_sold_quantity: int | None,
+) -> None:
+    """Persist final accounting fields with a compare-and-swap guard."""
+    accounting_cost = cogs if cogs is not None else actual_cost
+    realized_profit = actual_received - accounting_cost
+    roi = realized_profit / accounting_cost * Decimal("100") if accounting_cost > 0 else None
+    slot_hours = _elapsed_hours(str(row["started_at"]), timestamp) * int(
+        row["reserved_slots"]
+    )
+    gp_per_hour = realized_profit / slot_hours if slot_hours > 0 else None
+    predicted_profit = Decimal(str(row["predicted_profit_gp"]))
+    deviation = abs(realized_profit - predicted_profit)
+    deviation_pct = (
+        deviation / abs(predicted_profit) * Decimal("100")
+        if predicted_profit != 0
+        else None
+    )
+    cursor = conn.execute(
+        """UPDATE helm_cycles SET
+            status=?,closed_at=?,actual_received_net_gp=?,actual_cost_gp=?,cogs_gp=?,
+            realized_profit_gp=?,realized_roi_pct=?,slot_hours=?,realized_gp_per_hour=?,
+            forecast_deviation_gp=?,forecast_deviation_pct=?,sold_quantity=?
+           WHERE cycle_id=? AND status='ACTIVE' AND filled_quantity IS ?
+             AND sold_quantity IS ? AND phase IS ? AND sell_quantity IS ?""",
+        (
+            "CLOSED_FULL" if status == "FULL" else "CLOSED_PARTIAL",
+            timestamp,
+            str(actual_received),
+            str(actual_cost),
+            str(cogs) if cogs is not None else None,
+            str(realized_profit),
+            str(roi) if roi is not None else None,
+            str(slot_hours),
+            str(gp_per_hour) if gp_per_hour is not None else None,
+            str(deviation),
+            str(deviation_pct) if deviation_pct is not None else None,
+            sold_quantity,
+            str(row["cycle_id"]),
+            row["filled_quantity"],
+            expected_sold_quantity,
+            row["phase"],
+            row["sell_quantity"],
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise ValueError("Cycle is no longer ACTIVE.")
+
+
+def _partial_sell_quantities(
+    row: sqlite3.Row,
+    cycle_id: str,
+) -> tuple[int, int]:
+    """Validate an active SELL-phase row and return its target and progress."""
+    if row["status"] != "ACTIVE":
+        raise ValueError("Partial sells are allowed only for ACTIVE cycles.")
+    if str(row["phase"] or "BUY") != "SELL":
+        raise ValueError("Partial sells are allowed only during the SELL phase.")
+    if row["sell_quantity"] is None:
+        raise ValueError("SELL quantity must be set before recording a partial sell.")
+    return int(row["sell_quantity"]), int(row["sold_quantity"] or 0)
+
+
+def _record_partial_sell_tranche(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    quantity: int,
+    total_revenue: Decimal,
+    target_quantity: int,
+    sold_quantity: int,
+) -> tuple[int, Decimal]:
+    """Accumulate net proceeds and update sold quantity with a CAS guard."""
+    remaining_quantity = target_quantity - sold_quantity
+    if remaining_quantity <= 0:
+        raise ValueError("No remaining SELL quantity is available.")
+    if quantity > remaining_quantity:
+        raise ValueError("Partial SELL quantity exceeds the remaining SELL quantity.")
+    previous_revenue = (
+        Decimal(str(row["actual_received_net_gp"]))
+        if row["actual_received_net_gp"] is not None
+        else Decimal("0")
+    )
+    actual_received = previous_revenue + total_revenue
+    new_sold_quantity = sold_quantity + quantity
+    cursor = conn.execute(
+        """UPDATE helm_cycles
+           SET sold_quantity=?,actual_received_net_gp=?
+           WHERE cycle_id=? AND status='ACTIVE' AND phase='SELL' AND sold_quantity=?""",
+        (new_sold_quantity, str(actual_received), cycle_id, sold_quantity),
+    )
+    if cursor.rowcount != 1:
+        raise ValueError("Cycle changed while recording the partial SELL.")
+    return new_sold_quantity, actual_received
+
+
+def _auto_close_partial_sell(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    new_sold_quantity: int,
+    target_quantity: int,
+    actual_received: Decimal,
+    timestamp: str,
+) -> None:
+    """Close a completed SELL target only against the actual BUY cost."""
+    if row["actual_cost_gp"] is None:
+        raise ValueError(
+            "Cannot auto-close: actual BUY cost is missing. "
+            "Record partial BUY fills or close manually."
+        )
+    actual_cost = _decimal(
+        row["actual_cost_gp"],
+        field="actual_cost_gp",
+        nonnegative=True,
+    )
+    max_sell_quantity = int(row["filled_quantity"] or 0) * int(
+        row["sell_units_per_cycle"] or 1
+    )
+    if target_quantity > max_sell_quantity:
+        raise ValueError("SELL quantity cannot exceed the actual BUY output quantity.")
+    partial_output = target_quantity < max_sell_quantity
+    cogs = (
+        actual_cost * Decimal(target_quantity) / Decimal(max_sell_quantity)
+        if partial_output
+        else actual_cost
+    )
+    _close_helm_cycle_in_transaction(
+        conn,
+        row,
+        actual_received=actual_received,
+        actual_cost=actual_cost,
+        cogs=cogs,
+        timestamp=timestamp,
+        status="PARTIAL" if partial_output else "FULL",
+        sold_quantity=new_sold_quantity,
+        expected_sold_quantity=new_sold_quantity,
+    )
+
+
+def add_helm_cycle_partial_sell(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    quantity: int,
+    total_revenue_gp: Any,
+    sold_at: str | None = None,
+) -> dict[str, Any]:
+    """Append an observed SELL tranche and close the cycle when its target is met."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("Partial SELL quantity must be a positive integer.")
+    total_revenue = _decimal(
+        total_revenue_gp,
+        field="total_revenue_gp",
+        positive=True,
+    )
+    timestamp = utc_timestamp(sold_at)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        target_quantity, sold_quantity = _partial_sell_quantities(row, cycle_id)
+        new_sold_quantity, actual_received = _record_partial_sell_tranche(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            quantity=quantity,
+            total_revenue=total_revenue,
+            target_quantity=target_quantity,
+            sold_quantity=sold_quantity,
+        )
+        if new_sold_quantity == target_quantity:
+            _auto_close_partial_sell(
+                conn,
+                row,
+                new_sold_quantity=new_sold_quantity,
+                target_quantity=target_quantity,
+                actual_received=actual_received,
+                timestamp=timestamp,
+            )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def _manual_close_final_sold_quantity(
+    row: sqlite3.Row,
+    *,
+    status: str,
+    sold_quantity: int | None,
+    sell_target: int,
+) -> int:
+    """Resolve and validate the operator-supplied final sold quantity."""
+    if status == "FULL":
+        if sold_quantity is not None and (
+            isinstance(sold_quantity, bool)
+            or not isinstance(sold_quantity, int)
+            or sold_quantity != sell_target
+        ):
+            raise ValueError("sold_quantity must match the full-close target.")
+        return sell_target
+
+    final_sold_quantity = (
+        int(row["sold_quantity"] or 0)
+        if sold_quantity is None
+        else sold_quantity
+    )
+    if (
+        isinstance(final_sold_quantity, bool)
+        or not isinstance(final_sold_quantity, int)
+        or final_sold_quantity < 0
+    ):
+        raise ValueError("sold_quantity must be a non-negative integer.")
+    if final_sold_quantity > sell_target:
+        raise ValueError("sold_quantity cannot exceed target_quantity.")
+    return final_sold_quantity
+
+
+def _manual_close_effective_status(
+    row: sqlite3.Row,
+    *,
+    status: str,
+    sell_target: int,
+    max_output_quantity: int,
+) -> str:
+    """Preserve partial status when the configured SELL target is below output."""
+    if (
+        status == "FULL"
+        and str(row["phase"] or "BUY") == "SELL"
+        and row["sell_quantity"] is not None
+        and sell_target < max_output_quantity
+    ):
+        return "PARTIAL"
+    return status
+
+
+def _validate_manual_close_proceeds(
+    *,
+    status: str,
+    effective_status: str,
+    sold_quantity: int,
+    actual_received: Decimal,
+) -> None:
+    """Reject proceeds that cannot be attributed to a positive sold quantity."""
+    if (
+        (effective_status == "PARTIAL" or status == "PARTIAL")
+        and sold_quantity == 0
+        and actual_received > 0
+    ):
+        raise ValueError("sold_quantity must be positive when proceeds were received.")
+
+
+def _manual_close_quantity_state(
+    row: sqlite3.Row,
+    *,
+    status: str,
+    sold_quantity: int | None,
+    actual_received: Decimal,
+) -> tuple[int, str, int]:
+    """Resolve the operator's sold quantity and prevent a false full close."""
+    filled_quantity = int(row["filled_quantity"] or 0)
+    max_output_quantity = filled_quantity * int(row["sell_units_per_cycle"] or 1)
+    sell_target = (
+        int(row["sell_quantity"])
+        if row["sell_quantity"] is not None
+        else filled_quantity
+    )
+    final_sold_quantity = _manual_close_final_sold_quantity(
+        row,
+        status=status,
+        sold_quantity=sold_quantity,
+        sell_target=sell_target,
+    )
+    effective_status = _manual_close_effective_status(
+        row,
+        status=status,
+        sell_target=sell_target,
+        max_output_quantity=max_output_quantity,
+    )
+    if final_sold_quantity > max_output_quantity:
+        raise ValueError("sold_quantity cannot exceed the actual BUY output quantity.")
+    _validate_manual_close_proceeds(
+        status=status,
+        effective_status=effective_status,
+        sold_quantity=final_sold_quantity,
+        actual_received=actual_received,
+    )
+    return final_sold_quantity, effective_status, max_output_quantity
+
+
+def _allocate_helm_close_cost(
+    row: sqlite3.Row,
+    cost: Decimal,
+    *,
+    sold_quantity: int,
+    max_output_quantity: int,
+) -> Decimal:
+    """Allocate only the purchased cost belonging to the sold output quantity."""
+    if (
+        str(row["phase"] or "BUY") == "SELL"
+        and max_output_quantity > 0
+        and sold_quantity < max_output_quantity
+    ):
+        return cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
+    return cost
+
+
 def close_helm_cycle(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
@@ -831,9 +1158,10 @@ def close_helm_cycle(
     actual_received_net_gp: Any,
     status: str,
     actual_cost_gp: Any | None = None,
+    sold_quantity: int | None = None,
     closed_at: str | None = None,
 ) -> dict[str, Any]:
-    """Close a cycle using the observed purchase cost, defaulting to the saved forecast."""
+    """Close a cycle using observed proceeds and quantity-aware cost allocation."""
     if status not in {"FULL", "PARTIAL"}:
         raise ValueError("status must be FULL or PARTIAL.")
     actual_received = _decimal(
@@ -863,38 +1191,30 @@ def close_helm_cycle(
             field="actual_cost_gp",
             nonnegative=True,
         )
-        predicted_profit = Decimal(str(row["predicted_profit_gp"]))
-        realized_profit = actual_received - cost
-        roi = realized_profit / cost * Decimal("100") if cost > 0 else None
-        slot_hours = _elapsed_hours(str(row["started_at"]), timestamp) * int(
-            row["reserved_slots"]
+        final_sold_quantity, effective_status, max_output_quantity = (
+            _manual_close_quantity_state(
+                row,
+                status=status,
+                sold_quantity=sold_quantity,
+                actual_received=actual_received,
+            )
         )
-        gp_per_hour = realized_profit / slot_hours if slot_hours > 0 else None
-        deviation = abs(realized_profit - predicted_profit)
-        deviation_pct = (
-            deviation / abs(predicted_profit) * Decimal("100")
-            if predicted_profit != 0
-            else None
+        cogs = _allocate_helm_close_cost(
+            row,
+            cost,
+            sold_quantity=final_sold_quantity,
+            max_output_quantity=max_output_quantity,
         )
-        conn.execute(
-            """UPDATE helm_cycles SET
-                status=?,closed_at=?,actual_received_net_gp=?,actual_cost_gp=?,realized_profit_gp=?,
-                realized_roi_pct=?,slot_hours=?,realized_gp_per_hour=?,
-                forecast_deviation_gp=?,forecast_deviation_pct=?
-               WHERE cycle_id=?""",
-            (
-                "CLOSED_FULL" if status == "FULL" else "CLOSED_PARTIAL",
-                timestamp,
-                str(actual_received),
-                str(cost),
-                str(realized_profit),
-                str(roi) if roi is not None else None,
-                str(slot_hours),
-                str(gp_per_hour) if gp_per_hour is not None else None,
-                str(deviation),
-                str(deviation_pct) if deviation_pct is not None else None,
-                cycle_id,
-            ),
+        _close_helm_cycle_in_transaction(
+            conn,
+            row,
+            actual_received=actual_received,
+            actual_cost=cost,
+            cogs=cogs,
+            timestamp=timestamp,
+            status=effective_status,
+            sold_quantity=final_sold_quantity,
+            expected_sold_quantity=row["sold_quantity"],
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
 
