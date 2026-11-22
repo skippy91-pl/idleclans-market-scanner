@@ -1089,13 +1089,12 @@ class HelmLedgerTests(unittest.TestCase):
         )
         self.assertEqual(closed["status"], "CLOSED_PARTIAL")
         self.assertEqual(closed["sold_quantity"], 2)
-        self.assertEqual(
-            Decimal(closed["actual_cost_gp"]),
-            Decimal("301.25") * Decimal("2") / Decimal("6"),
-        )
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("301.25"))
+        allocated_cost = Decimal("301.25") * Decimal("2") / Decimal("6")
+        self.assertEqual(Decimal(closed["cogs_gp"]), allocated_cost)
         self.assertEqual(
             Decimal(closed["realized_profit_gp"]),
-            Decimal("400") - Decimal("301.25") * Decimal("2") / Decimal("6"),
+            Decimal("400") - allocated_cost,
         )
 
     def test_partial_sell_accumulates_revenue_unlocks_budget_and_auto_closes(self) -> None:
