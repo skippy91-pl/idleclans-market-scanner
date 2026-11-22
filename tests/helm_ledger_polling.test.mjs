@@ -386,7 +386,7 @@ test('Ledger separates active cycles from closed history and preserves expansion
   history.open = true;
   history.dispatchEvent('toggle');
   render(mixedCycles);
-  const rerenderedHistory = find(root, 'DETAILS');
+  const rerenderedHistory = root.children.find(node => node.className === 'closed-cycles');
   assert.ok(rerenderedHistory);
   assert.equal(rerenderedHistory.open, true, 'polling rerenders must preserve the manually expanded history');
 
