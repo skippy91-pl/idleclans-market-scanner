@@ -115,6 +115,9 @@
     .ledger-note,.cycle-details{background:#14202b;border:1px solid #304457;border-radius:10px;padding:10px;margin:10px 0}
     .ledger-note summary,.cycle-details summary{cursor:pointer;color:#b8dff2;font-size:12px;font-weight:800;user-select:none}
     .ledger-note p{font-size:12px;margin:8px 0 0}
+    .closed-cycles{grid-column:1/-1;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px}
+    .closed-cycles>summary{cursor:pointer;color:var(--muted);font-size:12px;font-weight:850;user-select:none}
+    .closed-cycles-grid{margin-top:12px}
     .cycle-accordion{border-top:1px solid #2a3b4d;margin-top:9px;padding-top:9px}
     .accordion-toggle{width:100%;min-height:42px;text-align:left}.cycle-accordion-content[hidden]{display:none}
     .cycle-accordion-content{padding:6px 0 2px}.phase-action{display:block;width:100%;min-height:50px;margin-top:12px;font-size:14px}
@@ -1107,6 +1110,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
   }
   const cycleCloseDrafts = new Map();
+  let closedCyclesExpanded = false;
   const cycleActionsInFlight = new Set();
 
   function rememberCycleCloseDraft(cycleId,field,value) {
@@ -1159,15 +1163,24 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     root.title="";
     renderLedgerAccountFilter();root.replaceChildren();
     const visibleCycles=selectedLedgerAccount?cycles.filter(cycle=>cycle.account_id===selectedLedgerAccount):cycles;
-    if(!visibleCycles.length){
-      const empty=add(root,"div","empty",selectedLedgerAccount?"Brak cykli dla wybranego konta.":"Brak zarejestrowanych cykli.");
-      addLoreLine(empty,"Dziennik pokładowy pusty. Holender dryfuje bez łupu.");
-      return;
+    const activeCycles=visibleCycles.filter(cycle=>cycle.status==="ACTIVE");
+    const closedCycles=visibleCycles.filter(cycle=>cycle.status!=="ACTIVE");
+    const cycleTimestamp=cycle=>Date.parse(cycle.closed_at||cycle.started_at||"")||0;
+    closedCycles.sort((left,right)=>cycleTimestamp(right)-cycleTimestamp(left));
+    if(!activeCycles.length){
+      const message=closedCycles.length
+        ?"Brak aktywnych pozycji na mostku."
+        :selectedLedgerAccount
+          ?"Brak cykli dla wybranego konta. Brak aktywnych pozycji na mostku."
+          :"Brak aktywnych pozycji na mostku.";
+      const empty=add(root,"div","empty",message);
+      if(!visibleCycles.length)addLoreLine(empty,"Dziennik pokładowy pusty. Holender dryfuje bez łupu.");
     }
-    for(const cycle of visibleCycles){
+    const renderCycleCards=(parent,group)=>{
+      for(const cycle of group){
       const sourceKind=String(cycle.opportunity_id||"").split(":")[0].toLowerCase();
       const category=["crafting","flipper"].includes(sourceKind)?sourceKind:"";
-      const card=add(root,"article","card"+(category?" card--"+category:"")),row=add(card,"div","row");
+      const card=add(parent,"article","card"+(category?" card--"+category:"")),row=add(card,"div","row");
       if(category)add(row,"span","category-badge category-badge--"+category,category.toUpperCase());
       add(row,"strong","",cycle.item_name);add(row,"span","pill",cycle.status);
       if(cycle.status==="ACTIVE"){
@@ -1421,6 +1434,16 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       }
       kvWithCopy(forecasts,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP",cycle.predicted_cost_gp);
       kvWithCopy(forecasts,"Zysk prognozowany",fmt2(cycle.predicted_profit_gp)+" GP",cycle.predicted_profit_gp);
+      }
+    };
+    renderCycleCards(root,activeCycles);
+    if(closedCycles.length){
+      const history=add(root,"details","closed-cycles");
+      history.open=closedCyclesExpanded;
+      history.addEventListener("toggle",()=>{closedCyclesExpanded=history.open;});
+      add(history,"summary","","Zakończone cykle ("+closedCycles.length+")");
+      const historyGrid=add(history,"div","grid closed-cycles-grid");
+      renderCycleCards(historyGrid,closedCycles);
     }
   }
   function showLedgerForAccount(accountId) {
