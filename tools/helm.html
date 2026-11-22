@@ -154,13 +154,53 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .money-amount{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
     .money-unit{font:600 11px system-ui,-apple-system,"Segoe UI",sans-serif;opacity:.75;color:var(--muted)}
     .value-na{color:var(--dim)!important;font-style:italic;font-size:12px}
+
+    .bridge-subline{margin-top:3px;color:var(--action);font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+    .header-controls{justify-content:flex-end;flex-wrap:wrap;gap:8px}
+    #skippyModeBtn{min-height:36px;font-size:11px}
+    .bridge-pill{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:10px;letter-spacing:.06em;text-transform:uppercase}
+    .bridge-pill--online{color:var(--action);border-color:rgba(89,209,255,.7);background:rgba(89,209,255,.10)}
+    .bridge-pill--offline{color:var(--capital);border-color:var(--capital);background:rgba(255,194,77,.10)}
+    .bridge-can{display:block;flex:0 0 auto;overflow:visible}
+    .bridge-can .reactor-ring{transform-box:fill-box;transform-origin:center;stroke:#59D1FF}
+    .bridge-can--online .reactor-ring,.bridge-can--scanning .reactor-ring{animation:reactor-pulse 2.2s ease-out infinite}
+    .bridge-can--scanning .reactor-ring{animation-duration:1.15s}
+    .bridge-can--offline .reactor-ring{animation:none;stroke:#FFC24D;opacity:.95}
+    .vault-title{display:flex;align-items:center;gap:9px}
+    .vault-can{flex:0 0 auto;filter:drop-shadow(0 0 5px rgba(89,209,255,.38))}
+    .skippy-lore{margin-top:3px;color:var(--muted);font-size:10.5px;line-height:1.35;letter-spacing:.01em}
+    .sonar-lore{text-align:right;min-width:100%;color:var(--action);font-size:10px}
+    body[data-skippy-mode="off"] .skippy-lore{display:none!important}
+    .card{position:relative}
+    .card::before,.card::after,.vault-kpi--hero::before,.vault-kpi--hero::after{content:"";position:absolute;z-index:1;width:8px;height:8px;border-color:rgba(89,209,255,.68);border-style:solid;pointer-events:none}
+    .card::before,.vault-kpi--hero::before{top:0;left:0;border-width:1px 0 0 1px}
+    .card::after,.vault-kpi--hero::after{right:0;bottom:0;border-width:0 1px 1px 0}
+    .primary,.vault-kpi--hero{clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px)}
+    .fleet-pill{position:relative;overflow:hidden;padding-bottom:10px}
+    .fleet-pill.has-budget::after{content:"";position:absolute;left:9px;bottom:3px;height:2px;width:calc(var(--budget-ratio,0)*100%);max-width:calc(100% - 18px);background:var(--capital);border-radius:999px;box-shadow:0 0 5px rgba(255,194,77,.3)}
+    .loot-rank-card{border:1px solid rgba(255,194,77,.55);background:linear-gradient(110deg,rgba(255,194,77,.09),var(--surface) 58%);padding:12px 14px}
+    .loot-rank-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .loot-rank-name{font-size:17px;font-weight:900;color:var(--capital)}
+    .loot-rank-value{font:700 12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text)}
+    .loot-progress{height:5px;margin-top:9px;overflow:hidden;border-radius:999px;background:#203348;border:1px solid var(--border)}
+    .loot-progress-fill{height:100%;width:0;background:linear-gradient(90deg,#B9852E,#FFC24D);box-shadow:0 0 8px rgba(255,194,77,.35)}
+    .loot-progress-label{display:flex;justify-content:space-between;gap:8px;margin-top:5px;color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
+    .loot-badges{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+    .loot-badge{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid rgba(255,194,77,.6);border-radius:999px;background:rgba(255,194,77,.12);color:var(--capital);font-size:10px;font-weight:850;letter-spacing:.03em}
+    .loot-record{display:inline-flex;align-items:center;gap:5px;color:var(--capital);font-size:9px;font-weight:900;letter-spacing:.07em;white-space:nowrap}
+    .opportunity-sector{color:var(--action);font-size:10px;letter-spacing:.09em;font-weight:800}
+    .vault-record-row td:first-child::after{content:"REKORD REJSU";display:block;margin-top:2px;color:var(--capital);font-size:9px;font-weight:900;letter-spacing:.08em}
+    @keyframes reactor-pulse{0%{opacity:.8;transform:scale(.82)}100%{opacity:0;transform:scale(1.32)}}
+    @media(max-width:620px){.head{align-items:flex-start}.header-controls{max-width:58%;gap:5px}.header-controls #skippyModeBtn{order:3}.sonar-lore{font-size:9px}.bridge-subline{font-size:8px;letter-spacing:.08em}}
+    @media(prefers-reduced-motion:reduce){.bridge-can .reactor-ring{animation:none!important;transform:none!important}}
+
   </style>
 </head>
 <body>
 <header>
   <div class="head">
-    <div><div class="brand">HELM <span style="color:#8ec9e8">///</span></div><div class="sub">IDLECLANS · PRIVATE COMMAND DECK</div></div>
-    <div class="row"><span class="pill" id="linkState">Łączenie…</span><button class="secondary" id="refreshBtn">Odśwież dane</button></div>
+    <div><div class="brand">HELM <span style="color:#8ec9e8">///</span></div><div class="sub">IDLECLANS · PRIVATE COMMAND DECK</div><div class="bridge-subline">FDV-01 · FLYING DUTCHMAN · MOSTEK TAKTYCZNY</div></div>
+    <div class="row header-controls"><span class="pill" id="linkState">Łączenie…</span><button class="secondary" id="skippyModeBtn" type="button" aria-pressed="true">Tryb Skippy'ego: ON</button><button class="secondary" id="refreshBtn">Odśwież dane</button><span id="sonarLore" class="skippy-lore sonar-lore" aria-live="polite">Sonar w uśpieniu</span></div>
   </div>
   <div id="fleetBar" class="fleet-bar" aria-label="Stan floty i filtr kont"></div>
 </header>
@@ -209,7 +249,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     <div id="accountList" class="grid"></div>
   </section>
   <section id="vault">
-    <h1>Skarbiec Skippy'ego</h1>
+    <h1 class="vault-title"><svg class="skippy-can-icon vault-can" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle class="can-halo" cx="12" cy="12" r="10" fill="none" stroke="#59D1FF" stroke-width=".8" opacity=".42"/><circle class="can-halo" cx="12" cy="12" r="7.5" fill="none" stroke="#59D1FF" stroke-width=".7" opacity=".65"/><rect x="8" y="5" width="8" height="14" rx="1.7" fill="#FFC24D"/><ellipse cx="12" cy="5" rx="4" ry="1.5" fill="#FFE08A" stroke="#A9771B" stroke-width=".55"/><path d="M9.5 9.2h5" fill="none" stroke="#6B4710" stroke-width="1"/><path d="M10 16.8h4" fill="none" stroke="#6B4710" stroke-width=".8"/></svg><span>Skarbiec Skippy'ego</span></h1>
     <p class="muted">Zrealizowany wynik zamkniętych cykli z Ledger cykli. Prognoza jest porównywana z rzeczywistym wynikiem, nie traktowana jak fill.</p>
     <div class="vault-filters">
       <div><div class="vault-filter-label">Okres</div><div id="vaultPeriods" class="vault-filter-row"></div></div>
@@ -224,6 +264,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 (() => {
   "use strict";
   const $ = (selector, root=document) => root.querySelector(selector);
+  const SKIPPY_MODE_KEY="helm.skippyMode";
+  let skippyModeEnabled=true;
+  let activeToastTechnical="",activeToastLore="";
   const api = async (path, options={}) => {
     const response = await fetch(path, {headers:{"Content-Type":"application/json"}, ...options});
     const data = await response.json().catch(() => ({}));
@@ -295,15 +338,46 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const line=add(parent,"div","kv");
     add(line,"span","",key); add(line,"strong","",value);
   };
-  const setState = (text, ok=true) => {
-    const state=$("#linkState");state.textContent=text;
-    state.className="pill "+(ok?"status-state--ok":"status-state--error");
+  function renderToastMessage(){
+    const host=$("#toastHost");if(!host||!activeToastTechnical)return;
+    host.textContent=skippyModeEnabled&&activeToastLore?activeToastLore:activeToastTechnical;
+  }
+  function applySkippyMode(enabled,persist=true){
+    skippyModeEnabled=Boolean(enabled);
+    document.body?.setAttribute("data-skippy-mode",skippyModeEnabled?"on":"off");
+    const button=$("#skippyModeBtn");
+    if(button){
+      button.textContent="Tryb Skippy'ego: "+(skippyModeEnabled?"ON":"OFF");
+      button.setAttribute("aria-pressed",String(skippyModeEnabled));
+      button.title=skippyModeEnabled?"Lore Skippy'ego włączone":"Wyświetlane są wyłącznie techniczne etykiety";
+    }
+    if(persist){
+      try{window.localStorage?.setItem(SKIPPY_MODE_KEY,skippyModeEnabled?"on":"off");}catch(_error){}
+    }
+    renderToastMessage();
+  }
+  function initSkippyMode(){
+    let stored=null;
+    try{stored=window.localStorage?.getItem(SKIPPY_MODE_KEY)??null;}catch(_error){}
+    applySkippyMode(stored!=="off",false);
+    $("#skippyModeBtn")?.addEventListener("click",()=>applySkippyMode(!skippyModeEnabled));
+  }
+  const setState = (text, ok=true, scanning=false) => {
+    const state=$("#linkState");if(!state)return;
+    state.replaceChildren();
+    state.className="pill bridge-pill "+(ok?"bridge-pill--online":"bridge-pill--offline");
+    state.append(skippyCanIcon(10,ok?(scanning?"scanning":"online"):"offline"));
+    add(state,"span","bridge-label",ok?"Mostek online":"Mostek odcięty");
+    state.title=String(text||"");
+    state.setAttribute("aria-label",state.textContent+" · "+String(text||""));
   };
 
   let toastTimer=null;
-  function showToast(message,variant="success") {
+  function showToast(message,variant="success",loreMessage=null) {
     const host=$("#toastHost");if(!host)return;
-    host.textContent=String(message);
+    activeToastTechnical=String(message);
+    activeToastLore=loreMessage?String(loreMessage):"";
+    renderToastMessage();
     host.className="toast visible"+(variant==="warning"?" warning":variant==="error"?" error":"");
     if(toastTimer!==null)window.clearTimeout(toastTimer);
     toastTimer=window.setTimeout(()=>host.classList.remove("visible"),2200);
@@ -327,7 +401,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       target?.classList?.add("copied");
       window.setTimeout(()=>target?.classList?.remove("copied"),650);
       if(typeof navigator!=="undefined")navigator.vibrate?.(15);
-      showToast(message||("Skopiowano: "+text));return true;
+      showToast(message||("Skopiowano: "+text),"success","Skippy łaskawie podał ci liczbę.");return true;
     }
     showToast("Nie udało się skopiować. Zaznacz tekst ręcznie.","error");return false;
   }
@@ -389,6 +463,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     if(value!==undefined)node.textContent=String(value);
     parent.append(node);
     return node;
+  }
+  function skippyCanIcon(size=20,state="signature"){
+    const svg=document.createElementNS(svgNamespace,"svg");
+    svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("width",String(size));svg.setAttribute("height",String(size));
+    svg.setAttribute("class","skippy-can-icon"+(state==="signature"?"":" bridge-can bridge-can--"+state));
+    svg.setAttribute("aria-hidden","true");svg.setAttribute("focusable","false");
+    const ringColor=state==="offline"?"#FFC24D":"#59D1FF";
+    svgElement(svg,"circle",{class:"reactor-ring",cx:"12",cy:"12",r:"10",fill:"none",stroke:ringColor,"stroke-width":".8",opacity:".48"});
+    svgElement(svg,"circle",{class:"reactor-ring",cx:"12",cy:"12",r:"7.4",fill:"none",stroke:ringColor,"stroke-width":".65",opacity:".72"});
+    svgElement(svg,"rect",{x:"8",y:"5",width:"8",height:"14",rx:"1.7",fill:"#FFC24D"});
+    svgElement(svg,"ellipse",{cx:"12",cy:"5",rx:"4",ry:"1.5",fill:"#FFE08A",stroke:"#A9771B","stroke-width":".55"});
+    svgElement(svg,"path",{d:"M9.5 9.2h5",fill:"none",stroke:"#6B4710","stroke-width":"1"});
+    svgElement(svg,"path",{d:"M10 16.8h4",fill:"none",stroke:"#6B4710","stroke-width":".8"});
+    return svg;
   }
   function formatCompactPl(value) {
     if(value===null||value===undefined||value==="")return "n/d";
