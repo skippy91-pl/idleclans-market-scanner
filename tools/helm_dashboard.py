@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
@@ -655,7 +655,7 @@ class CycleClose(BaseModel):
     model_config = ConfigDict(extra="forbid")
     actual_received_net_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
     actual_cost_gp: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+)?$")
-    status: str
+    status: Literal["FULL", "PARTIAL"]
     sold_quantity: int | None = Field(default=None, ge=0, strict=True)
 
 
