@@ -26,18 +26,33 @@ class TestElement {
     this.attributes = new Map();
     this.style = {};
     this.className = '';
-    this.textContent = '';
+    this._textContent = '';
     this.listeners = new Map();
+    this.listenerOptions = new Map();
     this.value = '';
     this.checked = false;
     this.disabled = false;
   }
 
+  get textContent() {
+    return this._textContent + this.children.map(node => String(node.textContent ?? '')).join('');
+  }
+
+  set textContent(value) {
+    this._textContent = String(value);
+    this.children = [];
+  }
+
   append(...nodes) {
+    if (this._textContent) {
+      this.children.unshift({ textContent: this._textContent });
+      this._textContent = '';
+    }
     this.children.push(...nodes);
   }
 
   replaceChildren(...nodes) {
+    this._textContent = '';
     this.children = [...nodes];
   }
 
@@ -47,8 +62,9 @@ class TestElement {
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   removeAttribute(name) { this.attributes.delete(name); }
 
-  addEventListener(type, callback) {
+  addEventListener(type, callback, options) {
     this.listeners.set(type, callback);
+    this.listenerOptions.set(type, options);
   }
 
   dispatchEvent(type, event = {}) {
@@ -111,6 +127,24 @@ const payload = {
   top_items: [],
 };
 
+test('GP amount suffix is visually separated and n/d remains distinct from zero', () => {
+  const source = extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {');
+  const result = vm.runInNewContext(source + String.fromCharCode(10) + 'const root=document.createElement("div"); const amount=add(root,"strong","metric","123,45 GP / szt."); const missing=add(root,"span","small","n/d"); ({amount,missing});', { document });
+  assert.equal(result.amount.textContent, '123,45 GP / szt.');
+  assert.match(result.amount.className, /money/);
+  assert.equal(result.amount.children[0].className, 'money-amount');
+  assert.equal(result.amount.children[1].className, 'money-unit');
+  assert.equal(result.amount.children[1].textContent, 'GP / szt.');
+  assert.equal(result.missing.textContent, 'n/d');
+  assert.match(result.missing.className, /value-na/);
+});
+
+test('compact SVG labels use Polish decimal comma and compact units', () => {
+  const source = extractBetween('  function formatCompactPl(value) {', '  function attachVaultTooltip(');
+  const result = vm.runInNewContext(source + '\nformatCompactPl(4500000) + "|" + formatCompactPl(850000)', {});
+  assert.equal(result, '4,5M|850k');
+});
+
 test('renderVault renders charts and exactly three unique account cards from duplicated API rows', () => {
   assert.ok(payload.daily_series.length > 0, 'fixture must contain daily_series');
   const source = [
@@ -139,7 +173,13 @@ test('renderVault renders charts and exactly three unique account cards from dup
 
   const cumulativeSvg = chartCards[0].children.find(node => node.tagName === 'SVG');
   assert.ok(cumulativeSvg, 'cumulative SVG should be attached to the vault');
-  assert.equal(cumulativeSvg.children.filter(node => node.tagName === 'PATH').length, 2);
+  assert.equal(cumulativeSvg.children.filter(node => node.tagName === 'PATH').length, 4, 'actual filled area, two trend lines and the gold record reticle should render');
+  assert.equal(cumulativeSvg.style.touchAction, 'pan-y');
+  assert.ok(cumulativeSvg.listeners.has('pointermove'), 'pointer movement should expose chart tooltip');
+  assert.ok(cumulativeSvg.listeners.has('touchmove'), 'touch movement should expose chart tooltip');
+  assert.equal(cumulativeSvg.listenerOptions.get('touchmove')?.passive, true, 'touch tooltip must keep vertical scrolling passive');
+  const yAxisLabels = findByTag(cumulativeSvg, 'text').filter(node => node.getAttribute('data-axis') === 'y');
+  assert.ok(yAxisLabels.length > 0, 'compact Polish Y-axis tick labels should render');
 
   const legend = chartCards[0].children.find(node => node.className === 'vault-legend');
   assert.ok(legend, 'cumulative chart legend should render');
@@ -187,6 +227,39 @@ function findByTag(root, tagName) {
   visit(root);
   return matches;
 }
+
+
+test('vault renders loot rank, efficiency badges and cruise record markers', () => {
+  const vaultRoot = new TestElement('div');
+  const strongPayload = {
+    ...payload,
+    kpi: { ...payload.kpi, total_net_profit_gp: '25000000', weighted_roi_pct: '325', avg_gp_per_slot_hour: '85000', win_rate_pct: '100', forecast_accuracy_pct: '99' },
+    top_items: [
+      { item_name: 'Best item', item_id: 7, cycles_count: 4, total_qty: 10, net_profit_gp: '500000', weighted_roi_pct: '300', avg_gp_per_slot_hour: '80000' },
+      { item_name: 'Second item', item_id: 8, cycles_count: 2, total_qty: 5, net_profit_gp: '100000', weighted_roi_pct: '100', avg_gp_per_slot_hour: '40000' },
+    ],
+  };
+  const source = [
+    extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
+    extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
+    extractBetween('  const kv = (parent, key, value) => {', '  const setState ='),
+    extractBetween('  const svgNamespace=', '  function svgElement('),
+    extractBetween('  function svgElement(parent,name,attributes={},value) {', '  function renderVaultFilters()'),
+    extractBetween('  function vaultSvgFrame(title,description) {', '  function renderCumulativeChart(series) {'),
+    extractBetween('  function renderCumulativeChart(series) {', '  function renderDailyChart(series) {'),
+    extractBetween('  function renderDailyChart(series) {', '  function renderVault(data) {'),
+    extractBetween('  function renderVault(data) {', '  async function loadVault() {'),
+    'renderVault(payload);',
+  ].join('\n\n');
+  vm.runInNewContext(source, { document, payload: strongPayload, $: selector => selector === '#vaultContent' ? vaultRoot : null }, { filename: 'tools/helm.html' });
+  assert.equal(findByClass(vaultRoot, 'loot-rank-name')[0].textContent, 'Wspaniały');
+  assert.equal(findByClass(vaultRoot, 'loot-progress-fill')[0].style.width, '100.0%');
+  assert.deepEqual(findByClass(vaultRoot, 'loot-badge').map(node => node.textContent), [
+    '✦ Łup królewski', '✦ Tempo Holendra', '✦ Klątwa zdjęta', "✦ Oko Skippy'ego",
+  ]);
+  assert.equal(findByClass(vaultRoot, 'vault-record-row').length, 1);
+  assert.ok(findByTag(findByClass(vaultRoot, 'vault-chart-card')[0], 'text').some(node => node.textContent === 'REKORD REJSU'));
+});
 
 test('renderOpportunities keeps one shared card, routes account actions and hides zero-volume offers by default', async () => {
   const opportunityRoot = new TestElement('div');
@@ -301,6 +374,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.ok(copyControls.length >= 5, 'key financial values expose tap-to-copy controls');
   assert.equal(copyControls[0].getAttribute('data-tap-to-copy'), 'true');
   assert.equal(findByClass(cardsByDefault[0], 'copy-plan').length, 1);
+  assert.equal(findByClass(cardsByDefault[0], 'opportunity-sector')[0].textContent, 'SEKTOR #7');
 
   const controls = findByClass(cardsByDefault[0], 'opportunity-controls')[0];
   const inputs = findByTag(controls, 'INPUT');
