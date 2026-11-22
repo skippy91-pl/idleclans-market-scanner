@@ -25,6 +25,7 @@ from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
 from idleclans_market_flipper.journal import (
     add_helm_cycle_partial_fill,
+    add_helm_cycle_partial_sell,
     advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
@@ -511,6 +512,31 @@ class HelmLedgerTests(unittest.TestCase):
                     "ACTIVE",
                 ),
             )
+            connection.execute(
+                """INSERT INTO helm_cycles (
+                    cycle_id,account_id,opportunity_id,scanner,item_id,item_name,quantity,
+                    predicted_cost_gp,predicted_profit_gp,sell_tax_percentage,reserved_slots,
+                    started_at,status,closed_at,actual_received_net_gp,realized_profit_gp
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    "legacy-closed-cycle",
+                    "main",
+                    "flipper:legacy-closed",
+                    "flipper",
+                    43,
+                    "Legacy closed item",
+                    2,
+                    "100",
+                    "25",
+                    "5",
+                    1,
+                    "2026-11-19T10:00:00Z",
+                    "CLOSED_FULL",
+                    "2026-11-19T12:00:00Z",
+                    "125",
+                    "25",
+                ),
+            )
 
         init_helm_ledger(self.database)
         legacy = get_helm_cycle("legacy-cycle", db_path=self.database)
@@ -522,6 +548,13 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertIsNone(legacy["sell_price_gp"])
         self.assertEqual(legacy["sell_units_per_cycle"], 1)
         self.assertIsNone(legacy["sell_quantity"])
+        self.assertEqual(legacy["sold_quantity"], 0)
+        legacy_closed = get_helm_cycle("legacy-closed-cycle", db_path=self.database)
+        self.assertEqual(legacy_closed["status"], "CLOSED_FULL")
+        self.assertEqual(legacy_closed["closed_at"], "2026-11-19T12:00:00Z")
+        self.assertEqual(legacy_closed["actual_received_net_gp"], "125")
+        self.assertEqual(legacy_closed["realized_profit_gp"], "25")
+        self.assertEqual(legacy_closed["sold_quantity"], 0)
 
     def test_two_click_cycle_uses_decimal_and_slot_hours(self) -> None:
         create_helm_cycle(
@@ -574,22 +607,34 @@ class HelmLedgerTests(unittest.TestCase):
             predicted_sell_price_gp="120",
             sell_units_per_cycle=2,
         )
+        for amount in ("0", "-1"):
+            with self.assertRaises(ValueError):
+                add_helm_cycle_partial_fill(
+                    db_path=self.database,
+                    cycle_id="partial-fill-cycle",
+                    quantity=1,
+                    total_cost_gp=amount,
+                )
         first = add_helm_cycle_partial_fill(
             db_path=self.database,
             cycle_id="partial-fill-cycle",
             quantity=2,
-            unit_price_gp="100.25",
+            total_cost_gp="200.50",
         )
         self.assertEqual(first["filled_quantity"], 2)
         second = add_helm_cycle_partial_fill(
             db_path=self.database,
             cycle_id="partial-fill-cycle",
             quantity=1,
-            unit_price_gp="100.75",
+            total_cost_gp="100.75",
         )
         self.assertEqual(second["filled_quantity"], 3)
         self.assertEqual(second["sell_units_per_cycle"], 2)
         self.assertEqual(Decimal(second["actual_cost_gp"]), Decimal("301.25"))
+        self.assertEqual(
+            Decimal(helm_dashboard_module._cycle_payload(second)["buy_unit_price_gp"]),
+            Decimal("301.25") / Decimal("3"),
+        )
         payload = helm_dashboard_module._cycle_payload(second)
         self.assertEqual(
             Decimal(payload["break_even_sell_unit_gp"]),
@@ -604,7 +649,7 @@ class HelmLedgerTests(unittest.TestCase):
                 db_path=self.database,
                 cycle_id="partial-fill-cycle",
                 quantity=3,
-                unit_price_gp="99",
+                total_cost_gp="99",
             )
 
         with self.assertRaisesRegex(ValueError, "cannot exceed"):
@@ -634,6 +679,104 @@ class HelmLedgerTests(unittest.TestCase):
         )
         self.assertEqual(closed["actual_cost_gp"], "301.25")
         self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("98.75"))
+
+    def test_partial_sell_accumulates_revenue_unlocks_budget_and_auto_closes(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            account_id="main",
+            opportunity_id="flipper:partial-sell",
+            scanner="flipper",
+            item_id=42,
+            item_name="Partial sell item",
+            quantity=3,
+            predicted_cost_gp="300",
+            predicted_profit_gp="30",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            quantity=3,
+            total_cost_gp="301.25",
+        )
+        with self.assertRaisesRegex(ValueError, "SELL phase"):
+            add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="partial-sell-cycle",
+                quantity=1,
+                total_revenue_gp="100",
+            )
+        moved = advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            sell_price_gp="120",
+            quantity=3,
+            phase_changed_at="2026-11-20T11:00:00+00:00",
+        )
+        self.assertEqual(moved["sold_quantity"], 0)
+        with self.assertRaisesRegex(ValueError, "remaining SELL quantity"):
+            add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="partial-sell-cycle",
+                quantity=4,
+                total_revenue_gp="400",
+            )
+        for amount in ("0", "-1"):
+            with self.assertRaises(ValueError):
+                add_helm_cycle_partial_sell(
+                    db_path=self.database,
+                    cycle_id="partial-sell-cycle",
+                    quantity=1,
+                    total_revenue_gp=amount,
+                )
+
+        first = add_helm_cycle_partial_sell(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            quantity=1,
+            total_revenue_gp="100",
+            sold_at="2026-11-20T12:00:00+00:00",
+        )
+        self.assertEqual(first["status"], "ACTIVE")
+        self.assertEqual(first["sold_quantity"], 1)
+        self.assertEqual(Decimal(first["actual_received_net_gp"]), Decimal("100"))
+        with self.assertRaisesRegex(ValueError, "remaining SELL quantity"):
+            add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="partial-sell-cycle",
+                quantity=3,
+                total_revenue_gp="300",
+            )
+        fleet, reserved = helm_dashboard_module._fleet_accounts(
+            [{"account_id": "main", "budget_gp": "1000", "max_slots": 6}],
+            [first],
+        )
+        self.assertEqual(Decimal(fleet[0]["free_budget_gp"]), Decimal("798.75"))
+        self.assertEqual(reserved["main"], 2)
+
+        closed = add_helm_cycle_partial_sell(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            quantity=2,
+            total_revenue_gp="250",
+            sold_at="2026-11-20T13:00:00+00:00",
+        )
+        self.assertEqual(closed["status"], "CLOSED_FULL")
+        self.assertEqual(closed["sold_quantity"], 3)
+        self.assertEqual(Decimal(closed["actual_received_net_gp"]), Decimal("350"))
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("301.25"))
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("48.75"))
+        self.assertEqual(closed["closed_at"], "2026-11-20T13:00:00Z")
+        released, released_slots = helm_dashboard_module._fleet_accounts(
+            [{"account_id": "main", "budget_gp": "1000", "max_slots": 6}],
+            [closed],
+        )
+        self.assertEqual(Decimal(released[0]["free_budget_gp"]), Decimal("1000"))
+        self.assertEqual(released[0]["occupied_slots"], 0)
+        self.assertEqual(released_slots, {})
 
     def test_actual_purchase_cost_recalculates_profit_roi_and_slot_hour(self) -> None:
         create_helm_cycle(
@@ -1147,7 +1290,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
 
         first = self.client.post(
             f"/api/cycles/{cycle_id}/partial-fill",
-            json={"quantity": 2, "unit_price_gp": "10.10"},
+            json={"quantity": 2, "total_cost_gp": "20.20"},
         )
         self.assertEqual(first.status_code, 200, first.text)
         self.assertEqual(first.json()["filled_quantity"], 2)
@@ -1155,7 +1298,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
 
         second = self.client.post(
             f"/api/cycles/{cycle_id}/partial-fill",
-            json={"quantity": 1, "unit_price_gp": "11.30"},
+            json={"quantity": 1, "total_cost_gp": "11.30"},
         )
         self.assertEqual(second.status_code, 200, second.text)
         data = second.json()
@@ -1170,6 +1313,11 @@ class HelmApiIntegrationTests(unittest.TestCase):
             expected_break_even,
         )
         self.assertEqual(data["phase"], "BUY")
+        partial_sell_in_buy = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-sell",
+            json={"quantity": 1, "total_revenue_gp": "12"},
+        )
+        self.assertEqual(partial_sell_in_buy.status_code, 422)
         updated_dashboard = self.client.get("/api/dashboard").json()
         main_account = next(
             account for account in updated_dashboard["accounts"]
@@ -1178,9 +1326,19 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(Decimal(main_account["free_budget_gp"]), Decimal("68.50"))
         self.assertEqual(main_account["occupied_slots"], 1)
 
+        zero_cost = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 1, "total_cost_gp": "0"},
+        )
+        self.assertEqual(zero_cost.status_code, 422)
+        negative_cost = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 1, "total_cost_gp": "-1"},
+        )
+        self.assertEqual(negative_cost.status_code, 422)
         overfill = self.client.post(
             f"/api/cycles/{cycle_id}/partial-fill",
-            json={"quantity": 3, "unit_price_gp": "12"},
+            json={"quantity": 3, "total_cost_gp": "12"},
         )
         self.assertEqual(overfill.status_code, 422)
 
@@ -1205,9 +1363,55 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
         after_sell_fill = self.client.post(
             f"/api/cycles/{cycle_id}/partial-fill",
-            json={"quantity": 1, "unit_price_gp": "12"},
+            json={"quantity": 1, "total_cost_gp": "12"},
         )
         self.assertEqual(after_sell_fill.status_code, 422)
+
+        zero_revenue = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-sell",
+            json={"quantity": 1, "total_revenue_gp": "0"},
+        )
+        self.assertEqual(zero_revenue.status_code, 422)
+        negative_revenue = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-sell",
+            json={"quantity": 1, "total_revenue_gp": "-1"},
+        )
+        self.assertEqual(negative_revenue.status_code, 422)
+        first_sale = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-sell",
+            json={"quantity": 1, "total_revenue_gp": "12.50"},
+        )
+        self.assertEqual(first_sale.status_code, 200, first_sale.text)
+        first_sale_data = first_sale.json()
+        self.assertEqual(first_sale_data["status"], "ACTIVE")
+        self.assertEqual(first_sale_data["sold_quantity"], 1)
+        self.assertEqual(Decimal(first_sale_data["actual_received_net_gp"]), Decimal("12.50"))
+        self.assertEqual(Decimal(first_sale_data["sell_unit_price_gp"]), Decimal("12.50"))
+        partially_sold_dashboard = self.client.get("/api/dashboard").json()
+        partially_sold_account = next(
+            account for account in partially_sold_dashboard["accounts"]
+            if account["account_id"] == "main"
+        )
+        self.assertEqual(Decimal(partially_sold_account["free_budget_gp"]), Decimal("81.00"))
+
+        last_sale = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-sell",
+            json={"quantity": 2, "total_revenue_gp": "25.00"},
+        )
+        self.assertEqual(last_sale.status_code, 200, last_sale.text)
+        last_sale_data = last_sale.json()
+        self.assertEqual(last_sale_data["status"], "CLOSED_FULL")
+        self.assertEqual(last_sale_data["sold_quantity"], 3)
+        self.assertEqual(Decimal(last_sale_data["actual_received_net_gp"]), Decimal("37.50"))
+        self.assertEqual(Decimal(last_sale_data["realized_profit_gp"]), Decimal("6.00"))
+        self.assertIsNotNone(last_sale_data["closed_at"])
+        closed_dashboard = self.client.get("/api/dashboard").json()
+        closed_account = next(
+            account for account in closed_dashboard["accounts"]
+            if account["account_id"] == "main"
+        )
+        self.assertEqual(Decimal(closed_account["free_budget_gp"]), Decimal("100.00"))
+        self.assertEqual(closed_account["occupied_slots"], 0)
 
     def test_refresh_enforces_cooldown_with_http_429(self) -> None:
         finished = Event()

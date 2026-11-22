@@ -31,6 +31,7 @@ from idleclans_market_flipper.crafting_recipes import (
 )
 from idleclans_market_flipper.journal import (
     add_helm_cycle_partial_fill,
+    add_helm_cycle_partial_sell,
     advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
@@ -659,8 +660,14 @@ class CycleClose(BaseModel):
 
 class PartialFill(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    quantity: int = Field(gt=0)
-    unit_price_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    quantity: int = Field(gt=0, strict=True)
+    total_cost_gp: str = Field(pattern=r"^(?=.*[1-9])\d+(?:\.\d+)?$")
+
+
+class PartialSell(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quantity: int = Field(gt=0, strict=True)
+    total_revenue_gp: str = Field(pattern=r"^(?=.*[1-9])\d+(?:\.\d+)?$")
 
 
 class CycleSell(BaseModel):
@@ -1153,7 +1160,7 @@ def _fleet_accounts(
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Derive occupied and available slots from ACTIVE ledger reservations."""
     reserved_by_account: dict[str, int] = {}
-    filled_cost_by_account: dict[str, Decimal] = {}
+    locked_cost_by_account: dict[str, Decimal] = {}
     for cycle in cycles:
         if cycle.get("status") != "ACTIVE":
             continue
@@ -1161,11 +1168,20 @@ def _fleet_accounts(
         reserved_by_account[account_id] = (
             reserved_by_account.get(account_id, 0) + int(cycle["reserved_slots"])
         )
-        if cycle.get("actual_cost_gp") is not None:
-            filled_cost_by_account[account_id] = (
-                filled_cost_by_account.get(account_id, Decimal("0"))
-                + _decimal(cycle["actual_cost_gp"], "active filled cost")
-            )
+        actual_cost = (
+            _decimal(cycle["actual_cost_gp"], "active filled cost")
+            if cycle.get("actual_cost_gp") is not None
+            else Decimal("0")
+        )
+        actual_received = (
+            _decimal(cycle["actual_received_net_gp"], "active received net")
+            if cycle.get("actual_received_net_gp") is not None
+            else Decimal("0")
+        )
+        locked_cost_by_account[account_id] = (
+            locked_cost_by_account.get(account_id, Decimal("0"))
+            + max(Decimal("0"), actual_cost - actual_received)
+        )
 
     result: list[dict[str, Any]] = []
     for account in accounts:
@@ -1174,7 +1190,7 @@ def _fleet_accounts(
         occupied_slots = reserved_by_account.get(account_id, 0)
         available_slots = max(0, max_slots - occupied_slots)
         configured_budget = _decimal(account["budget_gp"], "account budget")
-        locked_cost = filled_cost_by_account.get(account_id, Decimal("0"))
+        locked_cost = locked_cost_by_account.get(account_id, Decimal("0"))
         free_budget = max(Decimal("0"), configured_budget - locked_cost)
         result.append(
             {
@@ -1196,8 +1212,16 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
     actual_cost_value = result.get("actual_cost_gp")
     result["phase"] = str(result.get("phase") or "BUY")
     result["phase_changed_at"] = result.get("phase_changed_at") or result.get("started_at")
+    sold_quantity = int(result.get("sold_quantity") or 0)
+    result["sold_quantity"] = sold_quantity
     result["buy_unit_price_gp"] = None
+    result["sell_unit_price_gp"] = None
     result["break_even_sell_unit_gp"] = None
+    actual_received_value = result.get("actual_received_net_gp")
+    if actual_received_value is not None and sold_quantity > 0:
+        actual_received = _decimal(actual_received_value, "actual received net")
+        result["sell_unit_price_gp"] = str(actual_received / Decimal(sold_quantity))
+
     if actual_cost_value is None or filled_quantity < 1:
         return result
 
@@ -1565,7 +1589,22 @@ async def partial_fill(cycle_id: str, payload: PartialFill) -> dict[str, Any]:
             db_path=journal_db,
             cycle_id=cycle_id,
             quantity=payload.quantity,
-            unit_price_gp=payload.unit_price_gp,
+            total_cost_gp=payload.total_cost_gp,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/partial-sell")
+async def partial_sell(cycle_id: str, payload: PartialSell) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = add_helm_cycle_partial_sell(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            quantity=payload.quantity,
+            total_revenue_gp=payload.total_revenue_gp,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
