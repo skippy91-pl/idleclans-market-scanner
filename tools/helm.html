@@ -1223,7 +1223,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             cycleActionsInFlight.add(cycle.cycle_id);partialButton.disabled=true;
             try{
               await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/partial-fill",{
-                method:"POST",body:JSON.stringify({quantity,total_cost_gp:totalCost.value})
+                method:"POST",body:JSON.stringify({quantity,total_cost_gp:String(totalCost.value).trim().replace(/\s/g,"").replace(",",".")})
               });
               clearCycleDraftFields(cycle.cycle_id,["partial_quantity","partial_total_cost_gp"]);
             }catch(error){showToast(error.message,"error");partialButton.disabled=false;return;}
@@ -1299,7 +1299,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             cycleActionsInFlight.add(cycle.cycle_id);partialSellButton.disabled=true;
             try{
               await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/partial-sell",{
-                method:"POST",body:JSON.stringify({quantity,total_revenue_gp:totalRevenue.value})
+                method:"POST",body:JSON.stringify({quantity,total_revenue_gp:String(totalRevenue.value).trim().replace(/\s/g,"").replace(",",".")})
               });
               clearCycleDraftFields(cycle.cycle_id,["partial_sell_quantity","partial_total_revenue_gp"]);
               cycleAccordionState.delete(cycle.cycle_id);

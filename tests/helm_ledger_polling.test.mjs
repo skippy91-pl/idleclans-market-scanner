@@ -176,6 +176,7 @@ test('SELL phase exposes partial sell fields and preserves the tranche draft', a
   sellQty.dispatchEvent('input');
   revenue.value = '275,50';
   revenue.dispatchEvent('input');
+  assert.match(byClass(root, 'cycle-inline-preview').textContent, /137\.75 GP \/ szt\./);
   render([sellingCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'partial-sell-qty-active-cycle-42').value, '2');
@@ -186,7 +187,7 @@ test('SELL phase exposes partial sell fields and preserves the tranche draft', a
   assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/partial-sell');
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
     quantity: 2,
-    total_revenue_gp: '275,50',
+    total_revenue_gp: '275.50',
   });
 });
 
@@ -194,7 +195,7 @@ test('partial BUY submits the total tranche cost contract', async () => {
   render([cycle]);
   let controls = inputs();
   controls.find(node => node.id === 'partial-qty-active-cycle-42').value = '2';
-  controls.find(node => node.id === 'partial-cost-active-cycle-42').value = '42.50';
+  controls.find(node => node.id === 'partial-cost-active-cycle-42').value = '42,50';
   const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
   await save.dispatchEvent('click');
   assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/partial-fill');
