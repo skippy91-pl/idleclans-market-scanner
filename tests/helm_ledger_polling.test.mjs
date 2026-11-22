@@ -115,7 +115,7 @@ test('active cycle close form preserves edited values across background polling 
     for (const child of node.children) collectAccordions(child);
   };
   collectAccordions(root);
-  assert.equal(accordions.length, 2, 'BUY cycle has Partial fill and close accordions');
+  assert.equal(accordions.length, 3, 'filled BUY cycle has Partial fill, quick SELL and close accordions');
   assert.ok(accordions.every(node => node.children[1].hidden), 'ledger accordions start collapsed');
   let controls = inputs();
   const cost = controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42');
