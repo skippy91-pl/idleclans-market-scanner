@@ -1172,8 +1172,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       add(row,"strong","",cycle.item_name);add(row,"span","pill",cycle.status);
       if(cycle.status==="ACTIVE"){
         const age=cycleAge(cycle),phase=cycle.phase||"BUY";add(row,"span","pill cycle-phase "+(phase==="BUY"?"phase-buy":"phase-sell"),phase);
-        const agePill=add(row,"span","pill cycle-age"+(age.warning?" warning":""),"Wiek "+age.label);
-        agePill.title=age.warning?(skippyModeEnabled?"Dryf >24 h":"Wiek cyklu przekracza 24 godziny"):"Wiek cyklu";
+        add(row,"span","pill cycle-age"+(age.warning?" warning":""),"Wiek "+age.label);
+        if(age.warning)add(card,"div","skippy-lore","Dryf >24 h");
       }
       add(card,"div","small","Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
       const details=add(card,"details","cycle-details");add(details,"summary","","ⓘ Szczegóły / nota");
