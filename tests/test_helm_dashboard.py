@@ -799,6 +799,11 @@ class HelmLedgerTests(unittest.TestCase):
             )
 
         make_cycle("manual-partial-over-output", 2)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET sell_quantity=5 WHERE cycle_id=?",
+                ("manual-partial-over-output",),
+            )
         with self.assertRaisesRegex(ValueError, "actual BUY output quantity"):
             close_helm_cycle(
                 db_path=self.database,
@@ -806,6 +811,16 @@ class HelmLedgerTests(unittest.TestCase):
                 actual_received_net_gp="120",
                 status="PARTIAL",
                 sold_quantity=3,
+            )
+
+        make_cycle("manual-partial-zero", 2)
+        with self.assertRaisesRegex(ValueError, "sold_quantity must be positive"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="manual-partial-zero",
+                actual_received_net_gp="120",
+                status="PARTIAL",
+                sold_quantity=0,
             )
 
         make_cycle("manual-partial-bool", 2)
@@ -1705,6 +1720,52 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(unchanged["status"], "ACTIVE")
         self.assertEqual(unchanged["sold_quantity"], 0)
+
+    def test_partial_close_analytics_uses_allocated_cogs_and_legacy_fallback(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="analytics-partial-cogs",
+            account_id="main",
+            opportunity_id="crafting:analytics-partial-cogs",
+            scanner="crafting",
+            item_id=44,
+            item_name="Analytics partial COGS",
+            quantity=2,
+            predicted_cost_gp="300",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+            sell_units_per_cycle=2,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="analytics-partial-cogs",
+            quantity=2,
+            total_cost_gp="300",
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.journal_db,
+            cycle_id="analytics-partial-cogs",
+            sell_price_gp="130",
+            quantity=2,
+        )
+        closed = add_helm_cycle_partial_sell(
+            db_path=self.journal_db,
+            cycle_id="analytics-partial-cogs",
+            quantity=2,
+            total_revenue_gp="250",
+        )
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("300"))
+        self.assertEqual(Decimal(closed["cogs_gp"]), Decimal("150"))
+        response = self.client.get("/api/analytics?period=all")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            Decimal(response.json()["kpi"]["total_cost_gp"]),
+            Decimal("150"),
+        )
+        self.assertEqual(
+            Decimal(response.json()["kpi"]["weighted_roi_pct"]),
+            Decimal("66.67"),
+        )
 
     def test_cycle_create_and_close_api_round_trip(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
