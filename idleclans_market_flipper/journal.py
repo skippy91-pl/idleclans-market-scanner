@@ -948,6 +948,7 @@ def add_helm_cycle_partial_sell(
                 timestamp=timestamp,
                 status="FULL",
             )
+    return get_helm_cycle(cycle_id, db_path=db_path)
 
 
 def close_helm_cycle(
