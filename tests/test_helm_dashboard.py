@@ -1480,7 +1480,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             "renderFleetHeader",
             "renderFreshness",
             "renderRefreshButton",
-            "+ Partial fill",
+            "+ Partial buy",
             "Przejdź do SELL",
             "Otwórz formularz zamknięcia",
             "tap-to-copy",
