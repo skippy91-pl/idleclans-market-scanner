@@ -167,13 +167,14 @@ test('active cycle close form preserves edited values across background polling 
 test('FULL close sends null sold quantity and PARTIAL blocks zero proceeds and pool overflow', async () => {
   const closeCycle = {
     ...cycle,
+    cycle_id: 'zero-proceeds-cycle',
     filled_quantity: 2,
     sell_quantity: 2,
     actual_received_net_gp: '50',
   };
   render([closeCycle]);
   let controls = inputs();
-  const sold = controls.find(node => node.id === 'sold-quantity-active-cycle-42');
+  const sold = controls.find(node => node.id === 'sold-quantity-zero-proceeds-cycle');
   const status = controls.find(node => node.tagName === 'SELECT');
   assert.ok(sold && status);
   assert.equal(sold.disabled, true);
@@ -183,7 +184,7 @@ test('FULL close sends null sold quantity and PARTIAL blocks zero proceeds and p
   render([closeCycle]);
   controls = inputs();
   const partialStatus = controls.find(node => node.tagName === 'SELECT');
-  const partialSold = controls.find(node => node.id === 'sold-quantity-active-cycle-42');
+  const partialSold = controls.find(node => node.id === 'sold-quantity-zero-proceeds-cycle');
   partialStatus.value = 'PARTIAL';
   partialStatus.dispatchEvent('change');
   assert.equal(partialSold.value, '1');
