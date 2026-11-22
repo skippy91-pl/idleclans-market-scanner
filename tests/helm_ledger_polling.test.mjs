@@ -25,6 +25,7 @@ class Element {
     this.value = '';
     this.textContent = '';
     this.disabled = false;
+    this.open = false;
   }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = [...nodes]; }
@@ -336,4 +337,61 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   assert.match(byClass(root, 'cycle-inline-preview').textContent, /126\.5 GP \/ szt\./);
   assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
+});
+
+
+test('Ledger separates active cycles from closed history and preserves expansion during polling', () => {
+  vm.runInContext('closedCyclesExpanded = false', run);
+  const activeFirst = {
+    ...cycle,
+    cycle_id: 'active-first',
+    item_name: 'Active first',
+    started_at: '2026-11-20T10:00:00Z',
+  };
+  const closedOlder = {
+    ...cycle,
+    cycle_id: 'closed-older',
+    item_name: 'Closed older',
+    status: 'CLOSED_FULL',
+    started_at: '2026-11-19T10:00:00Z',
+    closed_at: '2026-11-20T10:00:00Z',
+  };
+  const activeSecond = {
+    ...cycle,
+    cycle_id: 'active-second',
+    item_name: 'Active second',
+    started_at: '2026-11-21T10:00:00Z',
+  };
+  const closedNewer = {
+    ...cycle,
+    cycle_id: 'closed-newer',
+    item_name: 'Closed newer',
+    status: 'CLOSED_PARTIAL',
+    started_at: '2026-11-18T10:00:00Z',
+    closed_at: '2026-11-22T10:00:00Z',
+  };
+  const mixedCycles = [activeFirst, closedOlder, activeSecond, closedNewer];
+  const cardName = card => card.children[0].children.find(node => node.tagName === 'STRONG').textContent;
+
+  render(mixedCycles);
+  const activeCards = root.children.filter(node => node.tagName === 'ARTICLE');
+  assert.deepEqual(activeCards.map(cardName), ['Active first', 'Active second']);
+
+  const history = root.children.find(node => node.tagName === 'DETAILS');
+  assert.ok(history, 'closed cycles must be rendered in a separate details section');
+  assert.equal(history.open, false, 'closed history starts collapsed');
+  assert.equal(history.children[0].textContent, 'Zakończone cykle (2)');
+  assert.deepEqual(history.children[1].children.map(cardName), ['Closed newer', 'Closed older']);
+
+  history.open = true;
+  history.dispatchEvent('toggle');
+  render(mixedCycles);
+  const rerenderedHistory = find(root, 'DETAILS');
+  assert.ok(rerenderedHistory);
+  assert.equal(rerenderedHistory.open, true, 'polling rerenders must preserve the manually expanded history');
+
+  vm.runInContext('closedCyclesExpanded = false', run);
+  render([closedOlder, closedNewer]);
+  assert.equal(root.children[0].textContent, 'Brak aktywnych pozycji na mostku.');
+  assert.equal(find(root, 'DETAILS').open, false);
 });
