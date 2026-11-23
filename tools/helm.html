@@ -199,7 +199,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     @media(prefers-reduced-motion:reduce){.bridge-can .reactor-ring{animation:none!important;transform:none!important}}
 
     .money{gap:0;cursor:pointer}
-    .money-unit{font-size:11px;letter-spacing:.02em;white-space:nowrap}
+    .money-unit{display:inline-flex;align-items:center;padding:2px 5px;border:1px solid var(--border);border-radius:5px;background:var(--surface-elevated);color:var(--muted);font-size:11px;letter-spacing:.02em;line-height:1.25;white-space:nowrap}
     .copy-action{min-height:44px;min-width:44px}
     .copy-plan{width:100%;margin-top:9px;min-height:44px}
     .max-button{background:rgba(255,194,77,.12)!important;color:var(--capital)!important;border-color:var(--capital)!important}
@@ -1788,7 +1788,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function renderAccounts(accounts) {
     const root=$("#accountList");root.replaceChildren();
     for(const account of accounts){
-      const card=add(root,"article","card");add(card,"div","op-name",account.label);
+      const card=add(root,"article","card");add(card,"div","op-name",accountDisplayName(account.account_id,account.label||account.account_id));
       const occupied=Number(account.occupied_slots??0),maxSlots=Number(account.max_slots??0);
       const available=Number(account.available_slots??Math.max(0,maxSlots-occupied));
       const slotStatus=add(card,"button","account-slot-status",
