@@ -223,6 +223,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .tab-meta p{margin:8px 0 0;padding:10px 12px;border-left:2px solid var(--action);background:rgba(89,209,255,.06);border-radius:0 8px 8px 0}
     .brand span{margin-left:.25em}
     .recommendation-legend{margin:4px 0 10px;font-size:11px}
+    .section-heading::before{content:"/// ";letter-spacing:-.08em}
+    .cycle-inline-grid>label,.card>label{display:flex;flex-direction:column;align-items:stretch;gap:6px}
     .vault-rank-next{font:700 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--capital);text-align:right}
     footer{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
     footer svg{flex:0 0 auto;color:var(--positive)}
@@ -413,9 +415,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     node.title="Dotknij, aby skopiować pełną wartość GP";
     if(node.getAttribute("data-money-copy-bound")==="true")return;
     node.setAttribute("data-money-copy-bound","true");
-    node.addEventListener("click",()=>copyText(
-      node.getAttribute("data-copy-value"),node,"Skopiowano "+node.getAttribute("data-copy-value")+" GP"
-    ));
+    node.addEventListener("click",()=>{
+      const value=node.getAttribute("data-copy-value");
+      if(value!==null)copyText(value,node,"Skopiowano "+value+" GP");
+    });
     node.addEventListener("keydown",event=>{
       if(event.key==="Enter"||event.key===" "){event.preventDefault();node.click();}
     });
@@ -528,10 +531,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         target.classList.add("copied");
         const isCopyAction=target.classList.contains("copy-action");
         const isCopyPlan=target.classList.contains("copy-plan");
-        if(isCopyAction||isCopyPlan){
+        const isIconCopy=target.classList.contains("tap-to-copy")&&
+          !target.classList.contains("money")&&!target.classList.contains("price-chip");
+        if(isCopyAction||isCopyPlan||isIconCopy){
           const original=target.getAttribute("data-copy-original-label")||target.textContent;
           target.setAttribute("data-copy-original-label",original);
-          target.textContent=isCopyAction?"✓ "+original.replace(/^⧉\s*/,""):"✓ Skopiowano plan";
+          target.textContent=isCopyAction?"✓ "+original.replace(/^⧉\s*/,""):isIconCopy?"✓":"✓ Skopiowano plan";
           const previous=copyFeedbackTimers.get(target);
           if(previous!==undefined)window.clearTimeout(previous);
           const timer=window.setTimeout(()=>{
@@ -926,8 +931,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       summary.textContent="i";
       summary.setAttribute("aria-label","Pokaż opis zakładki");
       summary.title="Opis zakładki";
+      const parent=paragraph.parentNode;
+      parent.replaceChild(details,paragraph);
       details.append(summary,paragraph);
-      paragraph.parentNode.replaceChild(details,paragraph);
       details.addEventListener("toggle",()=>{
         try{window.localStorage?.setItem(key,details.open?"open":"closed");}catch(_error){}
       });
@@ -1218,7 +1224,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         }
         quantity.value=String(optimalQuantity);scheduleQuote({notify:true});
       });
-      const planButton=add(card,"button","secondary copy-plan","Kopiuj plan");
+      const planButton=add(card,"button","primary copy-plan","Kopiuj plan");
       planButton.type="button";planButton.disabled=false;
       planButton.addEventListener("click",()=>{
         if(!summaryAccount||liveQuote.required_capital_gp===undefined){
@@ -1670,7 +1676,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             soldQuantityInput.value=String(Math.max(1,cycle.sold_quantity||0));
           }
         });
-        const close=add(closeForm,"button","gold","Zamknij cykl");
+        const close=add(closeForm,"button","primary","Zamknij cykl");
         close.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         close.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
