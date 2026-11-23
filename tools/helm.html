@@ -425,7 +425,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     node.replaceChildren();
     node.className=node.className.replace(/\bvalue-na\b|\bmoney\b|\btap-to-copy\b/g,"").trim();
     node.removeAttribute("data-copy-value");node.removeAttribute("role");node.removeAttribute("tabindex");
-    const match=/^(.*?)\s+(GP(?:\s*\\/.*)?)$/.exec(textValue);
+    const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
     if(match){
       const rawAmount=match[1].trim(),compactAmount=compactGpAmount(rawAmount);
       const amount=document.createElement("span");amount.className="money-amount";amount.textContent=compactAmount||rawAmount;
