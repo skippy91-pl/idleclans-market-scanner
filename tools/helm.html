@@ -1025,6 +1025,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 
   function renderOpportunities(data,{backgroundPolling=false,force=false}={}) {
     latestOpportunitiesData=data;
+    const availableAccounts=Array.isArray(data.accounts)?data.accounts:[];
+    if(selectedFleetAccount&&!availableAccounts.some(account=>
+      String(account.account_id)===String(selectedFleetAccount)
+    )){
+      selectedFleetAccount=null;
+      renderOpportunityAccountFilter();
+    }
     const root=$("#opportunityList");
     const dataSignature=JSON.stringify({
       accounts:data.accounts||[],
