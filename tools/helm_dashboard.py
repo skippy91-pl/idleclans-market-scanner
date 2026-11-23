@@ -1362,7 +1362,9 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
         cogs_consumed = None
     stored_cogs_sold = result.get("cogs_gp")
     if stored_cogs_sold is not None:
-        cogs_sold = _decimal(stored_cogs_sold, "sold COGS", nonnegative=True)
+        cogs_sold = _decimal(stored_cogs_sold, "sold COGS")
+        if cogs_sold < 0:
+            raise ValueError("sold COGS cannot be negative.")
     elif cogs_consumed is not None and available_output > 0:
         bounded_sold = min(max(sold_quantity, 0), available_output)
         cogs_sold = cogs_consumed * Decimal(bounded_sold) / Decimal(available_output)
