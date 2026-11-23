@@ -1297,7 +1297,7 @@ def _fleet_accounts(
 
 
 def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
-    """Add exact, nullable component COGS and product break-even values."""
+    """Expose purchases, consumed COGS, sold COGS, and remaining inventory."""
     result = dict(cycle)
     filled_quantity = int(result.get("filled_quantity") or 0)
     actual_cost_value = result.get("actual_cost_gp")
@@ -1312,7 +1312,7 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
     result["cogs_total_gp"] = (
         str(_decimal(actual_cost_value, "actual BUY cost"))
         if actual_cost_value is not None
-        else None
+        else ("0" if ingredient_cycle else None)
     )
     sell_units_per_cycle = max(1, int(result.get("sell_units_per_cycle") or 1))
     available_output = filled_quantity * sell_units_per_cycle
@@ -1323,15 +1323,80 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
         actual_received = _decimal(actual_received_value, "actual received net")
         result["sell_unit_price_gp"] = str(actual_received / Decimal(sold_quantity))
 
-    if actual_cost_value is None:
+    purchases_total = (
+        _decimal(actual_cost_value, "actual BUY cost", nonnegative=True)
+        if actual_cost_value is not None
+        else (Decimal("0") if ingredient_cycle else None)
+    )
+    cogs_consumed: Decimal | None = purchases_total
+    component_inventory = Decimal("0")
+    if ingredient_cycle:
+        planned_crafts = int(result.get("quantity") or 0)
+        if planned_crafts < 1 or filled_quantity < 0 or filled_quantity > planned_crafts:
+            raise ValueError("Crafting cycle has invalid planned or produced craft quantity.")
+        cogs_consumed = Decimal("0")
+        for ingredient in result.get("ingredients") or []:
+            required_qty = int(ingredient["required_qty"])
+            bought_qty = int(ingredient.get("bought_qty") or 0)
+            bought_cost = _decimal(
+                ingredient.get("realized_buy_cost_gp", "0"),
+                "ingredient realized BUY cost",
+                nonnegative=True,
+            )
+            consumed_qty = (
+                Decimal(required_qty) * Decimal(filled_quantity) / Decimal(planned_crafts)
+            )
+            if consumed_qty == 0:
+                continue
+            if bought_qty <= 0 or consumed_qty > Decimal(bought_qty):
+                raise ValueError("Recorded ingredient BUY quantities do not cover produced Crafting output.")
+            cogs_consumed += bought_cost * consumed_qty / Decimal(bought_qty)
+        if purchases_total is None:
+            purchases_total = Decimal("0")
+        component_inventory = purchases_total - cogs_consumed
+
+    if not ingredient_cycle and purchases_total is None:
+        cogs_consumed = None
+    stored_cogs_sold = result.get("cogs_gp")
+    if stored_cogs_sold is not None:
+        cogs_sold = _decimal(stored_cogs_sold, "sold COGS", nonnegative=True)
+    elif cogs_consumed is not None and available_output > 0:
+        bounded_sold = min(max(sold_quantity, 0), available_output)
+        cogs_sold = cogs_consumed * Decimal(bounded_sold) / Decimal(available_output)
+    elif cogs_consumed is not None:
+        cogs_sold = Decimal("0")
+    else:
+        cogs_sold = None
+
+    finished_goods_inventory = (
+        cogs_consumed - cogs_sold
+        if ingredient_cycle and cogs_consumed is not None and cogs_sold is not None
+        else Decimal("0")
+    )
+    inventory_left = (
+        purchases_total - cogs_sold
+        if purchases_total is not None and cogs_sold is not None
+        else None
+    )
+    result["purchases_total_gp"] = str(purchases_total) if purchases_total is not None else None
+    result["cogs_consumed_gp"] = str(cogs_consumed) if cogs_consumed is not None else None
+    result["cogs_sold_gp"] = str(cogs_sold) if cogs_sold is not None else None
+    result["component_inventory_gp"] = str(component_inventory) if ingredient_cycle else None
+    result["finished_goods_inventory_gp"] = (
+        str(finished_goods_inventory) if ingredient_cycle else None
+    )
+    result["inventory_left_gp"] = str(inventory_left) if inventory_left is not None else None
+
+    if purchases_total is None:
         return result
-    actual_cost = _decimal(actual_cost_value, "actual filled BUY cost")
+    actual_cost = purchases_total
     if not ingredient_cycle and filled_quantity > 0:
         result["buy_unit_price_gp"] = str(actual_cost / Decimal(filled_quantity))
     denominator = int(result["expected_output_qty"])
     tax = _decimal(result.get("sell_tax_percentage", "0"), "sell tax percentage") / Decimal("100")
-    if denominator > 0 and tax < Decimal("1"):
-        break_even = actual_cost / (Decimal(denominator) * (Decimal("1") - tax))
+    break_even_cost = cogs_consumed if ingredient_cycle else actual_cost
+    if denominator > 0 and tax < Decimal("1") and break_even_cost is not None:
+        break_even = break_even_cost / (Decimal(denominator) * (Decimal("1") - tax))
         result["break_even_sell_unit_gp"] = str(break_even)
     return result
 

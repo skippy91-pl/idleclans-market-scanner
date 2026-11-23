@@ -97,6 +97,7 @@
     .price-chip{border:1px solid #365268;background:#14202b;color:#b8dff2;border-radius:999px;padding:7px 11px;min-height:36px;font-size:12px;font-weight:800}
     .price-chip.tap-to-copy{border-color:#52816f;color:#9be8c0}
     .tap-to-copy{user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+    .copy-action{min-height:32px;padding:5px 8px;border:1px solid #365268;border-radius:8px;background:#14202b;color:#b8dff2;font-size:11px;font-weight:800;white-space:nowrap}
     .tap-to-copy.copied{background:#1c4939!important;border-color:#63d7a2!important;color:#b5f3d4!important}
     .copy-plan{width:100%;margin-top:9px;min-height:42px}
     .opportunity-metric{position:relative}.opportunity-metric .tap-to-copy{float:right;margin:4px 0 0 6px}
@@ -430,6 +431,17 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       showToast(message||("Skopiowano: "+text),"success","Skippy łaskawie podał ci liczbę.");return true;
     }
     showToast("Nie udało się skopiować. Zaznacz tekst ręcznie.","error");return false;
+  }
+  function addCopyAction(parent,value,label) {
+    if(value===null||value===undefined)return null;
+    const raw=String(value);
+    const button=add(parent,"button","tap-to-copy copy-action","⧉ "+label);
+    button.type="button";
+    button.setAttribute("data-copy-value",raw);
+    button.setAttribute("aria-label","Kopiuj "+label);
+    button.title="Kopiuj "+label;
+    button.addEventListener("click",()=>copyText(raw,button,"Skopiowano: "+raw));
+    return button;
   }
   function addTapCopy(parent,value,label="Kopiuj liczbę") {
     if(value===null||value===undefined||value==="")return null;
@@ -949,10 +961,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         for(const ingredient of rows){
           const price=ingredient.est_unit_buy_price_gp==null
             ?"n/d":fmt2(ingredient.est_unit_buy_price_gp)+" GP/szt.";
-          const line=add(shoppingListBlock,"div","small",
-            fmt(ingredient.required_qty)+" × "+ingredient.item_name+" (~"+price+")");
-          addTapCopy(line,String(ingredient.required_qty)+" × "+ingredient.item_name,
-            "Kopiuj ilość i nazwę składnika");
+          const line=add(shoppingListBlock,"div","small opportunity-shopping-row");
+          add(line,"span","",fmt(ingredient.required_qty)+" × ");
+          add(line,"span","",ingredient.item_name+" (~"+price+") ");
+          addCopyAction(line,ingredient.item_name,"nazwa");
+          addCopyAction(line,String(ingredient.required_qty),"ilość");
         }
       }
       let liveQuote={
@@ -1214,13 +1227,22 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         if(age.warning)add(card,"div","skippy-lore","Dryf >24 h");
       }
       const componentCycle=Array.isArray(cycle.ingredients);
+      if(componentCycle&&cycleAccordionState.get(cycle.cycle_id)==="partial"&&
+        cycle.ingredients.every(ingredient=>Number(ingredient.remaining_qty)<=0)){
+        cycleAccordionState.delete(cycle.cycle_id);
+      }
       add(card,"div","small",componentCycle
         ?"Konto "+cycle.account_id+" · "+fmt(cycle.filled_quantity||0)+"/"+fmt(cycle.quantity)+" craftów możliwych · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL")
         :"Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
       const details=add(card,"details","cycle-details");add(details,"summary","","ⓘ Szczegóły / nota");
       const facts=add(details,"div","cycle-facts");
       const forecasts=add(details,"div","cycle-forecasts");
-      kvWithCopy(facts,"Ilość BUY",fmt(cycle.filled_quantity||0)+" / "+fmt(cycle.quantity),cycle.filled_quantity);
+      kvWithCopy(
+        facts,
+        componentCycle?"Crafty możliwe / plan":"Ilość BUY",
+        fmt(cycle.filled_quantity||0)+" / "+fmt(cycle.quantity),
+        cycle.filled_quantity,
+      );
       const draft=cycleCloseDrafts.get(cycle.cycle_id)||{};
       let sellQuantity=null,sellPrice=null;
       if(cycle.status==="ACTIVE"){
@@ -1237,9 +1259,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           for(const ingredient of cycle.ingredients){
             const line=add(shopping,"div","kv");
             const title=add(line,"span","copy-value",ingredient.item_name);
-            addTapCopy(title,String(ingredient.required_qty)+" × "+ingredient.item_name,
-              "Kopiuj ilość i nazwę składnika");
+            addCopyAction(line,ingredient.item_name,"nazwa");
             add(line,"span","",fmt(ingredient.bought_qty||0)+" / "+fmt(ingredient.required_qty));
+            addCopyAction(line,String(ingredient.remaining_qty||0),"brakuje "+fmt(ingredient.remaining_qty||0));
             const cost=fmt2(ingredient.realized_buy_cost_gp||"0")+" GP";
             const average=ingredient.avg_unit_buy_price_gp==null
               ?"n/d":fmt2(ingredient.avg_unit_buy_price_gp)+" GP/szt.";
@@ -1254,7 +1276,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           const fillForm=cycleAccordion(card,cycle.cycle_id,"partial","+ Partial buy");
           const fillGrid=add(fillForm,"div","cycle-inline-grid");
           let fillIngredient=null;
-          if(componentCycle){
+          const firstOpen=componentCycle
+            ?cycle.ingredients.find(ingredient=>Number(ingredient.remaining_qty)>0)
+            :null;
+          if(componentCycle&&cycle.ingredients.length>1){
             const ingredientLabel=add(fillGrid,"label","","Składnik");
             fillIngredient=add(ingredientLabel,"select");
             for(const ingredient of cycle.ingredients){
@@ -1262,17 +1287,22 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
                 ingredient.item_name+" · pozostało "+fmt(ingredient.remaining_qty||0));
               option.value=String(ingredient.item_id);
             }
-            const firstOpen=cycle.ingredients.find(ingredient=>Number(ingredient.remaining_qty)>0);
             if(firstOpen)fillIngredient.value=String(firstOpen.item_id);
             ingredientLabel.htmlFor="partial-ingredient-"+cycle.cycle_id;
             fillIngredient.id="partial-ingredient-"+cycle.cycle_id;
+          }else if(componentCycle){
+            const ingredient=cycle.ingredients[0];
+            add(fillGrid,"div","small","Składnik: "+ingredient.item_name+
+              " · pozostało "+fmt(ingredient.remaining_qty||0));
           }
           const fillQtyLabel=add(fillGrid,"label","","Ilość kupiona"),fillQty=add(fillQtyLabel,"input");
           fillQty.type="number";fillQty.id="partial-qty-"+cycle.cycle_id;fillQty.min="1";
           fillQty.step="1";
           fillQtyLabel.htmlFor=fillQty.id;
           const selectedIngredient=()=>componentCycle
-            ?cycle.ingredients.find(ingredient=>Number(ingredient.item_id)===Number(fillIngredient.value))
+            ?cycle.ingredients.find(ingredient=>Number(ingredient.item_id)===Number(
+              fillIngredient?.value??firstOpen?.item_id??cycle.ingredients[0]?.item_id
+            ))
             :null;
           const initialRemaining=componentCycle
             ?Number(selectedIngredient()?.remaining_qty||0)
@@ -1334,11 +1364,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
               await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/partial-fill",{
                 method:"POST",body:JSON.stringify({
                   quantity,total_cost_gp:String(totalCost.value).trim().replace(/\s/g,"").replace(",","."),
-                  ingredient_item_id:componentCycle?Number(fillIngredient.value):undefined
+                  ingredient_item_id:componentCycle?Number(currentIngredient.item_id):undefined
                 })
               });
               clearCycleDraftFields(cycle.cycle_id,["partial_quantity","partial_total_cost_gp"]);
-              cycleAccordionState.delete(cycle.cycle_id);
+              if(componentCycle)cycleAccordionState.set(cycle.cycle_id,"partial");
+              else cycleAccordionState.delete(cycle.cycle_id);
             }catch(error){showToast(error.message,"error");partialButton.disabled=false;return;}
             finally{cycleActionsInFlight.delete(cycle.cycle_id);}
             await load();
@@ -1379,6 +1410,39 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           partialSellQty.min="1";partialSellQty.max=String(Math.max(1,remaining));partialSellQty.step="1";
           partialSellQty.value=draft.partial_sell_quantity??String(Math.max(1,remaining));
           partialSellQtyLabel.htmlFor=partialSellQty.id;
+          let componentBreakEvenPreview=null;
+          if(componentCycle){
+            componentBreakEvenPreview=add(
+              partialSellForm,
+              "div",
+              "small cycle-inline-preview component-break-even-preview",
+              "Break-even przy n/d szt.: n/d GP/szt.",
+            );
+            add(
+              partialSellForm,
+              "div",
+              "small",
+              "Koszt niesprzedanych sztuk i pozostałego zapasu pozostaje poza COGS tej transzy.",
+            );
+          }
+          const updateComponentBreakEven=()=>{
+            if(!componentBreakEvenPreview)return;
+            const quantity=Number(partialSellQty.value);
+            const produced=Number(cycle.available_output_qty||0);
+            const consumed=Number(cycle.cogs_consumed_gp);
+            const tax=Number(cycle.sell_tax_percentage??0)/100;
+            if(!Number.isSafeInteger(quantity)||quantity<1||quantity>produced||
+              !Number.isFinite(consumed)||produced<1||!Number.isFinite(tax)||tax>=1){
+              componentBreakEvenPreview.textContent="Break-even przy "+fmt(quantity)+" szt.: n/d GP/szt.";
+              return;
+            }
+            const cogsSold=consumed*quantity/produced;
+            const breakEven=cogsSold/quantity/(1-tax);
+            componentBreakEvenPreview.textContent="Break-even przy "+fmt(quantity)+
+              " szt.: "+fmt2(breakEven)+" GP/szt.";
+          };
+          updateComponentBreakEven();
+          partialSellQty.addEventListener("input",updateComponentBreakEven);
           const totalRevenueLabel=add(partialSellGrid,"label","","Wpływ netto GP (całość)"),totalRevenue=add(totalRevenueLabel,"input");
           totalRevenue.type="text";totalRevenue.id="partial-sell-revenue-"+cycle.cycle_id;
           totalRevenue.inputMode="decimal";totalRevenue.value=draft.partial_total_revenue_gp??"";

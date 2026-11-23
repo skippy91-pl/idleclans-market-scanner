@@ -13,8 +13,11 @@ from idleclans_market_flipper.crafting_recipes import (
     RecipeIngredient,
 )
 from idleclans_market_flipper.journal import (
+    _add_helm_cycle_component_buy,
+    _connection,
     _parse_cycle_ingredients,
     add_helm_cycle_partial_fill,
+    add_helm_cycle_partial_sell,
     advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
@@ -211,9 +214,14 @@ class ComponentBuyLedgerTests(unittest.TestCase):
 
         payload = _cycle_payload(partial)
         self.assertEqual(payload["available_output_qty"], 20)
+        self.assertEqual(Decimal(payload["purchases_total_gp"]), Decimal("135"))
+        self.assertEqual(Decimal(payload["cogs_consumed_gp"]), Decimal("104"))
+        self.assertEqual(Decimal(payload["component_inventory_gp"]), Decimal("31"))
+        self.assertEqual(Decimal(payload["finished_goods_inventory_gp"]), Decimal("104"))
+        self.assertEqual(Decimal(payload["inventory_left_gp"]), Decimal("135"))
         self.assertEqual(
             Decimal(payload["break_even_sell_unit_gp"]),
-            Decimal("135") / (Decimal("20") * Decimal("0.95")),
+            Decimal("104") / (Decimal("20") * Decimal("0.95")),
         )
 
         with self.assertRaisesRegex(ValueError, "exceeds the remaining ingredient requirement"):
@@ -264,8 +272,83 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             closed_at="2026-11-23T12:00:00Z",
         )
         self.assertEqual(closed["status"], "CLOSED_PARTIAL")
-        self.assertEqual(Decimal(closed["cogs_gp"]), Decimal("135"))
-        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("115"))
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("135"))
+        self.assertEqual(Decimal(closed["cogs_gp"]), Decimal("78"))
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("172"))
+        closed_payload = _cycle_payload(closed)
+        self.assertEqual(Decimal(closed_payload["purchases_total_gp"]), Decimal("135"))
+        self.assertEqual(Decimal(closed_payload["cogs_consumed_gp"]), Decimal("104"))
+        self.assertEqual(Decimal(closed_payload["cogs_sold_gp"]), Decimal("78"))
+        self.assertEqual(Decimal(closed_payload["component_inventory_gp"]), Decimal("31"))
+        self.assertEqual(Decimal(closed_payload["finished_goods_inventory_gp"]), Decimal("26"))
+        self.assertEqual(Decimal(closed_payload["inventory_left_gp"]), Decimal("57"))
+
+    def test_component_buy_optimistic_conflict_rolls_back_inserted_tranche(self) -> None:
+        self.create_component_cycle()
+        with _connection(self.database) as conn:
+            stale_row = conn.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id=?",
+                ("multi-cycle",),
+            ).fetchone()
+
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=4,
+            total_cost_gp="42",
+            ingredient_item_id=8,
+        )
+        with self.assertRaisesRegex(ValueError, "Cycle changed while recording the component BUY"):
+            with _connection(self.database) as conn:
+                _add_helm_cycle_component_buy(
+                    conn,
+                    stale_row,
+                    cycle_id="multi-cycle",
+                    quantity=9,
+                    total_cost=Decimal("93"),
+                    ingredient_item_id=36,
+                )
+
+        after_conflict = get_helm_cycle("multi-cycle", db_path=self.database)
+        progress = {item["item_id"]: item for item in after_conflict["ingredients"]}
+        self.assertEqual(after_conflict["filled_quantity"], 2)
+        self.assertEqual(Decimal(after_conflict["actual_cost_gp"]), Decimal("42"))
+        self.assertEqual(progress[8]["bought_qty"], 4)
+        self.assertEqual(progress[36]["bought_qty"], 0)
+
+    def test_auto_partial_sell_allocates_only_sold_share_of_consumed_cogs(self) -> None:
+        self.create_component_cycle()
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=4,
+            total_cost_gp="42",
+            ingredient_item_id=8,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=9,
+            total_cost_gp="93",
+            ingredient_item_id=36,
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            sell_price_gp="12",
+            quantity=15,
+        )
+        closed = add_helm_cycle_partial_sell(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=15,
+            total_revenue_gp="250",
+            sold_at="2026-11-23T12:00:00Z",
+        )
+        self.assertEqual(closed["status"], "CLOSED_PARTIAL")
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("135"))
+        self.assertEqual(Decimal(closed["cogs_gp"]), Decimal("78"))
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("172"))
 
     def test_single_ingredient_defaults_id_and_supports_non_one_to_one_ratio(self) -> None:
         create_helm_cycle(

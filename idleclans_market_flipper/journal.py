@@ -861,6 +861,35 @@ def _component_buy_progress(
     return progress
 
 
+def _component_cogs_consumed(
+    row: sqlite3.Row | dict[str, Any],
+    progress: dict[int, tuple[int, Decimal]],
+) -> Decimal:
+    """Value the ingredient quantities consumed by the crafts actually produced."""
+    ingredients = _parse_cycle_ingredients(row)
+    if ingredients is None:
+        return Decimal("0")
+    planned_crafts = int(row["quantity"])
+    produced_crafts = int(row["filled_quantity"] or 0)
+    if planned_crafts < 1 or produced_crafts < 0 or produced_crafts > planned_crafts:
+        raise ValueError("Crafting cycle has invalid planned or produced craft quantity.")
+    if produced_crafts == 0:
+        return Decimal("0")
+
+    consumed_cost = Decimal("0")
+    for ingredient in ingredients:
+        item_id = int(ingredient["item_id"])
+        required_qty = int(ingredient["required_qty"])
+        bought_qty, bought_cost = progress.get(item_id, (0, Decimal("0")))
+        consumed_qty = Decimal(required_qty) * Decimal(produced_crafts) / Decimal(planned_crafts)
+        if consumed_qty == 0:
+            continue
+        if bought_qty <= 0 or consumed_qty > Decimal(bought_qty):
+            raise ValueError("Recorded ingredient BUY quantities do not cover produced Crafting output.")
+        consumed_cost += bought_cost * consumed_qty / Decimal(bought_qty)
+    return consumed_cost
+
+
 def _add_helm_cycle_component_buy(
     conn: sqlite3.Connection,
     row: sqlite3.Row,
@@ -1228,7 +1257,7 @@ def _auto_close_partial_sell(
     actual_received: Decimal,
     timestamp: str,
 ) -> None:
-    """Close a completed SELL target only against the actual BUY cost."""
+    """Close a completed SELL target and allocate COGS only to sold output."""
     if row["actual_cost_gp"] is None:
         raise ValueError(
             "Cannot auto-close: actual BUY cost is missing. "
@@ -1248,10 +1277,17 @@ def _auto_close_partial_sell(
     partial_output = target_quantity < max_sell_quantity or (
         row["ingredients_json"] is not None and target_quantity < planned_output
     )
-    cogs = (
-        actual_cost
-        if row["ingredients_json"] is not None or not partial_output
-        else actual_cost * Decimal(target_quantity) / Decimal(max_sell_quantity)
+    component_progress = (
+        _component_buy_progress(conn, str(row["cycle_id"]))
+        if row["ingredients_json"] is not None
+        else None
+    )
+    cogs = _allocate_helm_close_cost(
+        row,
+        actual_cost,
+        sold_quantity=new_sold_quantity,
+        max_output_quantity=max_sell_quantity,
+        component_progress=component_progress,
     )
     _close_helm_cycle_in_transaction(
         conn,
@@ -1422,10 +1458,20 @@ def _allocate_helm_close_cost(
     *,
     sold_quantity: int,
     max_output_quantity: int,
+    component_progress: dict[int, tuple[int, Decimal]] | None = None,
 ) -> Decimal:
-    """Allocate only the purchased cost belonging to the sold output quantity."""
+    """Allocate purchased inputs to consumed crafts, then only to sold output."""
     if row["ingredients_json"] is not None:
-        return cost
+        if component_progress is None:
+            raise ValueError("Component BUY progress is required for Crafting COGS allocation.")
+        consumed_cost = _component_cogs_consumed(row, component_progress)
+        if max_output_quantity <= 0:
+            if sold_quantity > 0:
+                raise ValueError("Sold quantity cannot exceed zero available Crafting output.")
+            return Decimal("0")
+        if sold_quantity < 0 or sold_quantity > max_output_quantity:
+            raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
+        return consumed_cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
     if (
         str(row["phase"] or "BUY") == "SELL"
         and max_output_quantity > 0
@@ -1500,11 +1546,17 @@ def close_helm_cycle(
                 actual_received=actual_received,
             )
         )
+        component_progress = (
+            _component_buy_progress(conn, cycle_id)
+            if row["ingredients_json"] is not None
+            else None
+        )
         cogs = _allocate_helm_close_cost(
             row,
             cost,
             sold_quantity=final_sold_quantity,
             max_output_quantity=max_output_quantity,
+            component_progress=component_progress,
         )
         _close_helm_cycle_in_transaction(
             conn,
