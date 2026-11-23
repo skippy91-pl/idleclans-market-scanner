@@ -68,6 +68,19 @@ const context = {
   cycleAccordionState: new Map(),
   latestCyclesData: [],
   selectedLedgerAccount: null,
+  accountDisplayName: accountId => ({
+    main: 'Konto 1 · główne',
+    alt1: 'Konto 2 · alt1',
+    alt2: 'Konto 3 · alt2',
+  })[accountId] || String(accountId),
+  compactTimestamp: value => {
+    const date = new Date(value);
+    const pad = number => String(number).padStart(2, '0');
+    return pad(date.getDate()) + '.' + pad(date.getMonth() + 1) + ' · ' +
+      pad(date.getHours()) + ':' + pad(date.getMinutes());
+  },
+  bindGroupedNumericInput: () => {},
+  normalizeNumericInput: value => String(value ?? '').trim().replace(/\s/g, '').replace(',', '.'),
   addTapCopy: () => null,
   addCopyAction: (parent, value, label) => {
     const button = new Element('button');
@@ -141,6 +154,71 @@ const byClass = (node, className) => {
   }
   return null;
 };
+
+
+const formattingStart = script.indexOf('const ACCOUNT_LABELS = Object.freeze({');
+const formattingEnd = script.indexOf('  const fmt2 = value => {', formattingStart);
+assert.notEqual(formattingStart, -1, 'shared HELM formatters must exist');
+assert.notEqual(formattingEnd, -1, 'shared HELM formatter block must be complete');
+const formattingContext = vm.createContext({});
+vm.runInContext(script.slice(formattingStart, formattingEnd), formattingContext);
+
+test('GP display abbreviates millions while grouping and normalization preserve the exact amount', () => {
+  assert.equal(vm.runInContext('compactGpAmount("19230000.00")', formattingContext), '19,23M');
+  assert.equal(vm.runInContext('compactGpAmount("999999.99")', formattingContext), null);
+  assert.equal(vm.runInContext('groupNumericInput("19230000.50")', formattingContext), '19 230 000,50');
+  assert.equal(vm.runInContext('normalizeNumericInput("19 230 000,50")', formattingContext), '19230000.50');
+  assert.equal(
+    vm.runInContext('compactTimestamp("2026-11-23T20:45:59")', formattingContext),
+    '23.11 · 20:45',
+  );
+});
+
+test('copy feedback shows a checkmark for 1.2 seconds and toasts the exact copied value', async () => {
+  const copyStart = script.indexOf('  async function copyText(value,target,message) {');
+  const copyEnd = script.indexOf('\n  function addCopyAction', copyStart);
+  assert.notEqual(copyStart, -1, 'copyText must be present');
+  assert.notEqual(copyEnd, -1, 'copyText boundary must be present');
+  const timers = [];
+  const clipboard = [];
+  const toastMessages = [];
+  const attributes = new Map();
+  const classes = new Set(['tap-to-copy', 'copy-action']);
+  const target = {
+    textContent: '⧉ nazwa',
+    classList: {
+      contains: name => classes.has(name),
+      add: name => classes.add(name),
+      remove: name => classes.delete(name),
+    },
+    getAttribute: name => attributes.get(name) ?? null,
+    setAttribute: (name, value) => attributes.set(name, String(value)),
+  };
+  const copyContext = vm.createContext({
+    target,
+    navigator: { clipboard: { writeText: async value => clipboard.push(value) } },
+    document: {},
+    window: {
+      clearTimeout: () => {},
+      setTimeout: (callback, delay) => {
+        timers.push({ callback, delay });
+        return timers.length;
+      },
+    },
+    showToast: (message, type) => toastMessages.push({ message, type }),
+  });
+  vm.runInContext('const copyFeedbackTimers = new WeakMap();\n' + script.slice(copyStart, copyEnd), copyContext);
+  await vm.runInContext('copyText("19230000.00", target, "Skopiowano 19230000.00 GP")', copyContext);
+  assert.deepEqual(clipboard, ['19230000.00']);
+  assert.equal(target.textContent, '✓ nazwa');
+  assert.equal(timers.at(-1).delay, 1200);
+  assert.deepEqual(toastMessages.at(-1), {
+    message: 'Skopiowano 19230000.00 GP',
+    type: 'success',
+  });
+  timers.at(-1).callback();
+  assert.equal(target.textContent, '⧉ nazwa');
+});
 
 test('active cycle close form preserves edited values across background polling rerenders', async () => {
   const closeCycle = { ...cycle, filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
@@ -421,6 +499,17 @@ test('single ingredient BUY uses a static label, keeps accordion open and autofi
   };
   render([completed]);
   assert.equal(context.cycleAccordionState.has(single.cycle_id), false);
+  const completedCopyActions = [];
+  const collectCopyActions = node => {
+    if (node.className.includes('copy-action')) completedCopyActions.push(node);
+    for (const child of node.children) collectCopyActions(child);
+  };
+  collectCopyActions(root);
+  assert.equal(
+    completedCopyActions.some(button => button.textContent === '⧉ brakuje 0'),
+    false,
+    'fully purchased ingredients must not show a zero-quantity copy action',
+  );
 });
 
 test('multi-component BUY defaults to the next unfinished ingredient', () => {
@@ -500,8 +589,16 @@ test('cycle age uses the latest phase timestamp and marks positions older than 2
   };
   const badge = visit(root);
   assert.ok(badge);
-  assert.match(badge.className, /warning/);
-  assert.match(badge.textContent, /1d/);
+  assert.doesNotMatch(badge.className, /warning/, 'cycle age chip stays neutral');
+  assert.match(badge.textContent, /1 d/);
+  const renderedText = [];
+  const collectRenderedText = node => {
+    if (node.textContent) renderedText.push(node.textContent);
+    for (const child of node.children) collectRenderedText(child);
+  };
+  collectRenderedText(root);
+  assert.ok(renderedText.some(value => value.includes('Konto 1 · główne')));
+  assert.ok(renderedText.includes('Dryf >24 h'), 'the >24h warning remains separate from the neutral age chip');
 });
 
 test('partial BUY and quick SELL forms preserve drafts during polling rerenders', () => {
