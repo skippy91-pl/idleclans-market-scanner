@@ -405,7 +405,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
 
   const activeButtons = findByClass(cardsWithZeroVolume[0], 'account-action');
   assert.deepEqual(activeButtons.map(button => button.textContent), [
-    '★ Konto 1 (4)', 'Konto 2 (3)', 'Konto 3 (3)',
+    '★ Konto 1 · główne · 4 wolne', 'Konto 2 · alt1 · 3 wolne', 'Konto 3 · alt2 · 3 wolne',
   ]);
   assert.equal(activeButtons.length, 3);
   assert.equal(activeButtons[0].disabled, false);
