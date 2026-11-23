@@ -1222,7 +1222,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           }
         },200);
       }
-      quantity.addEventListener("input",()=>{opportunityDirtyKeys.add(opportunityKey);scheduleQuote({notify:true});});
+      quantity.addEventListener("input",()=>scheduleQuote({notify:true}));
+      quantity.addEventListener("input",()=>{opportunityDirtyKeys.add(opportunityKey);});
       slots.addEventListener("input",()=>{opportunityDirtyKeys.add(opportunityKey);rememberInputs();});
       const stepSize=Math.max(1,Math.ceil((Number(summarySizing?.optimal_qty)||maxQuantity||1)*0.05));
       function changeQuantity(direction) {
