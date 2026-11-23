@@ -900,10 +900,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   let lastOpportunityDataSignature=null;
   const cycleAccordionState=new Map();
 
-  function renderFleetHeader(accounts,{backgroundPolling=false}={}) {
+  function renderFleetHeader(accounts,{backgroundPolling=false,opportunities=[]}={}) {
     const root=$("#fleetBar");
     if(!root)return;
-    if(backgroundPolling&&shouldPreserveOpportunityDom($("#opportunityList")))return;
+    const dataSignature=JSON.stringify({accounts,opportunities});
+    if(backgroundPolling&&(dataSignature===lastOpportunityDataSignature||shouldPreserveOpportunityDom($("#opportunityList"))))return;
     root.replaceChildren();
     const coordinates={main:"K1=042",alt1:"K2=137",alt2:"K3=251"};
     for(const account of accounts){
@@ -1886,7 +1887,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   async function load({backgroundPolling=false,forceOpportunities=false}={}) {
     try {
       const data=await api("/api/dashboard");
-      renderFleetHeader(data.accounts||[],{backgroundPolling});
+      renderFleetHeader(data.accounts||[],{backgroundPolling,opportunities:data.opportunities||[]});
       renderFreshness(data.last_scan_at);
       renderRefreshButton(data.refresh||{});
       renderOpportunities(data,{backgroundPolling,force:forceOpportunities});renderCycles(data.cycles||[]);renderAccounts(data.accounts||[]);renderStatus(data);
