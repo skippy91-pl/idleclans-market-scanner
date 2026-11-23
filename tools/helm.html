@@ -192,13 +192,41 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .loot-progress-label{display:flex;justify-content:space-between;gap:8px;margin-top:5px;color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
     .loot-badges{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
     .loot-badge{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid rgba(255,194,77,.6);border-radius:999px;background:rgba(255,194,77,.12);color:var(--capital);font-size:10px;font-weight:850;letter-spacing:.03em}
-    .loot-record{display:inline-flex;align-items:center;gap:5px;color:var(--capital);font-size:9px;font-weight:900;letter-spacing:.07em;white-space:nowrap}
+    .loot-record{display:inline-flex;align-items:center;gap:5px;color:var(--capital);font-size:9px;font-weight:900;letter-spacing:.07em;white-space:nowrap;margin-right:7px}
     .opportunity-sector{color:var(--action);font-size:10px;letter-spacing:.09em;font-weight:800}
-    .vault-record-row td:first-child::after{content:"REKORD REJSU";display:block;margin-top:2px;color:var(--capital);font-size:9px;font-weight:900;letter-spacing:.08em}
     @keyframes reactor-pulse{0%{opacity:.8;transform:scale(.82)}100%{opacity:0;transform:scale(1.32)}}
     @media(max-width:620px){.head{align-items:flex-start}.header-controls{max-width:58%;gap:5px}.header-controls #skippyModeBtn{order:3}.sonar-lore{font-size:9px}.bridge-subline{font-size:8px;letter-spacing:.08em}}
     @media(prefers-reduced-motion:reduce){.bridge-can .reactor-ring{animation:none!important;transform:none!important}}
 
+    .money{gap:.25em;cursor:pointer}
+    .money-unit{font-size:11px;letter-spacing:.02em;white-space:nowrap}
+    .copy-action{min-height:44px;min-width:44px}
+    .copy-plan{width:100%;margin-top:9px;min-height:44px}
+    .max-button{background:rgba(255,194,77,.12)!important;color:var(--capital)!important;border-color:var(--capital)!important}
+    .opportunity-filter-toggle{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--border);border-radius:11px;background:var(--surface-elevated);font-size:13px;font-weight:750}
+    .opportunity-filter-toggle input{appearance:none;position:relative;width:42px;height:24px;flex:0 0 42px;border:1px solid var(--border-strong);border-radius:999px;background:var(--bg);transition:background .16s ease,border-color .16s ease}
+    .opportunity-filter-toggle input::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .16s ease,background .16s ease}
+    .opportunity-filter-toggle input:checked{background:rgba(89,209,255,.22);border-color:var(--action)}
+    .opportunity-filter-toggle input:checked::after{transform:translateX(18px);background:var(--action)}
+    .opportunity-filter-toggle input:focus-visible,select:focus-visible{outline:2px solid var(--action);outline-offset:2px}
+    nav{scrollbar-width:thin;scrollbar-color:var(--border) var(--bg)}
+    .vault-table th{color:var(--text);background:var(--surface-elevated);font-size:11px;letter-spacing:.02em}
+    .vault-table tbody tr:nth-child(even){background:rgba(167,186,204,.045)}
+    .vault-table tbody tr:hover{background:rgba(89,209,255,.07)}
+    .cycle-status--active{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}
+    .cycle-status{white-space:nowrap}
+    .cycle-age{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
+    .cycle-age.warning{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
+    .tab-meta{margin:8px 0 12px}
+    .tab-meta summary{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:1px solid var(--border);border-radius:50%;color:var(--action);background:var(--surface-elevated);font-size:16px;font-weight:850;cursor:pointer;list-style:none}
+    .tab-meta summary::-webkit-details-marker{display:none}
+    .tab-meta p{margin:8px 0 0;padding:10px 12px;border-left:2px solid var(--action);background:rgba(89,209,255,.06);border-radius:0 8px 8px 0}
+    .brand span{margin-left:.25em}
+    .recommendation-legend{margin:4px 0 10px;font-size:11px}
+    .vault-rank-next{font:700 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--capital);text-align:right}
+    footer{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
+    footer svg{flex:0 0 auto;color:var(--positive)}
+    @media(prefers-reduced-motion:reduce){.opportunity-filter-toggle input,.opportunity-filter-toggle input::after{transition:none!important}}
   </style>
 </head>
 <body>
@@ -227,14 +255,15 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       <div id="opportunityFilters" class="vault-filter-row opportunity-filter-row" aria-label="Filtr strategii okazji"></div>
       <label class="opportunity-filter-toggle"><input id="hideZeroVolume" type="checkbox" checked>Ukryj 0 wolumenu</label>
     </div>
-    <p class="muted">Ostatnie zapisane wyniki Crafting TOP-5 i Market Flipper. Widok nie wykonuje zapytań do API gry.</p>
+    <p class="muted" data-tab-meta="opportunities">Ostatnie zapisane wyniki Crafting TOP-5 i Market Flipper. Widok nie wykonuje zapytań do API gry.</p>
+    <p class="muted recommendation-legend">★ Rekomendacja według największego rentownego wolumenu</p>
     <div id="opportunityAccountFilter" class="active-filter" hidden></div>
     <div id="opportunityList" class="grid"><div class="empty">Brak zapisanych skanów. Uruchom skan ręcznie.</div></div>
   </section>
 
   <section id="ledger">
     <h1>Ledger cykli</h1>
-    <p class="muted">Ręczny cykl: przyjęcie okazji → rejestracja faktycznego wpływu netto → porównanie z prognozą.</p>
+    <p class="muted" data-tab-meta="ledger">Ręczny cykl: przyjęcie okazji → rejestracja faktycznego wpływu netto → porównanie z prognozą.</p>
     <details class="ledger-note"><summary>ⓘ Uwaga księgowa</summary><p>Uwaga księgowa: zamknięcie zapisuje faktyczny wpływ netto i faktyczny koszt zakupu GP. Pole kosztu jest domyślnie wypełnione prognozą; historyczne cykle bez zapisanego kosztu faktycznego zachowują rozliczenie według kosztu prognozowanego.</p></details>
     <div id="ledgerAccountFilter" class="active-filter" hidden></div>
     <div id="cycleList" class="grid" style="margin-top:14px"><div class="empty">Brak cykli.</div></div>
@@ -242,7 +271,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 
   <section id="status">
     <h1>Stan systemu</h1>
-    <p class="muted">Odczyt statusu lokalnych baz i usług. Limitator pokazuje globalne okno kroczące 60 sekund.</p>
+    <p class="muted" data-tab-meta="status">Odczyt statusu lokalnych baz i usług. Limitator pokazuje globalne okno kroczące 60 sekund.</p>
     <div id="statusGrid" class="grid"></div>
     <h2 class="section-heading">Ostatnie przebiegi</h2>
     <div id="runList" class="grid"></div>
@@ -250,19 +279,19 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 
   <section id="accounts">
     <h1>Konta & budżety</h1>
-    <p class="muted">Łącznie 12 slotów: Premium 6 + Free 3 + Free 3. Budżety są lokalną konfiguracją HELM, nie odczytem portfela z API gry.</p>
+    <p class="muted" data-tab-meta="accounts">Łącznie 12 slotów: Premium 6 + Free 3 + Free 3. Budżety są lokalną konfiguracją HELM, nie odczytem portfela z API gry.</p>
     <div id="accountList" class="grid"></div>
   </section>
   <section id="vault">
     <h1 class="vault-title"><svg class="skippy-can-icon vault-can" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle class="can-halo" cx="12" cy="12" r="10" fill="none" stroke="#59D1FF" stroke-width=".8" opacity=".42"/><circle class="can-halo" cx="12" cy="12" r="7.5" fill="none" stroke="#59D1FF" stroke-width=".7" opacity=".65"/><rect x="8" y="5" width="8" height="14" rx="1.7" fill="#FFC24D"/><ellipse cx="12" cy="5" rx="4" ry="1.5" fill="#FFE08A" stroke="#A9771B" stroke-width=".55"/><path d="M9.5 9.2h5" fill="none" stroke="#6B4710" stroke-width="1"/><path d="M10 16.8h4" fill="none" stroke="#6B4710" stroke-width=".8"/></svg><span>Skarbiec Skippy'ego</span></h1>
-    <p class="muted">Zrealizowany wynik zamkniętych cykli z Ledger cykli. Prognoza jest porównywana z rzeczywistym wynikiem, nie traktowana jak fill.</p>
+    <p class="muted" data-tab-meta="vault">Zrealizowany wynik zamkniętych cykli z Ledger cykli. Prognoza jest porównywana z rzeczywistym wynikiem, nie traktowana jak fill.</p>
     <div class="vault-filters">
       <div><div class="vault-filter-label">Okres</div><div id="vaultPeriods" class="vault-filter-row"></div></div>
       <div><div class="vault-filter-label">Konto</div><div id="vaultAccounts" class="vault-filter-row"></div></div>
     </div>
     <div id="vaultContent"><div class="empty">Ładowanie danych skarbca…</div></div>
   </section>
-  <footer>HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale</footer>
+  <footer><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="7" width="11" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg> HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale · build 3b888fd</footer>
 </main>
 <div id="toastHost" class="toast" role="status" aria-live="polite"></div>
 <script>
