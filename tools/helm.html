@@ -426,7 +426,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function setDisplayValue(node,value){
     const textValue=String(value??"");
     node.replaceChildren();
-    const preserveTapToCopy=String(node.className||"").split(/\\s+/).includes("price-chip");
+    const preserveTapToCopy=String(node.className||"").split(/\s+/).includes("price-chip");
     node.className=node.className.replace(/\bvalue-na\b|\bmoney\b|\btap-to-copy\b/g,"").trim();
     if(preserveTapToCopy)node.className=[node.className,"tap-to-copy"].filter(Boolean).join(" ");
     node.removeAttribute("data-copy-value");node.removeAttribute("role");node.removeAttribute("tabindex");
