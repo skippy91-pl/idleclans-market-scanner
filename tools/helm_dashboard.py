@@ -158,6 +158,90 @@ def _crafting_optimal_candidates(
     return candidates
 
 
+
+def _crafting_shopping_list(
+    opportunity: dict[str, Any],
+    target_crafts: int,
+) -> list[dict[str, Any]]:
+    """Resolve the selected recipe path into priced raw leaf requirements."""
+    if isinstance(target_crafts, bool) or not isinstance(target_crafts, int) or target_crafts < 1:
+        raise ValueError("target_crafts must be a positive integer")
+    recipe_id = str(opportunity.get("recipe_id", ""))
+    path = opportunity.get("path")
+    if path not in {"direct", "expanded"}:
+        raise ValueError("Crafting opportunity has no supported recipe path.")
+    graph = _crafting_catalog()
+    recipe = graph.get(recipe_id)
+    if recipe is None:
+        raise ValueError("Crafting opportunity recipe is unavailable.")
+    expanded = path == "expanded"
+    requirements = expand_recipe_inputs(
+        recipe_id,
+        graph,
+        target_crafts,
+        expand_intermediates=expanded,
+    )
+    by_output = {entry.output_name: entry for entry in graph.values()}
+    leaf_ids: dict[int, str] = {}
+
+    def collect_leaves(current: CraftingRecipe) -> None:
+        for ingredient in current.inputs:
+            child = by_output.get(ingredient.name) if expanded else None
+            if child is not None:
+                collect_leaves(child)
+            else:
+                if ingredient.item_id is None:
+                    raise ValueError(f"Crafting ingredient {ingredient.name} has no item_id.")
+                leaf_ids.setdefault(ingredient.item_id, ingredient.name)
+
+    collect_leaves(recipe)
+    books = opportunity.get("market_books")
+    if not isinstance(books, dict):
+        books = {}
+    shopping_list: list[dict[str, Any]] = []
+    for item_id, item_name in sorted(leaf_ids.items(), key=lambda pair: (pair[1].casefold(), pair[0])):
+        required_qty = int(requirements.get(item_name, 0))
+        if required_qty < 1:
+            continue
+        book = books.get(item_name)
+        levels = book.get("sell_levels", []) if isinstance(book, dict) else []
+        normalized: list[tuple[Decimal, int]] = []
+        if isinstance(levels, list):
+            for level in levels:
+                if not isinstance(level, dict):
+                    continue
+                price = _positive_decimal(level.get("price"), f"{item_name} ask price")
+                quantity = _decimal(level.get("quantity"), f"{item_name} ask quantity")
+                if quantity != quantity.to_integral_value():
+                    raise ValueError(f"{item_name} ask quantities must be integers.")
+                if int(quantity) > 0:
+                    normalized.append((price, int(quantity)))
+        normalized.sort(key=lambda level: level[0])
+        remaining = required_qty
+        total_cost = Decimal("0")
+        for price, available in normalized:
+            taken = min(remaining, available)
+            total_cost += price * taken
+            remaining -= taken
+            if remaining == 0:
+                break
+        estimated_unit_price = (
+            total_cost / Decimal(required_qty) if remaining == 0 else None
+        )
+        shopping_list.append({
+            "item_id": item_id,
+            "item_name": item_name,
+            "required_qty": required_qty,
+            "qty_per_craft": str(Decimal(required_qty) / Decimal(target_crafts)),
+            "est_unit_buy_price_gp": (
+                str(estimated_unit_price) if estimated_unit_price is not None else None
+            ),
+        })
+    if not shopping_list:
+        raise ValueError("Selected Crafting recipe path has no purchaseable leaf ingredients.")
+    return shopping_list
+
+
 def _crafting_quote(
     opportunity: dict[str, Any],
     quantity: int,
@@ -663,6 +747,7 @@ class PartialFill(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quantity: int = Field(gt=0, strict=True)
     total_cost_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    ingredient_item_id: int | None = Field(default=None, ge=0, strict=True)
 
 
 class PartialSell(BaseModel):
@@ -675,6 +760,7 @@ class CycleSell(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quantity: int = Field(gt=0)
     sell_price_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    allow_partial: bool = False
 
 
 class RefreshRequest(BaseModel):
@@ -1211,10 +1297,11 @@ def _fleet_accounts(
 
 
 def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
-    """Add exact, nullable unit-cost and break-even values to a ledger row."""
+    """Add exact, nullable component COGS and product break-even values."""
     result = dict(cycle)
     filled_quantity = int(result.get("filled_quantity") or 0)
     actual_cost_value = result.get("actual_cost_gp")
+    ingredient_cycle = isinstance(result.get("ingredients"), list)
     result["phase"] = str(result.get("phase") or "BUY")
     result["phase_changed_at"] = result.get("phase_changed_at") or result.get("started_at")
     sold_quantity = int(result.get("sold_quantity") or 0)
@@ -1222,26 +1309,29 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
     result["buy_unit_price_gp"] = None
     result["sell_unit_price_gp"] = None
     result["break_even_sell_unit_gp"] = None
+    result["cogs_total_gp"] = (
+        str(_decimal(actual_cost_value, "actual BUY cost"))
+        if actual_cost_value is not None
+        else None
+    )
+    sell_units_per_cycle = max(1, int(result.get("sell_units_per_cycle") or 1))
+    available_output = filled_quantity * sell_units_per_cycle
+    result["available_output_qty"] = available_output
+    result["expected_output_qty"] = available_output
     actual_received_value = result.get("actual_received_net_gp")
     if actual_received_value is not None and sold_quantity > 0:
         actual_received = _decimal(actual_received_value, "actual received net")
         result["sell_unit_price_gp"] = str(actual_received / Decimal(sold_quantity))
 
-    if actual_cost_value is None or filled_quantity < 1:
+    if actual_cost_value is None:
         return result
-
     actual_cost = _decimal(actual_cost_value, "actual filled BUY cost")
-    result["buy_unit_price_gp"] = str(actual_cost / Decimal(filled_quantity))
-    sell_units_per_cycle = int(result.get("sell_units_per_cycle") or 1)
-    sell_quantity = Decimal(filled_quantity * max(1, sell_units_per_cycle))
-    tax = _decimal(result.get("sell_tax_percentage", "0"), "sell tax percentage")
-    if tax < Decimal("100"):
-        break_even = (
-            actual_cost
-            / sell_quantity
-            * Decimal("100")
-            / (Decimal("100") - tax)
-        )
+    if not ingredient_cycle and filled_quantity > 0:
+        result["buy_unit_price_gp"] = str(actual_cost / Decimal(filled_quantity))
+    denominator = int(result["expected_output_qty"])
+    tax = _decimal(result.get("sell_tax_percentage", "0"), "sell tax percentage") / Decimal("100")
+    if denominator > 0 and tax < Decimal("1"):
+        break_even = actual_cost / (Decimal(denominator) * (Decimal("1") - tax))
         result["break_even_sell_unit_gp"] = str(break_even)
     return result
 
@@ -1447,10 +1537,15 @@ async def opportunity_quote(payload: OpportunityQuote) -> dict[str, Any]:
     buy_unit_cost: Decimal | None = None
     sell_unit_price: Decimal | None = None
     quantity_kind: str
+    shopping_list: list[dict[str, Any]] | None = None
     if opportunity.get("scanner") == "crafting":
         crafting_quote = _crafting_quote(opportunity, payload.quantity)
         if crafting_quote is None:
             raise HTTPException(status_code=422, detail="Głębokość Craftingu nie pokrywa wybranej ilości.")
+        try:
+            shopping_list = _crafting_shopping_list(opportunity, payload.quantity)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Nie można rozwiązać listy zakupów Craftingu.") from exc
         total_cost, total_profit = crafting_quote
         output_units = payload.quantity * int(opportunity.get("output_qty_each", 1))
         buy_unit_cost = total_cost / Decimal(output_units)
@@ -1477,22 +1572,23 @@ async def opportunity_quote(payload: OpportunityQuote) -> dict[str, Any]:
         quantity_kind = "units"
         output_units = payload.quantity
 
-    return _safe_json(
-        {
-            "opportunity_id": payload.opportunity_id,
-            "account_id": payload.account_id,
-            "quantity": payload.quantity,
-            "quantity_kind": quantity_kind,
-            "output_quantity": output_units,
-            "required_capital_gp": str(total_cost),
-            "total_input_cost_gp": str(total_cost),
-            "net_revenue_gp": str(net_revenue),
-            "net_profit_gp": str(total_profit),
-            "buy_unit_cost_gp": str(buy_unit_cost) if buy_unit_cost is not None else None,
-            "sell_unit_price_gp": str(sell_unit_price) if sell_unit_price is not None else None,
-            "max_qty": int(sizing["max_qty"]),
-        }
-    )
+    response = {
+        "opportunity_id": payload.opportunity_id,
+        "account_id": payload.account_id,
+        "quantity": payload.quantity,
+        "quantity_kind": quantity_kind,
+        "output_quantity": output_units,
+        "required_capital_gp": str(total_cost),
+        "total_input_cost_gp": str(total_cost),
+        "net_revenue_gp": str(net_revenue),
+        "net_profit_gp": str(total_profit),
+        "buy_unit_cost_gp": str(buy_unit_cost) if buy_unit_cost is not None else None,
+        "sell_unit_price_gp": str(sell_unit_price) if sell_unit_price is not None else None,
+        "max_qty": int(sizing["max_qty"]),
+    }
+    if shopping_list is not None:
+        response["shopping_list"] = shopping_list
+    return _safe_json(response)
 
 
 @app.get("/api/cycles")
@@ -1536,10 +1632,15 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
     if payload.reserved_slots > sized["free_slots"]:
         raise HTTPException(status_code=422, detail="Not enough free offer slots")
     quantity = payload.quantity
+    shopping_list: list[dict[str, Any]] | None = None
     if opportunity.get("scanner") == "crafting":
         quote = _crafting_quote(opportunity, quantity)
         if quote is None:
             raise HTTPException(status_code=422, detail="Crafting depth no longer covers this quantity")
+        try:
+            shopping_list = _crafting_shopping_list(opportunity, quantity)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Crafting shopping list is unavailable") from exc
         total_cost, total_profit = quote
     else:
         asks = opportunity.get("visible_ask_levels")
@@ -1580,6 +1681,7 @@ async def create_cycle(payload: CycleCreate) -> dict[str, Any]:
                 if opportunity.get("scanner") == "crafting"
                 else 1
             ),
+            ingredients=shopping_list,
         )
     except (ValueError, sqlite3.Error) as exc:
         raise HTTPException(status_code=422, detail="Could not create the cycle") from exc
@@ -1595,6 +1697,7 @@ async def partial_fill(cycle_id: str, payload: PartialFill) -> dict[str, Any]:
             cycle_id=cycle_id,
             quantity=payload.quantity,
             total_cost_gp=payload.total_cost_gp,
+            ingredient_item_id=payload.ingredient_item_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1625,6 +1728,7 @@ async def advance_cycle_to_sell(cycle_id: str, payload: CycleSell) -> dict[str, 
             cycle_id=cycle_id,
             sell_price_gp=payload.sell_price_gp,
             quantity=payload.quantity,
+            allow_partial=payload.allow_partial,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
