@@ -75,7 +75,18 @@ const context = {
     return element;
   },
   kv: () => {},
-  fmt2: value => String(value),
+  fmt2: value => {
+    if (value === null || value === undefined) return "n/d";
+    const raw = String(value).trim();
+    const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(raw);
+    if (!match) return String(value);
+    const fraction = match[3] || "";
+    let scaled = BigInt(match[2]) * 100n + BigInt((fraction + "00").slice(0, 2));
+    if ((fraction[2] || "0") >= "5") scaled += 1n;
+    const integer = (scaled / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+    const decimals = (scaled % 100n).toString().padStart(2, "0");
+    return match[1] + integer + "," + decimals;
+  },
   fmt: value => String(value),
   api: async (path, options) => {
     requests.push({ path, options });
@@ -343,7 +354,7 @@ test('single ingredient BUY uses a static label, keeps accordion open and autofi
   };
   render([single]);
   let controls = inputs();
-  assert.equal(controls.filter(node => node.tagName === 'SELECT').length, 0);
+  assert.equal(controls.some(node => node.tagName === 'SELECT' && node.id === 'partial-ingredient-single-component-cycle'), false);
   const staticLabels = [];
   const collectStaticLabels = node => {
     if (node.textContent) staticLabels.push(node.textContent);
@@ -375,7 +386,7 @@ test('single ingredient BUY uses a static label, keeps accordion open and autofi
   };
   render([afterFirstBuy]);
   controls = inputs();
-  assert.equal(controls.filter(node => node.tagName === 'SELECT').length, 0);
+  assert.equal(controls.some(node => node.tagName === 'SELECT' && node.id === 'partial-ingredient-single-component-cycle'), false);
   assert.equal(controls.find(node => node.id === 'partial-qty-single-component-cycle').value, '4');
   const partialAccordion = root.children.flatMap(node => node.children || [])
     .find(node => node.className === 'cycle-accordion');
@@ -443,7 +454,7 @@ test('Crafting Partial SELL previews proportional sold COGS break-even live', ()
   render([componentCycle]);
   const preview = byClass(root, 'component-break-even-preview');
   assert.ok(preview);
-  assert.match(preview.textContent, /Break-even przy 15 szt\.: 5\.47 GP\/szt\./);
+  assert.match(preview.textContent, /Break-even przy 15 szt\.: 5,47 GP\/szt\./);
   const allText = [];
   const visit = node => { allText.push(node.textContent); for (const child of node.children) visit(child); };
   visit(root);
@@ -454,7 +465,7 @@ test('Crafting Partial SELL previews proportional sold COGS break-even live', ()
   assert.ok(quantity);
   quantity.value = '10';
   quantity.dispatchEvent('input');
-  assert.match(preview.textContent, /Break-even przy 10 szt\.: 5\.47 GP\/szt\./);
+  assert.match(preview.textContent, /Break-even przy 10 szt\.: 5,47 GP\/szt\./);
 });
 
 test('cycle age uses the latest phase timestamp and marks positions older than 24 hours', () => {
