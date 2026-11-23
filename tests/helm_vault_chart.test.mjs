@@ -133,7 +133,7 @@ test('GP amount suffix is visually separated and n/d remains distinct from zero'
     extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
   ].join('\n\n');
   const result = vm.runInNewContext(source + String.fromCharCode(10) + 'const root=document.createElement("div"); const amount=add(root,"strong","metric","123,45 GP / szt."); const missing=add(root,"span","small","n/d"); ({amount,missing});', { document });
-  assert.equal(result.amount.textContent, '123,45 GP / szt.');
+  assert.equal(result.amount.textContent, '123,45\u202fGP / szt.');
   assert.match(result.amount.className, /money/);
   assert.equal(result.amount.children[0].className, 'money-amount');
   assert.equal(result.amount.children[1].className, 'money-unit');
@@ -373,8 +373,8 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(summaryValues.length, 3, 'opportunity summary keeps three headline metrics');
   const priceChips = findByClass(cardsByDefault[0], 'price-chip');
   assert.equal(priceChips.length, 2, 'Flipper card exposes BUY and SELL price chips');
-  assert.equal(priceChips[0].textContent, 'BUY ≤ 20,00 GP');
-  assert.equal(priceChips[1].textContent, 'SELL ≥ 25,00 GP');
+  assert.equal(priceChips[0].textContent, 'BUY ≤ 20,00\u202fGP');
+  assert.equal(priceChips[1].textContent, 'SELL ≥ 25,00\u202fGP');
   const copyControls = findByClass(cardsByDefault[0], 'tap-to-copy');
   assert.ok(copyControls.length >= 5, 'key financial values expose tap-to-copy controls');
   assert.equal(copyControls[0].getAttribute('data-tap-to-copy'), 'true');
