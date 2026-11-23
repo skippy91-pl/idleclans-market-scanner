@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 from collections.abc import Iterator
@@ -575,7 +576,8 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                 realized_gp_per_hour TEXT,
                 forecast_deviation_gp TEXT,
                 forecast_deviation_pct TEXT,
-                skip_reason TEXT
+                skip_reason TEXT,
+                ingredients_json TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_helm_cycles_account_status
                 ON helm_cycles(account_id, status, started_at);
@@ -596,10 +598,25 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
             "sell_units_per_cycle": "INTEGER NOT NULL DEFAULT 1",
             "sell_quantity": "INTEGER",
             "sold_quantity": "INTEGER NOT NULL DEFAULT 0",
+            "ingredients_json": "TEXT",
         }
         for column, definition in migrations.items():
             if column not in columns:
                 conn.execute(f"ALTER TABLE helm_cycles ADD COLUMN {column} {definition}")
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS helm_buy_tranches (
+                tranche_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cycle_id TEXT NOT NULL REFERENCES helm_cycles(cycle_id) ON DELETE CASCADE,
+                ingredient_item_id INTEGER NOT NULL,
+                quantity INTEGER NOT NULL CHECK(quantity > 0),
+                total_cost_gp TEXT NOT NULL,
+                bought_at TEXT NOT NULL
+            )"""
+        )
+        conn.execute(
+            """CREATE INDEX IF NOT EXISTS idx_helm_buy_tranches_cycle_ingredient
+               ON helm_buy_tranches(cycle_id, ingredient_item_id, bought_at)"""
+        )
     return path
 
 
@@ -661,6 +678,74 @@ def _helm_cycle_financial_values(
     return cost, profit, tax, sell_price
 
 
+def _normalize_helm_ingredient(
+    ingredient: Any,
+    *,
+    quantity: int,
+    seen_item_ids: set[int],
+) -> dict[str, Any]:
+    """Validate one ingredient's identifier, quantity, ratio, and estimate."""
+    if not isinstance(ingredient, dict):
+        raise ValueError("Each Crafting ingredient must be an object.")
+    item_id = ingredient.get("item_id")
+    if isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 0:
+        raise ValueError("Ingredient item_id must be a non-negative integer.")
+    if item_id in seen_item_ids:
+        raise ValueError("Ingredient item_id values must be unique.")
+    seen_item_ids.add(item_id)
+
+    required_qty = ingredient.get("required_qty")
+    if isinstance(required_qty, bool) or not isinstance(required_qty, int) or required_qty < 1:
+        raise ValueError("Ingredient required_qty must be a positive integer.")
+    item_name = str(ingredient.get("item_name", "")).strip()
+    if not item_name:
+        raise ValueError("Ingredient item_name is required.")
+    ratio = _decimal(
+        ingredient.get("qty_per_craft"),
+        field="ingredient qty_per_craft",
+        positive=True,
+    )
+    estimate_value = ingredient.get("est_unit_buy_price_gp")
+    estimate = (
+        _decimal(estimate_value, field="ingredient est_unit_buy_price_gp", nonnegative=True)
+        if estimate_value is not None
+        else None
+    )
+    if ratio != Decimal(required_qty) / Decimal(quantity):
+        raise ValueError("Ingredient ratio does not match the planned batch quantity.")
+    return {
+        "item_id": item_id,
+        "item_name": item_name,
+        "required_qty": required_qty,
+        "qty_per_craft": str(ratio),
+        "est_unit_buy_price_gp": str(estimate) if estimate is not None else None,
+    }
+
+
+def _normalize_helm_cycle_ingredients(
+    ingredients: list[dict[str, Any]] | None,
+    *,
+    scanner: str,
+    quantity: int,
+) -> list[dict[str, Any]] | None:
+    """Validate and canonicalize the per-cycle Crafting shopping list."""
+    if ingredients is None:
+        return None
+    if scanner != "crafting":
+        raise ValueError("Only Crafting cycles can have ingredient shopping lists.")
+    if not ingredients:
+        raise ValueError("Crafting ingredient shopping list cannot be empty.")
+    seen_item_ids: set[int] = set()
+    return [
+        _normalize_helm_ingredient(
+            ingredient,
+            quantity=quantity,
+            seen_item_ids=seen_item_ids,
+        )
+        for ingredient in ingredients
+    ]
+
+
 def create_helm_cycle(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
@@ -678,6 +763,7 @@ def create_helm_cycle(
     started_at: str | None = None,
     predicted_sell_price_gp: Any | None = None,
     sell_units_per_cycle: int = 1,
+    ingredients: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Record an accepted scanner opportunity as a manual, not automated, cycle."""
     _validate_helm_cycle_identity(
@@ -695,6 +781,11 @@ def create_helm_cycle(
     )
     if scanner == "flipper" and sell_units_per_cycle != 1:
         raise ValueError("Flipper cycles must use sell_units_per_cycle=1.")
+    normalized_ingredients = _normalize_helm_cycle_ingredients(
+        ingredients,
+        scanner=scanner,
+        quantity=quantity,
+    )
     cost, profit, tax_percentage, predicted_sell_price = _helm_cycle_financial_values(
         predicted_cost_gp=predicted_cost_gp,
         predicted_profit_gp=predicted_profit_gp,
@@ -708,8 +799,8 @@ def create_helm_cycle(
             """INSERT INTO helm_cycles (
                 cycle_id,account_id,opportunity_id,scanner,item_id,item_name,quantity,
                 predicted_cost_gp,predicted_profit_gp,sell_tax_percentage,reserved_slots,
-                started_at,status,phase_changed_at,predicted_sell_price_gp,sell_units_per_cycle
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?)""",
+                started_at,status,phase_changed_at,predicted_sell_price_gp,sell_units_per_cycle,ingredients_json
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?)""",
             (
                 cycle_id,
                 account_id,
@@ -726,9 +817,166 @@ def create_helm_cycle(
                 timestamp,
                 str(predicted_sell_price) if predicted_sell_price is not None else None,
                 sell_units_per_cycle,
+                json.dumps(normalized_ingredients, ensure_ascii=False, separators=(",", ":"))
+                if normalized_ingredients is not None
+                else None,
             ),
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+
+def _parse_cycle_ingredients(row: sqlite3.Row | dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Decode optional Crafting metadata; None preserves legacy cycle behavior."""
+    raw = row["ingredients_json"]
+    if raw is None:
+        return None
+    try:
+        ingredients = json.loads(str(raw))
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("Crafting cycle has invalid ingredients_json metadata.") from exc
+    if not isinstance(ingredients, list) or not ingredients:
+        raise ValueError("Crafting cycle has invalid ingredients_json metadata.")
+    return ingredients
+
+
+def _component_buy_progress(
+    conn: sqlite3.Connection,
+    cycle_id: str,
+) -> dict[int, tuple[int, Decimal]]:
+    """Aggregate actual component quantities and Decimal tranche costs."""
+    rows = conn.execute(
+        """SELECT ingredient_item_id,quantity,total_cost_gp
+           FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id""",
+        (cycle_id,),
+    ).fetchall()
+    progress: dict[int, tuple[int, Decimal]] = {}
+    for tranche in rows:
+        item_id = int(tranche["ingredient_item_id"])
+        prior_qty, prior_cost = progress.get(item_id, (0, Decimal("0")))
+        progress[item_id] = (
+            prior_qty + int(tranche["quantity"]),
+            prior_cost + Decimal(str(tranche["total_cost_gp"])),
+        )
+    return progress
+
+
+def _component_cogs_consumed(
+    row: sqlite3.Row | dict[str, Any],
+    progress: dict[int, tuple[int, Decimal]],
+) -> Decimal:
+    """Value the ingredient quantities consumed by the crafts actually produced."""
+    ingredients = _parse_cycle_ingredients(row)
+    if ingredients is None:
+        return Decimal("0")
+    planned_crafts = int(row["quantity"])
+    produced_crafts = int(row["filled_quantity"] or 0)
+    if planned_crafts < 1 or produced_crafts < 0 or produced_crafts > planned_crafts:
+        raise ValueError("Crafting cycle has invalid planned or produced craft quantity.")
+    if produced_crafts == 0:
+        return Decimal("0")
+
+    consumed_cost = Decimal("0")
+    for ingredient in ingredients:
+        item_id = int(ingredient["item_id"])
+        required_qty = int(ingredient["required_qty"])
+        bought_qty, bought_cost = progress.get(item_id, (0, Decimal("0")))
+        consumed_qty = Decimal(required_qty) * Decimal(produced_crafts) / Decimal(planned_crafts)
+        if consumed_qty == 0:
+            continue
+        if bought_qty <= 0 or consumed_qty > Decimal(bought_qty):
+            raise ValueError("Recorded ingredient BUY quantities do not cover produced Crafting output.")
+        consumed_cost += bought_cost * consumed_qty / Decimal(bought_qty)
+    return consumed_cost
+
+
+def _add_helm_cycle_component_buy(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    quantity: int,
+    total_cost: Decimal,
+    ingredient_item_id: int | None,
+) -> None:
+    """Record a component-specific BUY and recalculate cycle COGS and craft capacity."""
+    ingredients = _parse_cycle_ingredients(row)
+    if ingredients is None:
+        raise ValueError("Crafting ingredient metadata is unavailable.")
+    if ingredient_item_id is None:
+        if len(ingredients) != 1:
+            raise ValueError("ingredient_item_id is required for multi-component Crafting cycles.")
+        ingredient_item_id = int(ingredients[0]["item_id"])
+    selected = next(
+        (item for item in ingredients if int(item["item_id"]) == ingredient_item_id),
+        None,
+    )
+    if selected is None:
+        raise ValueError("ingredient_item_id is not part of this Crafting cycle.")
+    before = _component_buy_progress(conn, cycle_id)
+    bought_qty, _ = before.get(ingredient_item_id, (0, Decimal("0")))
+    required_qty = int(selected["required_qty"])
+    if bought_qty + quantity > required_qty:
+        raise ValueError("Partial BUY quantity exceeds the remaining ingredient requirement.")
+    conn.execute(
+        """INSERT INTO helm_buy_tranches
+           (cycle_id,ingredient_item_id,quantity,total_cost_gp,bought_at)
+           VALUES (?,?,?,?,?)""",
+        (cycle_id, ingredient_item_id, quantity, str(total_cost), utc_timestamp()),
+    )
+    after = _component_buy_progress(conn, cycle_id)
+    total_cost_gp = sum(
+        (component_cost for _, component_cost in after.values()),
+        Decimal("0"),
+    )
+    achievable_crafts = int(row["quantity"])
+    for ingredient in ingredients:
+        current_qty, _ = after.get(int(ingredient["item_id"]), (0, Decimal("0")))
+        achievable_crafts = min(
+            achievable_crafts,
+            (current_qty * int(row["quantity"])) // int(ingredient["required_qty"]),
+        )
+    previous_filled = int(row["filled_quantity"] or 0)
+    cursor = conn.execute(
+        """UPDATE helm_cycles
+           SET filled_quantity=?,actual_cost_gp=?
+           WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?""",
+        (achievable_crafts, str(total_cost_gp), cycle_id, previous_filled),
+    )
+    if cursor.rowcount != 1:
+        raise ValueError("Cycle changed while recording the component BUY.")
+
+
+def _hydrate_helm_cycle(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+) -> dict[str, Any]:
+    """Attach per-ingredient BUY progress while leaving old cycles untouched."""
+    result = dict(row)
+    if result.pop("ingredients_json", None) is None:
+        result["ingredients"] = None
+        return result
+    ingredients = _parse_cycle_ingredients(row)
+    if ingredients is None:
+        result["ingredients"] = None
+        return result
+    progress = _component_buy_progress(conn, str(result["cycle_id"]))
+    hydrated: list[dict[str, Any]] = []
+    for ingredient in ingredients:
+        item_id = int(ingredient["item_id"])
+        bought_qty, realized_cost = progress.get(item_id, (0, Decimal("0")))
+        required_qty = int(ingredient["required_qty"])
+        hydrated.append({
+            **ingredient,
+            "bought_qty": bought_qty,
+            "remaining_qty": max(0, required_qty - bought_qty),
+            "realized_buy_cost_gp": str(realized_cost),
+            "avg_unit_buy_price_gp": (
+                str(realized_cost / Decimal(bought_qty)) if bought_qty > 0 else None
+            ),
+        })
+    result["ingredients"] = hydrated
+    return result
 
 
 def add_helm_cycle_partial_fill(
@@ -737,8 +985,9 @@ def add_helm_cycle_partial_fill(
     cycle_id: str,
     quantity: int,
     total_cost_gp: Any,
+    ingredient_item_id: int | None = None,
 ) -> dict[str, Any]:
-    """Append an observed BUY tranche using its total GP cost."""
+    """Append an actual BUY tranche, tied to one ingredient for new Crafting cycles."""
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
         raise ValueError("Partial BUY quantity must be a positive integer.")
     total_cost = _decimal(total_cost_gp, field="total_cost_gp", positive=True)
@@ -753,25 +1002,93 @@ def add_helm_cycle_partial_fill(
             raise ValueError("Partial BUY fills are allowed only for ACTIVE cycles.")
         if str(row["phase"] or "BUY") != "BUY":
             raise ValueError("Partial BUY fills are allowed only during the BUY phase.")
-        filled_quantity = int(row["filled_quantity"] or 0)
-        if filled_quantity + quantity > int(row["quantity"]):
-            raise ValueError("Partial BUY quantity exceeds the outstanding BUY quantity.")
-        previous_cost = (
-            Decimal(str(row["actual_cost_gp"]))
-            if row["actual_cost_gp"] is not None
-            else Decimal("0")
-        )
-        actual_cost = previous_cost + total_cost
-        new_filled_quantity = filled_quantity + quantity
-        cursor = conn.execute(
-            """UPDATE helm_cycles
-               SET filled_quantity=?,actual_cost_gp=?
-               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?""",
-            (new_filled_quantity, str(actual_cost), cycle_id, filled_quantity),
-        )
-        if cursor.rowcount != 1:
-            raise ValueError("Cycle changed while recording the partial BUY.")
+        if row["scanner"] == "crafting" and row["ingredients_json"] is not None:
+            if ingredient_item_id is not None and (
+                isinstance(ingredient_item_id, bool)
+                or not isinstance(ingredient_item_id, int)
+                or ingredient_item_id < 0
+            ):
+                raise ValueError("ingredient_item_id must be a non-negative integer.")
+            _add_helm_cycle_component_buy(
+                conn,
+                row,
+                cycle_id=cycle_id,
+                quantity=quantity,
+                total_cost=total_cost,
+                ingredient_item_id=ingredient_item_id,
+            )
+        else:
+            filled_quantity = int(row["filled_quantity"] or 0)
+            if filled_quantity + quantity > int(row["quantity"]):
+                raise ValueError("Partial BUY quantity exceeds the outstanding BUY quantity.")
+            previous_cost = (
+                Decimal(str(row["actual_cost_gp"]))
+                if row["actual_cost_gp"] is not None
+                else Decimal("0")
+            )
+            actual_cost = previous_cost + total_cost
+            new_filled_quantity = filled_quantity + quantity
+            cursor = conn.execute(
+                """UPDATE helm_cycles
+                   SET filled_quantity=?,actual_cost_gp=?
+                   WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?""",
+                (new_filled_quantity, str(actual_cost), cycle_id, filled_quantity),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Cycle changed while recording the partial BUY.")
     return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def _validate_helm_cycle_sell_transition(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    allow_partial: bool,
+) -> None:
+    """Reject invalid transitions before moving an active cycle into SELL."""
+    if not isinstance(allow_partial, bool):
+        raise ValueError("allow_partial must be a boolean.")
+    if row["scanner"] == "flipper" and int(row["sell_units_per_cycle"] or 1) != 1:
+        raise ValueError("Flipper cycles must use sell_units_per_cycle=1.")
+    if str(row["phase"] or "BUY") != "BUY":
+        raise ValueError("Cycle is already in the SELL phase.")
+    if row["scanner"] != "crafting" or row["ingredients_json"] is None:
+        return
+    ingredients = _parse_cycle_ingredients(row)
+    if ingredients is None:
+        return
+    progress = _component_buy_progress(conn, cycle_id)
+    incomplete = any(
+        progress.get(int(ingredient["item_id"]), (0, Decimal("0")))[0]
+        < int(ingredient["required_qty"])
+        for ingredient in ingredients
+    )
+    if incomplete and not allow_partial:
+        raise ValueError(
+            "Crafting ingredients are incomplete; explicit allow_partial confirmation is required."
+        )
+
+
+def _helm_cycle_sell_quantity(
+    row: sqlite3.Row,
+    quantity: int | None,
+    filled_quantity: int,
+) -> int:
+    """Return and validate a SELL quantity within the actual available output."""
+    if filled_quantity < 1:
+        raise ValueError("Record at least one actual BUY fill before moving to SELL.")
+    max_sell_quantity = filled_quantity * int(row["sell_units_per_cycle"] or 1)
+    sell_quantity = max_sell_quantity if quantity is None else quantity
+    if (
+        isinstance(sell_quantity, bool)
+        or not isinstance(sell_quantity, int)
+        or sell_quantity < 1
+    ):
+        raise ValueError("sell quantity must be a positive integer.")
+    if sell_quantity > max_sell_quantity:
+        raise ValueError("sell quantity cannot exceed the actual BUY output quantity.")
+    return sell_quantity
 
 
 def advance_helm_cycle_to_sell(
@@ -781,6 +1098,7 @@ def advance_helm_cycle_to_sell(
     sell_price_gp: Any,
     quantity: int | None = None,
     phase_changed_at: str | None = None,
+    allow_partial: bool = False,
 ) -> dict[str, Any]:
     """Record the operator's manual transition from BUY to SELL."""
     sell_price = _decimal(sell_price_gp, field="sell_price_gp", positive=True)
@@ -794,23 +1112,14 @@ def advance_helm_cycle_to_sell(
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
             raise ValueError("Only an ACTIVE cycle can move to SELL.")
-        if row["scanner"] == "flipper" and int(row["sell_units_per_cycle"] or 1) != 1:
-            raise ValueError("Flipper cycles must use sell_units_per_cycle=1.")
-        if str(row["phase"] or "BUY") != "BUY":
-            raise ValueError("Cycle is already in the SELL phase.")
-        filled_quantity = int(row["filled_quantity"] or 0)
-        if filled_quantity < 1:
-            raise ValueError("Record at least one actual BUY fill before moving to SELL.")
-        sell_quantity = (
-            filled_quantity * int(row["sell_units_per_cycle"] or 1)
-            if quantity is None
-            else quantity
+        _validate_helm_cycle_sell_transition(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            allow_partial=allow_partial,
         )
-        max_sell_quantity = filled_quantity * int(row["sell_units_per_cycle"] or 1)
-        if isinstance(sell_quantity, bool) or not isinstance(sell_quantity, int) or sell_quantity < 1:
-            raise ValueError("sell quantity must be a positive integer.")
-        if sell_quantity > max_sell_quantity:
-            raise ValueError("sell quantity cannot exceed the actual BUY output quantity.")
+        filled_quantity = int(row["filled_quantity"] or 0)
+        sell_quantity = _helm_cycle_sell_quantity(row, quantity, filled_quantity)
         conn.execute(
             """UPDATE helm_cycles
                SET phase='SELL',phase_changed_at=?,sell_price_gp=?,sell_quantity=?
@@ -948,7 +1257,7 @@ def _auto_close_partial_sell(
     actual_received: Decimal,
     timestamp: str,
 ) -> None:
-    """Close a completed SELL target only against the actual BUY cost."""
+    """Close a completed SELL target and allocate COGS only to sold output."""
     if row["actual_cost_gp"] is None:
         raise ValueError(
             "Cannot auto-close: actual BUY cost is missing. "
@@ -964,11 +1273,21 @@ def _auto_close_partial_sell(
     )
     if target_quantity > max_sell_quantity:
         raise ValueError("SELL quantity cannot exceed the actual BUY output quantity.")
-    partial_output = target_quantity < max_sell_quantity
-    cogs = (
-        actual_cost * Decimal(target_quantity) / Decimal(max_sell_quantity)
-        if partial_output
-        else actual_cost
+    planned_output = int(row["quantity"]) * int(row["sell_units_per_cycle"] or 1)
+    partial_output = target_quantity < max_sell_quantity or (
+        row["ingredients_json"] is not None and target_quantity < planned_output
+    )
+    component_progress = (
+        _component_buy_progress(conn, str(row["cycle_id"]))
+        if row["ingredients_json"] is not None
+        else None
+    )
+    cogs = _allocate_helm_close_cost(
+        row,
+        actual_cost,
+        sold_quantity=new_sold_quantity,
+        max_output_quantity=max_sell_quantity,
+        component_progress=component_progress,
     )
     _close_helm_cycle_in_transaction(
         conn,
@@ -1069,14 +1388,13 @@ def _manual_close_effective_status(
     sell_target: int,
     max_output_quantity: int,
 ) -> str:
-    """Preserve partial status when the configured SELL target is below output."""
-    if (
-        status == "FULL"
-        and str(row["phase"] or "BUY") == "SELL"
-        and row["sell_quantity"] is not None
-        and sell_target < max_output_quantity
-    ):
-        return "PARTIAL"
+    """Preserve partial status when the SELL target is below the planned output."""
+    if status == "FULL" and str(row["phase"] or "BUY") == "SELL":
+        planned_output = int(row["quantity"]) * int(row["sell_units_per_cycle"] or 1)
+        if sell_target < max_output_quantity or (
+            row["ingredients_json"] is not None and sell_target < planned_output
+        ):
+            return "PARTIAL"
     return status
 
 
@@ -1140,8 +1458,20 @@ def _allocate_helm_close_cost(
     *,
     sold_quantity: int,
     max_output_quantity: int,
+    component_progress: dict[int, tuple[int, Decimal]] | None = None,
 ) -> Decimal:
-    """Allocate only the purchased cost belonging to the sold output quantity."""
+    """Allocate purchased inputs to consumed crafts, then only to sold output."""
+    if row["ingredients_json"] is not None:
+        if component_progress is None:
+            raise ValueError("Component BUY progress is required for Crafting COGS allocation.")
+        consumed_cost = _component_cogs_consumed(row, component_progress)
+        if max_output_quantity <= 0:
+            if sold_quantity > 0:
+                raise ValueError("Sold quantity cannot exceed zero available Crafting output.")
+            return Decimal("0")
+        if sold_quantity < 0 or sold_quantity > max_output_quantity:
+            raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
+        return consumed_cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
     if (
         str(row["phase"] or "BUY") == "SELL"
         and max_output_quantity > 0
@@ -1179,18 +1509,35 @@ def close_helm_cycle(
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
             raise ValueError("Only an ACTIVE cycle can be closed.")
-        cost_source = (
-            actual_cost_gp
-            if actual_cost_gp is not None
-            else row["actual_cost_gp"]
-            if row["actual_cost_gp"] is not None
-            else row["predicted_cost_gp"]
-        )
-        cost = _decimal(
-            cost_source,
-            field="actual_cost_gp",
-            nonnegative=True,
-        )
+        if row["ingredients_json"] is not None:
+            cost = _decimal(
+                row["actual_cost_gp"] if row["actual_cost_gp"] is not None else "0",
+                field="actual component COGS",
+                nonnegative=True,
+            )
+            if actual_cost_gp is not None:
+                supplied_cost = _decimal(
+                    actual_cost_gp,
+                    field="actual_cost_gp",
+                    nonnegative=True,
+                )
+                if supplied_cost != cost:
+                    raise ValueError(
+                        "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
+                    )
+        else:
+            cost_source = (
+                actual_cost_gp
+                if actual_cost_gp is not None
+                else row["actual_cost_gp"]
+                if row["actual_cost_gp"] is not None
+                else row["predicted_cost_gp"]
+            )
+            cost = _decimal(
+                cost_source,
+                field="actual_cost_gp",
+                nonnegative=True,
+            )
         final_sold_quantity, effective_status, max_output_quantity = (
             _manual_close_quantity_state(
                 row,
@@ -1199,11 +1546,17 @@ def close_helm_cycle(
                 actual_received=actual_received,
             )
         )
+        component_progress = (
+            _component_buy_progress(conn, cycle_id)
+            if row["ingredients_json"] is not None
+            else None
+        )
         cogs = _allocate_helm_close_cost(
             row,
             cost,
             sold_quantity=final_sold_quantity,
             max_output_quantity=max_output_quantity,
+            component_progress=component_progress,
         )
         _close_helm_cycle_in_transaction(
             conn,
@@ -1253,15 +1606,15 @@ def get_helm_cycle(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
 ) -> dict[str, Any]:
-    """Return one ledger record with monetary values preserved as decimal strings."""
+    """Return one ledger record with optional per-ingredient BUY progress."""
     init_helm_ledger(db_path)
     with _connection(db_path) as conn:
         row = conn.execute(
             "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
         ).fetchone()
-    if row is None:
-        raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
-    return dict(row)
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        return _hydrate_helm_cycle(conn, row)
 
 
 def list_helm_cycles(
@@ -1269,11 +1622,11 @@ def list_helm_cycles(
     *,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
-    """List recent HELM cycles; no estimated or simulated fills are added."""
+    """List recent HELM cycles with component progress when metadata exists."""
     init_helm_ledger(db_path)
     with _connection(db_path) as conn:
         rows = conn.execute(
             "SELECT * FROM helm_cycles ORDER BY started_at DESC LIMIT ?",
             (max(1, min(limit, 500)),),
         ).fetchall()
-    return [dict(row) for row in rows]
+        return [_hydrate_helm_cycle(conn, row) for row in rows]

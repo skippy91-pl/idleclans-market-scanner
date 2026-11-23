@@ -29,9 +29,19 @@ class Element {
   }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = [...nodes]; }
-  addEventListener(type, callback) { this.listeners.set(type, callback); }
+  addEventListener(type, callback) {
+    const callbacks = this.listeners.get(type) || [];
+    callbacks.push(callback);
+    this.listeners.set(type, callbacks);
+  }
   setAttribute(name, value) { this[name] = String(value); }
-  dispatchEvent(type) { return this.listeners.get(type)?.({ target: this }); }
+  dispatchEvent(type) {
+    let result;
+    for (const callback of this.listeners.get(type) || []) {
+      result = callback({ target: this });
+    }
+    return result;
+  }
 }
 const root = new Element('div');
 const document = { createElement: tag => new Element(tag) };
@@ -54,6 +64,15 @@ const context = {
   latestCyclesData: [],
   selectedLedgerAccount: null,
   addTapCopy: () => null,
+  addCopyAction: (parent, value, label) => {
+    const button = new Element('button');
+    button.className = 'tap-to-copy copy-action';
+    button.textContent = '⧉ ' + label;
+    button.setAttribute('data-copy-value', String(value));
+    button.setAttribute('aria-label', 'Kopiuj ' + label);
+    parent.append(button);
+    return button;
+  },
   showToast: (message, type) => { toasts.push({ message, type }); },
   window: { setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} },
   document,
@@ -66,7 +85,18 @@ const context = {
     return element;
   },
   kv: () => {},
-  fmt2: value => String(value),
+  fmt2: value => {
+    if (value === null || value === undefined) return "n/d";
+    const raw = String(value).trim();
+    const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(raw);
+    if (!match) return String(value);
+    const fraction = match[3] || "";
+    let scaled = BigInt(match[2]) * 100n + BigInt((fraction + "00").slice(0, 2));
+    if ((fraction[2] || "0") >= "5") scaled += 1n;
+    const integer = (scaled / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+    const decimals = (scaled % 100n).toString().padStart(2, "0");
+    return match[1] + integer + "," + decimals;
+  },
   fmt: value => String(value),
   api: async (path, options) => {
     requests.push({ path, options });
@@ -225,7 +255,7 @@ test('SELL phase exposes partial sell fields and preserves the tranche draft', a
   sellQty.dispatchEvent('input');
   revenue.value = '275,50';
   revenue.dispatchEvent('input');
-  assert.match(byClass(root, 'cycle-inline-preview').textContent, /137\.75 GP \/ szt\./);
+  assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('137,75 GP / szt.'));
   render([sellingCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'partial-sell-qty-active-cycle-42').value, '2');
@@ -279,6 +309,175 @@ test('partial BUY rejects a quantity above the remaining pool without sending a 
   assert.match(toasts.at(-1).message, /pozostałej puli/);
 });
 
+test('Crafting ledger shows separate name and remaining-quantity copy actions and clear craft label', () => {
+  const componentCycle = {
+    ...cycle,
+    cycle_id: 'component-copy-cycle',
+    quantity: 4,
+    filled_quantity: 2,
+    sell_units_per_cycle: 10,
+    ingredients: [{
+      item_id: 8,
+      item_name: 'Teak log',
+      required_qty: 8,
+      bought_qty: 4,
+      remaining_qty: 4,
+      realized_buy_cost_gp: '42',
+      avg_unit_buy_price_gp: '10.5',
+    }],
+  };
+  render([componentCycle]);
+  const copyActions = [];
+  const visit = node => {
+    if (node.className.includes('copy-action')) copyActions.push(node);
+    for (const child of node.children) visit(child);
+  };
+  visit(root);
+  assert.ok(copyActions.some(button => button.textContent === '⧉ nazwa'));
+  assert.ok(copyActions.some(button => button.textContent === '⧉ brakuje 4'));
+  const labels = [];
+  const collectText = node => {
+    if (node.textContent) labels.push(node.textContent);
+    for (const child of node.children) collectText(child);
+  };
+  collectText(root);
+  assert.ok(labels.includes('Crafty możliwe / plan'));
+  assert.match(html, /addCopyAction\(line,ingredient\.item_name,"nazwa"\)/);
+  assert.match(html, /addCopyAction\(line,String\(ingredient\.required_qty\),"ilość"\)/);
+});
+
+test('single ingredient BUY uses a static label, keeps accordion open and autofills remaining quantity', async () => {
+  const single = {
+    ...cycle,
+    cycle_id: 'single-component-cycle',
+    quantity: 4,
+    filled_quantity: 1,
+    ingredients: [{
+      item_id: 8,
+      item_name: 'Iron bar',
+      required_qty: 8,
+      bought_qty: 2,
+      remaining_qty: 6,
+      realized_buy_cost_gp: '20',
+      avg_unit_buy_price_gp: '10',
+    }],
+  };
+  render([single]);
+  let controls = inputs();
+  assert.equal(controls.some(node => node.tagName === 'SELECT' && node.id === 'partial-ingredient-single-component-cycle'), false);
+  const staticLabels = [];
+  const collectStaticLabels = node => {
+    if (node.textContent) staticLabels.push(node.textContent);
+    for (const child of node.children) collectStaticLabels(child);
+  };
+  collectStaticLabels(root);
+  assert.ok(staticLabels.includes('Składnik: Iron bar · pozostało 6'));
+  const quantity = controls.find(node => node.id === 'partial-qty-single-component-cycle');
+  const cost = controls.find(node => node.id === 'partial-cost-single-component-cycle');
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
+  assert.ok(quantity && cost && save);
+  assert.equal(quantity.value, '6');
+  quantity.value = '2';
+  quantity.dispatchEvent('input');
+  cost.value = '20';
+  await save.dispatchEvent('click');
+  assert.equal(context.cycleAccordionState.get(single.cycle_id), 'partial');
+
+  const afterFirstBuy = {
+    ...single,
+    actual_cost_gp: '40',
+    ingredients: [{
+      ...single.ingredients[0],
+      bought_qty: 4,
+      remaining_qty: 4,
+      realized_buy_cost_gp: '40',
+      avg_unit_buy_price_gp: '10',
+    }],
+  };
+  render([afterFirstBuy]);
+  controls = inputs();
+  assert.equal(controls.some(node => node.tagName === 'SELECT' && node.id === 'partial-ingredient-single-component-cycle'), false);
+  assert.equal(controls.find(node => node.id === 'partial-qty-single-component-cycle').value, '4');
+  const partialAccordion = root.children.flatMap(node => node.children || [])
+    .find(node => node.className === 'cycle-accordion');
+  assert.ok(partialAccordion);
+  assert.equal(partialAccordion.children[1].hidden, false);
+
+  const completed = {
+    ...afterFirstBuy,
+    filled_quantity: 2,
+    ingredients: [{
+      ...afterFirstBuy.ingredients[0],
+      bought_qty: 8,
+      remaining_qty: 0,
+      realized_buy_cost_gp: '80',
+      avg_unit_buy_price_gp: '10',
+    }],
+  };
+  render([completed]);
+  assert.equal(context.cycleAccordionState.has(single.cycle_id), false);
+});
+
+test('multi-component BUY defaults to the next unfinished ingredient', () => {
+  const componentCycle = {
+    ...cycle,
+    cycle_id: 'multi-select-cycle',
+    quantity: 4,
+    filled_quantity: 1,
+    ingredients: [
+      { item_id: 8, item_name: 'Teak log', required_qty: 8, bought_qty: 8, remaining_qty: 0 },
+      { item_id: 36, item_name: 'Steel bar', required_qty: 12, bought_qty: 3, remaining_qty: 9 },
+    ],
+  };
+  render([componentCycle]);
+  const controls = inputs();
+  const selected = controls.find(node => node.tagName === 'SELECT');
+  const quantity = controls.find(node => node.id === 'partial-qty-multi-select-cycle');
+  assert.ok(selected && quantity);
+  assert.equal(selected.value, '36');
+  assert.equal(quantity.value, '9');
+});
+
+test('Crafting Partial SELL previews proportional sold COGS break-even live', () => {
+  const componentCycle = {
+    ...cycle,
+    cycle_id: 'component-sell-cycle',
+    phase: 'SELL',
+    quantity: 4,
+    filled_quantity: 2,
+    sell_units_per_cycle: 10,
+    available_output_qty: 20,
+    sell_quantity: 15,
+    sold_quantity: 0,
+    actual_cost_gp: '135',
+    cogs_consumed_gp: '104',
+    sell_tax_percentage: '5',
+    ingredients: [{
+      item_id: 8,
+      item_name: 'Teak log',
+      required_qty: 8,
+      bought_qty: 4,
+      remaining_qty: 4,
+      realized_buy_cost_gp: '42',
+    }],
+  };
+  render([componentCycle]);
+  const preview = byClass(root, 'component-break-even-preview');
+  assert.ok(preview);
+  assert.match(preview.textContent, /Break-even przy 15 szt\.: 5,47 GP\/szt\./);
+  const allText = [];
+  const visit = node => { allText.push(node.textContent); for (const child of node.children) visit(child); };
+  visit(root);
+  assert.ok(allText.some(value => value.includes(
+    'Koszt niesprzedanych sztuk i pozostałego zapasu pozostaje poza COGS tej transzy.'
+  )));
+  const quantity = inputs().find(node => node.id === 'partial-sell-qty-component-sell-cycle');
+  assert.ok(quantity);
+  quantity.value = '10';
+  quantity.dispatchEvent('input');
+  assert.match(preview.textContent, /Break-even przy 10 szt\.: 5,47 GP\/szt\./);
+});
+
 test('cycle age uses the latest phase timestamp and marks positions older than 24 hours', () => {
   const staleCycle = {
     ...cycle,
@@ -323,7 +522,7 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   quantity.dispatchEvent('input');
   buyCost.value = '126,50';
   buyCost.dispatchEvent('input');
-  assert.match(byClass(root, 'cycle-inline-preview').textContent, /126\.5 GP \/ szt\./);
+  assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('126,50 GP / szt.'));
   sellQuantity.value = '1';
   sellQuantity.dispatchEvent('input');
   sellPrice.value = '155,75';
@@ -334,7 +533,7 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'partial-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'partial-cost-active-cycle-42').value, '126,50');
-  assert.match(byClass(root, 'cycle-inline-preview').textContent, /126\.5 GP \/ szt\./);
+  assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('126,50 GP / szt.'));
   assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
 });

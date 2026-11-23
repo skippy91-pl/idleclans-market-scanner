@@ -97,6 +97,7 @@
     .price-chip{border:1px solid #365268;background:#14202b;color:#b8dff2;border-radius:999px;padding:7px 11px;min-height:36px;font-size:12px;font-weight:800}
     .price-chip.tap-to-copy{border-color:#52816f;color:#9be8c0}
     .tap-to-copy{user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+    .copy-action{min-height:32px;padding:5px 8px;border:1px solid #365268;border-radius:8px;background:#14202b;color:#b8dff2;font-size:11px;font-weight:800;white-space:nowrap}
     .tap-to-copy.copied{background:#1c4939!important;border-color:#63d7a2!important;color:#b5f3d4!important}
     .copy-plan{width:100%;margin-top:9px;min-height:42px}
     .opportunity-metric{position:relative}.opportunity-metric .tap-to-copy{float:right;margin:4px 0 0 6px}
@@ -430,6 +431,17 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       showToast(message||("Skopiowano: "+text),"success","Skippy łaskawie podał ci liczbę.");return true;
     }
     showToast("Nie udało się skopiować. Zaznacz tekst ręcznie.","error");return false;
+  }
+  function addCopyAction(parent,value,label) {
+    if(value===null||value===undefined)return null;
+    const raw=String(value);
+    const button=add(parent,"button","tap-to-copy copy-action","⧉ "+label);
+    button.type="button";
+    button.setAttribute("data-copy-value",raw);
+    button.setAttribute("aria-label","Kopiuj "+label);
+    button.title="Kopiuj "+label;
+    button.addEventListener("click",()=>copyText(raw,button,"Skopiowano: "+raw));
+    return button;
   }
   function addTapCopy(parent,value,label="Kopiuj liczbę") {
     if(value===null||value===undefined||value==="")return null;
@@ -939,13 +951,31 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const priceChips=add(card,"div","opportunity-price-chips");
       const buyChip=addPriceChip(priceChips,buyLabel,initialBuy);
       const sellChip=addPriceChip(priceChips,"SELL ≥",initialSell);
+      const shoppingListBlock=item.scanner==="crafting"?add(card,"div","note opportunity-shopping-list"):null;
+      function renderShoppingList(rows) {
+        if(!shoppingListBlock)return;
+        shoppingListBlock.replaceChildren();
+        if(!Array.isArray(rows)||!rows.length){shoppingListBlock.hidden=true;return;}
+        shoppingListBlock.hidden=false;
+        add(shoppingListBlock,"strong","small","Do kupienia (BUY):");
+        for(const ingredient of rows){
+          const price=ingredient.est_unit_buy_price_gp==null
+            ?"n/d":fmt2(ingredient.est_unit_buy_price_gp)+" GP/szt.";
+          const line=add(shoppingListBlock,"div","small opportunity-shopping-row");
+          add(line,"span","",fmt(ingredient.required_qty)+" × ");
+          add(line,"span","",ingredient.item_name+" (~"+price+") ");
+          addCopyAction(line,ingredient.item_name,"nazwa");
+          addCopyAction(line,String(ingredient.required_qty),"ilość");
+        }
+      }
       let liveQuote={
         quantity:summarySizing?.optimal_qty,
         required_capital_gp:summarySizing?.optimal_invested_gp,
         total_input_cost_gp:summarySizing?.optimal_invested_gp,
         net_profit_gp:summarySizing?.optimal_net_profit_gp,
         buy_unit_cost_gp:initialBuy,
-        sell_unit_price_gp:initialSell
+        sell_unit_price_gp:initialSell,
+        shopping_list:null
       };
       const opportunityKey=String(item.opportunity_id||item.item_id||item.recipe_id||item.name);
       const remembered=opportunityInputValues.get(opportunityKey);
@@ -977,6 +1007,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         setDisplayValue(metricNodes[0],"n/d");setDisplayValue(metricNodes[1],"n/d");setDisplayValue(metricNodes[2],"n/d");
         for(const index of [0,1,2])updateTapCopy(copyButtons[index],null);
         updatePriceChip(buyChip,buyLabel,null);updatePriceChip(sellChip,"SELL ≥",null);
+        renderShoppingList(null);
         planButton.disabled=true;
       }
       function applyQuote(quote) {
@@ -989,6 +1020,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         updateTapCopy(copyButtons[2],quote.quantity);
         updatePriceChip(buyChip,buyLabel,quote.buy_unit_cost_gp);
         updatePriceChip(sellChip,"SELL ≥",quote.sell_unit_price_gp);
+        renderShoppingList(quote.shopping_list);
         planButton.disabled=false;
       }
       function scheduleQuote() {
@@ -1053,6 +1085,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           ?[
             item.name+" ("+accountLabel+")",
             "BUY: "+quantity.value+" craftów · wsad "+fmt2(liveQuote.total_input_cost_gp)+" GP",
+            "Do kupienia (BUY):",
+            ...(Array.isArray(liveQuote.shopping_list)?liveQuote.shopping_list.map(ingredient=>
+              fmt(ingredient.required_qty)+" × "+ingredient.item_name+" (~"+
+              (ingredient.est_unit_buy_price_gp==null?"n/d":fmt2(ingredient.est_unit_buy_price_gp)+" GP/szt.")+")"
+            ):[]),
             "SELL: >= "+(liveQuote.sell_unit_price_gp==null?"n/d":fmt2(liveQuote.sell_unit_price_gp))+" GP/szt."
           ].join("\n")
           :[
@@ -1107,6 +1144,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           ?"Brak dodatniego wolumenu po podatku. Rezerwacja jest wyłączona."
           :"Brak budżetu, wolnych slotów lub widocznej głębokości. Rezerwacja jest wyłączona.");
       }
+      if(item.scanner==="crafting")scheduleQuote();
     }
   }
   const cycleCloseDrafts = new Map();
@@ -1188,25 +1226,102 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         add(row,"span","pill cycle-age"+(age.warning?" warning":""),"Wiek "+age.label);
         if(age.warning)add(card,"div","skippy-lore","Dryf >24 h");
       }
-      add(card,"div","small","Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
+      const componentCycle=Array.isArray(cycle.ingredients);
+      if(componentCycle&&cycleAccordionState.get(cycle.cycle_id)==="partial"&&
+        cycle.ingredients.every(ingredient=>Number(ingredient.remaining_qty)<=0)){
+        cycleAccordionState.delete(cycle.cycle_id);
+      }
+      add(card,"div","small",componentCycle
+        ?"Konto "+cycle.account_id+" · "+fmt(cycle.filled_quantity||0)+"/"+fmt(cycle.quantity)+" craftów możliwych · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL")
+        :"Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
       const details=add(card,"details","cycle-details");add(details,"summary","","ⓘ Szczegóły / nota");
       const facts=add(details,"div","cycle-facts");
       const forecasts=add(details,"div","cycle-forecasts");
-      kvWithCopy(facts,"Ilość BUY",fmt(cycle.filled_quantity||0)+" / "+fmt(cycle.quantity),cycle.filled_quantity);
+      kvWithCopy(
+        facts,
+        componentCycle?"Crafty możliwe / plan":"Ilość BUY",
+        fmt(cycle.filled_quantity||0)+" / "+fmt(cycle.quantity),
+        cycle.filled_quantity,
+      );
       const draft=cycleCloseDrafts.get(cycle.cycle_id)||{};
       let sellQuantity=null,sellPrice=null;
       if(cycle.status==="ACTIVE"){
-        kvWithCopy(facts,"Zrealizowany koszt BUY",cycle.actual_cost_gp===null?"n/d":fmt2(cycle.actual_cost_gp)+" GP",cycle.actual_cost_gp);
-        kvWithCopy(facts,"Średnia cena BUY",cycle.buy_unit_price_gp===null?"n/d":fmt2(cycle.buy_unit_price_gp)+" GP / szt.",cycle.buy_unit_price_gp);
-        kvWithCopy(facts,"Break-even SELL brutto",cycle.break_even_sell_unit_gp===null?"n/d":fmt2(cycle.break_even_sell_unit_gp)+" GP / szt.",cycle.break_even_sell_unit_gp);
+        kvWithCopy(facts,componentCycle?"Łączny koszt składników (COGS)":"Zrealizowany koszt BUY",
+          cycle.actual_cost_gp===null?"n/d":fmt2(cycle.actual_cost_gp)+" GP",cycle.cogs_total_gp??cycle.actual_cost_gp);
+        if(!componentCycle){
+          kvWithCopy(facts,"Średnia cena BUY",cycle.buy_unit_price_gp===null?"n/d":fmt2(cycle.buy_unit_price_gp)+" GP / szt.",cycle.buy_unit_price_gp);
+        }
+        kvWithCopy(facts,componentCycle?"Break-even SELL brutto (produkt)":"Break-even SELL brutto",
+          cycle.break_even_sell_unit_gp===null?"n/d":fmt2(cycle.break_even_sell_unit_gp)+" GP / szt.",cycle.break_even_sell_unit_gp);
+        if(componentCycle){
+          const shopping=add(card,"div","note cycle-shopping-list");
+          add(shopping,"strong","small","Lista zakupów (BUY)");
+          for(const ingredient of cycle.ingredients){
+            const line=add(shopping,"div","kv");
+            const title=add(line,"span","copy-value",ingredient.item_name);
+            addCopyAction(line,ingredient.item_name,"nazwa");
+            add(line,"span","",fmt(ingredient.bought_qty||0)+" / "+fmt(ingredient.required_qty));
+            addCopyAction(line,String(ingredient.remaining_qty||0),"brakuje "+fmt(ingredient.remaining_qty||0));
+            const cost=fmt2(ingredient.realized_buy_cost_gp||"0")+" GP";
+            const average=ingredient.avg_unit_buy_price_gp==null
+              ?"n/d":fmt2(ingredient.avg_unit_buy_price_gp)+" GP/szt.";
+            add(shopping,"div","small","Kupiono "+fmt(ingredient.bought_qty||0)+" / "+
+              fmt(ingredient.required_qty)+" · koszt "+cost+" · średnio "+average);
+          }
+          kvWithCopy(facts,"Możliwe do wytworzenia",
+            fmt(cycle.available_output_qty||0)+" / "+fmt(cycle.quantity*Number(cycle.sell_units_per_cycle||1))+" szt.",
+            cycle.available_output_qty);
+        }
         if((cycle.phase||"BUY")==="BUY"){
           const fillForm=cycleAccordion(card,cycle.cycle_id,"partial","+ Partial buy");
           const fillGrid=add(fillForm,"div","cycle-inline-grid");
+          let fillIngredient=null;
+          const firstOpen=componentCycle
+            ?cycle.ingredients.find(ingredient=>Number(ingredient.remaining_qty)>0)
+            :null;
+          if(componentCycle&&cycle.ingredients.length>1){
+            const ingredientLabel=add(fillGrid,"label","","Składnik");
+            fillIngredient=add(ingredientLabel,"select");
+            for(const ingredient of cycle.ingredients){
+              const option=add(fillIngredient,"option","",
+                ingredient.item_name+" · pozostało "+fmt(ingredient.remaining_qty||0));
+              option.value=String(ingredient.item_id);
+            }
+            if(firstOpen)fillIngredient.value=String(firstOpen.item_id);
+            ingredientLabel.htmlFor="partial-ingredient-"+cycle.cycle_id;
+            fillIngredient.id="partial-ingredient-"+cycle.cycle_id;
+          }else if(componentCycle){
+            const ingredient=cycle.ingredients[0];
+            add(fillGrid,"div","small","Składnik: "+ingredient.item_name+
+              " · pozostało "+fmt(ingredient.remaining_qty||0));
+          }
           const fillQtyLabel=add(fillGrid,"label","","Ilość kupiona"),fillQty=add(fillQtyLabel,"input");
           fillQty.type="number";fillQty.id="partial-qty-"+cycle.cycle_id;fillQty.min="1";
-          fillQty.max=String(Math.max(1,cycle.quantity-(cycle.filled_quantity||0)));fillQty.step="1";
+          fillQty.step="1";
           fillQtyLabel.htmlFor=fillQty.id;
-          fillQty.value=draft.partial_quantity??String(Math.max(1,cycle.quantity-(cycle.filled_quantity||0)));
+          const selectedIngredient=()=>componentCycle
+            ?cycle.ingredients.find(ingredient=>Number(ingredient.item_id)===Number(
+              fillIngredient?.value??firstOpen?.item_id??cycle.ingredients[0]?.item_id
+            ))
+            :null;
+          const initialRemaining=componentCycle
+            ?Number(selectedIngredient()?.remaining_qty||0)
+            :Math.max(0,Number(cycle.quantity)-Number(cycle.filled_quantity||0));
+          fillQty.max=String(Math.max(1,initialRemaining));
+          const updateIngredientLimit=()=>{
+            const remaining=componentCycle
+              ?Number(selectedIngredient()?.remaining_qty||0)
+              :Math.max(0,Number(cycle.quantity)-Number(cycle.filled_quantity||0));
+            fillQty.max=String(Math.max(1,remaining));
+            fillQty.value=String(Math.max(1,remaining));
+            if(componentCycle&&fillIngredient){
+              partialButton.disabled=remaining<=0||cycleActionsInFlight.has(cycle.cycle_id);
+            }
+          };
+          const rememberedBuyQty=Number(draft.partial_quantity);
+          fillQty.value=Number.isSafeInteger(rememberedBuyQty)&&rememberedBuyQty>0&&rememberedBuyQty<=initialRemaining
+            ?String(rememberedBuyQty):String(Math.max(1,initialRemaining));
+          if(componentCycle&&fillIngredient)fillIngredient.addEventListener("change",updateIngredientLimit);
           const totalCostLabel=add(fillGrid,"label","","Koszt całkowity GP"),totalCost=add(totalCostLabel,"input");
           totalCost.type="text";totalCost.id="partial-cost-"+cycle.cycle_id;totalCost.inputMode="decimal";
           totalCost.value=draft.partial_total_cost_gp??"";totalCost.placeholder="Całkowity koszt tej transzy";
@@ -1227,11 +1342,19 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           });
           updateBuyPreview();
           const partialButton=add(fillForm,"button","secondary","Zapisz partial buy");
-          partialButton.disabled=Number(cycle.filled_quantity||0)>=Number(cycle.quantity)||cycleActionsInFlight.has(cycle.cycle_id);
+          partialButton.disabled=componentCycle
+            ?!cycle.ingredients.some(ingredient=>Number(ingredient.remaining_qty)>0)||cycleActionsInFlight.has(cycle.cycle_id)
+            :Number(cycle.filled_quantity||0)>=Number(cycle.quantity)||cycleActionsInFlight.has(cycle.cycle_id);
           partialButton.addEventListener("click",async()=>{
             if(cycleActionsInFlight.has(cycle.cycle_id))return;
             const quantity=Number(fillQty.value),amount=parseGp(totalCost.value);
-            const remaining=Math.max(0,Number(cycle.quantity)-Number(cycle.filled_quantity||0));
+            const currentIngredient=selectedIngredient();
+            const remaining=componentCycle
+              ?Number(currentIngredient?.remaining_qty||0)
+              :Math.max(0,Number(cycle.quantity)-Number(cycle.filled_quantity||0));
+            if(componentCycle&&!currentIngredient){
+              showToast("Wybierz składnik z listy zakupów.","warning");return;
+            }
             if(!Number.isSafeInteger(quantity)||quantity<1||quantity>remaining){
               showToast("Ilość BUY musi mieścić się w pozostałej puli.","warning");return;
             }
@@ -1239,10 +1362,14 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             cycleActionsInFlight.add(cycle.cycle_id);partialButton.disabled=true;
             try{
               await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/partial-fill",{
-                method:"POST",body:JSON.stringify({quantity,total_cost_gp:String(totalCost.value).trim().replace(/\s/g,"").replace(",",".")})
+                method:"POST",body:JSON.stringify({
+                  quantity,total_cost_gp:String(totalCost.value).trim().replace(/\s/g,"").replace(",","."),
+                  ingredient_item_id:componentCycle?Number(currentIngredient.item_id):undefined
+                })
               });
               clearCycleDraftFields(cycle.cycle_id,["partial_quantity","partial_total_cost_gp"]);
-              cycleAccordionState.delete(cycle.cycle_id);
+              if(componentCycle)cycleAccordionState.set(cycle.cycle_id,"partial");
+              else cycleAccordionState.delete(cycle.cycle_id);
             }catch(error){showToast(error.message,"error");partialButton.disabled=false;return;}
             finally{cycleActionsInFlight.delete(cycle.cycle_id);}
             await load();
@@ -1251,7 +1378,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             const sellForm=cycleAccordion(card,cycle.cycle_id,"sell","Szybkie przejście do SELL");
             const sellQuantityLabel=add(sellForm,"label","","Ilość SELL");
             sellQuantity=add(sellQuantityLabel,"input");
-            const defaultSellQuantity=Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1);
+            const defaultSellQuantity=Number(cycle.available_output_qty??
+              (Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1)));
             sellQuantity.type="number";sellQuantity.id="sell-qty-"+cycle.cycle_id;sellQuantity.min="1";
             sellQuantity.max=String(defaultSellQuantity);sellQuantity.step="1";
             sellQuantity.value=draft.sell_quantity??String(cycle.sell_quantity??defaultSellQuantity);
@@ -1282,6 +1410,39 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           partialSellQty.min="1";partialSellQty.max=String(Math.max(1,remaining));partialSellQty.step="1";
           partialSellQty.value=draft.partial_sell_quantity??String(Math.max(1,remaining));
           partialSellQtyLabel.htmlFor=partialSellQty.id;
+          let componentBreakEvenPreview=null;
+          if(componentCycle){
+            componentBreakEvenPreview=add(
+              partialSellForm,
+              "div",
+              "small cycle-inline-preview component-break-even-preview",
+              "Break-even przy n/d szt.: n/d GP/szt.",
+            );
+            add(
+              partialSellForm,
+              "div",
+              "small",
+              "Koszt niesprzedanych sztuk i pozostałego zapasu pozostaje poza COGS tej transzy.",
+            );
+          }
+          const updateComponentBreakEven=()=>{
+            if(!componentBreakEvenPreview)return;
+            const quantity=Number(partialSellQty.value);
+            const produced=Number(cycle.available_output_qty||0);
+            const consumed=Number(cycle.cogs_consumed_gp);
+            const tax=Number(cycle.sell_tax_percentage??0)/100;
+            if(!Number.isSafeInteger(quantity)||quantity<1||quantity>produced||
+              !Number.isFinite(consumed)||produced<1||!Number.isFinite(tax)||tax>=1){
+              componentBreakEvenPreview.textContent="Break-even przy "+fmt(quantity)+" szt.: n/d GP/szt.";
+              return;
+            }
+            const cogsSold=consumed*quantity/produced;
+            const breakEven=cogsSold/quantity/(1-tax);
+            componentBreakEvenPreview.textContent="Break-even przy "+fmt(quantity)+
+              " szt.: "+fmt2(breakEven)+" GP/szt.";
+          };
+          updateComponentBreakEven();
+          partialSellQty.addEventListener("input",updateComponentBreakEven);
           const totalRevenueLabel=add(partialSellGrid,"label","","Wpływ netto GP (całość)"),totalRevenue=add(totalRevenueLabel,"input");
           totalRevenue.type="text";totalRevenue.id="partial-sell-revenue-"+cycle.cycle_id;
           totalRevenue.inputMode="decimal";totalRevenue.value=draft.partial_total_revenue_gp??"";
@@ -1405,14 +1566,27 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             showToast("Uzupełnij cenę SELL w rozwiniętej sekcji.","warning");return;
           }
           const quantity=Number(sellQuantity.value);
-          const maximum=Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1);
+          const maximum=Number(cycle.available_output_qty??
+            (Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1)));
+          const incompleteIngredients=componentCycle&&cycle.ingredients.some(ingredient=>Number(ingredient.remaining_qty)>0);
           if(!Number.isSafeInteger(quantity)||quantity<1||quantity>maximum){
             showToast("Ilość SELL musi mieścić się w zrealizowanym BUY.","warning");return;
+          }
+          if(incompleteIngredients){
+            const produced=Number(cycle.available_output_qty||0);
+            const planned=Number(cycle.quantity||0)*Number(cycle.sell_units_per_cycle||1);
+            const confirmed=window.confirm(
+              "Nie wszystkie składniki są kupione. Można wytworzyć "+fmt(produced)+" z "+fmt(planned)+
+              " szt. produktu. Przejść do SELL z częściową partią?"
+            );
+            if(!confirmed)return;
           }
           cycleActionsInFlight.add(cycle.cycle_id);phaseButton.disabled=true;
           try{
             await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{
-              method:"POST",body:JSON.stringify({quantity,sell_price_gp:sellPrice.value})
+              method:"POST",body:JSON.stringify({
+                quantity,sell_price_gp:sellPrice.value,allow_partial:Boolean(incompleteIngredients)
+              })
             });
             clearCycleDraftFields(cycle.cycle_id,["sell_quantity","sell_price_gp"]);
             cycleAccordionState.delete(cycle.cycle_id);
