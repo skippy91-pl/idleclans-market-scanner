@@ -298,6 +298,13 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             total_cost_gp="42",
             ingredient_item_id=8,
         )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=6,
+            total_cost_gp="60",
+            ingredient_item_id=36,
+        )
         with self.assertRaisesRegex(ValueError, "Cycle changed while recording the component BUY"), _connection(
             self.database
         ) as conn:
@@ -313,9 +320,9 @@ class ComponentBuyLedgerTests(unittest.TestCase):
         after_conflict = get_helm_cycle("multi-cycle", db_path=self.database)
         progress = {item["item_id"]: item for item in after_conflict["ingredients"]}
         self.assertEqual(after_conflict["filled_quantity"], 2)
-        self.assertEqual(Decimal(after_conflict["actual_cost_gp"]), Decimal("42"))
+        self.assertEqual(Decimal(after_conflict["actual_cost_gp"]), Decimal("102"))
         self.assertEqual(progress[8]["bought_qty"], 4)
-        self.assertEqual(progress[36]["bought_qty"], 0)
+        self.assertEqual(progress[36]["bought_qty"], 6)
 
     def test_auto_partial_sell_allocates_only_sold_share_of_consumed_cogs(self) -> None:
         self.create_component_cycle()
