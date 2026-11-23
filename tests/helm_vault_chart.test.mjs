@@ -131,7 +131,7 @@ test('GP amount suffix is visually separated and n/d remains distinct from zero'
   const source = [
     extractBetween('  const ACCOUNT_LABELS = Object.freeze({', '  const fmt2 = value => {'),
     extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
-  ].join('\\n\\n');
+  ].join('\n\n');
   const result = vm.runInNewContext(source + String.fromCharCode(10) + 'const root=document.createElement("div"); const amount=add(root,"strong","metric","123,45 GP / szt."); const missing=add(root,"span","small","n/d"); ({amount,missing});', { document });
   assert.equal(result.amount.textContent, '123,45 GP / szt.');
   assert.match(result.amount.className, /money/);
