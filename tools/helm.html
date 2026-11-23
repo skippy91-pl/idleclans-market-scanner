@@ -1023,16 +1023,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         renderShoppingList(quote.shopping_list);
         planButton.disabled=false;
       }
-      function scheduleQuote() {
+      function scheduleQuote({notify = false} = {}) {
         rememberInputs();quoteVersion+=1;
         const version=quoteVersion;
         if(quoteTimer!==null)window.clearTimeout(quoteTimer);
         clearQuote();
         const requested=Number(quantity.value);
         if(!Number.isSafeInteger(requested)||requested<1){
-          showToast("Ilość musi być dodatnią liczbą całkowitą.","warning");return;
+          if(notify)showToast("Ilość musi być dodatnią liczbą całkowitą.","warning");
+          return;
         }
-        if(!summaryAccount){showToast("Brak konta do przeliczenia wyceny.","warning");return;}
+        if(!summaryAccount){
+          if(notify)showToast("Brak konta do przeliczenia wyceny.","warning");
+          return;
+        }
         quoteTimer=window.setTimeout(async()=>{
           try{
             const quote=await api("/api/opportunities/quote",{
@@ -1043,17 +1047,17 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           }catch(error){
             if(version!==quoteVersion)return;
             clearQuote();
-            showToast(error.message,"warning");
+            if(notify)showToast(error.message,"warning");
           }
         },200);
       }
-      quantity.addEventListener("input",scheduleQuote);
+      quantity.addEventListener("input",()=>scheduleQuote({notify:true}));
       slots.addEventListener("input",rememberInputs);
       const stepSize=Math.max(1,Math.ceil((Number(summarySizing?.optimal_qty)||maxQuantity||1)*0.05));
       function changeQuantity(direction) {
         const current=Number(quantity.value)||1;
         quantity.value=String(Math.min(Math.max(1,maxQuantity||1),Math.max(1,current+direction*stepSize)));
-        scheduleQuote();
+        scheduleQuote({notify:true});
       }
       function wireStepper(button,direction) {
         let repeatTimer=null,suppressClick=false;
@@ -1073,7 +1077,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         if(optimalQuantity<1){
           showToast("Brak rentownego wolumenu dla tego konta.","warning");return;
         }
-        quantity.value=String(optimalQuantity);scheduleQuote();
+        quantity.value=String(optimalQuantity);scheduleQuote({notify:true});
       });
       const planButton=add(card,"button","secondary copy-plan","Kopiuj plan");
       planButton.type="button";planButton.disabled=false;
