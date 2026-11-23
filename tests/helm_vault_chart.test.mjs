@@ -152,7 +152,7 @@ test('renderVault renders charts and exactly three unique account cards from dup
   assert.ok(payload.daily_series.length > 0, 'fixture must contain daily_series');
   const source = [
     extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
-    extractBetween('  const ACCOUNT_LABELS = Object.freeze({', '  const fmt2 = value => {'),
+
     extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
     extractBetween('  const kv = (parent, key, value) => {', '  const setState ='),
     extractBetween('  const svgNamespace=', '  function svgElement('),
@@ -245,7 +245,7 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
   };
   const source = [
     extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
-    extractBetween('  const ACCOUNT_LABELS = Object.freeze({', '  const fmt2 = value => {'),
+
     extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
     extractBetween('  const kv = (parent, key, value) => {', '  const setState ='),
     extractBetween('  const svgNamespace=', '  function svgElement('),
