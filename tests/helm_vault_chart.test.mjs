@@ -468,6 +468,8 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     'Crafting cards must retain the existing three summary metrics',
   );
 
+  // A stale account filter must not hide sizing when its account metadata is absent.
+  vm.runInNewContext('selectedFleetAccount = "alt1"', vmContext);
   // Sizing data remains renderable if account metadata is missing or keyed differently.
   renderOpportunities({
     accounts: [],
@@ -491,6 +493,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
       },
     }],
   });
+  assert.equal(vm.runInNewContext('selectedFleetAccount', vmContext), null);
   const fallbackCard = findByClass(opportunityRoot, 'card')[0];
   const fallbackMetrics = findByClass(fallbackCard, 'opportunity-metric');
   assert.ok(fallbackMetrics[0].textContent.startsWith('Zysk netto10,00\u202fGP'));
