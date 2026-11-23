@@ -377,7 +377,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(priceChips[1].textContent, 'SELL ≥ 25,00\u202fGP');
   const copyControls = findByClass(cardsByDefault[0], 'tap-to-copy');
   assert.ok(copyControls.length >= 5, 'key financial values expose tap-to-copy controls');
-  assert.equal(copyControls[0].getAttribute('data-tap-to-copy'), 'true');
+  assert.equal(priceChips[0].getAttribute('data-tap-to-copy'), 'true');
   assert.equal(findByClass(cardsByDefault[0], 'copy-plan').length, 1);
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-sector')[0].textContent, 'SEKTOR #7');
 
