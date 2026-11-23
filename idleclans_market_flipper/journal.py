@@ -885,11 +885,6 @@ def _add_helm_cycle_component_buy(
     achievable_crafts = int(row["quantity"])
     for ingredient in ingredients:
         current_qty, _ = after.get(int(ingredient["item_id"]), (0, Decimal("0")))
-        ratio = _decimal(
-            ingredient["qty_per_craft"],
-            field="ingredient qty_per_craft",
-            positive=True,
-        )
         achievable_crafts = min(
             achievable_crafts,
             (current_qty * int(row["quantity"])) // int(ingredient["required_qty"]),
@@ -911,7 +906,7 @@ def _hydrate_helm_cycle(
 ) -> dict[str, Any]:
     """Attach per-ingredient BUY progress while leaving old cycles untouched."""
     result = dict(row)
-    if result.get("ingredients_json") is None:
+    if result.pop("ingredients_json", None) is None:
         result["ingredients"] = None
         return result
     ingredients = _parse_cycle_ingredients(row)

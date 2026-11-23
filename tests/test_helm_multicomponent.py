@@ -233,6 +233,26 @@ class ComponentBuyLedgerTests(unittest.TestCase):
         self.assertEqual(moved["phase"], "SELL")
         self.assertEqual(moved["sell_quantity"], 15)
 
+        with self.assertRaisesRegex(ValueError, "must match the sum of recorded ingredient BUY tranches"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                actual_received_net_gp="250",
+                actual_cost_gp="136",
+                status="FULL",
+                sold_quantity=15,
+                closed_at="2026-11-23T12:00:00Z",
+            )
+
+        with self.assertRaisesRegex(ValueError, "exceeds the remaining ingredient requirement"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                quantity=5,
+                total_cost_gp="50",
+                ingredient_item_id=8,
+            )
+
         closed = close_helm_cycle(
             db_path=self.database,
             cycle_id="multi-cycle",
