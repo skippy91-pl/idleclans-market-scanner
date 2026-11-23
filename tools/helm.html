@@ -1159,7 +1159,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           addCopyAction(line,String(ingredient.required_qty),"ilość");
         }
       }
-      let liveQuote={
+      const snapshotQuote={
         quantity:summarySizing?.optimal_qty,
         required_capital_gp:summarySizing?.optimal_invested_gp,
         total_input_cost_gp:summarySizing?.optimal_invested_gp,
@@ -1168,6 +1168,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         sell_unit_price_gp:initialSell,
         shopping_list:null
       };
+      let liveQuote={...snapshotQuote};
       const opportunityKey=String(item.opportunity_id||item.item_id||item.recipe_id||item.name);
       const remembered=opportunityInputValues.get(opportunityKey);
       const maxQuantity=Math.max(0,Number(summarySizing?.max_qty)||0);
@@ -1194,11 +1195,16 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const rememberInputs=()=>opportunityInputValues.set(opportunityKey,{quantity:quantity.value,slots:slots.value});
       let quoteTimer=null,quoteVersion=0;
       function clearQuote() {
-        liveQuote={};
-        setDisplayValue(metricNodes[0],"n/d");setDisplayValue(metricNodes[1],"n/d");setDisplayValue(metricNodes[2],"n/d");
-        for(const index of [0,1,2])updateTapCopy(copyButtons[index],null);
-        updatePriceChip(buyChip,buyLabel,null);updatePriceChip(sellChip,"SELL ≥",null);
-        renderShoppingList(null);
+        liveQuote={...snapshotQuote};
+        setDisplayValue(metricNodes[0],fmt2(snapshotQuote.net_profit_gp)+" GP");
+        setDisplayValue(metricNodes[1],fmt2(snapshotQuote.required_capital_gp)+" GP");
+        setDisplayValue(metricNodes[2],fmt(snapshotQuote.quantity??"n/d")+" "+quantityUnit);
+        updateTapCopy(copyButtons[0],snapshotQuote.net_profit_gp);
+        updateTapCopy(copyButtons[1],snapshotQuote.required_capital_gp);
+        updateTapCopy(copyButtons[2],snapshotQuote.quantity);
+        updatePriceChip(buyChip,buyLabel,snapshotQuote.buy_unit_cost_gp);
+        updatePriceChip(sellChip,"SELL ≥",snapshotQuote.sell_unit_price_gp);
+        renderShoppingList(snapshotQuote.shopping_list);
         planButton.disabled=true;
       }
       function applyQuote(quote) {
