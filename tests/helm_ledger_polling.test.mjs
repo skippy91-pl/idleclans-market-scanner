@@ -29,9 +29,19 @@ class Element {
   }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = [...nodes]; }
-  addEventListener(type, callback) { this.listeners.set(type, callback); }
+  addEventListener(type, callback) {
+    const callbacks = this.listeners.get(type) || [];
+    callbacks.push(callback);
+    this.listeners.set(type, callbacks);
+  }
   setAttribute(name, value) { this[name] = String(value); }
-  dispatchEvent(type) { return this.listeners.get(type)?.({ target: this }); }
+  dispatchEvent(type) {
+    let result;
+    for (const callback of this.listeners.get(type) || []) {
+      result = callback({ target: this });
+    }
+    return result;
+  }
 }
 const root = new Element('div');
 const document = { createElement: tag => new Element(tag) };
@@ -245,7 +255,7 @@ test('SELL phase exposes partial sell fields and preserves the tranche draft', a
   sellQty.dispatchEvent('input');
   revenue.value = '275,50';
   revenue.dispatchEvent('input');
-  assert.match(byClass(root, 'cycle-inline-preview').textContent, /137\.75 GP \/ szt\./);
+  assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('137,75 GP / szt.'));
   render([sellingCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'partial-sell-qty-active-cycle-42').value, '2');
@@ -512,7 +522,7 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   quantity.dispatchEvent('input');
   buyCost.value = '126,50';
   buyCost.dispatchEvent('input');
-  assert.match(byClass(root, 'cycle-inline-preview').textContent, /126\.5 GP \/ szt\./);
+  assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('126,50 GP / szt.'));
   sellQuantity.value = '1';
   sellQuantity.dispatchEvent('input');
   sellPrice.value = '155,75';
@@ -523,7 +533,7 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'partial-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'partial-cost-active-cycle-42').value, '126,50');
-  assert.match(byClass(root, 'cycle-inline-preview').textContent, /126\.5 GP \/ szt\./);
+  assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('126,50 GP / szt.'));
   assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
 });
