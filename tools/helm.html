@@ -1083,8 +1083,18 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const accounts=(data.accounts||[]).slice(0,3);
       const accountLabels=accounts.map((account,index)=>accountDisplayName(account.account_id,account.label||("Konto "+(index+1))));
       const sizingByAccount=item.sizing||{};
-      const sizingEntries=accounts.map(account=>[account,sizingByAccount[account.account_id]])
+      const mappedSizingEntries=accounts.map(account=>[account,sizingByAccount[account.account_id]])
         .filter(([,sizing])=>Boolean(sizing));
+      const sizingEntries=mappedSizingEntries.length?mappedSizingEntries:
+        Object.entries(sizingByAccount)
+          .filter(([,sizing])=>sizing&&typeof sizing==="object"&&!Array.isArray(sizing))
+          .slice(0,3)
+          .map(([accountId,sizing])=>[{
+            account_id:accountId,
+            label:accountDisplayName(accountId),
+            available_slots:Number(sizing.free_slots??0),
+            free_slots:Number(sizing.free_slots??0)
+          },sizing]);
       const scopedEntries=selectedFleetAccount
         ?sizingEntries.filter(([account])=>account.account_id===selectedFleetAccount)
         :sizingEntries;
@@ -1895,13 +1905,30 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     } catch(error) {setState("Brak dostępu",false);}
   }
 
+  async function waitForRefreshCompletion() {
+    while(true){
+      const refresh=await api("/api/refresh");
+      renderRefreshButton(refresh||{});
+      if(refresh?.state!=="running")return refresh||{};
+      await new Promise(resolve=>window.setTimeout(resolve,1000));
+    }
+  }
   async function triggerRefresh() {
     const button=$("#refreshBtn");
     if(button.disabled)return;
     button.disabled=true;button.textContent="Skan w toku…";
     try{
       await api("/api/refresh",{method:"POST",body:JSON.stringify({scanners:["crafting","flipper"]})});
-      setState("Skan uruchomiony",true,true);
+      setState("Skanowanie Crafting + Flipper w toku",true,true);
+      const refresh=await waitForRefreshCompletion();
+      if(refresh.state==="failed"){
+        throw new Error("Odświeżanie nie powiodło się: "+String(refresh.message||"błąd skanera"));
+      }
+      if(Array.isArray(refresh.completed_scanners)){
+        const missing=["crafting","flipper"].filter(scanner=>!refresh.completed_scanners.includes(scanner));
+        if(missing.length)throw new Error("Nie zakończono skanów: "+missing.join(", "));
+      }
+      setState("Odświeżono Crafting + Market Flipper",true,true);
     }catch(error){
       if(error.status===429)showToast(error.message,"warning");
       else showToast(error.message,"error");
