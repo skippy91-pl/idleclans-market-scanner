@@ -1090,18 +1090,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const accounts=(data.accounts||[]).slice(0,3);
       const accountLabels=accounts.map((account,index)=>accountDisplayName(account.account_id,account.label||("Konto "+(index+1))));
       const sizingByAccount=item.sizing||{};
-      const mappedSizingEntries=accounts.map(account=>[account,sizingByAccount[account.account_id]])
-        .filter(([,sizing])=>Boolean(sizing));
-      const sizingEntries=mappedSizingEntries.length?mappedSizingEntries:
-        Object.entries(sizingByAccount)
-          .filter(([,sizing])=>sizing&&typeof sizing==="object"&&!Array.isArray(sizing))
-          .slice(0,3)
-          .map(([accountId,sizing])=>[{
+      const sizingEntries=Object.entries(sizingByAccount)
+        .filter(([,sizing])=>sizing&&typeof sizing==="object"&&!Array.isArray(sizing))
+        .slice(0,3)
+        .map(([accountId,sizing])=>{
+          const account=accounts.find(candidate=>
+            String(candidate.account_id)===String(accountId)
+          );
+          return [account||{
             account_id:accountId,
             label:accountDisplayName(accountId),
             available_slots:Number(sizing.free_slots??0),
             free_slots:Number(sizing.free_slots??0)
-          },sizing]);
+          },sizing];
+        });
       const scopedEntries=selectedFleetAccount
         ?sizingEntries.filter(([account])=>account.account_id===selectedFleetAccount)
         :sizingEntries;
