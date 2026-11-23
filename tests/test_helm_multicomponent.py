@@ -13,6 +13,7 @@ from idleclans_market_flipper.crafting_recipes import (
     RecipeIngredient,
 )
 from idleclans_market_flipper.journal import (
+    _parse_cycle_ingredients,
     add_helm_cycle_partial_fill,
     advance_helm_cycle_to_sell,
     close_helm_cycle,
@@ -331,6 +332,263 @@ class ComponentBuyLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(updated["actual_cost_gp"]), Decimal("200"))
         self.assertIsNone(updated["ingredients"])
         self.assertEqual(get_helm_cycle("legacy-crafting", db_path=self.database)["filled_quantity"], 2)
+        moved = advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="legacy-crafting",
+            sell_price_gp="110",
+        )
+        self.assertEqual(moved["sell_quantity"], 2)
+
+    def test_component_metadata_validation_rejects_invalid_plans(self) -> None:
+        valid = {
+            "item_id": 8,
+            "item_name": "Teak log",
+            "required_qty": 4,
+            "qty_per_craft": "2",
+            "est_unit_buy_price_gp": None,
+        }
+        invalid_cases = [
+            ([None], "Each Crafting ingredient must be an object"),
+            ([{**valid, "item_id": True}], "item_id must be a non-negative integer"),
+            ([{**valid, "item_id": -1}], "item_id must be a non-negative integer"),
+            ([valid, valid], "item_id values must be unique"),
+            ([{**valid, "required_qty": True}], "required_qty must be a positive integer"),
+            ([{**valid, "required_qty": 0}], "required_qty must be a positive integer"),
+            ([{**valid, "item_name": "  "}], "item_name is required"),
+            ([{**valid, "qty_per_craft": "0"}], "qty_per_craft must be greater than zero"),
+            ([{**valid, "qty_per_craft": "1"}], "ratio does not match"),
+            ([{**valid, "est_unit_buy_price_gp": "-1"}], "est_unit_buy_price_gp cannot be negative"),
+            ([{**valid, "est_unit_buy_price_gp": "NaN"}], "est_unit_buy_price_gp must be finite"),
+        ]
+        for index, (ingredients, message) in enumerate(invalid_cases):
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, message):
+                create_helm_cycle(
+                    db_path=self.database,
+                    cycle_id=f"invalid-{index}",
+                    account_id="main",
+                    opportunity_id="crafting:invalid",
+                    scanner="crafting",
+                    item_id=999,
+                    item_name="Invalid product",
+                    quantity=2,
+                    predicted_cost_gp="10",
+                    predicted_profit_gp="1",
+                    sell_tax_percentage="5",
+                    ingredients=ingredients,
+                )
+
+        with self.assertRaisesRegex(ValueError, "shopping list cannot be empty"):
+            create_helm_cycle(
+                db_path=self.database,
+                cycle_id="empty-list",
+                account_id="main",
+                opportunity_id="crafting:empty",
+                scanner="crafting",
+                item_id=999,
+                item_name="Empty product",
+                quantity=2,
+                predicted_cost_gp="10",
+                predicted_profit_gp="1",
+                sell_tax_percentage="5",
+                ingredients=[],
+            )
+
+        with self.assertRaisesRegex(ValueError, "Only Crafting cycles"):
+            create_helm_cycle(
+                db_path=self.database,
+                cycle_id="flipper-components",
+                account_id="main",
+                opportunity_id="flipper:invalid",
+                scanner="flipper",
+                item_id=999,
+                item_name="Flipper item",
+                quantity=1,
+                predicted_cost_gp="10",
+                predicted_profit_gp="1",
+                sell_tax_percentage="5",
+                ingredients=[valid],
+            )
+
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="nullable-estimate",
+            account_id="main",
+            opportunity_id="crafting:nullable",
+            scanner="crafting",
+            item_id=999,
+            item_name="Nullable estimate",
+            quantity=2,
+            predicted_cost_gp="10",
+            predicted_profit_gp="1",
+            sell_tax_percentage="5",
+            ingredients=[valid],
+        )
+        self.assertIsNone(get_helm_cycle("nullable-estimate", db_path=self.database)["ingredients"][0]["est_unit_buy_price_gp"])
+
+    def test_component_tranche_validation_and_ingredient_identity(self) -> None:
+        self.create_component_cycle()
+        for quantity in (True, 0, -1):
+            with self.subTest(quantity=quantity), self.assertRaisesRegex(ValueError, "positive integer"):
+                add_helm_cycle_partial_fill(
+                    db_path=self.database,
+                    cycle_id="multi-cycle",
+                    quantity=quantity,
+                    total_cost_gp="10",
+                    ingredient_item_id=8,
+                )
+        with self.assertRaisesRegex(ValueError, "total_cost_gp must be greater than zero"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                quantity=1,
+                total_cost_gp="0",
+                ingredient_item_id=8,
+            )
+        with self.assertRaisesRegex(ValueError, "Unknown HELM cycle"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="missing-cycle",
+                quantity=1,
+                total_cost_gp="10",
+                ingredient_item_id=8,
+            )
+        with self.assertRaisesRegex(ValueError, "non-negative integer"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                quantity=1,
+                total_cost_gp="10",
+                ingredient_item_id=True,
+            )
+        with self.assertRaisesRegex(ValueError, "non-negative integer"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                quantity=1,
+                total_cost_gp="10",
+                ingredient_item_id=-1,
+            )
+        with self.assertRaisesRegex(ValueError, "not part of this Crafting cycle"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                quantity=1,
+                total_cost_gp="10",
+                ingredient_item_id=999,
+            )
+
+    def test_sell_transition_validation_and_zero_output_protection(self) -> None:
+        self.create_component_cycle()
+        initial = get_helm_cycle("multi-cycle", db_path=self.database)
+        self.assertEqual(_cycle_payload(initial)["available_output_qty"], 0)
+        self.assertIsNone(_cycle_payload(initial)["break_even_sell_unit_gp"])
+
+        with self.assertRaisesRegex(ValueError, "allow_partial must be a boolean"):
+            advance_helm_cycle_to_sell(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                sell_price_gp="12",
+                allow_partial="true",
+            )
+        with self.assertRaisesRegex(ValueError, "at least one actual BUY fill"):
+            advance_helm_cycle_to_sell(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                sell_price_gp="12",
+            )
+
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=2,
+            total_cost_gp="20",
+            ingredient_item_id=8,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=3,
+            total_cost_gp="30",
+            ingredient_item_id=36,
+        )
+        for quantity, message in (
+            (True, "positive integer"),
+            (0, "positive integer"),
+            (11, "cannot exceed the actual BUY output"),
+        ):
+            with self.subTest(quantity=quantity), self.assertRaisesRegex(ValueError, message):
+                advance_helm_cycle_to_sell(
+                    db_path=self.database,
+                    cycle_id="multi-cycle",
+                    sell_price_gp="12",
+                    quantity=quantity,
+                    allow_partial=True,
+                )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            sell_price_gp="12",
+            allow_partial=True,
+        )
+        with self.assertRaisesRegex(ValueError, "already in the SELL phase"):
+            advance_helm_cycle_to_sell(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                sell_price_gp="12",
+                allow_partial=True,
+            )
+        with self.assertRaisesRegex(ValueError, "BUY phase"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                quantity=1,
+                total_cost_gp="10",
+                ingredient_item_id=8,
+            )
+
+    def test_legacy_partial_buy_and_closed_cycle_guards(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="legacy-guards",
+            account_id="main",
+            opportunity_id="crafting:legacy-guards",
+            scanner="crafting",
+            item_id=902,
+            item_name="Legacy product",
+            quantity=2,
+            predicted_cost_gp="20",
+            predicted_profit_gp="5",
+            sell_tax_percentage="5",
+        )
+        with self.assertRaisesRegex(ValueError, "outstanding BUY quantity"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="legacy-guards",
+                quantity=3,
+                total_cost_gp="15",
+            )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="legacy-guards",
+            actual_received_net_gp="0",
+            status="FULL",
+            sold_quantity=0,
+        )
+        with self.assertRaisesRegex(ValueError, "ACTIVE cycles"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="legacy-guards",
+                quantity=1,
+                total_cost_gp="5",
+            )
+
+    def test_component_json_parser_rejects_corrupt_metadata(self) -> None:
+        with self.assertRaisesRegex(ValueError, "invalid ingredients_json"):
+            _parse_cycle_ingredients({"ingredients_json": "{"})
+        for value in ("{}", "[]", '"not-a-list"'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "invalid ingredients_json"):
+                _parse_cycle_ingredients({"ingredients_json": value})
+        self.assertIsNone(_parse_cycle_ingredients({"ingredients_json": None}))
 
 
 if __name__ == "__main__":
