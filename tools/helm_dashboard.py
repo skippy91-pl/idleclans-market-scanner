@@ -782,6 +782,8 @@ _refresh_state: dict[str, Any] = {
     "started_at": None,
     "finished_at": None,
     "message": None,
+    "scanners": [],
+    "completed_scanners": [],
     "cooldown_until": None,
 }
 _refresh_future: Future[dict[str, Any]] | None = None
@@ -1833,6 +1835,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
         }
     )
     outputs: list[str] = []
+    completed_scanners: list[str] = []
     crafting_started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="helm-") as temporary:
         snapshot = str(Path(temporary) / "crafting-snapshot.json")
@@ -1887,6 +1890,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
                     )
                     break
             outputs.extend((fetched.stdout, evaluated.stderr))
+            completed_scanners.append("crafting")
         if "flipper" in scanners:
             scanned = subprocess.run(  # noqa: S603,S607
                 [
@@ -1907,7 +1911,12 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
             if scanned.returncode != 0:
                 raise RuntimeError("Market Flipper scan failed; inspect scanner logs")
             outputs.append(scanned.stderr)
-    return {"status": "completed", "details": outputs[-3:]}
+            completed_scanners.append("flipper")
+    return {
+        "status": "completed",
+        "scanners": completed_scanners,
+        "details": outputs[-3:],
+    }
 
 
 def _refresh_worker(job_id: str, scanners: list[str]) -> dict[str, Any]:
@@ -1920,6 +1929,7 @@ def _refresh_worker(job_id: str, scanners: list[str]) -> dict[str, Any]:
                 "job_id": job_id,
                 "finished_at": time.time(),
                 "message": result["status"],
+                "completed_scanners": result.get("scanners", scanners),
             }
         )
         return result
@@ -1966,6 +1976,8 @@ async def refresh(payload: RefreshRequest) -> dict[str, Any]:
                 "started_at": started_at,
                 "finished_at": None,
                 "message": None,
+                "scanners": scanners,
+                "completed_scanners": [],
                 "cooldown_until": started_at + REFRESH_COOLDOWN_SECONDS,
             }
         )
