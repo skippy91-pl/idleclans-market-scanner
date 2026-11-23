@@ -128,7 +128,10 @@ const payload = {
 };
 
 test('GP amount suffix is visually separated and n/d remains distinct from zero', () => {
-  const source = extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {');
+  const source = [
+    extractBetween('  const ACCOUNT_LABELS = Object.freeze({', '  const fmt2 = value => {'),
+    extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
+  ].join('\\n\\n');
   const result = vm.runInNewContext(source + String.fromCharCode(10) + 'const root=document.createElement("div"); const amount=add(root,"strong","metric","123,45 GP / szt."); const missing=add(root,"span","small","n/d"); ({amount,missing});', { document });
   assert.equal(result.amount.textContent, '123,45 GP / szt.');
   assert.match(result.amount.className, /money/);
@@ -149,6 +152,7 @@ test('renderVault renders charts and exactly three unique account cards from dup
   assert.ok(payload.daily_series.length > 0, 'fixture must contain daily_series');
   const source = [
     extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
+    extractBetween('  const ACCOUNT_LABELS = Object.freeze({', '  const fmt2 = value => {'),
     extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
     extractBetween('  const kv = (parent, key, value) => {', '  const setState ='),
     extractBetween('  const svgNamespace=', '  function svgElement('),
@@ -198,7 +202,7 @@ test('renderVault renders charts and exactly three unique account cards from dup
   const accountCards = accountGrid.children;
   assert.deepEqual(
     accountCards.map(card => card.children[0].textContent),
-    ['Konto 1 — Premium', 'Konto 2 — Free', 'Konto 3 — Free'],
+    ['Konto 1 · główne', 'Konto 2 · alt1', 'Konto 3 · alt2'],
   );
   assert.deepEqual(
     accountCards.map(card => findByClass(card, 'vault-rate')[0].textContent),
@@ -241,6 +245,7 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
   };
   const source = [
     extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
+    extractBetween('  const ACCOUNT_LABELS = Object.freeze({', '  const fmt2 = value => {'),
     extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
     extractBetween('  const kv = (parent, key, value) => {', '  const setState ='),
     extractBetween('  const svgNamespace=', '  function svgElement('),
