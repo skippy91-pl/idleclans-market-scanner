@@ -678,6 +678,74 @@ def _helm_cycle_financial_values(
     return cost, profit, tax, sell_price
 
 
+def _normalize_helm_ingredient(
+    ingredient: Any,
+    *,
+    quantity: int,
+    seen_item_ids: set[int],
+) -> dict[str, Any]:
+    """Validate one ingredient's identifier, quantity, ratio, and estimate."""
+    if not isinstance(ingredient, dict):
+        raise ValueError("Each Crafting ingredient must be an object.")
+    item_id = ingredient.get("item_id")
+    if isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 0:
+        raise ValueError("Ingredient item_id must be a non-negative integer.")
+    if item_id in seen_item_ids:
+        raise ValueError("Ingredient item_id values must be unique.")
+    seen_item_ids.add(item_id)
+
+    required_qty = ingredient.get("required_qty")
+    if isinstance(required_qty, bool) or not isinstance(required_qty, int) or required_qty < 1:
+        raise ValueError("Ingredient required_qty must be a positive integer.")
+    item_name = str(ingredient.get("item_name", "")).strip()
+    if not item_name:
+        raise ValueError("Ingredient item_name is required.")
+    ratio = _decimal(
+        ingredient.get("qty_per_craft"),
+        field="ingredient qty_per_craft",
+        positive=True,
+    )
+    estimate_value = ingredient.get("est_unit_buy_price_gp")
+    estimate = (
+        _decimal(estimate_value, field="ingredient est_unit_buy_price_gp", nonnegative=True)
+        if estimate_value is not None
+        else None
+    )
+    if ratio != Decimal(required_qty) / Decimal(quantity):
+        raise ValueError("Ingredient ratio does not match the planned batch quantity.")
+    return {
+        "item_id": item_id,
+        "item_name": item_name,
+        "required_qty": required_qty,
+        "qty_per_craft": str(ratio),
+        "est_unit_buy_price_gp": str(estimate) if estimate is not None else None,
+    }
+
+
+def _normalize_helm_cycle_ingredients(
+    ingredients: list[dict[str, Any]] | None,
+    *,
+    scanner: str,
+    quantity: int,
+) -> list[dict[str, Any]] | None:
+    """Validate and canonicalize the per-cycle Crafting shopping list."""
+    if ingredients is None:
+        return None
+    if scanner != "crafting":
+        raise ValueError("Only Crafting cycles can have ingredient shopping lists.")
+    if not ingredients:
+        raise ValueError("Crafting ingredient shopping list cannot be empty.")
+    seen_item_ids: set[int] = set()
+    return [
+        _normalize_helm_ingredient(
+            ingredient,
+            quantity=quantity,
+            seen_item_ids=seen_item_ids,
+        )
+        for ingredient in ingredients
+    ]
+
+
 def create_helm_cycle(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
@@ -713,61 +781,11 @@ def create_helm_cycle(
     )
     if scanner == "flipper" and sell_units_per_cycle != 1:
         raise ValueError("Flipper cycles must use sell_units_per_cycle=1.")
-    normalized_ingredients: list[dict[str, Any]] | None = None
-    if ingredients is not None:
-        if scanner != "crafting":
-            raise ValueError("Only Crafting cycles can have ingredient shopping lists.")
-        if not ingredients:
-            raise ValueError("Crafting ingredient shopping list cannot be empty.")
-        normalized_ingredients = []
-        seen_item_ids: set[int] = set()
-        for ingredient in ingredients:
-            if not isinstance(ingredient, dict):
-                raise ValueError("Each Crafting ingredient must be an object.")
-            item_id_value = ingredient.get("item_id")
-            required_qty_value = ingredient.get("required_qty")
-            if (
-                isinstance(item_id_value, bool)
-                or not isinstance(item_id_value, int)
-                or item_id_value < 0
-            ):
-                raise ValueError("Ingredient item_id must be a non-negative integer.")
-            if item_id_value in seen_item_ids:
-                raise ValueError("Ingredient item_id values must be unique.")
-            seen_item_ids.add(item_id_value)
-            if (
-                isinstance(required_qty_value, bool)
-                or not isinstance(required_qty_value, int)
-                or required_qty_value < 1
-            ):
-                raise ValueError("Ingredient required_qty must be a positive integer.")
-            item_name_value = str(ingredient.get("item_name", "")).strip()
-            if not item_name_value:
-                raise ValueError("Ingredient item_name is required.")
-            ratio = _decimal(
-                ingredient.get("qty_per_craft"),
-                field="ingredient qty_per_craft",
-                positive=True,
-            )
-            estimate_value = ingredient.get("est_unit_buy_price_gp")
-            estimate = (
-                _decimal(
-                    estimate_value,
-                    field="ingredient est_unit_buy_price_gp",
-                    nonnegative=True,
-                )
-                if estimate_value is not None
-                else None
-            )
-            if ratio != Decimal(required_qty_value) / Decimal(quantity):
-                raise ValueError("Ingredient ratio does not match the planned batch quantity.")
-            normalized_ingredients.append({
-                "item_id": item_id_value,
-                "item_name": item_name_value,
-                "required_qty": required_qty_value,
-                "qty_per_craft": str(ratio),
-                "est_unit_buy_price_gp": str(estimate) if estimate is not None else None,
-            })
+    normalized_ingredients = _normalize_helm_cycle_ingredients(
+        ingredients,
+        scanner=scanner,
+        quantity=quantity,
+    )
     cost, profit, tax_percentage, predicted_sell_price = _helm_cycle_financial_values(
         predicted_cost_gp=predicted_cost_gp,
         predicted_profit_gp=predicted_profit_gp,
@@ -992,6 +1010,58 @@ def add_helm_cycle_partial_fill(
     return get_helm_cycle(cycle_id, db_path=db_path)
 
 
+def _validate_helm_cycle_sell_transition(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    allow_partial: bool,
+) -> None:
+    """Reject invalid transitions before moving an active cycle into SELL."""
+    if not isinstance(allow_partial, bool):
+        raise ValueError("allow_partial must be a boolean.")
+    if row["scanner"] == "flipper" and int(row["sell_units_per_cycle"] or 1) != 1:
+        raise ValueError("Flipper cycles must use sell_units_per_cycle=1.")
+    if str(row["phase"] or "BUY") != "BUY":
+        raise ValueError("Cycle is already in the SELL phase.")
+    if row["scanner"] != "crafting" or row["ingredients_json"] is None:
+        return
+    ingredients = _parse_cycle_ingredients(row)
+    if ingredients is None:
+        return
+    progress = _component_buy_progress(conn, cycle_id)
+    incomplete = any(
+        progress.get(int(ingredient["item_id"]), (0, Decimal("0")))[0]
+        < int(ingredient["required_qty"])
+        for ingredient in ingredients
+    )
+    if incomplete and not allow_partial:
+        raise ValueError(
+            "Crafting ingredients are incomplete; explicit allow_partial confirmation is required."
+        )
+
+
+def _helm_cycle_sell_quantity(
+    row: sqlite3.Row,
+    quantity: int | None,
+    filled_quantity: int,
+) -> int:
+    """Return and validate a SELL quantity within the actual available output."""
+    if filled_quantity < 1:
+        raise ValueError("Record at least one actual BUY fill before moving to SELL.")
+    max_sell_quantity = filled_quantity * int(row["sell_units_per_cycle"] or 1)
+    sell_quantity = max_sell_quantity if quantity is None else quantity
+    if (
+        isinstance(sell_quantity, bool)
+        or not isinstance(sell_quantity, int)
+        or sell_quantity < 1
+    ):
+        raise ValueError("sell quantity must be a positive integer.")
+    if sell_quantity > max_sell_quantity:
+        raise ValueError("sell quantity cannot exceed the actual BUY output quantity.")
+    return sell_quantity
+
+
 def advance_helm_cycle_to_sell(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
@@ -1013,38 +1083,14 @@ def advance_helm_cycle_to_sell(
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
             raise ValueError("Only an ACTIVE cycle can move to SELL.")
-        if row["scanner"] == "flipper" and int(row["sell_units_per_cycle"] or 1) != 1:
-            raise ValueError("Flipper cycles must use sell_units_per_cycle=1.")
-        if str(row["phase"] or "BUY") != "BUY":
-            raise ValueError("Cycle is already in the SELL phase.")
-        if not isinstance(allow_partial, bool):
-            raise ValueError("allow_partial must be a boolean.")
-        if row["scanner"] == "crafting" and row["ingredients_json"] is not None:
-            ingredients = _parse_cycle_ingredients(row)
-            if ingredients is not None:
-                progress = _component_buy_progress(conn, cycle_id)
-                incomplete = any(
-                    progress.get(int(ingredient["item_id"]), (0, Decimal("0")))[0]
-                    < int(ingredient["required_qty"])
-                    for ingredient in ingredients
-                )
-                if incomplete and not allow_partial:
-                    raise ValueError(
-                        "Crafting ingredients are incomplete; explicit allow_partial confirmation is required."
-                    )
-        filled_quantity = int(row["filled_quantity"] or 0)
-        if filled_quantity < 1:
-            raise ValueError("Record at least one actual BUY fill before moving to SELL.")
-        sell_quantity = (
-            filled_quantity * int(row["sell_units_per_cycle"] or 1)
-            if quantity is None
-            else quantity
+        _validate_helm_cycle_sell_transition(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            allow_partial=allow_partial,
         )
-        max_sell_quantity = filled_quantity * int(row["sell_units_per_cycle"] or 1)
-        if isinstance(sell_quantity, bool) or not isinstance(sell_quantity, int) or sell_quantity < 1:
-            raise ValueError("sell quantity must be a positive integer.")
-        if sell_quantity > max_sell_quantity:
-            raise ValueError("sell quantity cannot exceed the actual BUY output quantity.")
+        filled_quantity = int(row["filled_quantity"] or 0)
+        sell_quantity = _helm_cycle_sell_quantity(row, quantity, filled_quantity)
         conn.execute(
             """UPDATE helm_cycles
                SET phase='SELL',phase_changed_at=?,sell_price_gp=?,sell_quantity=?
