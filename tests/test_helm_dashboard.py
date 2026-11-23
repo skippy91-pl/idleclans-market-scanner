@@ -1604,8 +1604,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
                             "name": "Fresh Flipper opportunity",
                             "max_qty": 0,
                             "sell_tax_percentage": "0",
-                            "visible_ask_levels": [],
-                            "visible_bid_levels": [],
+                            "visible_ask_levels": [{"price": "15", "quantity": "5"}],
+                            "visible_bid_levels": [{"price": "10", "quantity": "5"}],
                         }
                     ],
                     captured_at=captured["flipper"],
