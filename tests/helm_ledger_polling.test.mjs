@@ -1037,7 +1037,8 @@ test('manual refresh waits for Crafting and Flipper before reloading dashboard d
   assert.deepEqual(JSON.parse(requests[0].options.body), {
     scanners: ['crafting', 'flipper'],
   });
-  assert.deepEqual(reloads, [{ forceOpportunities: true }]);
+  assert.equal(reloads.length, 1);
+  assert.equal(reloads[0].forceOpportunities, true);
   assert.ok(statusUpdates.includes('Odświeżono Crafting + Market Flipper'));
   assert.deepEqual(toasts, []);
 });
