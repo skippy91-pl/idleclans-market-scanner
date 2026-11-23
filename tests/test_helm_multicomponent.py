@@ -312,7 +312,7 @@ class ComponentBuyLedgerTests(unittest.TestCase):
                 conn,
                 stale_row,
                 cycle_id="multi-cycle",
-                quantity=9,
+                quantity=1,
                 total_cost=Decimal("93"),
                 ingredient_item_id=36,
             )
