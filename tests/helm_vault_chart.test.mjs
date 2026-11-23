@@ -496,7 +496,14 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(vm.runInNewContext('selectedFleetAccount', vmContext), null);
   const fallbackCard = findByClass(opportunityRoot, 'card')[0];
   const fallbackMetrics = findByClass(fallbackCard, 'opportunity-metric');
-  assert.ok(fallbackMetrics[0].textContent.startsWith('Zysk netto10,00\u202fGP'));
+  assert.ok(
+    fallbackMetrics[0].textContent.startsWith('Zysk netto10,00\u202fGP'),
+    'Expected numeric fallback metric; actual=' + JSON.stringify(fallbackMetrics[0].textContent) +
+      '; rendererState=' + vm.runInNewContext(
+        'JSON.stringify({selectedFleetAccount,opportunityStrategy,hideZeroVolume,sizing:latestOpportunitiesData.opportunities[0].sizing})',
+        vmContext,
+      ),
+  );
   assert.ok(fallbackMetrics[1].textContent.startsWith('Kapitał30,00\u202fGP'));
   assert.ok(fallbackMetrics[2].textContent.includes('2 craftów'));
   assert.equal(
