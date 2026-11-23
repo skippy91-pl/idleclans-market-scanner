@@ -9,6 +9,11 @@ const scriptEnd = html.indexOf('</script>', scriptStart);
 assert.notEqual(scriptStart, -1);
 assert.notEqual(scriptEnd, -1);
 const script = html.slice(scriptStart + 8, scriptEnd);
+const quoteStart = script.indexOf('      function scheduleQuote({notify = false} = {})');
+const quoteEnd = script.indexOf('\n      quantity.addEventListener("input",()=>scheduleQuote({notify:true}));', quoteStart);
+assert.notEqual(quoteStart, -1, 'Crafting quote refresh must define scheduleQuote');
+assert.notEqual(quoteEnd, -1, 'Crafting quote refresh must wire explicit quantity input');
+const quoteSource = script.slice(quoteStart, quoteEnd);
 const start = script.indexOf('  const cycleCloseDrafts = new Map();');
 const end = script.indexOf('\n  function renderAccounts(accounts)', start);
 assert.notEqual(start, -1, 'ledger draft state must exist');
@@ -593,4 +598,54 @@ test('Ledger separates active cycles from closed history and preserves expansion
   render([closedOlder, closedNewer]);
   assert.equal(root.children[0].textContent, 'Brak aktywnych pozycji na mostku.');
   assert.equal(find(root, 'DETAILS').open, false);
+});
+ 
+test('Crafting quote validation during background polling does not toast when C-lite limit is exceeded', async () => {
+  const errorMessage = 'Ilość przekracza aktualny limit C-lite wybranego konta.';
+  assert.ok(
+    script.includes('if(item.scanner==="crafting")scheduleQuote();'),
+    'initial render and polling must call scheduleQuote without notification permission',
+  );
+  assert.ok(
+    script.includes('quantity.addEventListener("input",()=>scheduleQuote({notify:true}));'),
+    'manual quantity changes must opt into quote feedback',
+  );
+
+  const toasts = [];
+  const callbacks = [];
+  const requests = [];
+  const quoteContext = vm.createContext({
+    quantity: { value: '12' },
+    summaryAccount: { account_id: 'main' },
+    item: { opportunity_id: 'crafting:teak-shield' },
+    rememberInputs: () => {},
+    clearQuote: () => {},
+    applyQuote: () => {},
+    showToast: (message, type) => toasts.push({ message, type }),
+    api: async (path, options) => {
+      requests.push({ path, body: JSON.parse(options.body) });
+      throw new Error(errorMessage);
+    },
+    window: {
+      clearTimeout: () => {},
+      setTimeout: callback => { callbacks.push(callback); return callbacks.length; },
+    },
+  });
+  vm.runInContext(`let quoteTimer = null, quoteVersion = 0;\n${quoteSource}`, quoteContext);
+
+  // renderOpportunities invokes this default path on the initial render and every polling refresh.
+  for (let tick = 0; tick < 2; tick += 1) {
+    vm.runInContext('scheduleQuote()', quoteContext);
+    await callbacks[tick]();
+  }
+
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every(request => request.path === '/api/opportunities/quote'));
+  assert.ok(requests.every(request => request.body.quantity === 12));
+  assert.deepEqual(toasts, [], 'background quote validation must never emit a toast');
+
+  // A user-initiated quantity change explicitly opts into the same validation feedback.
+  vm.runInContext('scheduleQuote({ notify: true })', quoteContext);
+  await callbacks[2]();
+  assert.deepEqual(toasts, [{ message: errorMessage, type: 'warning' }]);
 });
