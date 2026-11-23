@@ -979,3 +979,65 @@ test('background opportunity polling preserves active sizing input and focus', (
   assert.notStrictEqual(opportunityList.children[0], originalCard);
   assert.equal(findQuantity().value, '7');
 });
+
+
+test('manual refresh waits for Crafting and Flipper before reloading dashboard data', async () => {
+  const refreshStart = script.indexOf('  async function waitForRefreshCompletion() {');
+  const refreshEnd = script.indexOf('\n  $("#refreshBtn").addEventListener', refreshStart);
+  assert.notEqual(refreshStart, -1, 'manual refresh completion polling must exist');
+  assert.notEqual(refreshEnd, -1, 'manual refresh handler boundary must exist');
+  const refreshSource = script.slice(refreshStart, refreshEnd);
+
+  class RefreshButton {
+    constructor() {
+      this.disabled = false;
+      this.textContent = 'Odśwież dane';
+    }
+  }
+
+  const button = new RefreshButton();
+  const requests = [];
+  const refreshStates = [
+    { state: 'running', retry_after_seconds: 0 },
+    { state: 'completed', completed_scanners: ['crafting', 'flipper'], retry_after_seconds: 0 },
+  ];
+  const reloads = [];
+  const statusUpdates = [];
+  const toasts = [];
+  const context = vm.createContext({
+    $: selector => selector === '#refreshBtn' ? button : null,
+    api: async (path, options = {}) => {
+      requests.push({ path, options });
+      if (path === '/api/refresh' && options.method === 'POST') {
+        return { state: 'running', job_id: 'refresh-job' };
+      }
+      if (path === '/api/refresh') return refreshStates.shift();
+      throw new Error('Unexpected API request: ' + path);
+    },
+    renderRefreshButton: refresh => statusUpdates.push(refresh.state),
+    setState: (...args) => statusUpdates.push(args[0]),
+    showToast: (message, type) => toasts.push({ message, type }),
+    load: async options => reloads.push(options),
+    window: {
+      setTimeout: (callback, delay) => {
+        assert.equal(delay, 1000);
+        callback();
+        return 1;
+      },
+    },
+  });
+  vm.runInContext(refreshSource, context, { filename: 'tools/helm.html' });
+  await vm.runInContext('triggerRefresh()', context);
+
+  assert.deepEqual(requests.map(request => request.path), [
+    '/api/refresh',
+    '/api/refresh',
+    '/api/refresh',
+  ]);
+  assert.deepEqual(JSON.parse(requests[0].options.body), {
+    scanners: ['crafting', 'flipper'],
+  });
+  assert.deepEqual(reloads, [{ forceOpportunities: true }]);
+  assert.ok(statusUpdates.includes('Odświeżono Crafting + Market Flipper'));
+  assert.deepEqual(toasts, []);
+});
