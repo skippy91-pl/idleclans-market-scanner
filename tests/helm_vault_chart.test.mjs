@@ -372,7 +372,10 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-controls').length, 1);
   const summaryValues = findByClass(cardsByDefault[0], 'opportunity-metric');
   assert.equal(summaryValues.length, 3, 'opportunity summary keeps three headline metrics');
+  assert.ok(summaryValues[0].textContent.startsWith('Zysk netto12,00\u202fGP'));
+  assert.ok(summaryValues[1].textContent.startsWith('Kapitał160,00\u202fGP'));
   assert.match(summaryValues[2].textContent, /★ Wolumen · Konto 2 · alt1/);
+  assert.ok(summaryValues[2].textContent.includes('8 szt.'));
   const priceChips = findByClass(cardsByDefault[0], 'price-chip');
   assert.equal(priceChips.length, 2, 'Flipper card exposes BUY and SELL price chips');
   assert.equal(priceChips[0].textContent, 'BUY ≤ 20,00\u202fGP');
@@ -463,6 +466,49 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     findByClass(craftingCard, 'opportunity-metric').length,
     3,
     'Crafting cards must retain the existing three summary metrics',
+  );
+
+  // A stale account filter must not hide sizing when its account metadata is absent.
+  vm.runInNewContext('selectedFleetAccount = "alt1"', vmContext);
+  // Sizing data remains renderable if account metadata is missing or keyed differently.
+  renderOpportunities({
+    accounts: [],
+    opportunities: [{
+      opportunity_id: 'crafting:sizing-only',
+      scanner: 'crafting',
+      item_id: 99,
+      name: 'Sizing without account metadata',
+      sizing: {
+        main: sizing({
+          profitable: true,
+          optimal_qty: 2,
+          max_qty: 2,
+          quantity_kind: 'crafts',
+          optimal_invested_gp: '30',
+          optimal_net_profit_gp: '10',
+          buy_unit_cost_gp: '15',
+          sell_unit_price_gp: '25',
+          free_slots: 3,
+        }),
+      },
+    }],
+  });
+  assert.equal(vm.runInNewContext('selectedFleetAccount', vmContext), null);
+  const fallbackCard = findByClass(opportunityRoot, 'card')[0];
+  const fallbackMetrics = findByClass(fallbackCard, 'opportunity-metric');
+  assert.ok(
+    fallbackMetrics[0].textContent.startsWith('Zysk netto10,00\u202fGP'),
+    'Expected numeric fallback metric; actual=' + JSON.stringify(fallbackMetrics[0].textContent) +
+      '; rendererState=' + vm.runInNewContext(
+        'JSON.stringify({selectedFleetAccount,opportunityStrategy,hideZeroVolume,sizing:latestOpportunitiesData.opportunities[0].sizing})',
+        vmContext,
+      ),
+  );
+  assert.ok(fallbackMetrics[1].textContent.startsWith('Kapitał30,00\u202fGP'));
+  assert.ok(fallbackMetrics[2].textContent.includes('2 craftów'));
+  assert.equal(
+    findByClass(fallbackCard, 'price-chip')[0].textContent,
+    'Koszt/szt ≤ 15,00\u202fGP',
   );
 });
 

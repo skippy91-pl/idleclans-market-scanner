@@ -896,11 +896,15 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   let selectedLedgerAccount=null;
   let latestCyclesData=[];
   const opportunityInputValues=new Map();
+  const opportunityDirtyKeys=new Set();
+  let lastOpportunityDataSignature=null;
   const cycleAccordionState=new Map();
 
-  function renderFleetHeader(accounts) {
+  function renderFleetHeader(accounts,{backgroundPolling=false,opportunities=[]}={}) {
     const root=$("#fleetBar");
     if(!root)return;
+    const dataSignature=JSON.stringify({accounts,opportunities});
+    if(backgroundPolling&&(dataSignature===lastOpportunityDataSignature||shouldPreserveOpportunityDom($("#opportunityList"))))return;
     root.replaceChildren();
     const coordinates={main:"K1=042",alt1:"K2=137",alt2:"K3=251"};
     for(const account of accounts){
@@ -1009,9 +1013,35 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     return "";
   }
 
-  function renderOpportunities(data) {
-    latestOpportunitiesData=data;renderOpportunityAccountFilter();
-    const root=$("#opportunityList");root.replaceChildren();
+  function shouldPreserveOpportunityDom(root) {
+    const opportunitiesSection=$("#opportunities");
+    const activeElement=document.activeElement;
+    const hasFocus=Boolean(activeElement&&opportunitiesSection?.contains(activeElement));
+    const hasEditedSizing=opportunityDirtyKeys.size>0;
+    const hasAccountSelection=selectedFleetAccount!==null;
+    const expandedPreview=root.querySelector?.('details[open], [aria-expanded="true"]');
+    return hasFocus||hasEditedSizing||hasAccountSelection||Boolean(expandedPreview);
+  }
+
+  function renderOpportunities(data,{backgroundPolling=false,force=false}={}) {
+    latestOpportunitiesData=data;
+    const availableAccounts=Array.isArray(data.accounts)?data.accounts:[];
+    if(selectedFleetAccount&&!availableAccounts.some(account=>
+      String(account.account_id)===String(selectedFleetAccount)
+    )){
+      selectedFleetAccount=null;
+      renderOpportunityAccountFilter();
+    }
+    const root=$("#opportunityList");
+    const dataSignature=JSON.stringify({
+      accounts:data.accounts||[],
+      opportunities:data.opportunities||[]
+    });
+    if(backgroundPolling&&!force&&dataSignature===lastOpportunityDataSignature)return;
+    if(backgroundPolling&&!force&&shouldPreserveOpportunityDom(root))return;
+    lastOpportunityDataSignature=dataSignature;
+    renderOpportunityAccountFilter();
+    root.replaceChildren();
     const allOpportunities=data.opportunities||[];
     const filteredByStrategy=allOpportunities.filter(item=>
       opportunityStrategy==="all"||
@@ -1060,8 +1090,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const accounts=(data.accounts||[]).slice(0,3);
       const accountLabels=accounts.map((account,index)=>accountDisplayName(account.account_id,account.label||("Konto "+(index+1))));
       const sizingByAccount=item.sizing||{};
-      const sizingEntries=accounts.map(account=>[account,sizingByAccount[account.account_id]])
-        .filter(([,sizing])=>Boolean(sizing));
+      const sizingEntries=Object.entries(sizingByAccount)
+        .filter(([,sizing])=>sizing&&typeof sizing==="object"&&!Array.isArray(sizing))
+        .slice(0,3)
+        .map(([accountId,sizing])=>{
+          const account=accounts.find(candidate=>
+            String(candidate.account_id)===String(accountId)
+          );
+          return [account||{
+            account_id:accountId,
+            label:accountDisplayName(accountId),
+            available_slots:Number(sizing.free_slots??0),
+            free_slots:Number(sizing.free_slots??0)
+          },sizing];
+        });
       const scopedEntries=selectedFleetAccount
         ?sizingEntries.filter(([account])=>account.account_id===selectedFleetAccount)
         :sizingEntries;
@@ -1117,7 +1159,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           addCopyAction(line,String(ingredient.required_qty),"ilość");
         }
       }
-      let liveQuote={
+      const snapshotQuote={
         quantity:summarySizing?.optimal_qty,
         required_capital_gp:summarySizing?.optimal_invested_gp,
         total_input_cost_gp:summarySizing?.optimal_invested_gp,
@@ -1126,6 +1168,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         sell_unit_price_gp:initialSell,
         shopping_list:null
       };
+      let liveQuote={...snapshotQuote};
       const opportunityKey=String(item.opportunity_id||item.item_id||item.recipe_id||item.name);
       const remembered=opportunityInputValues.get(opportunityKey);
       const maxQuantity=Math.max(0,Number(summarySizing?.max_qty)||0);
@@ -1152,11 +1195,16 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const rememberInputs=()=>opportunityInputValues.set(opportunityKey,{quantity:quantity.value,slots:slots.value});
       let quoteTimer=null,quoteVersion=0;
       function clearQuote() {
-        liveQuote={};
-        setDisplayValue(metricNodes[0],"n/d");setDisplayValue(metricNodes[1],"n/d");setDisplayValue(metricNodes[2],"n/d");
-        for(const index of [0,1,2])updateTapCopy(copyButtons[index],null);
-        updatePriceChip(buyChip,buyLabel,null);updatePriceChip(sellChip,"SELL ≥",null);
-        renderShoppingList(null);
+        liveQuote={...snapshotQuote};
+        setDisplayValue(metricNodes[0],fmt2(snapshotQuote.net_profit_gp)+" GP");
+        setDisplayValue(metricNodes[1],fmt2(snapshotQuote.required_capital_gp)+" GP");
+        setDisplayValue(metricNodes[2],fmt(snapshotQuote.quantity??"n/d")+" "+quantityUnit);
+        updateTapCopy(copyButtons[0],snapshotQuote.net_profit_gp);
+        updateTapCopy(copyButtons[1],snapshotQuote.required_capital_gp);
+        updateTapCopy(copyButtons[2],snapshotQuote.quantity);
+        updatePriceChip(buyChip,buyLabel,snapshotQuote.buy_unit_cost_gp);
+        updatePriceChip(sellChip,"SELL ≥",snapshotQuote.sell_unit_price_gp);
+        renderShoppingList(snapshotQuote.shopping_list);
         planButton.disabled=true;
       }
       function applyQuote(quote) {
@@ -1201,11 +1249,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         },200);
       }
       quantity.addEventListener("input",()=>scheduleQuote({notify:true}));
-      slots.addEventListener("input",rememberInputs);
+      quantity.addEventListener("input",()=>{opportunityDirtyKeys.add(opportunityKey);});
+      slots.addEventListener("input",()=>{opportunityDirtyKeys.add(opportunityKey);rememberInputs();});
       const stepSize=Math.max(1,Math.ceil((Number(summarySizing?.optimal_qty)||maxQuantity||1)*0.05));
       function changeQuantity(direction) {
         const current=Number(quantity.value)||1;
         quantity.value=String(Math.min(Math.max(1,maxQuantity||1),Math.max(1,current+direction*stepSize)));
+        opportunityDirtyKeys.add(opportunityKey);
         scheduleQuote({notify:true});
       }
       function wireStepper(button,direction) {
@@ -1226,7 +1276,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         if(optimalQuantity<1){
           showToast("Brak rentownego wolumenu dla tego konta.","warning");return;
         }
-        quantity.value=String(optimalQuantity);scheduleQuote({notify:true});
+        quantity.value=String(optimalQuantity);opportunityDirtyKeys.add(opportunityKey);scheduleQuote({notify:true});
       });
       const planButton=add(card,"button","primary copy-plan","Kopiuj plan");
       planButton.type="button";planButton.disabled=false;
@@ -1285,7 +1335,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
               opportunity_id:item.opportunity_id,account_id:account.account_id,
               quantity:requestedQuantity,reserved_slots:requestedSlots
             })});
-            opportunityInputValues.delete(opportunityKey);await load();
+            opportunityInputValues.delete(opportunityKey);opportunityDirtyKeys.delete(opportunityKey);await load();
             document.querySelector('[data-tab="ledger"]').click();
           }catch(error){showToast(error.message,"error");button.disabled=false;}
         });
@@ -1859,28 +1909,45 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
   }
 
-  async function load() {
+  async function load({backgroundPolling=false,forceOpportunities=false}={}) {
     try {
       const data=await api("/api/dashboard");
-      renderFleetHeader(data.accounts||[]);
+      renderFleetHeader(data.accounts||[],{backgroundPolling,opportunities:data.opportunities||[]});
       renderFreshness(data.last_scan_at);
       renderRefreshButton(data.refresh||{});
-      renderOpportunities(data);renderCycles(data.cycles||[]);renderAccounts(data.accounts||[]);renderStatus(data);
+      renderOpportunities(data,{backgroundPolling,force:forceOpportunities});renderCycles(data.cycles||[]);renderAccounts(data.accounts||[]);renderStatus(data);
       setState("Połączono");
     } catch(error) {setState("Brak dostępu",false);}
   }
 
+  async function waitForRefreshCompletion() {
+    while(true){
+      const refresh=await api("/api/refresh");
+      renderRefreshButton(refresh||{});
+      if(refresh?.state!=="running")return refresh||{};
+      await new Promise(resolve=>window.setTimeout(resolve,1000));
+    }
+  }
   async function triggerRefresh() {
     const button=$("#refreshBtn");
     if(button.disabled)return;
     button.disabled=true;button.textContent="Skan w toku…";
     try{
       await api("/api/refresh",{method:"POST",body:JSON.stringify({scanners:["crafting","flipper"]})});
-      setState("Skan uruchomiony",true,true);
+      setState("Skanowanie Crafting + Flipper w toku",true,true);
+      const refresh=await waitForRefreshCompletion();
+      if(refresh.state==="failed"){
+        throw new Error("Odświeżanie nie powiodło się: "+String(refresh.message||"błąd skanera"));
+      }
+      if(Array.isArray(refresh.completed_scanners)){
+        const missing=["crafting","flipper"].filter(scanner=>!refresh.completed_scanners.includes(scanner));
+        if(missing.length)throw new Error("Nie zakończono skanów: "+missing.join(", "));
+      }
+      setState("Odświeżono Crafting + Market Flipper",true,true);
     }catch(error){
       if(error.status===429)showToast(error.message,"warning");
       else showToast(error.message,"error");
-    }finally{await load();}
+    }finally{await load({forceOpportunities:true});}
   }
   $("#refreshBtn").addEventListener("click",triggerRefresh);
   const freshnessChip=$("#dataFreshness");
@@ -1893,7 +1960,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   renderVaultFilters();
   renderOpportunityFilters();
   load();loadVault();
-  window.setInterval(()=>{load();if($("#vault").classList.contains("active"))loadVault();},15000);
+  window.setInterval(()=>{load({backgroundPolling:true});if($("#vault").classList.contains("active"))loadVault();},15000);
 })();
 </script>
 </body>

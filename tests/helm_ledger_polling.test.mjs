@@ -746,3 +746,299 @@ test('Crafting quote validation during background polling does not toast when C-
   await callbacks[2]();
   assert.deepEqual(toasts, [{ message: errorMessage, type: 'warning' }]);
 });
+
+
+test('background opportunity polling preserves active sizing input and focus', () => {
+  const guardStart = script.indexOf('  function shouldPreserveOpportunityDom(root) {');
+  const renderStart = script.indexOf('  function renderOpportunities(data,{backgroundPolling=false,force=false}={})', guardStart);
+  const renderEnd = script.indexOf('\n  const cycleCloseDrafts = new Map();', renderStart);
+  assert.notEqual(guardStart, -1, 'opportunity DOM guard must exist');
+  assert.notEqual(renderStart, -1, 'opportunity renderer must exist');
+  assert.notEqual(renderEnd, -1, 'opportunity renderer boundary must exist');
+  const rendererSource = script.slice(guardStart, renderEnd);
+
+  class OpportunityElement {
+    constructor(tag) {
+      this.tagName = tag.toUpperCase();
+      this.children = [];
+      this.listeners = new Map();
+      this.attributes = new Map();
+      this.className = '';
+      this.style = { setProperty: () => {} };
+      this.value = '';
+      this.textContent = '';
+      this.disabled = false;
+      this.hidden = false;
+      this.open = false;
+    }
+    append(...nodes) {
+      for (const node of nodes) {
+        node.parentElement = this;
+        this.children.push(node);
+      }
+    }
+    replaceChildren(...nodes) {
+      for (const child of this.children) child.parentElement = null;
+      this.children = [];
+      this.append(...nodes);
+    }
+    addEventListener(type, callback) {
+      const callbacks = this.listeners.get(type) || [];
+      callbacks.push(callback);
+      this.listeners.set(type, callbacks);
+    }
+    dispatchEvent(type) {
+      for (const callback of this.listeners.get(type) || []) {
+        callback({ target: this, preventDefault: () => {} });
+      }
+    }
+    setAttribute(name, value) {
+      this.attributes.set(name, String(value));
+      this[name] = String(value);
+    }
+    getAttribute(name) {
+      return this.attributes.get(name) ?? null;
+    }
+    contains(target) {
+      return this === target || this.children.some(child => child.contains(target));
+    }
+    querySelector(selector) {
+      if (selector !== 'details[open], [aria-expanded="true"]') return null;
+      const visit = parent => {
+        for (const child of parent.children) {
+          if ((child.tagName === 'DETAILS' && child.open) ||
+              child.getAttribute('aria-expanded') === 'true') return child;
+          const found = visit(child);
+          if (found) return found;
+        }
+        return null;
+      };
+      return visit(this);
+    }
+  }
+
+  const opportunityList = new OpportunityElement('div');
+  const opportunitiesSection = new OpportunityElement('section');
+  opportunitiesSection.append(opportunityList);
+  const document = {
+    activeElement: null,
+    createElement: tag => new OpportunityElement(tag),
+    querySelector: () => null,
+  };
+  const add = (parent, tag, className, value) => {
+    const element = new OpportunityElement(tag);
+    element.className = className || '';
+    if (value !== undefined) element.textContent = String(value);
+    parent.append(element);
+    return element;
+  };
+  const context = vm.createContext({
+    document,
+    window: {
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+      setInterval: () => 1,
+      clearInterval: () => {},
+    },
+    $: selector => selector === '#opportunities'
+      ? opportunitiesSection
+      : selector === '#opportunityList' ? opportunityList : null,
+    add,
+    renderOpportunityAccountFilter: () => {},
+    compactTimestamp: value => String(value),
+    fmt: value => String(value ?? 'n/d'),
+    fmt2: value => String(value ?? 'n/d'),
+    esc: value => String(value ?? ''),
+    accountDisplayName: (accountId, label) => label || String(accountId),
+    addTapCopy: (parent, value, label) => add(parent, 'button', 'tap-to-copy', label),
+    addPriceChip: (parent, label, value) => add(parent, 'span', 'price-chip', label + String(value ?? '')),
+    addCopyAction: (parent, value, label) => add(parent, 'button', 'copy-action', label),
+    updateTapCopy: () => {},
+    setDisplayValue: (node, value) => { node.textContent = String(value); },
+    updatePriceChip: () => {},
+    addLoreLine: () => {},
+    accountLockReason: () => '',
+    api: async () => ({}),
+    showToast: () => {},
+    copyText: () => {},
+    load: async () => {},
+    encodeURIComponent,
+    Date,
+    Map,
+    Set,
+    String,
+    Number,
+    Math,
+    JSON,
+  });
+  vm.runInContext(`
+    let opportunityStrategy = "all";
+    let hideZeroVolume = true;
+    let selectedFleetAccount = null;
+    let latestOpportunitiesData = null;
+    const opportunityInputValues = new Map();
+    const opportunityDirtyKeys = new Set();
+    let lastOpportunityDataSignature = null;
+    ${rendererSource}
+  `, context);
+  const renderOpportunities = vm.runInContext('renderOpportunities', context);
+  const data = {
+    accounts: [{
+      account_id: 'main',
+      label: 'Main',
+      occupied_slots: 0,
+      max_slots: 2,
+      available_slots: 2,
+      free_slots: 2,
+      budget_gp: 1000,
+      free_budget_gp: 1000,
+      free_budget_label: '1000',
+    }],
+    opportunities: [{
+      opportunity_id: 'opportunity-42',
+      scanner: 'flipper',
+      item_id: 42,
+      name: 'Test ore',
+      captured_at: '2026-11-23T22:00:00Z',
+      sizing: {
+        main: {
+          profitable: true,
+          optimal_qty: 5,
+          optimal_net_profit_gp: '125',
+          optimal_invested_gp: '500',
+          max_qty: 10,
+          free_slots: 2,
+          quantity_kind: 'items',
+          buy_unit_price_gp: '100',
+          sell_unit_price_gp: '130',
+          sizable: true,
+        },
+      },
+    }],
+  };
+  const findQuantity = () => {
+    const visit = node => {
+      if (node.tagName === 'INPUT' && node.type === 'number') return node;
+      for (const child of node.children) {
+        const found = visit(child);
+        if (found) return found;
+      }
+      return null;
+    };
+    return visit(opportunityList);
+  };
+
+  renderOpportunities(data);
+  const quantity = findQuantity();
+  assert.ok(quantity, 'opportunity sizing quantity input must render');
+  assert.equal(quantity.value, '5');
+  const originalCard = opportunityList.children[0];
+
+  // Identical backend data must not replace the existing opportunity cards.
+  renderOpportunities(data, { backgroundPolling: true });
+  assert.strictEqual(opportunityList.children[0], originalCard);
+
+  // A changed payload must still leave the active sizing control and focus untouched.
+  document.activeElement = quantity;
+  const changedWhileFocused = {
+    ...data,
+    opportunities: [{
+      ...data.opportunities[0],
+      captured_at: '2026-11-23T22:00:15Z',
+      sizing: {
+        main: { ...data.opportunities[0].sizing.main, optimal_qty: 6 },
+      },
+    }],
+  };
+  renderOpportunities(changedWhileFocused, { backgroundPolling: true });
+  assert.strictEqual(opportunityList.children[0], originalCard);
+  assert.strictEqual(document.activeElement, quantity);
+
+  // After the operator edits the amount, the draft remains protected even after blur.
+  quantity.value = '7';
+  quantity.dispatchEvent('input');
+  document.activeElement = null;
+  const changedAfterEdit = {
+    ...changedWhileFocused,
+    opportunities: [{
+      ...changedWhileFocused.opportunities[0],
+      captured_at: '2026-11-23T22:00:30Z',
+      sizing: {
+        main: { ...changedWhileFocused.opportunities[0].sizing.main, optimal_qty: 8 },
+      },
+    }],
+  };
+  renderOpportunities(changedAfterEdit, { backgroundPolling: true });
+  assert.strictEqual(opportunityList.children[0], originalCard);
+  assert.strictEqual(findQuantity(), quantity);
+  assert.equal(quantity.value, '7');
+  assert.strictEqual(vm.runInContext('latestOpportunitiesData', context), changedAfterEdit);
+
+  // Explicit refresh can bypass the polling freeze while restoring the user's sizing draft.
+  renderOpportunities(changedAfterEdit, { backgroundPolling: true, force: true });
+  assert.notStrictEqual(opportunityList.children[0], originalCard);
+  assert.equal(findQuantity().value, '7');
+});
+
+
+test('manual refresh waits for Crafting and Flipper before reloading dashboard data', async () => {
+  const refreshStart = script.indexOf('  async function waitForRefreshCompletion() {');
+  const refreshEnd = script.indexOf('\n  $("#refreshBtn").addEventListener', refreshStart);
+  assert.notEqual(refreshStart, -1, 'manual refresh completion polling must exist');
+  assert.notEqual(refreshEnd, -1, 'manual refresh handler boundary must exist');
+  const refreshSource = script.slice(refreshStart, refreshEnd);
+
+  class RefreshButton {
+    constructor() {
+      this.disabled = false;
+      this.textContent = 'Odśwież dane';
+    }
+  }
+
+  const button = new RefreshButton();
+  const requests = [];
+  const refreshStates = [
+    { state: 'running', retry_after_seconds: 0 },
+    { state: 'completed', completed_scanners: ['crafting', 'flipper'], retry_after_seconds: 0 },
+  ];
+  const reloads = [];
+  const statusUpdates = [];
+  const toasts = [];
+  const context = vm.createContext({
+    $: selector => selector === '#refreshBtn' ? button : null,
+    api: async (path, options = {}) => {
+      requests.push({ path, options });
+      if (path === '/api/refresh' && options.method === 'POST') {
+        return { state: 'running', job_id: 'refresh-job' };
+      }
+      if (path === '/api/refresh') return refreshStates.shift();
+      throw new Error('Unexpected API request: ' + path);
+    },
+    renderRefreshButton: refresh => statusUpdates.push(refresh.state),
+    setState: (...args) => statusUpdates.push(args[0]),
+    showToast: (message, type) => toasts.push({ message, type }),
+    load: async options => reloads.push(options),
+    window: {
+      setTimeout: (callback, delay) => {
+        assert.equal(delay, 1000);
+        callback();
+        return 1;
+      },
+    },
+  });
+  vm.runInContext(refreshSource, context, { filename: 'tools/helm.html' });
+  await vm.runInContext('triggerRefresh()', context);
+
+  assert.deepEqual(requests.map(request => request.path), [
+    '/api/refresh',
+    '/api/refresh',
+    '/api/refresh',
+  ]);
+  assert.deepEqual(JSON.parse(requests[0].options.body), {
+    scanners: ['crafting', 'flipper'],
+  });
+  assert.equal(reloads.length, 1);
+  assert.equal(reloads[0].forceOpportunities, true);
+  assert.ok(statusUpdates.includes('Odświeżono Crafting + Market Flipper'));
+  assert.deepEqual(toasts, []);
+});
