@@ -1520,6 +1520,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
                 "started_at": None,
                 "finished_at": None,
                 "message": None,
+                "scanners": [],
+                "completed_scanners": [],
                 "cooldown_until": None,
             }
         )
@@ -1560,6 +1562,87 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(payload["last_scan_at"], "2026-11-20T08:00:00+00:00")
         self.assertEqual(payload["accounts"][0]["free_budget_gp"], "100")
         self.assertEqual(payload["accounts"][0]["free_budget_label"], "100")
+
+    def test_manual_refresh_runs_both_scanners_and_updates_dashboard_opportunities(self) -> None:
+        captured = {
+            "crafting": "2026-11-23T23:00:00+00:00",
+            "flipper": "2026-11-23T23:01:00+00:00",
+        }
+        commands: list[str] = []
+
+        def fake_run(command: list[str], **_kwargs: Any) -> SimpleNamespace:
+            script_name = Path(command[1]).name
+            commands.append(script_name)
+            if script_name == "fetch_crafting_snapshot.py":
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            if script_name == "run_crafting_alert.py":
+                run_id = save_scan_run(
+                    "crafting",
+                    metrics={"wall_time_s": "2"},
+                    opportunities=[
+                        {
+                            "item_id": 101,
+                            "name": "Fresh Crafting opportunity",
+                            "max_qty": 0,
+                        }
+                    ],
+                    captured_at=captured["crafting"],
+                    db_path=self.helm_db,
+                )
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout="",
+                    stderr=f"HELM: saved crafting run {run_id}",
+                )
+            if script_name == "market_flipper.py":
+                run_id = save_scan_run(
+                    "flipper",
+                    metrics={"wall_time_s": "1"},
+                    opportunities=[
+                        {
+                            "item_id": 202,
+                            "name": "Fresh Flipper opportunity",
+                            "max_qty": 0,
+                            "sell_tax_percentage": "0",
+                            "visible_ask_levels": [],
+                            "visible_bid_levels": [],
+                        }
+                    ],
+                    captured_at=captured["flipper"],
+                    db_path=self.helm_db,
+                )
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout="",
+                    stderr=f"HELM: saved Market Flipper run {run_id}",
+                )
+            raise AssertionError(f"Unexpected scanner command: {script_name}")
+
+        with (
+            patch("tools.helm_dashboard.subprocess.run", side_effect=fake_run),
+            patch("tools.helm_dashboard.update_scan_run_metrics"),
+        ):
+            result = helm_dashboard_module._run_scan(["crafting", "flipper"])
+
+        self.assertEqual(commands, [
+            "fetch_crafting_snapshot.py",
+            "run_crafting_alert.py",
+            "market_flipper.py",
+        ])
+        self.assertEqual(result["scanners"], ["crafting", "flipper"])
+
+        dashboard = self.client.get("/api/dashboard")
+        self.assertEqual(dashboard.status_code, 200, dashboard.text)
+        payload = dashboard.json()
+        self.assertEqual(
+            {row["scanner"] for row in payload["opportunities"]},
+            {"crafting", "flipper"},
+        )
+        self.assertEqual(
+            {row["name"] for row in payload["opportunities"]},
+            {"Fresh Crafting opportunity", "Fresh Flipper opportunity"},
+        )
+        self.assertEqual(payload["last_scan_at"], captured["flipper"])
 
     def test_opportunity_quote_endpoint_recalculates_quantity_from_visible_depth(self) -> None:
         opportunity_id = self.client.get("/api/dashboard").json()["opportunities"][0]["opportunity_id"]
@@ -2084,7 +2167,10 @@ class HelmApiIntegrationTests(unittest.TestCase):
     def test_refresh_enforces_cooldown_with_http_429(self) -> None:
         finished = Event()
 
+        observed_scanners: list[list[str]] = []
+
         def completed_scan(scanners: list[str]) -> dict[str, str]:
+            observed_scanners.append(scanners)
             finished.set()
             return {"status": "completed"}
 
@@ -2097,7 +2183,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
         ):
             first = self.client.post(
                 "/api/refresh",
-                json={"scanners": ["crafting", "flipper"]},
+                json={},
             )
             self.assertEqual(first.status_code, 202, first.text)
             self.assertTrue(finished.wait(timeout=2))
@@ -2108,6 +2194,10 @@ class HelmApiIntegrationTests(unittest.TestCase):
                     break
                 time.sleep(0.01)
             self.assertTrue(future.done())
+            self.assertEqual(observed_scanners[0], ["crafting", "flipper"])
+            refresh_status = self.client.get("/api/refresh").json()
+            self.assertEqual(refresh_status["scanners"], ["crafting", "flipper"])
+            self.assertEqual(refresh_status["completed_scanners"], ["crafting", "flipper"])
 
             cooldown = self.client.post(
                 "/api/refresh",
