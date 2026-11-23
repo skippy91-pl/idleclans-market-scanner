@@ -1324,10 +1324,12 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
         result["sell_unit_price_gp"] = str(actual_received / Decimal(sold_quantity))
 
     purchases_total = (
-        _decimal(actual_cost_value, "actual BUY cost", nonnegative=True)
+        _decimal(actual_cost_value, "actual BUY cost")
         if actual_cost_value is not None
         else (Decimal("0") if ingredient_cycle else None)
     )
+    if purchases_total is not None and purchases_total < 0:
+        raise ValueError("actual BUY cost cannot be negative.")
     cogs_consumed: Decimal | None = purchases_total
     component_inventory = Decimal("0")
     if ingredient_cycle:
@@ -1341,8 +1343,9 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
             bought_cost = _decimal(
                 ingredient.get("realized_buy_cost_gp", "0"),
                 "ingredient realized BUY cost",
-                nonnegative=True,
             )
+            if bought_cost < 0:
+                raise ValueError("ingredient realized BUY cost cannot be negative.")
             consumed_qty = (
                 Decimal(required_qty) * Decimal(filled_quantity) / Decimal(planned_crafts)
             )
