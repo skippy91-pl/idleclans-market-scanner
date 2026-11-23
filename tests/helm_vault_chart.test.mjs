@@ -128,9 +128,12 @@ const payload = {
 };
 
 test('GP amount suffix is visually separated and n/d remains distinct from zero', () => {
-  const source = extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {');
+  const source = [
+    extractBetween('  const ACCOUNT_LABELS = Object.freeze({', '  const fmt2 = value => {'),
+    extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
+  ].join('\n\n');
   const result = vm.runInNewContext(source + String.fromCharCode(10) + 'const root=document.createElement("div"); const amount=add(root,"strong","metric","123,45 GP / szt."); const missing=add(root,"span","small","n/d"); ({amount,missing});', { document });
-  assert.equal(result.amount.textContent, '123,45 GP / szt.');
+  assert.equal(result.amount.textContent, '123,45\u202fGP / szt.');
   assert.match(result.amount.className, /money/);
   assert.equal(result.amount.children[0].className, 'money-amount');
   assert.equal(result.amount.children[1].className, 'money-unit');
@@ -149,6 +152,7 @@ test('renderVault renders charts and exactly three unique account cards from dup
   assert.ok(payload.daily_series.length > 0, 'fixture must contain daily_series');
   const source = [
     extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
+
     extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
     extractBetween('  const kv = (parent, key, value) => {', '  const setState ='),
     extractBetween('  const svgNamespace=', '  function svgElement('),
@@ -198,7 +202,7 @@ test('renderVault renders charts and exactly three unique account cards from dup
   const accountCards = accountGrid.children;
   assert.deepEqual(
     accountCards.map(card => card.children[0].textContent),
-    ['Konto 1 — Premium', 'Konto 2 — Free', 'Konto 3 — Free'],
+    ['Konto 1 · główne', 'Konto 2 · alt1', 'Konto 3 · alt2'],
   );
   assert.deepEqual(
     accountCards.map(card => findByClass(card, 'vault-rate')[0].textContent),
@@ -241,6 +245,7 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
   };
   const source = [
     extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
+
     extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
     extractBetween('  const kv = (parent, key, value) => {', '  const setState ='),
     extractBetween('  const svgNamespace=', '  function svgElement('),
@@ -317,8 +322,9 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
             buy_unit_price_gp: '20', buy_unit_cost_gp: '20', sell_unit_price_gp: '25', free_slots: 4,
           }),
           alt1: sizing({
-            profitable: true, optimal_qty: 2, max_qty: 5,
-            optimal_invested_gp: '40', optimal_net_profit_gp: '12', free_slots: 3,
+            profitable: true, optimal_qty: 8, max_qty: 8,
+            optimal_invested_gp: '160', optimal_net_profit_gp: '12',
+            buy_unit_price_gp: '20', sell_unit_price_gp: '25', free_slots: 3,
           }),
           alt2: sizing({ free_slots: 3 }),
         },
@@ -366,20 +372,21 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-controls').length, 1);
   const summaryValues = findByClass(cardsByDefault[0], 'opportunity-metric');
   assert.equal(summaryValues.length, 3, 'opportunity summary keeps three headline metrics');
+  assert.match(summaryValues[2].textContent, /★ Wolumen · Konto 2 · alt1/);
   const priceChips = findByClass(cardsByDefault[0], 'price-chip');
   assert.equal(priceChips.length, 2, 'Flipper card exposes BUY and SELL price chips');
-  assert.equal(priceChips[0].textContent, 'BUY ≤ 20,00 GP');
-  assert.equal(priceChips[1].textContent, 'SELL ≥ 25,00 GP');
+  assert.equal(priceChips[0].textContent, 'BUY ≤ 20,00\u202fGP');
+  assert.equal(priceChips[1].textContent, 'SELL ≥ 25,00\u202fGP');
   const copyControls = findByClass(cardsByDefault[0], 'tap-to-copy');
   assert.ok(copyControls.length >= 5, 'key financial values expose tap-to-copy controls');
-  assert.equal(copyControls[0].getAttribute('data-tap-to-copy'), 'true');
+  assert.equal(priceChips[0].getAttribute('data-tap-to-copy'), 'true');
   assert.equal(findByClass(cardsByDefault[0], 'copy-plan').length, 1);
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-sector')[0].textContent, 'SEKTOR #7');
 
   const controls = findByClass(cardsByDefault[0], 'opportunity-controls')[0];
   const inputs = findByTag(controls, 'INPUT');
   assert.equal(inputs.length, 2, 'one shared quantity input and one shared slots input');
-  assert.equal(inputs[0].value, '5', 'quantity should default to the best account optimum');
+  assert.equal(inputs[0].value, '8', 'quantity should default to the highest rentable volume');
   assert.equal(inputs[1].value, '1', 'slot count should default to one');
 
   inputs[0].value = '3';
@@ -400,7 +407,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
 
   const activeButtons = findByClass(cardsWithZeroVolume[0], 'account-action');
   assert.deepEqual(activeButtons.map(button => button.textContent), [
-    '★ Konto 1 (4)', 'Konto 2 (3)', 'Konto 3 (3)',
+    'Konto 1 · główne · 4 wolne', '★ Konto 2 · alt1 · 3 wolne', 'Konto 3 · alt2 · 3 wolne',
   ]);
   assert.equal(activeButtons.length, 3);
   assert.equal(activeButtons[0].disabled, false);

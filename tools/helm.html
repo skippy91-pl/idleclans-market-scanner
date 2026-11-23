@@ -192,13 +192,43 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .loot-progress-label{display:flex;justify-content:space-between;gap:8px;margin-top:5px;color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
     .loot-badges{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
     .loot-badge{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid rgba(255,194,77,.6);border-radius:999px;background:rgba(255,194,77,.12);color:var(--capital);font-size:10px;font-weight:850;letter-spacing:.03em}
-    .loot-record{display:inline-flex;align-items:center;gap:5px;color:var(--capital);font-size:9px;font-weight:900;letter-spacing:.07em;white-space:nowrap}
+    .loot-record{display:inline-flex;align-items:center;gap:5px;color:var(--capital);font-size:9px;font-weight:900;letter-spacing:.07em;white-space:nowrap;margin-right:7px}
     .opportunity-sector{color:var(--action);font-size:10px;letter-spacing:.09em;font-weight:800}
-    .vault-record-row td:first-child::after{content:"REKORD REJSU";display:block;margin-top:2px;color:var(--capital);font-size:9px;font-weight:900;letter-spacing:.08em}
     @keyframes reactor-pulse{0%{opacity:.8;transform:scale(.82)}100%{opacity:0;transform:scale(1.32)}}
     @media(max-width:620px){.head{align-items:flex-start}.header-controls{max-width:58%;gap:5px}.header-controls #skippyModeBtn{order:3}.sonar-lore{font-size:9px}.bridge-subline{font-size:8px;letter-spacing:.08em}}
     @media(prefers-reduced-motion:reduce){.bridge-can .reactor-ring{animation:none!important;transform:none!important}}
 
+    .money{gap:0;cursor:pointer}
+    .money-unit{display:inline-flex;align-items:center;padding:2px 5px;border:1px solid var(--border);border-radius:5px;background:var(--surface-elevated);color:var(--muted);font-size:11px;letter-spacing:.02em;line-height:1.25;white-space:nowrap}
+    .copy-action{min-height:44px;min-width:44px}
+    .copy-plan{width:100%;margin-top:9px;min-height:44px}
+    .max-button{background:rgba(255,194,77,.12)!important;color:var(--capital)!important;border-color:var(--capital)!important}
+    .opportunity-filter-toggle{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--border);border-radius:11px;background:var(--surface-elevated);font-size:13px;font-weight:750}
+    .opportunity-filter-toggle input{appearance:none;position:relative;width:42px;height:24px;flex:0 0 42px;border:1px solid var(--border-strong);border-radius:999px;background:var(--bg);transition:background .16s ease,border-color .16s ease}
+    .opportunity-filter-toggle input::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .16s ease,background .16s ease}
+    .opportunity-filter-toggle input:checked{background:rgba(89,209,255,.22);border-color:var(--action)}
+    .opportunity-filter-toggle input:checked::after{transform:translateX(18px);background:var(--action)}
+    .opportunity-filter-toggle input:focus-visible,select:focus-visible{outline:2px solid var(--action);outline-offset:2px}
+    nav{scrollbar-width:thin;scrollbar-color:var(--border) var(--bg)}
+    .vault-table th{color:var(--text);background:var(--surface-elevated);font-size:11px;letter-spacing:.02em}
+    .vault-table tbody tr:nth-child(even){background:rgba(167,186,204,.045)}
+    .vault-table tbody tr:hover{background:rgba(89,209,255,.07)}
+    .cycle-status--active{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}
+    .cycle-status{white-space:nowrap}
+    .cycle-age{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
+    .cycle-age.warning{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
+    .tab-meta{margin:8px 0 12px}
+    .tab-meta summary{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:1px solid var(--border);border-radius:50%;color:var(--action);background:var(--surface-elevated);font-size:16px;font-weight:850;cursor:pointer;list-style:none}
+    .tab-meta summary::-webkit-details-marker{display:none}
+    .tab-meta p{margin:8px 0 0;padding:10px 12px;border-left:2px solid var(--action);background:rgba(89,209,255,.06);border-radius:0 8px 8px 0}
+    .brand span{margin-left:.25em}
+    .recommendation-legend{margin:4px 0 10px;font-size:11px}
+    .section-heading::before{content:"/// ";letter-spacing:-.08em}
+    .cycle-inline-grid>label,.cycle-accordion-content>label,.card>label{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+    .vault-rank-next{font:700 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--capital);text-align:right}
+    footer{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
+    footer svg{flex:0 0 auto;color:var(--positive)}
+    @media(prefers-reduced-motion:reduce){.opportunity-filter-toggle input,.opportunity-filter-toggle input::after{transition:none!important}}
   </style>
 </head>
 <body>
@@ -227,14 +257,15 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       <div id="opportunityFilters" class="vault-filter-row opportunity-filter-row" aria-label="Filtr strategii okazji"></div>
       <label class="opportunity-filter-toggle"><input id="hideZeroVolume" type="checkbox" checked>Ukryj 0 wolumenu</label>
     </div>
-    <p class="muted">Ostatnie zapisane wyniki Crafting TOP-5 i Market Flipper. Widok nie wykonuje zapytań do API gry.</p>
+    <p class="muted" data-tab-meta="opportunities">Ostatnie zapisane wyniki Crafting TOP-5 i Market Flipper. Widok nie wykonuje zapytań do API gry.</p>
+    <p class="muted recommendation-legend">★ Rekomendacja według największego rentownego wolumenu</p>
     <div id="opportunityAccountFilter" class="active-filter" hidden></div>
     <div id="opportunityList" class="grid"><div class="empty">Brak zapisanych skanów. Uruchom skan ręcznie.</div></div>
   </section>
 
   <section id="ledger">
     <h1>Ledger cykli</h1>
-    <p class="muted">Ręczny cykl: przyjęcie okazji → rejestracja faktycznego wpływu netto → porównanie z prognozą.</p>
+    <p class="muted" data-tab-meta="ledger">Ręczny cykl: przyjęcie okazji → rejestracja faktycznego wpływu netto → porównanie z prognozą.</p>
     <details class="ledger-note"><summary>ⓘ Uwaga księgowa</summary><p>Uwaga księgowa: zamknięcie zapisuje faktyczny wpływ netto i faktyczny koszt zakupu GP. Pole kosztu jest domyślnie wypełnione prognozą; historyczne cykle bez zapisanego kosztu faktycznego zachowują rozliczenie według kosztu prognozowanego.</p></details>
     <div id="ledgerAccountFilter" class="active-filter" hidden></div>
     <div id="cycleList" class="grid" style="margin-top:14px"><div class="empty">Brak cykli.</div></div>
@@ -242,7 +273,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 
   <section id="status">
     <h1>Stan systemu</h1>
-    <p class="muted">Odczyt statusu lokalnych baz i usług. Limitator pokazuje globalne okno kroczące 60 sekund.</p>
+    <p class="muted" data-tab-meta="status">Odczyt statusu lokalnych baz i usług. Limitator pokazuje globalne okno kroczące 60 sekund.</p>
     <div id="statusGrid" class="grid"></div>
     <h2 class="section-heading">Ostatnie przebiegi</h2>
     <div id="runList" class="grid"></div>
@@ -250,19 +281,19 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 
   <section id="accounts">
     <h1>Konta & budżety</h1>
-    <p class="muted">Łącznie 12 slotów: Premium 6 + Free 3 + Free 3. Budżety są lokalną konfiguracją HELM, nie odczytem portfela z API gry.</p>
+    <p class="muted" data-tab-meta="accounts">Łącznie 12 slotów: Premium 6 + Free 3 + Free 3. Budżety są lokalną konfiguracją HELM, nie odczytem portfela z API gry.</p>
     <div id="accountList" class="grid"></div>
   </section>
   <section id="vault">
     <h1 class="vault-title"><svg class="skippy-can-icon vault-can" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle class="can-halo" cx="12" cy="12" r="10" fill="none" stroke="#59D1FF" stroke-width=".8" opacity=".42"/><circle class="can-halo" cx="12" cy="12" r="7.5" fill="none" stroke="#59D1FF" stroke-width=".7" opacity=".65"/><rect x="8" y="5" width="8" height="14" rx="1.7" fill="#FFC24D"/><ellipse cx="12" cy="5" rx="4" ry="1.5" fill="#FFE08A" stroke="#A9771B" stroke-width=".55"/><path d="M9.5 9.2h5" fill="none" stroke="#6B4710" stroke-width="1"/><path d="M10 16.8h4" fill="none" stroke="#6B4710" stroke-width=".8"/></svg><span>Skarbiec Skippy'ego</span></h1>
-    <p class="muted">Zrealizowany wynik zamkniętych cykli z Ledger cykli. Prognoza jest porównywana z rzeczywistym wynikiem, nie traktowana jak fill.</p>
+    <p class="muted" data-tab-meta="vault">Zrealizowany wynik zamkniętych cykli z Ledger cykli. Prognoza jest porównywana z rzeczywistym wynikiem, nie traktowana jak fill.</p>
     <div class="vault-filters">
       <div><div class="vault-filter-label">Okres</div><div id="vaultPeriods" class="vault-filter-row"></div></div>
       <div><div class="vault-filter-label">Konto</div><div id="vaultAccounts" class="vault-filter-row"></div></div>
     </div>
     <div id="vaultContent"><div class="empty">Ładowanie danych skarbca…</div></div>
   </section>
-  <footer>HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale</footer>
+  <footer><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="7" width="11" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg> HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale · baza 3b888fd</footer>
 </main>
 <div id="toastHost" class="toast" role="status" aria-live="polite"></div>
 <script>
@@ -293,6 +324,51 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const fraction = (match[3] || "").replace(/0+$/, "");
     return match[1] + integer + (fraction ? "," + fraction : "");
   };
+  const ACCOUNT_LABELS = Object.freeze({
+    main: "Konto 1 · główne",
+    alt1: "Konto 2 · alt1",
+    alt2: "Konto 3 · alt2",
+  });
+  function accountDisplayName(accountId,fallback="") {
+    return ACCOUNT_LABELS[String(accountId)] || fallback || String(accountId||"n/d");
+  }
+  function normalizeNumericInput(value) {
+    return String(value??"").trim().replace(/[\s\u00a0\u202f]/g,"").replace(",",".");
+  }
+  function groupNumericInput(value) {
+    const original=String(value??"");
+    const normalized=normalizeNumericInput(original);
+    const match=/^(-?)(\d+)(?:\.(\d*))?$/.exec(normalized);
+    if(!match)return original;
+    const integer=match[2].replace(/\B(?=(\d{3})+(?!\d))/g,"\u00a0");
+    return match[1]+integer+(match[3]!==undefined?","+match[3]:"");
+  }
+  function bindGroupedNumericInput(input) {
+    if(!input)return;
+    input.value=groupNumericInput(input.value);
+    input.placeholder=String(input.placeholder||"").replace(/\d{4,}(?:[.,]\d+)?/g,groupNumericInput);
+    input.addEventListener("blur",()=>{input.value=groupNumericInput(input.value);});
+  }
+  function compactGpAmount(value) {
+    const normalized=normalizeNumericInput(value);
+    const match=/^(-?)(\d+)(?:\.(\d+))?$/.exec(normalized);
+    if(!match||BigInt(match[2])<1000000n)return null;
+    const micros=BigInt(match[2])*1000000n+BigInt(((match[3]||"")+"000000").slice(0,6));
+    const hundredths=(micros+5000000000n)/10000000000n;
+    return match[1]+(hundredths/100n).toString()+","+(hundredths%100n).toString().padStart(2,"0")+"M";
+  }
+  function compactTimestamp(value) {
+    const date=value instanceof Date?value:new Date(value);
+    if(!Number.isFinite(date.getTime()))return "n/d";
+    const pad=number=>String(number).padStart(2,"0");
+    return pad(date.getDate())+"."+pad(date.getMonth()+1)+" · "+
+      pad(date.getHours())+":"+pad(date.getMinutes());
+  }
+  function compactTime(value) {
+    const date=value instanceof Date?value:new Date(value);
+    if(!Number.isFinite(date.getTime()))return "n/d";
+    return String(date.getHours()).padStart(2,"0")+":"+String(date.getMinutes()).padStart(2,"0");
+  }
   const fmt2 = value => {
     if (value === null || value === undefined) return "n/d";
     const raw = String(value).trim();
@@ -313,10 +389,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
       if(match){
         node.className=[node.className,"money"].filter(Boolean).join(" ");
-        const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1]+" ";
+        const rawAmount=match[1].trim();
+        const compactAmount=compactGpAmount(rawAmount);
+        const amount=document.createElement("span");amount.className="money-amount";amount.textContent=(compactAmount||rawAmount)+"\u202f";
         const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
         node.append(amount,unit);
-        if(match[1].trim()==="n/d")node.className+=" value-na";
+        if(rawAmount==="n/d")node.className+=" value-na";
+        else bindMoneyCopy(node,rawAmount);
       }else{
         node.textContent=textValue;
         if(textValue.includes("n/d"))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
@@ -325,19 +404,43 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     parent.append(node);
     return node;
   };
+  function bindMoneyCopy(node,rawAmount) {
+    const copyValue=normalizeNumericInput(rawAmount);
+    if(!/^-?\d+(?:\.\d+)?$/.test(copyValue))return;
+    node.className=[node.className,"money","tap-to-copy"].filter(Boolean).join(" ");
+    node.setAttribute("data-copy-value",copyValue);
+    node.setAttribute("role","button");
+    node.setAttribute("tabindex","0");
+    node.setAttribute("aria-label","Kopiuj pełną wartość "+copyValue+" GP");
+    node.title="Dotknij, aby skopiować pełną wartość GP";
+    if(node.getAttribute("data-money-copy-bound")==="true")return;
+    node.setAttribute("data-money-copy-bound","true");
+    node.addEventListener("click",()=>{
+      const value=node.getAttribute("data-copy-value");
+      if(value!==null)copyText(value,node,"Skopiowano "+value+" GP");
+    });
+    node.addEventListener("keydown",event=>{
+      if(event.key==="Enter"||event.key===" "){event.preventDefault();node.click();}
+    });
+  }
   function setDisplayValue(node,value){
     const textValue=String(value??"");
     node.replaceChildren();
-    node.className=node.className.replace(/\bvalue-na\b/g,"").trim();
+    const preserveTapToCopy=String(node.className||"").split(/\s+/).includes("price-chip");
+    node.className=node.className.replace(/\bvalue-na\b|\bmoney\b|\btap-to-copy\b/g,"").trim();
+    if(preserveTapToCopy)node.className=[node.className,"tap-to-copy"].filter(Boolean).join(" ");
+    node.removeAttribute("data-copy-value");node.removeAttribute("role");node.removeAttribute("tabindex");
     const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
     if(match){
-      const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1]+" ";
+      const rawAmount=match[1].trim(),compactAmount=compactGpAmount(rawAmount);
+      const amount=document.createElement("span");amount.className="money-amount";amount.textContent=(compactAmount||rawAmount)+"\u202f";
       const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
       node.append(amount,unit);node.className=[node.className,"money"].filter(Boolean).join(" ");
-      if(match[1].trim()==="n/d")node.className+=" value-na";
+      if(rawAmount==="n/d")node.className+=" value-na";
+      else bindMoneyCopy(node,rawAmount);
     }else{
       node.textContent=textValue;
-        if(textValue.includes("n/d"))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
+      if(textValue.includes("n/d"))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
     }
   }
   const kv = (parent, key, value) => {
@@ -395,6 +498,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   };
 
   let toastTimer=null;
+  const copyFeedbackTimers=new WeakMap();
   function showToast(message,variant="success",loreMessage=null) {
     const host=$("#toastHost");if(!host)return;
     activeToastTechnical=String(message);
@@ -425,10 +529,28 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       field.remove();
     }
     if(copied){
-      target?.classList?.add("copied");
-      window.setTimeout(()=>target?.classList?.remove("copied"),650);
+      if(target?.classList){
+        target.classList.add("copied");
+        const isCopyAction=target.classList.contains("copy-action");
+        const isCopyPlan=target.classList.contains("copy-plan");
+        const isIconCopy=target.classList.contains("tap-to-copy")&&
+          !target.classList.contains("money")&&!target.classList.contains("price-chip");
+        if(isCopyAction||isCopyPlan||isIconCopy){
+          const original=target.getAttribute("data-copy-original-label")||target.textContent;
+          target.setAttribute("data-copy-original-label",original);
+          target.textContent=isCopyAction?"✓ "+original.replace(/^⧉\s*/,""):isIconCopy?"✓":"✓ Skopiowano plan";
+          const previous=copyFeedbackTimers.get(target);
+          if(previous!==undefined)window.clearTimeout(previous);
+          const timer=window.setTimeout(()=>{
+            target.textContent=original;target.classList.remove("copied");copyFeedbackTimers.delete(target);
+          },1200);
+          copyFeedbackTimers.set(target,timer);
+        }else{
+          window.setTimeout(()=>target.classList.remove("copied"),1200);
+        }
+      }
       if(typeof navigator!=="undefined")navigator.vibrate?.(15);
-      showToast(message||("Skopiowano: "+text),"success","Skippy łaskawie podał ci liczbę.");return true;
+      showToast(message||("Skopiowano "+text),"success","Skippy łaskawie podał ci liczbę.");return true;
     }
     showToast("Nie udało się skopiować. Zaznacz tekst ręcznie.","error");return false;
   }
@@ -440,7 +562,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     button.setAttribute("data-copy-value",raw);
     button.setAttribute("aria-label","Kopiuj "+label);
     button.title="Kopiuj "+label;
-    button.addEventListener("click",()=>copyText(raw,button,"Skopiowano: "+raw));
+    button.addEventListener("click",()=>copyText(raw,button,"Skopiowano "+raw));
     return button;
   }
   function addTapCopy(parent,value,label="Kopiuj liczbę") {
@@ -553,7 +675,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function renderVaultFilters() {
     const periods=[["7d","7D"],["30d","30D"],["90d","90D"],["all","Całość"]];
-    const accounts=[["all","Wszystkie"],["main","Konto 1"],["alt1","Konto 2"],["alt2","Konto 3"]];
+    const accounts=[["all","Wszystkie"],["main",accountDisplayName("main")],["alt1",accountDisplayName("alt1")],["alt2",accountDisplayName("alt2")]];
     const periodRoot=$("#vaultPeriods");periodRoot.replaceChildren();
     for(const [value,label] of periods){
       const button=add(periodRoot,"button",vaultPeriod===value?"active":"",label);
@@ -574,10 +696,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function renderCumulativeChart(series) {
     const card=add($("#vaultContent"),"article","card vault-chart-card");
-    add(card,"h2","section-heading","Cumulative Net PnL GP");
+    add(card,"h2","section-heading","Skumulowany zysk netto GP");
     add(card,"div","small","Skumulowany wynik rzeczywisty i skumulowana prognoza skanera");
     if(!series.length){add(card,"div","empty","Brak danych szeregu czasowego.");return;}
-    const svg=vaultSvgFrame("Cumulative Net PnL GP","Linia ciągła oznacza zysk rzeczywisty, przerywana oznacza prognozę");
+    const svg=vaultSvgFrame("Skumulowany zysk netto GP","Linia ciągła oznacza zysk rzeczywisty, przerywana oznacza prognozę");
     const values=series.flatMap(row=>[Number(row.cumulative_net_gp),Number(row.cumulative_expected_gp)]);
     const rawMin=Math.min(0,...values),rawMax=Math.max(0,...values);
     const span=Math.max(1,rawMax-rawMin),min=rawMin-span*.12,max=rawMax+span*.16;
@@ -620,10 +742,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function renderDailyChart(series) {
     const card=add($("#vaultContent"),"article","card vault-chart-card");
-    add(card,"h2","section-heading","Daily Net PnL GP");
+    add(card,"h2","section-heading","Dzienny zysk netto GP");
     add(card,"div","small","Dzienny zysk netto: zielony powyżej zera, czerwony poniżej zera");
     if(!series.length){add(card,"div","empty","Brak danych szeregu czasowego.");return;}
-    const svg=vaultSvgFrame("Daily Net PnL GP","Dzienny zysk netto. Zielone słupki są dodatnie, czerwone ujemne");
+    const svg=vaultSvgFrame("Dzienny zysk netto GP","Dzienny zysk netto. Zielone słupki są dodatnie, czerwone ujemne");
     const values=series.map(row=>Number(row.daily_net_gp));
     const rawMin=Math.min(0,...values),rawMax=Math.max(0,...values);
     const span=Math.max(1,rawMax-rawMin),min=rawMin-span*.12,max=rawMax+span*.12;
@@ -656,12 +778,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       ["Netto zysk",fmt2(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
       ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Koszt faktyczny; historycznie prognozowany"],
       ["Przychód",fmt2(kpi.total_revenue_gp)+" GP","Faktyczny wpływ GP netto"],
-      ["Weighted ROI",fmt2(kpi.weighted_roi_pct)+"%","Zysk / łączny koszt"],
-      ["GP / slot-hour",fmt2(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
+      ["ROI ważone",fmt2(kpi.weighted_roi_pct)+"%","Zysk / łączny koszt"],
+      ["GP / godz. slotu",fmt2(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
       ["Śr. czas cyklu",fmt2(kpi.avg_cycle_hours)+" h","Czas zegarowy cyklu"],
       ["Zamknięte",fmt(kpi.closed_count),"Cykle FULL + PARTIAL"],
-      ["Win rate",fmt2(kpi.win_rate_pct)+"%","Udział cykli z dodatnim zyskiem"],
-      ["Forecast accuracy",fmt2(kpi.forecast_accuracy_pct)+"%","Zysk rzeczywisty / prognozowany"]
+      ["Skuteczność",fmt2(kpi.win_rate_pct)+"%","Udział cykli z dodatnim zyskiem"],
+      ["Trafność prognozy",fmt2(kpi.forecast_accuracy_pct)+"%","Zysk rzeczywisty / prognozowany"]
     ];
     const netProfit=Number(kpi.total_net_profit_gp);
     const rankTiers=[
@@ -676,7 +798,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const rankCard=add(root,"article","card loot-rank-card");
     const rankHead=add(rankCard,"div","loot-rank-head");
     add(rankHead,"span","loot-rank-name",rank.name);
-    add(rankHead,"span","loot-rank-value",fmt2(kpi.total_net_profit_gp)+" GP");
+    const nextTier=rankTiers[rankIndex+1];
+    const rankGap=Math.max(0,nextTier?.floor-netProfit||0);
+    const rankGapLabel=add(rankHead,"span","vault-rank-next",rank.ceiling===null
+      ?"Ranga maksymalna"
+      :"≈+"+(compactGpAmount(rankGap)||fmt2(rankGap))+" GP do "+nextTier.name);
+    if(rank.ceiling!==null)bindMoneyCopy(rankGapLabel,fmt2(rankGap));
     const progress=add(rankCard,"div","loot-progress");progress.setAttribute("role","progressbar");
     progress.setAttribute("aria-valuemin","0");progress.setAttribute("aria-valuemax","100");progress.setAttribute("aria-valuenow",String(Math.round(rankProgress)));
     const progressFill=add(progress,"div","loot-progress-fill");progressFill.style.width=rankProgress.toFixed(1)+"%";
@@ -714,8 +841,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const category=name.toLowerCase();
       const card=add(sourceGrid,"article","card source-card source-card--"+category);
       const header=add(card,"div","row");add(header,"strong","category-badge category-badge--"+category,name);add(header,"span","pill",fmt(values.cycles_count)+" cykli");
-      kv(card,"Zysk netto",fmt2(values.net_profit_gp)+" GP");kv(card,"Weighted ROI",fmt2(values.weighted_roi_pct)+"%");
-      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt2(values.avg_gp_per_slot_hour));
+      kv(card,"Zysk netto",fmt2(values.net_profit_gp)+" GP");kv(card,"ROI ważone",fmt2(values.weighted_roi_pct)+"%");
+      add(card,"div","small","GP / godz. slotu");add(card,"div","vault-rate",fmt2(values.avg_gp_per_slot_hour));
     }
     const accountTitle=add(root,"h2","section-heading","Konta 1–3");
     const accountGrid=add(root,"div","grid");
@@ -726,21 +853,23 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
     for(const account of uniqueAccounts.values()){
       const card=add(accountGrid,"article","card");
-      add(card,"strong","",account.label||account.account_id);
+      add(card,"strong","",accountDisplayName(account.account_id,account.label||account.account_id));
       kv(card,"Zysk netto",fmt2(account.net_profit_gp)+" GP");kv(card,"Cykle",fmt(account.cycles_count));
-      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt2(account.avg_gp_per_slot_hour));
+      add(card,"div","small","GP / godz. slotu");add(card,"div","vault-rate",fmt2(account.avg_gp_per_slot_hour));
     }
     const itemsTitle=add(root,"h2","section-heading","Ranking TOP przedmiotów");
     const itemsCard=add(root,"article","card"),tableWrap=add(itemsCard,"div","vault-table-wrap");
     const table=add(tableWrap,"table","vault-table"),thead=add(table,"thead"),header=add(thead,"tr");
-    for(const label of ["Przedmiot","Cykle","Ilość","Zysk netto","ROI","GP / slot-hour"])add(header,"th","",label);
+    for(const label of ["Przedmiot","Cykle","Ilość","Zysk netto","ROI","GP / godz. slotu"])add(header,"th","",label);
     const tbody=add(table,"tbody");
     const topItems=data.top_items||[];
     const bestItemIndex=topItems.reduce((best,item,index)=>Number(item.net_profit_gp)>Number(topItems[best]?.net_profit_gp)?index:best,0);
     for(const [index,item] of topItems.entries()){
       const row=add(tbody,"tr");
       if(topItems.length&&index===bestItemIndex)row.className="vault-record-row";
-      add(row,"td","",item.item_name+" · #"+(item.item_id===null?"n/d":item.item_id));
+      const nameCell=add(row,"td","");
+      if(topItems.length&&index===bestItemIndex)add(nameCell,"span","loot-record","★ REKORD REJSU");
+      add(nameCell,"span","",item.item_name+" · #"+(item.item_id===null?"n/d":item.item_id));
       add(row,"td","",fmt(item.cycles_count));add(row,"td","",fmt(item.total_qty));
       add(row,"td","",fmt2(item.net_profit_gp)+" GP");add(row,"td","",fmt2(item.weighted_roi_pct)+"%");
       add(row,"td","vault-rate",fmt2(item.avg_gp_per_slot_hour));
@@ -775,7 +904,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     root.replaceChildren();
     const coordinates={main:"K1=042",alt1:"K2=137",alt2:"K3=251"};
     for(const account of accounts){
-      const accountNumber=account.account_id==="main"?"K1":account.account_id==="alt1"?"K2":account.account_id==="alt2"?"K3":String(account.label||account.account_id);
+      const accountNumber=accountDisplayName(account.account_id,account.label||"");
       const active=selectedFleetAccount===account.account_id;
       const budget=String(account.free_budget_label??"n/d").replace(/(\d)[.](\d)(?=M$)/g,"$1,$2");
       const button=add(root,"button","fleet-pill has-budget"+(active?" active":""),accountNumber+": "+fmt(account.occupied_slots??0)+"/"+fmt(account.max_slots)+" | "+budget+(active?" ✕":""));
@@ -794,6 +923,26 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
   }
 
+  function initTabMeta() {
+    document.querySelectorAll("section[id] > p[data-tab-meta]").forEach(paragraph=>{
+      const section=paragraph.closest("section");
+      if(!section)return;
+      const details=document.createElement("details");
+      details.className="tab-meta";
+      const key="helm.tabMeta."+section.id;
+      try{details.open=window.localStorage?.getItem(key)==="open";}catch(_error){}
+      const summary=document.createElement("summary");
+      summary.textContent="i";
+      summary.setAttribute("aria-label","Pokaż opis zakładki");
+      summary.title="Opis zakładki";
+      const parent=paragraph.parentNode;
+      parent.replaceChild(details,paragraph);
+      details.append(summary,paragraph);
+      details.addEventListener("toggle",()=>{
+        try{window.localStorage?.setItem(key,details.open?"open":"closed");}catch(_error){}
+      });
+    });
+  }
   function renderFreshness(timestamp) {
     const badge=$("#dataFreshness");if(!badge)return;
     if(!timestamp){badge.textContent="Dane: n/d";badge.className="pill freshness";return;}
@@ -818,8 +967,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     root.replaceChildren();
     if(!selectedFleetAccount){root.hidden=true;return;}
     root.hidden=false;
-    const labels={main:"K1",alt1:"K2",alt2:"K3"};
-    const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedFleetAccount]||selectedFleetAccount)+" ✕");
+    const labels=ACCOUNT_LABELS;
+    const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedFleetAccount]||accountDisplayName(selectedFleetAccount))+" ✕");
     button.type="button";
     button.addEventListener("click",()=>{
       selectedFleetAccount=null;
@@ -900,7 +1049,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const card=add(root,"article","card opportunity-card opportunity-card--"+category);
       const top=add(card,"div","row");
       add(top,"span","category-badge category-badge--"+category,category.toUpperCase());
-      add(top,"span","small",new Date(item.captured_at).toLocaleString("pl-PL"));
+      add(top,"span","small",compactTimestamp(item.captured_at));
       add(card,"div","op-name",item.name||"Nieznany przedmiot");
       add(card,"div","small",item.recipe_id
         ?"Receptura: "+item.recipe_id+" · ścieżka "+esc(item.path)
@@ -909,7 +1058,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const sectorId=item.item_id??item.recipe_id??item.opportunity_id??"n/d";
       add(card,"div","opportunity-sector","SEKTOR #"+esc(sectorId));
       const accounts=(data.accounts||[]).slice(0,3);
-      const accountLabels=["Konto 1","Konto 2","Konto 3"];
+      const accountLabels=accounts.map((account,index)=>accountDisplayName(account.account_id,account.label||("Konto "+(index+1))));
       const sizingByAccount=item.sizing||{};
       const sizingEntries=accounts.map(account=>[account,sizingByAccount[account.account_id]])
         .filter(([,sizing])=>Boolean(sizing));
@@ -920,8 +1069,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         sizing.profitable&&Number(sizing.optimal_qty)>0&&Number(sizing.free_slots??account.available_slots)>0
       );
       const bestEntry=[...profitableEntries].sort((left,right)=>
-        Number(right[1].optimal_net_profit_gp)-Number(left[1].optimal_net_profit_gp)||
-        Number(right[1].optimal_qty)-Number(left[1].optimal_qty)
+        Number(right[1].optimal_qty)-Number(left[1].optimal_qty)||
+        Number(right[1].optimal_net_profit_gp)-Number(left[1].optimal_net_profit_gp)
       )[0];
       const scopedBestEntry=selectedFleetAccount
         ?profitableEntries.find(([account])=>account.account_id===selectedFleetAccount)
@@ -930,7 +1079,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const summaryAccount=summaryEntry?summaryEntry[0]:null;
       const summarySizing=summaryEntry?summaryEntry[1]:null;
       const summaryIndex=summaryAccount?accounts.findIndex(account=>account.account_id===summaryAccount.account_id):-1;
-      const accountLabel=summaryAccount?(accountLabels[summaryIndex]||summaryAccount.label):"n/d";
+      const accountLabel=summaryAccount?(accountLabels[summaryIndex]||accountDisplayName(summaryAccount.account_id,summaryAccount.label)):"n/d";
       const quantityUnit=summarySizing?.quantity_kind==="crafts"?"craftów":"szt.";
       const summary=add(card,"div","opportunity-summary");
       const metricNodes={},copyButtons={};
@@ -1079,7 +1228,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         }
         quantity.value=String(optimalQuantity);scheduleQuote({notify:true});
       });
-      const planButton=add(card,"button","secondary copy-plan","Kopiuj plan");
+      const planButton=add(card,"button","primary copy-plan","Kopiuj plan");
       planButton.type="button";planButton.disabled=false;
       planButton.addEventListener("click",()=>{
         if(!summaryAccount||liveQuote.required_capital_gp===undefined){
@@ -1109,9 +1258,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         const freeSlots=Number(sizing?.free_slots??account.available_slots??account.free_slots)||0;
         const reason=accountLockReason(account,sizing);
         const isBest=Boolean(bestEntry&&bestEntry[0].account_id===account.account_id);
-        const label=accountLabels[index]||account.label||("Konto "+(index+1));
+        const label=accountDisplayName(account.account_id,accountLabels[index]||account.label||("Konto "+(index+1)));
         const tier=reason?"secondary account-action blocked":isBest?"primary account-action account-action--best":"secondary account-action";
-        const button=add(actions,"button",tier,(isBest?"★ ":"")+label+" ("+fmt(freeSlots)+")");
+        const button=add(actions,"button",tier,(isBest?"★ ":"")+label+" · "+fmt(freeSlots)+" wolne");
         button.type="button";button.setAttribute("aria-disabled",String(Boolean(reason)));
         button.title=reason||"Zarezerwuj okazję na "+label;
         button.addEventListener("click",async()=>{
@@ -1168,15 +1317,15 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const timestamp=cycle.phase_changed_at||cycle.started_at,parsed=Date.parse(timestamp||"");
     if(!Number.isFinite(parsed))return {label:"n/d",warning:false};
     const elapsed=Math.max(0,Date.now()-parsed),hours=Math.floor(elapsed/3600000),days=Math.floor(hours/24);
-    return {label:days>0?days+"d":hours>0?hours+"h":Math.floor(elapsed/60000)+"m",warning:elapsed>86400000};
+    return {label:days>0?days+" d":hours>0?hours+" h":Math.floor(elapsed/60000)+" min",warning:elapsed>86400000};
   }
   function renderLedgerAccountFilter() {
     const root=$("#ledgerAccountFilter");if(!root)return;
     root.replaceChildren();
     if(!selectedLedgerAccount){root.hidden=true;return;}
     root.hidden=false;
-    const labels={main:"K1",alt1:"K2",alt2:"K3"};
-    const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedLedgerAccount]||selectedLedgerAccount)+" ✕");
+    const labels=ACCOUNT_LABELS;
+    const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedLedgerAccount]||accountDisplayName(selectedLedgerAccount))+" ✕");
     button.type="button";button.addEventListener("click",()=>{selectedLedgerAccount=null;renderCycles(latestCyclesData);});
   }
   function cycleAccordion(card,cycleId,key,label) {
@@ -1224,10 +1373,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const category=["crafting","flipper"].includes(sourceKind)?sourceKind:"";
       const card=add(parent,"article","card"+(category?" card--"+category:"")),row=add(card,"div","row");
       if(category)add(row,"span","category-badge category-badge--"+category,category.toUpperCase());
-      add(row,"strong","",cycle.item_name);add(row,"span","pill",cycle.status);
+      add(row,"strong","",cycle.item_name);
+      add(row,"span","pill cycle-status"+(cycle.status==="ACTIVE"?" cycle-status--active":""),cycle.status);
       if(cycle.status==="ACTIVE"){
         const age=cycleAge(cycle),phase=cycle.phase||"BUY";add(row,"span","pill cycle-phase "+(phase==="BUY"?"phase-buy":"phase-sell"),phase);
-        add(row,"span","pill cycle-age"+(age.warning?" warning":""),"Wiek "+age.label);
+        add(row,"span","pill cycle-age",age.label);
         if(age.warning)add(card,"div","skippy-lore","Dryf >24 h");
       }
       const componentCycle=Array.isArray(cycle.ingredients);
@@ -1235,9 +1385,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         cycle.ingredients.every(ingredient=>Number(ingredient.remaining_qty)<=0)){
         cycleAccordionState.delete(cycle.cycle_id);
       }
+      const cycleAccountName=accountDisplayName(cycle.account_id);
       add(card,"div","small",componentCycle
-        ?"Konto "+cycle.account_id+" · "+fmt(cycle.filled_quantity||0)+"/"+fmt(cycle.quantity)+" craftów możliwych · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL")
-        :"Konto "+cycle.account_id+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+new Date(cycle.started_at).toLocaleString("pl-PL"));
+        ?cycleAccountName+" · "+fmt(cycle.filled_quantity||0)+"/"+fmt(cycle.quantity)+" craftów możliwych · rozpoczęto "+compactTimestamp(cycle.started_at)
+        :cycleAccountName+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+compactTimestamp(cycle.started_at));
       const details=add(card,"details","cycle-details");add(details,"summary","","ⓘ Szczegóły / nota");
       const facts=add(details,"div","cycle-facts");
       const forecasts=add(details,"div","cycle-forecasts");
@@ -1265,7 +1416,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             const title=add(line,"span","copy-value",ingredient.item_name);
             addCopyAction(line,ingredient.item_name,"nazwa");
             add(line,"span","",fmt(ingredient.bought_qty||0)+" / "+fmt(ingredient.required_qty));
-            addCopyAction(line,String(ingredient.remaining_qty||0),"brakuje "+fmt(ingredient.remaining_qty||0));
+            if(Number(ingredient.remaining_qty)>0){
+              addCopyAction(line,String(ingredient.remaining_qty),"brakuje "+fmt(ingredient.remaining_qty));
+            }
             const cost=fmt2(ingredient.realized_buy_cost_gp||"0")+" GP";
             const average=ingredient.avg_unit_buy_price_gp==null
               ?"n/d":fmt2(ingredient.avg_unit_buy_price_gp)+" GP/szt.";
@@ -1329,6 +1482,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           const totalCostLabel=add(fillGrid,"label","","Koszt całkowity GP"),totalCost=add(totalCostLabel,"input");
           totalCost.type="text";totalCost.id="partial-cost-"+cycle.cycle_id;totalCost.inputMode="decimal";
           totalCost.value=draft.partial_total_cost_gp??"";totalCost.placeholder="Całkowity koszt tej transzy";
+          bindGroupedNumericInput(totalCost);
           totalCostLabel.htmlFor=totalCost.id;
           const buyPreview=add(fillForm,"div","small cycle-inline-preview","Cena BUY / szt. w tej transzy: n/d");
           const parseGp=value=>Number(String(value??"").trim().replace(/\s/g,"").replace(",","."));
@@ -1391,7 +1545,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             sellQuantity.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_quantity",sellQuantity.value));
             const sellLabel=add(sellForm,"label","","Prognozowana cena SELL brutto / szt. GP");
             sellPrice=add(sellLabel,"input");sellPrice.type="text";sellPrice.id="sell-price-"+cycle.cycle_id;
-            sellPrice.inputMode="decimal";sellLabel.htmlFor=sellPrice.id;
+            sellPrice.inputMode="decimal";bindGroupedNumericInput(sellPrice);sellLabel.htmlFor=sellPrice.id;
             sellPrice.value=draft.sell_price_gp??String(cycle.sell_price_gp??cycle.predicted_sell_price_gp??"");
             sellPrice.placeholder="Wpisz cenę SELL";
             sellPrice.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_price_gp",sellPrice.value));
@@ -1451,6 +1605,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           totalRevenue.type="text";totalRevenue.id="partial-sell-revenue-"+cycle.cycle_id;
           totalRevenue.inputMode="decimal";totalRevenue.value=draft.partial_total_revenue_gp??"";
           totalRevenue.placeholder="Łączny wpływ tej transzy po podatku";
+          bindGroupedNumericInput(totalRevenue);
           totalRevenueLabel.htmlFor=totalRevenue.id;
           const sellPreview=add(partialSellForm,"div","small cycle-inline-preview","Średnia cena SELL netto / szt.: n/d");
           const parseSellGp=value=>Number(String(value??"").trim().replace(/\s/g,"").replace(",","."));
@@ -1495,11 +1650,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         actualCost.type="text";actualCost.inputMode="decimal";
         actualCost.value=draft.actual_cost_gp??String(cycle.actual_cost_gp??cycle.predicted_cost_gp??"");
         actualCost.placeholder="Domyślnie faktyczny koszt fillu";
+        bindGroupedNumericInput(actualCost);
         costLabel.htmlFor="cost-"+cycle.cycle_id;actualCost.id="cost-"+cycle.cycle_id;
         actualCost.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"actual_cost_gp",actualCost.value));
         const receivedLabel=add(closeForm,"label","","Faktycznie otrzymane GP netto"),received=add(receivedLabel,"input");
         received.type="text";received.inputMode="decimal";
-        received.value=draft.actual_received_net_gp??String(cycle.actual_received_net_gp??"");received.placeholder="np. 125000";
+        received.value=draft.actual_received_net_gp??String(cycle.actual_received_net_gp??"");received.placeholder="np. 125 000";
+        bindGroupedNumericInput(received);
         receivedLabel.htmlFor="actual-"+cycle.cycle_id;received.id="actual-"+cycle.cycle_id;
         received.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"actual_received_net_gp",received.value));
         add(closeForm,"label","","Status zamknięcia");
@@ -1523,7 +1680,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             soldQuantityInput.value=String(Math.max(1,cycle.sold_quantity||0));
           }
         });
-        const close=add(closeForm,"button","gold","Zamknij cykl");
+        const close=add(closeForm,"button","primary","Zamknij cykl");
         close.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         close.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
@@ -1541,7 +1698,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           try{
             await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{
               method:"POST",body:JSON.stringify({
-                actual_received_net_gp:received.value,actual_cost_gp:actualCost.value,status:status.value,
+                actual_received_net_gp:normalizeNumericInput(received.value),actual_cost_gp:normalizeNumericInput(actualCost.value),status:status.value,
                 sold_quantity:status.value==="PARTIAL"?soldQuantity:null
               })
             });
@@ -1589,7 +1746,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           try{
             await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{
               method:"POST",body:JSON.stringify({
-                quantity,sell_price_gp:sellPrice.value,allow_partial:Boolean(incompleteIngredients)
+                quantity,sell_price_gp:normalizeNumericInput(sellPrice.value),allow_partial:Boolean(incompleteIngredients)
               })
             });
             clearCycleDraftFields(cycle.cycle_id,["sell_quantity","sell_price_gp"]);
@@ -1607,7 +1764,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         kvWithCopy(facts,"Rzeczywisty zysk netto",fmt2(cycle.realized_profit_gp)+" GP",cycle.realized_profit_gp);
         kvWithCopy(facts,"ROI",fmt2(cycle.realized_roi_pct)+"%",cycle.realized_roi_pct);
         kvWithCopy(facts,"Czas slotów",fmt2(cycle.slot_hours)+" h",cycle.slot_hours);
-        kvWithCopy(facts,"GP / slot-hour",fmt2(cycle.realized_gp_per_hour),cycle.realized_gp_per_hour);
+        kvWithCopy(facts,"GP / godz. slotu",fmt2(cycle.realized_gp_per_hour),cycle.realized_gp_per_hour);
         kvWithCopy(facts,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt2(cycle.forecast_deviation_pct)+"%",cycle.forecast_deviation_pct);
       }
       kvWithCopy(forecasts,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP",cycle.predicted_cost_gp);
@@ -1631,7 +1788,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function renderAccounts(accounts) {
     const root=$("#accountList");root.replaceChildren();
     for(const account of accounts){
-      const card=add(root,"article","card");add(card,"div","op-name",account.label);
+      const card=add(root,"article","card");add(card,"div","op-name",accountDisplayName(account.account_id,account.label||account.account_id));
       const occupied=Number(account.occupied_slots??0),maxSlots=Number(account.max_slots??0);
       const available=Number(account.available_slots??Math.max(0,maxSlots-occupied));
       const slotStatus=add(card,"button","account-slot-status",
@@ -1640,6 +1797,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       slotStatus.type="button";slotStatus.addEventListener("click",()=>showLedgerForAccount(account.account_id));
       const budgetLabel=add(card,"label","","Budżet GP"),budget=add(budgetLabel,"input");
       budget.type="text";budget.inputMode="decimal";budget.value=account.budget_gp;
+      bindGroupedNumericInput(budget);
       budgetLabel.htmlFor="budget-"+account.account_id;budget.id="budget-"+account.account_id;
       const limitLabel=add(card,"label","account-limit-field","Limit slotów"),slots=add(limitLabel,"input");
       slots.type="number";slots.min="1";slots.max="100";slots.step="1";
@@ -1650,7 +1808,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         save.disabled=true;
         try{
           await api("/api/accounts/"+account.account_id,{
-            method:"PUT",body:JSON.stringify({budget_gp:budget.value,max_slots:Number(slots.value)})
+            method:"PUT",body:JSON.stringify({budget_gp:normalizeNumericInput(budget.value),max_slots:Number(slots.value)})
           });
           await load();
         }catch(error){showToast(error.message,"error");save.disabled=false;}
@@ -1678,8 +1836,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     setSonarStatus(refresh);
     const refreshCard=add(root,"article","card");add(refreshCard,"h2","","Przebieg skanera");
     add(refreshCard,"div","metric",esc(refresh.state));
-    kv(refreshCard,"Start",refresh.started_at?new Date(refresh.started_at*1000).toLocaleTimeString("pl-PL"):"n/d");
-    kv(refreshCard,"Zakończenie",refresh.finished_at?new Date(refresh.finished_at*1000).toLocaleTimeString("pl-PL"):"n/d");
+    kv(refreshCard,"Start",refresh.started_at?compactTime(refresh.started_at*1000):"n/d");
+    kv(refreshCard,"Zakończenie",refresh.finished_at?compactTime(refresh.finished_at*1000):"n/d");
     kv(refreshCard,"Komunikat",esc(refresh.message));
     const serviceCard=add(root,"article","card");add(serviceCard,"h2","section-heading","Usługi systemd");
     if(!(data.services||[]).length)add(serviceCard,"div","small","Brak jednostek skonfigurowanych przez HELM_SYSTEMD_UNITS.");
@@ -1694,7 +1852,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     for(const run of data.scan_runs||[]){
       const card=add(runs,"article","card");const m=run.metrics||{};
       add(card,"strong","",run.scanner.toUpperCase());
-      add(card,"div","small",new Date(run.captured_at).toLocaleString("pl-PL"));
+      add(card,"div","small",compactTimestamp(run.captured_at));
       kv(card,"Czas",fmt2(m.wall_time_s)+" s");kv(card,"HTTP",fmt(m.http_requests_made));
       kv(card,"Cache hits",fmt(m.cache_hits));kv(card,"Funnel kept / rejected",fmt(m.funnel_kept)+" / "+fmt(m.funnel_rejected));
       kv(card,"HTTP 429",fmt(m.http_429_count));
@@ -1731,6 +1889,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     if(event.key==="Enter"||event.key===" "){event.preventDefault();triggerRefresh();}
   });
   initSkippyMode();
+  initTabMeta();
   renderVaultFilters();
   renderOpportunityFilters();
   load();loadVault();
