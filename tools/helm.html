@@ -224,7 +224,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .brand span{margin-left:.25em}
     .recommendation-legend{margin:4px 0 10px;font-size:11px}
     .section-heading::before{content:"/// ";letter-spacing:-.08em}
-    .cycle-inline-grid>label,.card>label{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+    .cycle-inline-grid>label,.cycle-accordion-content>label,.card>label{display:flex;flex-direction:column;align-items:stretch;gap:6px}
     .vault-rank-next{font:700 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--capital);text-align:right}
     footer{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
     footer svg{flex:0 0 auto;color:var(--positive)}
@@ -293,7 +293,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     </div>
     <div id="vaultContent"><div class="empty">Ładowanie danych skarbca…</div></div>
   </section>
-  <footer><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="7" width="11" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg> HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale · build 3b888fd</footer>
+  <footer><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="7" width="11" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg> HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale · baza 3b888fd</footer>
 </main>
 <div id="toastHost" class="toast" role="status" aria-live="polite"></div>
 <script>
@@ -426,7 +426,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function setDisplayValue(node,value){
     const textValue=String(value??"");
     node.replaceChildren();
+    const preserveTapToCopy=node.classList.contains("price-chip");
     node.className=node.className.replace(/\bvalue-na\b|\bmoney\b|\btap-to-copy\b/g,"").trim();
+    if(preserveTapToCopy)node.className=[node.className,"tap-to-copy"].filter(Boolean).join(" ");
     node.removeAttribute("data-copy-value");node.removeAttribute("role");node.removeAttribute("tabindex");
     const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
     if(match){
@@ -777,7 +779,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Koszt faktyczny; historycznie prognozowany"],
       ["Przychód",fmt2(kpi.total_revenue_gp)+" GP","Faktyczny wpływ GP netto"],
       ["ROI ważone",fmt2(kpi.weighted_roi_pct)+"%","Zysk / łączny koszt"],
-      ["GP / slot-hour",fmt2(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
+      ["GP / godz. slotu",fmt2(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
       ["Śr. czas cyklu",fmt2(kpi.avg_cycle_hours)+" h","Czas zegarowy cyklu"],
       ["Zamknięte",fmt(kpi.closed_count),"Cykle FULL + PARTIAL"],
       ["Skuteczność",fmt2(kpi.win_rate_pct)+"%","Udział cykli z dodatnim zyskiem"],
@@ -797,9 +799,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const rankHead=add(rankCard,"div","loot-rank-head");
     add(rankHead,"span","loot-rank-name",rank.name);
     const nextTier=rankTiers[rankIndex+1];
-    add(rankHead,"span","vault-rank-next",rank.ceiling===null
+    const rankGap=Math.max(0,nextTier?.floor-netProfit||0);
+    const rankGapLabel=add(rankHead,"span","vault-rank-next",rank.ceiling===null
       ?"Ranga maksymalna"
-      :"≈+"+fmt2(Math.max(0,nextTier.floor-netProfit))+" GP do "+nextTier.name);
+      :"≈+"+(compactGpAmount(rankGap)||fmt2(rankGap))+" GP do "+nextTier.name);
+    if(rank.ceiling!==null)bindMoneyCopy(rankGapLabel,fmt2(rankGap));
     const progress=add(rankCard,"div","loot-progress");progress.setAttribute("role","progressbar");
     progress.setAttribute("aria-valuemin","0");progress.setAttribute("aria-valuemax","100");progress.setAttribute("aria-valuenow",String(Math.round(rankProgress)));
     const progressFill=add(progress,"div","loot-progress-fill");progressFill.style.width=rankProgress.toFixed(1)+"%";
@@ -838,7 +842,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const card=add(sourceGrid,"article","card source-card source-card--"+category);
       const header=add(card,"div","row");add(header,"strong","category-badge category-badge--"+category,name);add(header,"span","pill",fmt(values.cycles_count)+" cykli");
       kv(card,"Zysk netto",fmt2(values.net_profit_gp)+" GP");kv(card,"ROI ważone",fmt2(values.weighted_roi_pct)+"%");
-      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt2(values.avg_gp_per_slot_hour));
+      add(card,"div","small","GP / godz. slotu");add(card,"div","vault-rate",fmt2(values.avg_gp_per_slot_hour));
     }
     const accountTitle=add(root,"h2","section-heading","Konta 1–3");
     const accountGrid=add(root,"div","grid");
@@ -851,12 +855,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const card=add(accountGrid,"article","card");
       add(card,"strong","",accountDisplayName(account.account_id,account.label||account.account_id));
       kv(card,"Zysk netto",fmt2(account.net_profit_gp)+" GP");kv(card,"Cykle",fmt(account.cycles_count));
-      add(card,"div","small","GP / slot-hour");add(card,"div","vault-rate",fmt2(account.avg_gp_per_slot_hour));
+      add(card,"div","small","GP / godz. slotu");add(card,"div","vault-rate",fmt2(account.avg_gp_per_slot_hour));
     }
     const itemsTitle=add(root,"h2","section-heading","Ranking TOP przedmiotów");
     const itemsCard=add(root,"article","card"),tableWrap=add(itemsCard,"div","vault-table-wrap");
     const table=add(tableWrap,"table","vault-table"),thead=add(table,"thead"),header=add(thead,"tr");
-    for(const label of ["Przedmiot","Cykle","Ilość","Zysk netto","ROI","GP / slot-hour"])add(header,"th","",label);
+    for(const label of ["Przedmiot","Cykle","Ilość","Zysk netto","ROI","GP / godz. slotu"])add(header,"th","",label);
     const tbody=add(table,"tbody");
     const topItems=data.top_items||[];
     const bestItemIndex=topItems.reduce((best,item,index)=>Number(item.net_profit_gp)>Number(topItems[best]?.net_profit_gp)?index:best,0);
@@ -1760,7 +1764,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         kvWithCopy(facts,"Rzeczywisty zysk netto",fmt2(cycle.realized_profit_gp)+" GP",cycle.realized_profit_gp);
         kvWithCopy(facts,"ROI",fmt2(cycle.realized_roi_pct)+"%",cycle.realized_roi_pct);
         kvWithCopy(facts,"Czas slotów",fmt2(cycle.slot_hours)+" h",cycle.slot_hours);
-        kvWithCopy(facts,"GP / slot-hour",fmt2(cycle.realized_gp_per_hour),cycle.realized_gp_per_hour);
+        kvWithCopy(facts,"GP / godz. slotu",fmt2(cycle.realized_gp_per_hour),cycle.realized_gp_per_hour);
         kvWithCopy(facts,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt2(cycle.forecast_deviation_pct)+"%",cycle.forecast_deviation_pct);
       }
       kvWithCopy(forecasts,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP",cycle.predicted_cost_gp);
