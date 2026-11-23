@@ -331,25 +331,25 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     return ACCOUNT_LABELS[String(accountId)] || fallback || String(accountId||"n/d");
   }
   function normalizeNumericInput(value) {
-    return String(value??"").trim().replace(/[\\s\\u00a0\\u202f]/g,"").replace(",",".");
+    return String(value??"").trim().replace(/[\s\u00a0\u202f]/g,"").replace(",",".");
   }
   function groupNumericInput(value) {
     const original=String(value??"");
     const normalized=normalizeNumericInput(original);
-    const match=/^(-?)(\\d+)(?:\\.(\\d*))?$/.exec(normalized);
+    const match=/^(-?)(\d+)(?:\.(\d*))?$/.exec(normalized);
     if(!match)return original;
-    const integer=match[2].replace(/\\B(?=(\\d{3})+(?!\\d))/g,"\\u00a0");
+    const integer=match[2].replace(/\B(?=(\d{3})+(?!\d))/g,"\u00a0");
     return match[1]+integer+(match[3]!==undefined?","+match[3]:"");
   }
   function bindGroupedNumericInput(input) {
     if(!input)return;
     input.value=groupNumericInput(input.value);
-    input.placeholder=String(input.placeholder||"").replace(/\\d{4,}(?:[.,]\\d+)?/g,groupNumericInput);
+    input.placeholder=String(input.placeholder||"").replace(/\d{4,}(?:[.,]\d+)?/g,groupNumericInput);
     input.addEventListener("blur",()=>{input.value=groupNumericInput(input.value);});
   }
   function compactGpAmount(value) {
     const normalized=normalizeNumericInput(value);
-    const match=/^(-?)(\\d+)(?:\\.(\\d+))?$/.exec(normalized);
+    const match=/^(-?)(\d+)(?:\.(\d+))?$/.exec(normalized);
     if(!match||BigInt(match[2])<1000000n)return null;
     const micros=BigInt(match[2])*1000000n+BigInt(((match[3]||"")+"000000").slice(0,6));
     const hundredths=(micros+5000000000n)/10000000000n;
@@ -404,7 +404,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   };
   function bindMoneyCopy(node,rawAmount) {
     const copyValue=normalizeNumericInput(rawAmount);
-    if(!/^-?\\d+(?:\\.\\d+)?$/.test(copyValue))return;
+    if(!/^-?\d+(?:\.\d+)?$/.test(copyValue))return;
     node.className=[node.className,"money","tap-to-copy"].filter(Boolean).join(" ");
     node.setAttribute("data-copy-value",copyValue);
     node.setAttribute("role","button");
@@ -423,9 +423,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function setDisplayValue(node,value){
     const textValue=String(value??"");
     node.replaceChildren();
-    node.className=node.className.replace(/\\bvalue-na\\b|\\bmoney\\b|\\btap-to-copy\\b/g,"").trim();
+    node.className=node.className.replace(/\bvalue-na\b|\bmoney\b|\btap-to-copy\b/g,"").trim();
     node.removeAttribute("data-copy-value");node.removeAttribute("role");node.removeAttribute("tabindex");
-    const match=/^(.*?)\\s+(GP(?:\\s*\\/.*)?)$/.exec(textValue);
+    const match=/^(.*?)\s+(GP(?:\s*\\/.*)?)$/.exec(textValue);
     if(match){
       const rawAmount=match[1].trim(),compactAmount=compactGpAmount(rawAmount);
       const amount=document.createElement("span");amount.className="money-amount";amount.textContent=compactAmount||rawAmount;
@@ -531,7 +531,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         if(isCopyAction||isCopyPlan){
           const original=target.getAttribute("data-copy-original-label")||target.textContent;
           target.setAttribute("data-copy-original-label",original);
-          target.textContent=isCopyAction?"✓ "+original.replace(/^⧉\\s*/,""):"✓ Skopiowano plan";
+          target.textContent=isCopyAction?"✓ "+original.replace(/^⧉\s*/,""):"✓ Skopiowano plan";
           const previous=copyFeedbackTimers.get(target);
           if(previous!==undefined)window.clearTimeout(previous);
           const timer=window.setTimeout(()=>{
