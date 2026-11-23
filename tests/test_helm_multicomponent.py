@@ -298,16 +298,17 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             total_cost_gp="42",
             ingredient_item_id=8,
         )
-        with self.assertRaisesRegex(ValueError, "Cycle changed while recording the component BUY"):
-            with _connection(self.database) as conn:
-                _add_helm_cycle_component_buy(
-                    conn,
-                    stale_row,
-                    cycle_id="multi-cycle",
-                    quantity=9,
-                    total_cost=Decimal("93"),
-                    ingredient_item_id=36,
-                )
+        with self.assertRaisesRegex(ValueError, "Cycle changed while recording the component BUY"), _connection(
+            self.database
+        ) as conn:
+            _add_helm_cycle_component_buy(
+                conn,
+                stale_row,
+                cycle_id="multi-cycle",
+                quantity=9,
+                total_cost=Decimal("93"),
+                ingredient_item_id=36,
+            )
 
         after_conflict = get_helm_cycle("multi-cycle", db_path=self.database)
         progress = {item["item_id"]: item for item in after_conflict["ingredients"]}
@@ -337,6 +338,7 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             cycle_id="multi-cycle",
             sell_price_gp="12",
             quantity=15,
+            allow_partial=True,
         )
         closed = add_helm_cycle_partial_sell(
             db_path=self.database,

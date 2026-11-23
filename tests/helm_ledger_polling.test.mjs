@@ -344,7 +344,13 @@ test('single ingredient BUY uses a static label, keeps accordion open and autofi
   render([single]);
   let controls = inputs();
   assert.equal(controls.filter(node => node.tagName === 'SELECT').length, 0);
-  assert.ok(root.children.some(node => node.textContent.includes('Składnik: Iron bar · pozostało 6')));
+  const staticLabels = [];
+  const collectStaticLabels = node => {
+    if (node.textContent) staticLabels.push(node.textContent);
+    for (const child of node.children) collectStaticLabels(child);
+  };
+  collectStaticLabels(root);
+  assert.ok(staticLabels.includes('Składnik: Iron bar · pozostało 6'));
   const quantity = controls.find(node => node.id === 'partial-qty-single-component-cycle');
   const cost = controls.find(node => node.id === 'partial-cost-single-component-cycle');
   const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
