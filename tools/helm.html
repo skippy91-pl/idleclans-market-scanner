@@ -198,7 +198,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     @media(max-width:620px){.head{align-items:flex-start}.header-controls{max-width:58%;gap:5px}.header-controls #skippyModeBtn{order:3}.sonar-lore{font-size:9px}.bridge-subline{font-size:8px;letter-spacing:.08em}}
     @media(prefers-reduced-motion:reduce){.bridge-can .reactor-ring{animation:none!important;transform:none!important}}
 
-    .money{gap:.25em;cursor:pointer}
+    .money{gap:0;cursor:pointer}
     .money-unit{font-size:11px;letter-spacing:.02em;white-space:nowrap}
     .copy-action{min-height:44px;min-width:44px}
     .copy-plan{width:100%;margin-top:9px;min-height:44px}
@@ -391,7 +391,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         node.className=[node.className,"money"].filter(Boolean).join(" ");
         const rawAmount=match[1].trim();
         const compactAmount=compactGpAmount(rawAmount);
-        const amount=document.createElement("span");amount.className="money-amount";amount.textContent=compactAmount||rawAmount;
+        const amount=document.createElement("span");amount.className="money-amount";amount.textContent=(compactAmount||rawAmount)+"\u202f";
         const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
         node.append(amount,unit);
         if(rawAmount==="n/d")node.className+=" value-na";
@@ -433,7 +433,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
     if(match){
       const rawAmount=match[1].trim(),compactAmount=compactGpAmount(rawAmount);
-      const amount=document.createElement("span");amount.className="money-amount";amount.textContent=compactAmount||rawAmount;
+      const amount=document.createElement("span");amount.className="money-amount";amount.textContent=(compactAmount||rawAmount)+"\u202f";
       const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
       node.append(amount,unit);node.className=[node.className,"money"].filter(Boolean).join(" ");
       if(rawAmount==="n/d")node.className+=" value-na";
