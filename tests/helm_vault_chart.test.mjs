@@ -322,8 +322,9 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
             buy_unit_price_gp: '20', buy_unit_cost_gp: '20', sell_unit_price_gp: '25', free_slots: 4,
           }),
           alt1: sizing({
-            profitable: true, optimal_qty: 2, max_qty: 5,
-            optimal_invested_gp: '40', optimal_net_profit_gp: '12', free_slots: 3,
+            profitable: true, optimal_qty: 8, max_qty: 8,
+            optimal_invested_gp: '160', optimal_net_profit_gp: '12',
+            buy_unit_price_gp: '20', sell_unit_price_gp: '25', free_slots: 3,
           }),
           alt2: sizing({ free_slots: 3 }),
         },
@@ -371,6 +372,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   assert.equal(findByClass(cardsByDefault[0], 'opportunity-controls').length, 1);
   const summaryValues = findByClass(cardsByDefault[0], 'opportunity-metric');
   assert.equal(summaryValues.length, 3, 'opportunity summary keeps three headline metrics');
+  assert.match(summaryValues[2].textContent, /★ Wolumen · Konto 2 · alt1/);
   const priceChips = findByClass(cardsByDefault[0], 'price-chip');
   assert.equal(priceChips.length, 2, 'Flipper card exposes BUY and SELL price chips');
   assert.equal(priceChips[0].textContent, 'BUY ≤ 20,00\u202fGP');
@@ -384,7 +386,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   const controls = findByClass(cardsByDefault[0], 'opportunity-controls')[0];
   const inputs = findByTag(controls, 'INPUT');
   assert.equal(inputs.length, 2, 'one shared quantity input and one shared slots input');
-  assert.equal(inputs[0].value, '5', 'quantity should default to the best account optimum');
+  assert.equal(inputs[0].value, '8', 'quantity should default to the highest rentable volume');
   assert.equal(inputs[1].value, '1', 'slot count should default to one');
 
   inputs[0].value = '3';
@@ -405,7 +407,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
 
   const activeButtons = findByClass(cardsWithZeroVolume[0], 'account-action');
   assert.deepEqual(activeButtons.map(button => button.textContent), [
-    '★ Konto 1 · główne · 4 wolne', 'Konto 2 · alt1 · 3 wolne', 'Konto 3 · alt2 · 3 wolne',
+    'Konto 1 · główne · 4 wolne', '★ Konto 2 · alt1 · 3 wolne', 'Konto 3 · alt2 · 3 wolne',
   ]);
   assert.equal(activeButtons.length, 3);
   assert.equal(activeButtons[0].disabled, false);
