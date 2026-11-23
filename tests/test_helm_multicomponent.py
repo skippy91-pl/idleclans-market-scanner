@@ -495,6 +495,7 @@ class ComponentBuyLedgerTests(unittest.TestCase):
                 db_path=self.database,
                 cycle_id="multi-cycle",
                 sell_price_gp="12",
+                allow_partial=True,
             )
 
         add_helm_cycle_partial_fill(
