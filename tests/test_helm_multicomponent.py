@@ -215,6 +215,15 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             Decimal("135") / (Decimal("20") * Decimal("0.95")),
         )
 
+        with self.assertRaisesRegex(ValueError, "exceeds the remaining ingredient requirement"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                quantity=5,
+                total_cost_gp="50",
+                ingredient_item_id=8,
+            )
+
         with self.assertRaisesRegex(ValueError, "explicit allow_partial confirmation"):
             advance_helm_cycle_to_sell(
                 db_path=self.database,
@@ -242,15 +251,6 @@ class ComponentBuyLedgerTests(unittest.TestCase):
                 status="FULL",
                 sold_quantity=15,
                 closed_at="2026-11-23T12:00:00Z",
-            )
-
-        with self.assertRaisesRegex(ValueError, "exceeds the remaining ingredient requirement"):
-            add_helm_cycle_partial_fill(
-                db_path=self.database,
-                cycle_id="multi-cycle",
-                quantity=5,
-                total_cost_gp="50",
-                ingredient_item_id=8,
             )
 
         closed = close_helm_cycle(
