@@ -293,6 +293,51 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const fraction = (match[3] || "").replace(/0+$/, "");
     return match[1] + integer + (fraction ? "," + fraction : "");
   };
+  const ACCOUNT_LABELS = Object.freeze({
+    main: "Konto 1 · główne",
+    alt1: "Konto 2 · alt1",
+    alt2: "Konto 3 · alt2",
+  });
+  function accountDisplayName(accountId,fallback="") {
+    return ACCOUNT_LABELS[String(accountId)] || fallback || String(accountId||"n/d");
+  }
+  function normalizeNumericInput(value) {
+    return String(value??"").trim().replace(/[\\s\\u00a0\\u202f]/g,"").replace(",",".");
+  }
+  function groupNumericInput(value) {
+    const original=String(value??"");
+    const normalized=normalizeNumericInput(original);
+    const match=/^(-?)(\\d+)(?:\\.(\\d*))?$/.exec(normalized);
+    if(!match)return original;
+    const integer=match[2].replace(/\\B(?=(\\d{3})+(?!\\d))/g,"\\u00a0");
+    return match[1]+integer+(match[3]!==undefined?","+match[3]:"");
+  }
+  function bindGroupedNumericInput(input) {
+    if(!input)return;
+    input.value=groupNumericInput(input.value);
+    input.placeholder=String(input.placeholder||"").replace(/\\d{4,}(?:[.,]\\d+)?/g,groupNumericInput);
+    input.addEventListener("blur",()=>{input.value=groupNumericInput(input.value);});
+  }
+  function compactGpAmount(value) {
+    const normalized=normalizeNumericInput(value);
+    const match=/^(-?)(\\d+)(?:\\.(\\d+))?$/.exec(normalized);
+    if(!match||BigInt(match[2])<1000000n)return null;
+    const micros=BigInt(match[2])*1000000n+BigInt(((match[3]||"")+"000000").slice(0,6));
+    const hundredths=(micros+5000000000n)/10000000000n;
+    return match[1]+(hundredths/100n).toString()+","+(hundredths%100n).toString().padStart(2,"0")+"M";
+  }
+  function compactTimestamp(value) {
+    const date=value instanceof Date?value:new Date(value);
+    if(!Number.isFinite(date.getTime()))return "n/d";
+    const pad=number=>String(number).padStart(2,"0");
+    return pad(date.getDate())+"."+pad(date.getMonth()+1)+" · "+
+      pad(date.getHours())+":"+pad(date.getMinutes());
+  }
+  function compactTime(value) {
+    const date=value instanceof Date?value:new Date(value);
+    if(!Number.isFinite(date.getTime()))return "n/d";
+    return String(date.getHours()).padStart(2,"0")+":"+String(date.getMinutes()).padStart(2,"0");
+  }
   const fmt2 = value => {
     if (value === null || value === undefined) return "n/d";
     const raw = String(value).trim();
@@ -313,10 +358,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
       if(match){
         node.className=[node.className,"money"].filter(Boolean).join(" ");
-        const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1]+" ";
+        const rawAmount=match[1].trim();
+        const compactAmount=compactGpAmount(rawAmount);
+        const amount=document.createElement("span");amount.className="money-amount";amount.textContent=compactAmount||rawAmount;
         const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
         node.append(amount,unit);
-        if(match[1].trim()==="n/d")node.className+=" value-na";
+        if(rawAmount==="n/d")node.className+=" value-na";
+        else bindMoneyCopy(node,rawAmount);
       }else{
         node.textContent=textValue;
         if(textValue.includes("n/d"))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
@@ -325,19 +373,40 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     parent.append(node);
     return node;
   };
+  function bindMoneyCopy(node,rawAmount) {
+    const copyValue=normalizeNumericInput(rawAmount);
+    if(!/^-?\\d+(?:\\.\\d+)?$/.test(copyValue))return;
+    node.className=[node.className,"money","tap-to-copy"].filter(Boolean).join(" ");
+    node.setAttribute("data-copy-value",copyValue);
+    node.setAttribute("role","button");
+    node.setAttribute("tabindex","0");
+    node.setAttribute("aria-label","Kopiuj pełną wartość "+copyValue+" GP");
+    node.title="Dotknij, aby skopiować pełną wartość GP";
+    if(node.getAttribute("data-money-copy-bound")==="true")return;
+    node.setAttribute("data-money-copy-bound","true");
+    node.addEventListener("click",()=>copyText(
+      node.getAttribute("data-copy-value"),node,"Skopiowano "+node.getAttribute("data-copy-value")+" GP"
+    ));
+    node.addEventListener("keydown",event=>{
+      if(event.key==="Enter"||event.key===" "){event.preventDefault();node.click();}
+    });
+  }
   function setDisplayValue(node,value){
     const textValue=String(value??"");
     node.replaceChildren();
-    node.className=node.className.replace(/\bvalue-na\b/g,"").trim();
-    const match=/^(.*?)\s+(GP(?:\s*\/.*)?)$/.exec(textValue);
+    node.className=node.className.replace(/\\bvalue-na\\b|\\bmoney\\b|\\btap-to-copy\\b/g,"").trim();
+    node.removeAttribute("data-copy-value");node.removeAttribute("role");node.removeAttribute("tabindex");
+    const match=/^(.*?)\\s+(GP(?:\\s*\\/.*)?)$/.exec(textValue);
     if(match){
-      const amount=document.createElement("span");amount.className="money-amount";amount.textContent=match[1]+" ";
+      const rawAmount=match[1].trim(),compactAmount=compactGpAmount(rawAmount);
+      const amount=document.createElement("span");amount.className="money-amount";amount.textContent=compactAmount||rawAmount;
       const unit=document.createElement("span");unit.className="money-unit";unit.textContent=match[2];
       node.append(amount,unit);node.className=[node.className,"money"].filter(Boolean).join(" ");
-      if(match[1].trim()==="n/d")node.className+=" value-na";
+      if(rawAmount==="n/d")node.className+=" value-na";
+      else bindMoneyCopy(node,rawAmount);
     }else{
       node.textContent=textValue;
-        if(textValue.includes("n/d"))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
+      if(textValue.includes("n/d"))node.className=[node.className,"value-na"].filter(Boolean).join(" ");
     }
   }
   const kv = (parent, key, value) => {
@@ -395,6 +464,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   };
 
   let toastTimer=null;
+  const copyFeedbackTimers=new WeakMap();
   function showToast(message,variant="success",loreMessage=null) {
     const host=$("#toastHost");if(!host)return;
     activeToastTechnical=String(message);
@@ -425,10 +495,26 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       field.remove();
     }
     if(copied){
-      target?.classList?.add("copied");
-      window.setTimeout(()=>target?.classList?.remove("copied"),650);
+      if(target?.classList){
+        target.classList.add("copied");
+        const isCopyAction=target.classList.contains("copy-action");
+        const isCopyPlan=target.classList.contains("copy-plan");
+        if(isCopyAction||isCopyPlan){
+          const original=target.getAttribute("data-copy-original-label")||target.textContent;
+          target.setAttribute("data-copy-original-label",original);
+          target.textContent=isCopyAction?"✓ "+original.replace(/^⧉\\s*/,""):"✓ Skopiowano plan";
+          const previous=copyFeedbackTimers.get(target);
+          if(previous!==undefined)window.clearTimeout(previous);
+          const timer=window.setTimeout(()=>{
+            target.textContent=original;target.classList.remove("copied");copyFeedbackTimers.delete(target);
+          },1200);
+          copyFeedbackTimers.set(target,timer);
+        }else{
+          window.setTimeout(()=>target.classList.remove("copied"),1200);
+        }
+      }
       if(typeof navigator!=="undefined")navigator.vibrate?.(15);
-      showToast(message||("Skopiowano: "+text),"success","Skippy łaskawie podał ci liczbę.");return true;
+      showToast(message||("Skopiowano "+text),"success","Skippy łaskawie podał ci liczbę.");return true;
     }
     showToast("Nie udało się skopiować. Zaznacz tekst ręcznie.","error");return false;
   }
@@ -440,7 +526,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     button.setAttribute("data-copy-value",raw);
     button.setAttribute("aria-label","Kopiuj "+label);
     button.title="Kopiuj "+label;
-    button.addEventListener("click",()=>copyText(raw,button,"Skopiowano: "+raw));
+    button.addEventListener("click",()=>copyText(raw,button,"Skopiowano "+raw));
     return button;
   }
   function addTapCopy(parent,value,label="Kopiuj liczbę") {
