@@ -896,6 +896,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   let selectedLedgerAccount=null;
   let latestCyclesData=[];
   const opportunityInputValues=new Map();
+  const opportunityDirtyKeys=new Set();
+  let lastOpportunityDataSignature=null;
   const cycleAccordionState=new Map();
 
   function renderFleetHeader(accounts) {
@@ -1009,9 +1011,28 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     return "";
   }
 
-  function renderOpportunities(data) {
-    latestOpportunitiesData=data;renderOpportunityAccountFilter();
-    const root=$("#opportunityList");root.replaceChildren();
+  function shouldPreserveOpportunityDom(root) {
+    const opportunitiesSection=$("#opportunities");
+    const activeElement=document.activeElement;
+    const hasFocus=Boolean(activeElement&&opportunitiesSection?.contains(activeElement));
+    const hasEditedSizing=opportunityDirtyKeys.size>0;
+    const hasAccountSelection=selectedFleetAccount!==null;
+    const expandedPreview=root.querySelector?.('details[open], [aria-expanded="true"]');
+    return hasFocus||hasEditedSizing||hasAccountSelection||Boolean(expandedPreview);
+  }
+
+  function renderOpportunities(data,{backgroundPolling=false,force=false}={}) {
+    latestOpportunitiesData=data;
+    const root=$("#opportunityList");
+    const dataSignature=JSON.stringify({
+      accounts:data.accounts||[],
+      opportunities:data.opportunities||[]
+    });
+    if(backgroundPolling&&!force&&dataSignature===lastOpportunityDataSignature)return;
+    if(backgroundPolling&&!force&&shouldPreserveOpportunityDom(root))return;
+    lastOpportunityDataSignature=dataSignature;
+    renderOpportunityAccountFilter();
+    root.replaceChildren();
     const allOpportunities=data.opportunities||[];
     const filteredByStrategy=allOpportunities.filter(item=>
       opportunityStrategy==="all"||
@@ -1200,12 +1221,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           }
         },200);
       }
-      quantity.addEventListener("input",()=>scheduleQuote({notify:true}));
-      slots.addEventListener("input",rememberInputs);
+      quantity.addEventListener("input",()=>{opportunityDirtyKeys.add(opportunityKey);scheduleQuote({notify:true});});
+      slots.addEventListener("input",()=>{opportunityDirtyKeys.add(opportunityKey);rememberInputs();});
       const stepSize=Math.max(1,Math.ceil((Number(summarySizing?.optimal_qty)||maxQuantity||1)*0.05));
       function changeQuantity(direction) {
         const current=Number(quantity.value)||1;
         quantity.value=String(Math.min(Math.max(1,maxQuantity||1),Math.max(1,current+direction*stepSize)));
+        opportunityDirtyKeys.add(opportunityKey);
         scheduleQuote({notify:true});
       }
       function wireStepper(button,direction) {
@@ -1226,7 +1248,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         if(optimalQuantity<1){
           showToast("Brak rentownego wolumenu dla tego konta.","warning");return;
         }
-        quantity.value=String(optimalQuantity);scheduleQuote({notify:true});
+        quantity.value=String(optimalQuantity);opportunityDirtyKeys.add(opportunityKey);scheduleQuote({notify:true});
       });
       const planButton=add(card,"button","primary copy-plan","Kopiuj plan");
       planButton.type="button";planButton.disabled=false;
@@ -1285,7 +1307,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
               opportunity_id:item.opportunity_id,account_id:account.account_id,
               quantity:requestedQuantity,reserved_slots:requestedSlots
             })});
-            opportunityInputValues.delete(opportunityKey);await load();
+            opportunityInputValues.delete(opportunityKey);opportunityDirtyKeys.delete(opportunityKey);await load();
             document.querySelector('[data-tab="ledger"]').click();
           }catch(error){showToast(error.message,"error");button.disabled=false;}
         });
@@ -1859,13 +1881,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
   }
 
-  async function load() {
+  async function load({backgroundPolling=false,forceOpportunities=false}={}) {
     try {
       const data=await api("/api/dashboard");
       renderFleetHeader(data.accounts||[]);
       renderFreshness(data.last_scan_at);
       renderRefreshButton(data.refresh||{});
-      renderOpportunities(data);renderCycles(data.cycles||[]);renderAccounts(data.accounts||[]);renderStatus(data);
+      renderOpportunities(data,{backgroundPolling,force:forceOpportunities});renderCycles(data.cycles||[]);renderAccounts(data.accounts||[]);renderStatus(data);
       setState("Połączono");
     } catch(error) {setState("Brak dostępu",false);}
   }
@@ -1880,7 +1902,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }catch(error){
       if(error.status===429)showToast(error.message,"warning");
       else showToast(error.message,"error");
-    }finally{await load();}
+    }finally{await load({forceOpportunities:true});}
   }
   $("#refreshBtn").addEventListener("click",triggerRefresh);
   const freshnessChip=$("#dataFreshness");
@@ -1893,7 +1915,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   renderVaultFilters();
   renderOpportunityFilters();
   load();loadVault();
-  window.setInterval(()=>{load();if($("#vault").classList.contains("active"))loadVault();},15000);
+  window.setInterval(()=>{load({backgroundPolling:true});if($("#vault").classList.contains("active"))loadVault();},15000);
 })();
 </script>
 </body>
