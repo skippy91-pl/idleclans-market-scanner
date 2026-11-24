@@ -93,7 +93,7 @@ jobs:
           coverage report --include="idleclans_market_flipper/crafting_depth.py" -m
           coverage report --include="idleclans_market_flipper/*" --fail-under=96
       - name: Compile production modules
-        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py idleclans_market_flipper/*.py
+        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py tools/helm_inventory.py idleclans_market_flipper/*.py
 
   ssh-smoke-test:
     name: Safe SSH connectivity test
@@ -526,7 +526,7 @@ jobs:
             tools/crafting_arbitrage.py tools/fetch_crafting_snapshot.py tools/run_crafting_alert.py tools/benchmark_crafting_depth.py \
             "$VPS_USER@$VPS_HOST:$release/tools/"
           rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
-            tools/__init__.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py \
+            tools/__init__.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py tools/helm_inventory.py \
             "$VPS_USER@$VPS_HOST:$release/tools/"
           rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
             tools/helm.html \
@@ -540,7 +540,7 @@ jobs:
           rsync -avz -e "ssh -o StrictHostKeyChecking=yes" \
             deploy/helm-dashboard.service \
             "$VPS_USER@$VPS_HOST:$release/deploy/"
-          ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py' '$release/tools/market_flipper.py' '$release/tools/crafting_arbitrage.py' '$release/tools/fetch_crafting_snapshot.py' '$release/tools/run_crafting_alert.py' '$release/tools/benchmark_crafting_depth.py' '$release/tools/helm_dashboard.py' '$release/tools/helm_dashboard_server.py' '$release/tools/helm_dashboard_storage.py' '$release/idleclans_market_flipper/'*.py && python3 -m json.tool '$release/data/crafting_recipes.json' >/dev/null && test -s '$release/tools/helm.html' && test -s '$release/deploy/helm-dashboard.service' && test -s '$release/requirements.txt'"
+          ssh "$VPS_USER@$VPS_HOST" "python3 -m py_compile '$release/market_scanner.py' '$release/analyze_market_trends.py' '$release/tools/market_flipper.py' '$release/tools/crafting_arbitrage.py' '$release/tools/fetch_crafting_snapshot.py' '$release/tools/run_crafting_alert.py' '$release/tools/benchmark_crafting_depth.py' '$release/tools/helm_dashboard.py' '$release/tools/helm_dashboard_server.py' '$release/tools/helm_dashboard_storage.py' '$release/tools/helm_inventory.py' '$release/idleclans_market_flipper/'*.py && python3 -m json.tool '$release/data/crafting_recipes.json' >/dev/null && test -s '$release/tools/helm.html' && test -s '$release/deploy/helm-dashboard.service' && test -s '$release/requirements.txt'"
       - name: Back up active database and install scripts with rollback
         run: |
           ssh "$VPS_USER@$VPS_HOST" "python3 - '${GITHUB_SHA}'" <<'PY'
@@ -573,6 +573,7 @@ jobs:
               'tools/helm_dashboard.py',
               'tools/helm_dashboard_server.py',
               'tools/helm_dashboard_storage.py',
+              'tools/helm_inventory.py',
               'tools/helm.html',
               'deploy/helm-dashboard.service',
               'requirements.txt',
@@ -627,6 +628,7 @@ jobs:
               release / 'tools' / 'helm_dashboard.py',
               release / 'tools' / 'helm_dashboard_server.py',
               release / 'tools' / 'helm_dashboard_storage.py',
+              release / 'tools' / 'helm_inventory.py',
               release / 'tools' / 'helm.html',
               release / 'deploy' / 'helm-dashboard.service',
               release / 'requirements.txt',
@@ -666,6 +668,7 @@ jobs:
                   (release / 'tools' / 'helm_dashboard.py', project / 'tools' / 'helm_dashboard.py'),
                   (release / 'tools' / 'helm_dashboard_server.py', project / 'tools' / 'helm_dashboard_server.py'),
                   (release / 'tools' / 'helm_dashboard_storage.py', project / 'tools' / 'helm_dashboard_storage.py'),
+                  (release / 'tools' / 'helm_inventory.py', project / 'tools' / 'helm_inventory.py'),
                   (release / 'tools' / 'helm.html', project / 'tools' / 'helm.html'),
                   (release / 'deploy' / 'helm-dashboard.service', project / 'deploy' / 'helm-dashboard.service'),
                   (release / 'requirements.txt', project / 'requirements.txt'),
