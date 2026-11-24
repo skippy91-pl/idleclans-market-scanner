@@ -14,7 +14,8 @@
     .head{max-width:1180px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:14px}
     .brand{font-size:20px;font-weight:850;letter-spacing:.12em}.sub{color:#8ea1b5;font-size:11px;letter-spacing:.12em}
     main{max-width:1180px;padding:18px 14px 70px;margin:auto}
-    nav{display:flex;gap:8px;overflow:auto;padding:5px 0 14px;scrollbar-width:none}
+    nav{display:flex;gap:8px;overflow:auto;padding:5px 0 14px;scrollbar-width:none;scroll-snap-type:x mandatory}
+    nav button{flex:0 0 auto;scroll-snap-align:center}
     nav button{flex:0 0 auto;border:1px solid #304356;background:#182431;color:#b7c7d6;border-radius:999px;padding:9px 14px;font-weight:700}
     nav button.active{background:#b7e4fa;color:#0e202e;border-color:#b7e4fa}
     section{display:none}section.active{display:block}
@@ -213,6 +214,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .vault-table th{color:var(--text);background:var(--surface-elevated);font-size:11px;letter-spacing:.02em}
     .vault-table tbody tr:nth-child(even){background:rgba(167,186,204,.045)}
     .vault-table tbody tr:hover{background:rgba(89,209,255,.07)}
+    .inventory-stats{display:flex;gap:9px;overflow:auto;scroll-snap-type:x mandatory;padding:8px 2px;margin:8px 0}.inventory-stat{flex:0 0 min(82vw,250px);scroll-snap-align:center;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);min-height:74px}.inventory-stat strong{display:block;font-size:17px;font-variant-numeric:tabular-nums}.inventory-form{display:grid;gap:10px}.inventory-form label{display:grid;gap:6px}.inventory-form button{min-height:48px}.inventory-card{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:10px}.inventory-actions{display:grid;gap:5px}.inventory-actions button{min-height:44px;min-width:44px;padding:4px;font-size:11px}.inventory-card .muted{line-height:1.45}.inventory-untradeable{opacity:.62}.inventory-suggestion{display:block;width:100%;min-height:44px;text-align:left;padding:8px}.inventory-suggestion[aria-disabled="true"]{opacity:.6}.toast.interactive{pointer-events:auto;display:flex;align-items:center;gap:9px;flex-wrap:wrap}.toast.interactive button{min-height:40px;padding:7px 11px}.toast-undo{background:var(--action);color:var(--ink);font-weight:900}
     .cycle-status--active{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}
     .cycle-status{white-space:nowrap}
     .cycle-age{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
@@ -246,6 +248,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     <button data-tab="status">Status & telemetry</button>
     <button data-tab="accounts">Konta & budżety</button>
     <button data-tab="vault">Skarbiec Skippy'ego</button>
+    <button data-tab="inventory">Ładownia</button>
   </nav>
 
   <section id="opportunities" class="active">
@@ -292,6 +295,17 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       <div><div class="vault-filter-label">Konto</div><div id="vaultAccounts" class="vault-filter-row"></div></div>
     </div>
     <div id="vaultContent"><div class="empty">Ładowanie danych skarbca…</div></div>
+  </section>
+  <section id="inventory">
+    <h1>Ładownia</h1>
+    <div id="inventorySlots" class="muted"></div>
+    <div id="inventoryStats" class="inventory-stats" aria-label="Statystyki ładowni"></div>
+    <p class="muted">Obserwowane ceny ofertowe 7d/14d; nie są to ceny zrealizowanych transakcji. Podatek: <span id="inventoryTax">n/d</span>.</p>
+    <form id="inventoryForm" class="card inventory-form">
+      <label>Przedmiot <input id="inventoryItem" autocomplete="off" placeholder="Wpisz nazwę lub ID" required><div id="inventorySuggestions" role="listbox"></div></label>
+      <input id="inventoryItemId" type="hidden"><label>Ilość <div class="quantity-stepper"><button type="button" id="inventoryMinus" class="secondary" aria-label="Zmniejsz">−</button><input id="inventoryQuantity" inputmode="numeric" value="1"><button type="button" id="inventoryPlus" class="secondary" aria-label="Zwiększ">+</button><button class="primary" id="inventorySubmit">+ Dodaj do ładowni</button></div></label>
+    </form>
+    <div id="inventoryList" class="grid"></div>
   </section>
   <footer><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="7" width="11" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg> HELM · GET-only do API gry · brak automatycznego handlu · prywatna sieć Tailscale · baza 3b888fd</footer>
 </main>
@@ -612,7 +626,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   document.querySelectorAll("nav button").forEach(button => button.addEventListener("click", () => {
     document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===button));
     document.querySelectorAll("main section").forEach(x=>x.classList.toggle("active",x.id===button.dataset.tab));
+    button.scrollIntoView({behavior:"smooth",block:"nearest",inline:"center"});
     if(button.dataset.tab==="vault") loadVault();
+    if(button.dataset.tab==="inventory") loadInventory();
   }));
 
 
@@ -1909,6 +1925,101 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
   }
 
+  let latestInventoryData=null;
+  let inventoryDirty=false;
+  let inventorySelected=null;
+  function inventoryFrozen(){
+    const active=document.activeElement;
+    return inventoryDirty||["#inventoryItem","#inventoryQuantity"].some(selector=>$(selector)===active);
+  }
+  function inventoryStat(parent,label,value){
+    const tile=add(parent,"div","inventory-stat");add(tile,"span","muted",label);
+    const row=add(tile,"div","money");add(row,"strong","money-amount",fmt(value));add(row,"span","money-unit","GP");
+  }
+  function inventoryTextStat(parent,label,value){const tile=add(parent,"div","inventory-stat");add(tile,"span","muted",label);add(tile,"strong","",value||"n/d");}
+  function multiplyDecimalString(value,quantity){
+    const match=/^(\d+)(?:\.(\d+))?$/.exec(String(value||""));if(!match)return "";
+    const fraction=match[2]||"",scaled=BigInt(match[1]+fraction)*BigInt(quantity);
+    if(!fraction)return String(scaled);
+    const digits=scaled.toString().padStart(fraction.length+1,"0");
+    const output=digits.slice(0,-fraction.length)+"."+digits.slice(-fraction.length);
+    return output.replace(/0+$/g,"").replace(/\.$/,"");
+  }
+  function decimalPercentString(value){
+    const [whole,fraction=""]=String(value||"0").split(".");
+    const scale=10n**BigInt(fraction.length),numerator=BigInt(whole+fraction)*100n;
+    const quotient=numerator/scale,remainder=numerator%scale;
+    if(remainder===0n)return String(quotient);
+    return String(quotient)+"."+(remainder*10n**BigInt(fraction.length)/scale).toString().padStart(fraction.length,"0").replace(/0+$/g,"");
+  }
+  function renderInventoryStats(data){
+    const root=$("#inventoryStats");if(!root)return;root.replaceChildren();
+    inventoryStat(root,"Wycena netto teraz",data.net_now_gp);
+    inventoryStat(root,"Potencjał Target P75",data.potential_p75_gp);
+    inventoryStat(root,"Zysk z cierpliwości",data.patience_gp);
+    inventoryStat(root,"Zysk zrealizowany ze skarbca",data.realized_gp);
+    inventoryTextStat(root,"Lider ładowni",data.leader?.item_name||"n/d");
+    const taxPercent=decimalPercentString(data.tax_rate);
+    $("#inventoryTax").textContent=taxPercent+"% · "+(data.tax_source==="fallback"?"fallback 5%":"API");
+    const slots=$("#inventorySlots");
+    if(data.slots?.slots_unavailable){slots.textContent="⚠ Stan slotów niedostępny — błąd odczytu Ledgera";slots.className="warning";return;}
+    slots.className="muted";
+    const accounts=data.slots?.accounts||[];const free=accounts.reduce((sum,row)=>sum+row.free,0),max=accounts.reduce((sum,row)=>sum+row.max,0);
+    slots.textContent=(free?"✅":"⚠️")+" Wolne sloty: "+free+"/"+max+" ("+accounts.map((row,index)=>"K"+(index+1)+": "+row.free+"/"+row.max).join(" · ")+")";
+  }
+  function renderInventoryCards(data){
+    const root=$("#inventoryList");if(!root)return;const fragment=document.createDocumentFragment();
+    for(const item of data.items||[]){
+      const card=document.createElement("article");card.className="card inventory-card"+(item.tradeable?"":" inventory-untradeable");
+      const left=add(card,"div","inventory-copy");add(left,"h2","",(item.tradeable?"":"📦 ")+item.item_name);
+      add(left,"div","muted","Stan: "+fmt(item.quantity)+" szt. · "+fmt(item.net_now_gp)+" GP netto · "+item.data_quality+" · obserwowane ceny ofertowe "+item.window_days+"d (N="+item.samples+")");
+      const signal=!item.catalog_known?"⚪ BRAK METADANYCH":!item.tradeable?"📦 ZADANIOWY":item.data_quality==="LOW_DATA"?"⚪ BRAK HISTORII":({SELL_NOW:"🟢 SPRZEDAWAJ TERAZ",SELL_NOW_STRONG:"🟢 SPRZEDAWAJ TERAZ",LIMIT_SELL:"🟡 WYSTAW PO "+fmt(item.target_p75_net_gp)+" GP",HOLD:"🔴 TRZYMAJ"}[item.signal_state]||"🔴 TRZYMAJ");
+      add(left,"div","muted","Q_max: "+fmt(item.q_max)+" · Q_sellable: "+fmt(item.q_sellable)+" · "+signal+" — cena netto "+fmt(item.net_average_gp)+" GP, jakość "+item.data_quality+" (N="+item.samples+")");
+      const actions=add(card,"div","inventory-actions");
+      const copyName=add(actions,"button","secondary","⧉ nazwa");copyName.type="button";copyName.addEventListener("click",()=>copyText(item.item_name,copyName,"Skopiowano nazwę"));
+      const batch=add(actions,"button","secondary","⧉ partia");batch.type="button";batch.addEventListener("click",()=>{const qty=Math.min(item.quantity,item.q_max);copyText(String(qty),batch,"Skopiowano partię: "+qty+" szt.");});
+      const sell=add(actions,"button","primary","✓ sprzedaj");sell.type="button";sell.disabled=!item.tradeable||item.q_sellable<1;sell.addEventListener("click",()=>openInventorySale(item));
+      fragment.append(card);
+    }
+    root.replaceChildren(fragment);
+  }
+  async function loadInventory(){
+    try{const data=await api("/api/inventory");latestInventoryData=data;renderInventoryStats(data);if(!inventoryFrozen())renderInventoryCards(data);}
+    catch(error){$("#inventoryList").textContent="Nie udało się odczytać ładowni: "+error.message;}
+  }
+  function openInventorySale(item){
+    const dialog=document.createElement("dialog");dialog.className="card";
+    add(dialog,"h2","","Zarejestruj sprzedaż: "+item.item_name);
+    const quantity=add(dialog,"input","","" );quantity.type="number";quantity.min="1";quantity.max=String(Math.min(item.quantity,item.q_sellable));quantity.value=String(Math.min(item.quantity,item.q_sellable));quantity.setAttribute("aria-label","Ilość sprzedana");
+    const net=add(dialog,"input","","");net.inputMode="decimal";net.value=quantity.value&&item.net_average_gp?multiplyDecimalString(item.net_average_gp,quantity.value):"";net.setAttribute("aria-label","Kwota netto otrzymana");
+    const submit=add(dialog,"button","primary","Zapisz sprzedaż");submit.type="button";
+    const close=add(dialog,"button","secondary","Anuluj");close.type="button";close.addEventListener("click",()=>dialog.close());
+    submit.addEventListener("click",async()=>{try{const result=await api("/api/inventory/sell",{method:"POST",body:JSON.stringify({item_id:item.item_id,quantity_sold:Number(quantity.value),net_total_gp:String(net.value)})});dialog.close();dialog.remove();inventoryDirty=false;await loadInventory();showUndoToast(result.sale_id);}catch(error){showToast(error.message,"error");}});
+    document.body.append(dialog);dialog.showModal();
+  }
+  function showUndoToast(saleId){
+    const host=$("#toastHost");host.replaceChildren();host.className="toast visible interactive";
+    add(host,"span","toast-technical","Sprzedaż zapisana");
+    const undo=add(host,"button","toast-undo","COFNIJ");undo.type="button";
+    const close=add(host,"button","secondary","X");close.type="button";
+    const dismiss=()=>{host.classList.remove("visible");host.classList.remove("interactive");};
+    close.addEventListener("click",dismiss);undo.addEventListener("click",async()=>{try{await api("/api/inventory/undo-sale",{method:"POST",body:JSON.stringify({sale_id:saleId})});dismiss();inventoryDirty=false;await loadInventory();showToast("Sprzedaż cofnięta");}catch(error){showToast(error.message,"error");}});
+    window.setTimeout(dismiss,5000);
+  }
+  $("#inventoryItem")?.addEventListener("input",()=>{
+    inventoryDirty=true;inventorySelected=null;$("#inventoryItemId").value="";
+    const term=$("#inventoryItem").value.trim().toLocaleLowerCase();const root=$("#inventorySuggestions");root.replaceChildren();
+    if(term.length<2||!latestInventoryData)return;
+    for(const item of (latestInventoryData.catalog||[]).filter(row=>String(row.item_id).includes(term)||row.item_name.toLocaleLowerCase().includes(term)).slice(0,5)){
+      const option=add(root,"button","secondary inventory-suggestion",(item.tradeable===0?"📦 ":"")+item.item_name+" · #"+item.item_id);option.type="button";option.setAttribute("aria-disabled",String(item.tradeable===0));option.addEventListener("click",()=>{inventorySelected=item;$("#inventoryItem").value=item.item_name;$("#inventoryItemId").value=String(item.item_id);$("#inventorySubmit").textContent="Ustaw stan";});
+    }
+  });
+  $("#inventoryQuantity")?.addEventListener("input",()=>{inventoryDirty=true;});
+  $("#inventoryQuantity")?.addEventListener("blur",event=>{event.target.value=groupNumericInput(event.target.value);});
+  $("#inventoryMinus")?.addEventListener("click",()=>{$("#inventoryQuantity").value=String(Math.max(0,(parseInt($("#inventoryQuantity").value.replace(/\s/g,""),10)||0)-1));inventoryDirty=true;});
+  $("#inventoryPlus")?.addEventListener("click",()=>{$("#inventoryQuantity").value=String((parseInt($("#inventoryQuantity").value.replace(/\s/g,""),10)||0)+1);inventoryDirty=true;});
+  $("#inventoryForm")?.addEventListener("submit",async event=>{event.preventDefault();if(!inventorySelected)return showToast("Wybierz przedmiot z katalogu","warning");try{await api("/api/inventory/upsert",{method:"POST",body:JSON.stringify({item_id:inventorySelected.item_id,item_name:inventorySelected.item_name,quantity:Number($("#inventoryQuantity").value.replace(/\s/g,""))})});inventoryDirty=false;inventorySelected=null;$("#inventoryForm").reset();$("#inventorySubmit").textContent="+ Dodaj do ładowni";await loadInventory();}catch(error){showToast(error.message,"error");}});
+
   async function load({backgroundPolling=false,forceOpportunities=false}={}) {
     try {
       const data=await api("/api/dashboard");
@@ -1959,8 +2070,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   initTabMeta();
   renderVaultFilters();
   renderOpportunityFilters();
-  load();loadVault();
-  window.setInterval(()=>{load({backgroundPolling:true});if($("#vault").classList.contains("active"))loadVault();},15000);
+  load();loadVault();loadInventory();
+  window.setInterval(()=>{load({backgroundPolling:true});loadInventory();if($("#vault").classList.contains("active"))loadVault();},15000);
 })();
 </script>
 </body>

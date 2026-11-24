@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import math
 import os
 import sqlite3
@@ -19,16 +20,20 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import uuid4
 
+import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, get_json
 from idleclans_market_flipper.crafting_depth import PathMode, evaluate_depth_path
+from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.crafting_recipes import (
     CraftingRecipe,
     expand_recipe_inputs,
     load_recipes,
 )
+from idleclans_market_flipper.discord import validate_webhook_url
 from idleclans_market_flipper.journal import (
     add_helm_cycle_partial_fill,
     add_helm_cycle_partial_sell,
@@ -54,6 +59,24 @@ from tools.helm_dashboard_storage import (
     systemd_unit_status,
     update_account,
     update_scan_run_metrics,
+)
+from tools.helm_inventory import (
+    cached_tax,
+    init_inventory,
+    init_market_cache,
+    save_tax,
+    sell_inventory,
+    undo_sale,
+    upsert_inventory,
+)
+from tools.helm_inventory import (
+    decide as inventory_decide,
+)
+from tools.helm_inventory import (
+    decimal_value as inventory_decimal,
+)
+from tools.helm_inventory import (
+    percentiles as inventory_percentiles,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -768,6 +791,25 @@ class RefreshRequest(BaseModel):
     scanners: list[str] = Field(default_factory=lambda: ["crafting", "flipper"])
 
 
+class InventoryUpsert(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_id: int = Field(ge=0, strict=True)
+    item_name: str = Field(min_length=1, max_length=200)
+    quantity: int = Field(ge=0, strict=True)
+
+
+class InventorySale(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_id: int = Field(ge=0, strict=True)
+    quantity_sold: int = Field(gt=0, strict=True)
+    net_total_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+
+
+class InventoryUndoSale(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sale_id: int = Field(gt=0, strict=True)
+
+
 app = FastAPI(
     title="HELM",
     docs_url=None,
@@ -1230,8 +1272,10 @@ def _build_analytics(
 @app.on_event("startup")
 async def initialize_helm_databases() -> None:
     """Create dashboard storage and apply additive ledger migrations before serving."""
-    helm_db, journal_db, _, _ = _paths()
+    helm_db, journal_db, cache_db, _ = _paths()
     init_helm_storage(helm_db)
+    init_inventory(helm_db)
+    init_market_cache(cache_db)
     init_helm_ledger(journal_db)
 
 
@@ -1254,26 +1298,30 @@ def _fleet_accounts(
     """Derive occupied and available slots from ACTIVE ledger reservations."""
     reserved_by_account: dict[str, int] = {}
     locked_cost_by_account: dict[str, Decimal] = {}
-    for cycle in cycles:
-        if cycle.get("status") != "ACTIVE":
-            continue
-        account_id = str(cycle["account_id"])
-        reserved_by_account[account_id] = (
-            reserved_by_account.get(account_id, 0) + int(cycle["reserved_slots"])
-        )
-        actual_cost = (
-            _decimal(cycle["actual_cost_gp"], "active filled cost")
-            if cycle.get("actual_cost_gp") is not None
-            else Decimal("0")
-        )
-        actual_received = (
-            _decimal(cycle["actual_received_net_gp"], "active received net")
-            if cycle.get("actual_received_net_gp") is not None
-            else Decimal("0")
-        )
-        locked_cost_by_account[account_id] = (
-            locked_cost_by_account.get(account_id, Decimal("0"))
-            + max(Decimal("0"), actual_cost - actual_received)
+    _, journal_db, _, _ = _paths()
+    try:
+        uri = f"file:{Path(journal_db).expanduser().as_posix()}?mode=ro"
+        connection = sqlite3.connect(uri, uri=True, timeout=5.0)
+        try:
+            reservations = connection.execute(
+                "SELECT account_id,SUM(reserved_slots) FROM helm_cycles "
+                "WHERE status='ACTIVE' GROUP BY account_id"
+            ).fetchall()
+            active_rows = connection.execute(
+                "SELECT account_id,actual_cost_gp,actual_received_net_gp "
+                "FROM helm_cycles WHERE status='ACTIVE'"
+            ).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="HELM slot ledger is unavailable") from exc
+    reserved_by_account.update({str(row[0]): int(row[1] or 0) for row in reservations})
+    for cycle in active_rows:
+        account_id = str(cycle[0])
+        actual_cost = _decimal(cycle[1], "active filled cost") if cycle[1] is not None else Decimal("0")
+        actual_received = _decimal(cycle[2], "active received net") if cycle[2] is not None else Decimal("0")
+        locked_cost_by_account[account_id] = locked_cost_by_account.get(account_id, Decimal("0")) + max(
+            Decimal("0"), actual_cost - actual_received
         )
 
     result: list[dict[str, Any]] = []
@@ -1489,6 +1537,140 @@ async def dashboard() -> dict[str, Any]:
         }
     )
 
+
+
+def _inventory_payload() -> dict[str, Any]:
+    helm_db, journal_db, cache_db, history_db = _paths()
+    tax_info = cached_tax(cache_db)
+    try:
+        with sqlite3.connect(f"file:{Path(helm_db).expanduser().as_posix()}?mode=ro", uri=True) as connection:
+            connection.row_factory = sqlite3.Row
+            items = connection.execute(
+                "SELECT * FROM player_inventory ORDER BY item_name COLLATE NOCASE"
+            ).fetchall()
+            sales = connection.execute(
+                "SELECT net_total_gp FROM player_inventory_sales WHERE undone_at IS NULL"
+            ).fetchall()
+        cache_uri = f"file:{Path(cache_db).expanduser().as_posix()}?mode=ro"
+        with sqlite3.connect(cache_uri, uri=True) as connection:
+            connection.row_factory = sqlite3.Row
+            catalog = connection.execute(
+                "SELECT item_id,item_name,tradeable,discontinued FROM helm_item_catalog ORDER BY item_name COLLATE NOCASE"
+            ).fetchall()
+            books = {
+                int(row["item_id"]): str(row["bids_json"])
+                for row in connection.execute("SELECT item_id,bids_json FROM helm_inventory_books")
+            }
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Inventory or market cache database is unavailable") from exc
+    rows: list[dict[str, Any]] = []
+    net_now = Decimal("0")
+    potential = Decimal("0")
+    leader: dict[str, Any] | None = None
+    catalog_by_id = {int(item["item_id"]): item for item in catalog}
+    for row in items:
+        stats = inventory_percentiles(history_db, int(row["item_id"]))
+        try:
+            bids = json.loads(books.get(int(row["item_id"]), "[]"))
+        except (TypeError, json.JSONDecodeError):
+            bids = []
+        if not isinstance(bids, list):
+            bids = []
+        catalog_row = catalog_by_id.get(int(row["item_id"]))
+        catalog_known = catalog_row is not None and catalog_row["tradeable"] is not None
+        tradeable = catalog_row is not None and catalog_row["tradeable"] == 1
+        discontinued = catalog_row is not None and catalog_row["discontinued"] == 1
+        advice = inventory_decide(quantity=int(row["quantity"]), levels=bids, stats=stats,
+                                  tax=tax_info["rate"], previous_state=row["signal_state"],
+                                  alert_armed=bool(row["alert_armed"]),
+                                  tradeable=tradeable and not discontinued)
+        item = {"item_id": row["item_id"], "item_name": row["item_name"],
+                "quantity": row["quantity"], "tradeable": tradeable and not discontinued,
+                "catalog_known": catalog_known,
+                "signal_state": advice["signal_state"], "data_quality": stats["data_quality"],
+                "samples": stats["samples"], "window_days": stats["window_days"],
+                "percentiles": {key: str(value) if value is not None else None for key, value in stats.items() if key.startswith("p")},
+                "q_max": advice["q_max"], "q_sellable": advice["q_sellable"],
+                "net_now_gp": str(advice["net_proceeds"]),
+                "net_average_gp": str(advice["net_average"]) if advice["net_average"] is not None else None,
+                "target_p75_net_gp": str(advice["p75_net"]) if advice["p75_net"] is not None else None,
+                "potential_p75_gp": str(advice["potential_p75"]) if advice["potential_p75"] is not None else None,
+                "bids": bids, "last_alert_at": row["last_alert_at"]}
+        rows.append(item)
+        net_now += advice["net_proceeds"]
+        if advice["potential_p75"] is not None:
+            potential += advice["potential_p75"]
+        if leader is None or advice["net_proceeds"] > Decimal(leader["net_now_gp"]):
+            leader = item
+    realized = sum((inventory_decimal(row["net_total_gp"], "sale total") for row in sales), Decimal("0"))
+    try:
+        connection = sqlite3.connect(f"file:{Path(journal_db).expanduser().as_posix()}?mode=ro", uri=True, timeout=5.0)
+        try:
+            reserved = connection.execute("SELECT account_id,SUM(reserved_slots) FROM helm_cycles WHERE status='ACTIVE' GROUP BY account_id").fetchall()
+        finally:
+            connection.close()
+        reserved_map = {str(row[0]): int(row[1] or 0) for row in reserved}
+        accounts_uri = f"file:{Path(helm_db).expanduser().as_posix()}?mode=ro"
+        accounts_connection = sqlite3.connect(accounts_uri, uri=True, timeout=5.0)
+        try:
+            account_rows = accounts_connection.execute(
+                "SELECT account_id,label,max_slots FROM helm_accounts ORDER BY "
+                "CASE account_id WHEN 'main' THEN 0 WHEN 'alt1' THEN 1 WHEN 'alt2' THEN 2 ELSE 3 END,account_id"
+            ).fetchall()
+        finally:
+            accounts_connection.close()
+        slots = {"slots_unavailable": False, "accounts": [
+            {"account_id": str(account[0]), "label": str(account[1]),
+             "used": reserved_map.get(str(account[0]), 0), "max": int(account[2]),
+             "free": max(0, int(account[2]) - reserved_map.get(str(account[0]), 0))}
+            for account in account_rows]}
+    except (sqlite3.Error, OSError):
+        slots = {"slots_unavailable": True, "accounts": []}
+    return _safe_json({"items": rows, "catalog": [dict(row) for row in catalog],
+                       "tax_rate": str(tax_info["rate"]), "tax_source": tax_info["source"],
+                       "tax_fetched_at": tax_info["fetched_at"], "net_now_gp": str(net_now),
+                       "potential_p75_gp": str(potential),
+                       "patience_gp": str(max(Decimal("0"), potential - net_now)),
+                       "realized_gp": str(realized),
+                       "leader": leader, "slots": slots})
+
+
+@app.get("/api/inventory")
+async def inventory() -> dict[str, Any]:
+    return _inventory_payload()
+
+
+@app.post("/api/inventory/upsert")
+async def inventory_upsert(payload: InventoryUpsert) -> dict[str, Any]:
+    helm_db, _, _, _ = _paths()
+    try:
+        upsert_inventory(helm_db, payload.item_id, payload.item_name.strip(), payload.quantity)
+    except (sqlite3.Error, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"ok": True, "item_id": payload.item_id}
+
+
+@app.post("/api/inventory/sell")
+async def inventory_sell(payload: InventorySale) -> dict[str, Any]:
+    helm_db, _, cache_db, _ = _paths()
+    try:
+        sale_id = sell_inventory(helm_db, payload.item_id, payload.quantity_sold,
+                                 payload.net_total_gp, cached_tax(cache_db)["rate"])
+    except (sqlite3.Error, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"ok": True, "sale_id": sale_id}
+
+
+@app.post("/api/inventory/undo-sale")
+async def inventory_undo(payload: InventoryUndoSale) -> dict[str, Any]:
+    helm_db, _, _, _ = _paths()
+    try:
+        undone = undo_sale(helm_db, payload.sale_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Inventory database is unavailable") from exc
+    return {"ok": True, "sale_id": payload.sale_id, "undone": undone}
 
 
 @app.get("/api/analytics")
@@ -1824,6 +2006,115 @@ async def close_cycle(cycle_id: str, payload: CycleClose) -> dict[str, Any]:
     return _safe_json(_cycle_payload(result))
 
 
+def _market_decimal_levels(payload: object, field: str) -> list[dict[str, str]]:
+    if not isinstance(payload, list):
+        raise ValueError("Order-book side must be a list")
+    result: list[dict[str, str]] = []
+    for level in payload:
+        if not isinstance(level, dict):
+            continue
+        price = inventory_decimal(level.get("key"), "market price")
+        quantity = inventory_decimal(level.get("value"), "market quantity")
+        if price < 0 or quantity < 0 or quantity != quantity.to_integral_value():
+            continue
+        result.append({"price": str(price), "quantity": str(int(quantity))})
+    return sorted(result, key=lambda row: inventory_decimal(row["price"], field), reverse=field == "bid")
+
+
+def _refresh_inventory_market_data() -> int:
+    """Refresh active inventory quotes after a manual market scan using GET only."""
+    helm_db, _, cache_db, _ = _paths()
+    try:
+        with sqlite3.connect(f"file:{Path(helm_db).expanduser().as_posix()}?mode=ro", uri=True) as connection:
+            active = connection.execute("SELECT item_id FROM player_inventory WHERE quantity>0").fetchall()
+    except sqlite3.Error:
+        return 0
+    if not active:
+        return 0
+    session = requests.Session()
+    limiter = SQLiteMarketCache(cache_db)
+    try:
+        settings = get_json(session, base_url=DEFAULT_BASE_URL, path="/api/Configuration/market-settings", request_limiter=limiter)
+    except MarketApiError:
+        tax = cached_tax(cache_db)["rate"]
+    else:
+        if not isinstance(settings, dict):
+            raise ValueError("Invalid market settings response")
+        tax = save_tax(cache_db, settings.get("sellTaxPercentage"))
+    metadata = get_json(session, base_url=DEFAULT_BASE_URL, path="/api/Items/metadata", request_limiter=limiter)
+    if not isinstance(metadata, list):
+        raise ValueError("Invalid item metadata response")
+    timestamp = datetime.now(UTC).isoformat()
+    with sqlite3.connect(cache_db, timeout=5.0) as connection:
+        for item in metadata:
+            if not isinstance(item, dict) or isinstance(item.get("id"), bool):
+                continue
+            try:
+                item_id = int(item["id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if item_id < 0:
+                continue
+            connection.execute(
+                "INSERT INTO helm_item_catalog(item_id,item_name,tradeable,discontinued,updated_at) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(item_id) DO UPDATE SET item_name=excluded.item_name,tradeable=excluded.tradeable,discontinued=excluded.discontinued,updated_at=excluded.updated_at",
+                (item_id, str(item.get("name") or f"Item #{item_id}"),
+                 int(item["tradeable"]) if isinstance(item.get("tradeable"), bool) else None,
+                 int(item["discontinued"]) if isinstance(item.get("discontinued"), bool) else None, timestamp),
+            )
+    updated = 0
+    for row in active:
+        item_id = int(row[0])
+        payload = get_json(session, base_url=DEFAULT_BASE_URL,
+                           path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+                           request_limiter=limiter)
+        if not isinstance(payload, dict) or "highestBuyPricesWithVolume" not in payload or "lowestSellPricesWithVolume" not in payload:
+            continue
+        if payload.get("itemId") is not None and str(payload["itemId"]) != str(item_id):
+            continue
+        bids = _market_decimal_levels(payload["highestBuyPricesWithVolume"], "bid")
+        asks = _market_decimal_levels(payload["lowestSellPricesWithVolume"], "ask")
+        with sqlite3.connect(cache_db, timeout=5.0) as connection:
+            connection.execute(
+                "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) VALUES(?,?,?,?) "
+                "ON CONFLICT(item_id) DO UPDATE SET bids_json=excluded.bids_json,asks_json=excluded.asks_json,captured_at=excluded.captured_at",
+                (item_id, json.dumps(bids), json.dumps(asks), timestamp),
+            )
+            catalog = connection.execute("SELECT tradeable,discontinued FROM helm_item_catalog WHERE item_id=?", (item_id,)).fetchone()
+        with sqlite3.connect(helm_db, timeout=5.0) as connection:
+            item = connection.execute("SELECT item_name,quantity,signal_state,data_quality,alert_armed,last_alert_at FROM player_inventory WHERE item_id=?", (item_id,)).fetchone()
+        if item is None:
+            continue
+        _, _, _, history_db = _paths()
+        stats = inventory_percentiles(history_db, item_id)
+        advice = inventory_decide(quantity=int(item[1]), levels=bids, stats=stats, tax=tax,
+                                  previous_state=str(item[2]), alert_armed=bool(item[4]),
+                                  tradeable=catalog is not None and catalog[0] == 1 and catalog[1] != 1)
+        should_alert = bool(item[4]) and stats["data_quality"] == "OK" and advice["q_max"] > 0 and advice["reference_net"] is not None and advice["p75_net"] is not None and advice["reference_net"] >= advice["p75_net"]
+        last_alert = item[5]
+        alert_sent = False
+        if should_alert and last_alert:
+            try:
+                last_dt = datetime.fromisoformat(str(last_alert).replace("Z", "+00:00"))
+                should_alert = (datetime.now(UTC) - last_dt.astimezone(UTC)).total_seconds() >= 300
+            except ValueError:
+                should_alert = True
+        if should_alert:
+            webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+            if webhook:
+                url = validate_webhook_url(webhook)
+                variant = "MOCNY SYGNAŁ" if advice["signal_state"] == "SELL_NOW_STRONG" else "SYGNAŁ SPRZEDAŻY"
+                response = session.post(url, json={"content": f"{variant}: {item[0]} · wykonalna cena netto {advice['reference_net']} GP · Q_max {advice['q_max']}"}, timeout=10)
+                response.raise_for_status()
+                last_alert = timestamp
+                alert_sent = True
+        with sqlite3.connect(helm_db, timeout=5.0) as connection:
+            connection.execute("UPDATE player_inventory SET signal_state=?,data_quality=?,alert_armed=?,last_alert_at=?,updated_at=? WHERE item_id=?",
+                               (advice["signal_state"], stats["data_quality"], int(advice["alert_armed"] if not alert_sent else False), last_alert, timestamp, item_id))
+        updated += 1
+    return updated
+
+
 def _run_scan(scanners: list[str]) -> dict[str, Any]:
     helm_db, journal_db, cache_db, _ = _paths()
     env = os.environ.copy()
@@ -1912,6 +2203,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
                 raise RuntimeError("Market Flipper scan failed; inspect scanner logs")
             outputs.append(scanned.stderr)
             completed_scanners.append("flipper")
+            _refresh_inventory_market_data()
     return {
         "status": "completed",
         "scanners": completed_scanners,

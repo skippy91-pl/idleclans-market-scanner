@@ -1211,10 +1211,15 @@ class HelmLedgerTests(unittest.TestCase):
                 quantity=3,
                 total_revenue_gp="300",
             )
-        fleet, reserved = helm_dashboard_module._fleet_accounts(
-            [{"account_id": "main", "budget_gp": "1000", "max_slots": 6}],
-            [first],
-        )
+        with patch.object(
+            helm_dashboard_module,
+            "_paths",
+            return_value=(self.database, self.database, self.database, self.database),
+        ):
+            fleet, reserved = helm_dashboard_module._fleet_accounts(
+                [{"account_id": "main", "budget_gp": "1000", "max_slots": 6}],
+                [first],
+            )
         self.assertEqual(Decimal(fleet[0]["free_budget_gp"]), Decimal("798.75"))
         self.assertEqual(reserved["main"], 2)
 
@@ -1231,10 +1236,15 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("301.25"))
         self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("48.75"))
         self.assertEqual(closed["closed_at"], "2026-11-20T13:00:00Z")
-        released, released_slots = helm_dashboard_module._fleet_accounts(
-            [{"account_id": "main", "budget_gp": "1000", "max_slots": 6}],
-            [closed],
-        )
+        with patch.object(
+            helm_dashboard_module,
+            "_paths",
+            return_value=(self.database, self.database, self.database, self.database),
+        ):
+            released, released_slots = helm_dashboard_module._fleet_accounts(
+                [{"account_id": "main", "budget_gp": "1000", "max_slots": 6}],
+                [closed],
+            )
         self.assertEqual(Decimal(released[0]["free_budget_gp"]), Decimal("1000"))
         self.assertEqual(released[0]["occupied_slots"], 0)
         self.assertEqual(released_slots, {})

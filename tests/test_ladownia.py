@@ -1,0 +1,124 @@
+"""Regression checks for the isolated HELM player inventory ledger."""
+
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from tools.helm_inventory import (
+    cached_tax,
+    decide,
+    init_inventory,
+    init_market_cache,
+    normalize_tax,
+    percentiles,
+    save_tax,
+    sell_inventory,
+    sweep_bids,
+    undo_sale,
+    upsert_inventory,
+)
+
+
+class InventoryLedgerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.helm_db = Path(self.temporary.name) / "helm.sqlite"
+        self.cache_db = Path(self.temporary.name) / "cache.sqlite"
+        self.history_db = Path(self.temporary.name) / "market_history.db"
+        init_inventory(self.helm_db)
+        init_market_cache(self.cache_db)
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def test_tax_normalization_validation_cache_ttl_and_fallback(self) -> None:
+        self.assertEqual(normalize_tax(5), Decimal("0.05"))
+        self.assertEqual(normalize_tax("100"), Decimal("1"))
+        for invalid in (None, "NaN", "Infinity", -1, 101):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                normalize_tax(invalid)
+        now = datetime(2026, 11, 24, tzinfo=UTC)
+        self.assertEqual(cached_tax(self.cache_db, now=now)["rate"], Decimal("0.05"))
+        save_tax(self.cache_db, "7.5", now=now)
+        self.assertEqual(cached_tax(self.cache_db, now=now + timedelta(seconds=10))["rate"], Decimal("0.075"))
+        self.assertEqual(cached_tax(self.cache_db, now=now + timedelta(hours=2))["source"], "fallback")
+
+    def test_inventory_ledger_and_market_cache_are_separate(self) -> None:
+        with sqlite3.connect(self.helm_db) as inventory_db:
+            inventory_tables = {row[0] for row in inventory_db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+        with sqlite3.connect(self.cache_db) as cache_db:
+            cache_tables = {row[0] for row in cache_db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertIn("player_inventory", inventory_tables)
+        self.assertIn("player_inventory_sales", inventory_tables)
+        self.assertNotIn("helm_market_settings", inventory_tables)
+        self.assertIn("helm_market_settings", cache_tables)
+        self.assertIn("helm_item_catalog", cache_tables)
+        self.assertIn("helm_inventory_books", cache_tables)
+
+    def test_bid_sweep_uses_depth_and_never_invents_liquidity(self) -> None:
+        levels = [{"price": "100", "quantity": "2"}, {"price": "80", "quantity": "3"}]
+        result = sweep_bids(levels, 4, Decimal("0.05"))
+        self.assertEqual(result["q_sellable"], 4)
+        self.assertEqual(result["net_proceeds"], Decimal("342.00"))
+        self.assertEqual(result["net_average"], Decimal("85.50"))
+        shallow = sweep_bids(levels, 9, Decimal("0"))
+        self.assertEqual(shallow["q_sellable"], 5)
+        empty = sweep_bids([], 9, Decimal("0.05"))
+        self.assertEqual(empty["total_bid_qty"], 0)
+        self.assertIsNone(empty["net_average"])
+        self.assertEqual(empty["net_proceeds"], 0)
+
+    def test_fail_closed_transitions_and_transient_low_data_preserves_hysteresis(self) -> None:
+        stats = {"data_quality": "OK", "p50": Decimal("50"), "p60": Decimal("60"),
+                 "p75": Decimal("75"), "p85": Decimal("85")}
+        strong = decide(quantity=5, levels=[{"price": "90", "quantity": "5"}],
+                        stats=stats, tax=Decimal("0"))
+        self.assertEqual(strong["signal_state"], "SELL_NOW_STRONG")
+        self.assertEqual(strong["q_max"], 5)
+        no_bid = decide(quantity=5, levels=[], stats=stats, tax=Decimal("0"))
+        self.assertEqual(no_bid["q_max"], 0)
+        self.assertEqual(no_bid["signal_state"], "HOLD")
+        uncertain = decide(quantity=5, levels=[], stats={**stats, "data_quality": "LOW_CONFIDENCE"},
+                            tax=Decimal("0"), previous_state="SELL_NOW", alert_armed=False)
+        self.assertEqual(uncertain["signal_state"], "SELL_NOW")
+        self.assertFalse(uncertain["alert_armed"])
+
+    def test_percentiles_use_read_only_offer_history_and_quality_sample_count(self) -> None:
+        with sqlite3.connect(self.history_db) as connection:
+            connection.execute("CREATE TABLE price_history(item_id INTEGER,timestamp TEXT,lowest_sell TEXT)")
+            now = datetime(2026, 11, 24, tzinfo=UTC)
+            for index in range(12):
+                connection.execute("INSERT INTO price_history VALUES(?,?,?)",
+                                   (17, (now - timedelta(hours=index)).isoformat(), str(100 + index)))
+        result = percentiles(self.history_db, 17, now=now)
+        self.assertEqual(result["data_quality"], "LOW_CONFIDENCE")
+        self.assertEqual(result["samples"], 12)
+        self.assertEqual(result["window_days"], 7)
+        self.assertIsInstance(result["p75"], Decimal)
+
+    def test_sale_is_atomic_idempotent_and_separate_from_ledger_tables(self) -> None:
+        with sqlite3.connect(self.helm_db) as connection:
+            connection.execute("CREATE TABLE helm_cycles(cycle_id TEXT PRIMARY KEY)")
+            connection.execute("CREATE TABLE helm_buy_tranches(id INTEGER PRIMARY KEY)")
+        upsert_inventory(self.helm_db, 9, "Ore", 20)
+        sale_id = sell_inventory(self.helm_db, 9, 7, "1234.50", Decimal("0.05"))
+        self.assertEqual(undo_sale(self.helm_db, sale_id), True)
+        self.assertEqual(undo_sale(self.helm_db, sale_id), False)
+        with sqlite3.connect(self.helm_db) as connection:
+            quantity = connection.execute("SELECT quantity FROM player_inventory WHERE item_id=9").fetchone()[0]
+            cycle_count = connection.execute("SELECT COUNT(*) FROM helm_cycles").fetchone()[0]
+            tranche_count = connection.execute("SELECT COUNT(*) FROM helm_buy_tranches").fetchone()[0]
+        self.assertEqual(quantity, 20)
+        self.assertEqual(cycle_count, 0)
+        self.assertEqual(tranche_count, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

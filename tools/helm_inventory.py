@@ -1,0 +1,300 @@
+"""Isolated player inventory ledger and Decimal based market advice."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+TAX_FALLBACK = Decimal("0.05")
+TAX_TTL_SECONDS = 3600
+
+
+def decimal_value(value: object, field: str) -> Decimal:
+    if isinstance(value, bool):
+        raise ValueError(f"{field} must be a finite decimal")
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be a finite decimal") from exc
+    if not result.is_finite():
+        raise ValueError(f"{field} must be a finite decimal")
+    return result
+
+
+def normalize_tax(value: object) -> Decimal:
+    tax = decimal_value(value, "sellTaxPercentage")
+    if not Decimal("0") <= tax <= Decimal("100"):
+        raise ValueError("sellTaxPercentage must be in range 0..100")
+    return tax / Decimal("100")
+
+
+def _connect(path: str | Path) -> sqlite3.Connection:
+    connection = sqlite3.connect(str(path), timeout=5.0)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout=5000")
+    connection.execute("PRAGMA foreign_keys=ON")
+    return connection
+
+
+def init_inventory(db_path: str | Path) -> None:
+    """Apply only additive inventory migrations to helm.sqlite."""
+    with _connect(db_path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS player_inventory (
+                item_id INTEGER PRIMARY KEY,
+                item_name TEXT NOT NULL,
+                quantity INTEGER NOT NULL CHECK(quantity >= 0),
+                signal_state TEXT NOT NULL DEFAULT 'HOLD'
+                    CHECK(signal_state IN ('HOLD','LIMIT_SELL','SELL_NOW','SELL_NOW_STRONG')),
+                data_quality TEXT NOT NULL DEFAULT 'LOW_DATA'
+                    CHECK(data_quality IN ('OK','LOW_CONFIDENCE','LOW_DATA')),
+                alert_armed INTEGER NOT NULL DEFAULT 1 CHECK(alert_armed IN (0,1)),
+                last_alert_at TEXT NULL,
+                added_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS player_inventory_sales (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_id INTEGER NOT NULL,
+                item_name TEXT NOT NULL,
+                quantity_sold INTEGER NOT NULL CHECK(quantity_sold > 0),
+                net_total_gp TEXT NOT NULL,
+                tax_rate_applied TEXT NOT NULL,
+                sold_at TEXT NOT NULL,
+                undone_at TEXT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_inventory_sales_item
+                ON player_inventory_sales(item_id, sold_at);
+            """
+        )
+
+
+def init_market_cache(db_path: str | Path) -> None:
+    """Create inventory market settings, catalog and book cache tables."""
+    with _connect(db_path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS helm_market_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                fetched_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS helm_item_catalog (
+                item_id INTEGER PRIMARY KEY,
+                item_name TEXT NOT NULL,
+                tradeable INTEGER NULL,
+                discontinued INTEGER NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS helm_inventory_books (
+                item_id INTEGER PRIMARY KEY,
+                bids_json TEXT NOT NULL,
+                asks_json TEXT NOT NULL,
+                captured_at TEXT NOT NULL
+            );
+            """
+        )
+
+
+def cached_tax(db_path: str | Path, *, now: datetime | None = None) -> dict[str, Any]:
+    current = (now or datetime.now(UTC)).astimezone(UTC)
+    try:
+        with _connect(db_path) as connection:
+            row = connection.execute(
+                "SELECT setting_value,fetched_at FROM helm_market_settings "
+                "WHERE setting_key='sell_tax_rate'"
+            ).fetchone()
+        if row is not None:
+            fetched = datetime.fromisoformat(str(row["fetched_at"]).replace("Z", "+00:00"))
+            tax = decimal_value(row["setting_value"], "cached tax")
+            age = (current - fetched.astimezone(UTC)).total_seconds()
+            if tax.is_finite() and Decimal("0") <= tax <= Decimal("1") and 0 <= age < TAX_TTL_SECONDS:
+                return {"rate": tax, "source": "api_cache", "fetched_at": str(row["fetched_at"])}
+    except (sqlite3.Error, OSError, ValueError):
+        pass
+    return {"rate": TAX_FALLBACK, "source": "fallback", "fetched_at": None}
+
+
+def save_tax(db_path: str | Path, percentage: object, *, now: datetime | None = None) -> Decimal:
+    tax = normalize_tax(percentage)
+    timestamp = (now or datetime.now(UTC)).astimezone(UTC).isoformat()
+    with _connect(db_path) as connection:
+        connection.execute(
+            "INSERT INTO helm_market_settings(setting_key,setting_value,fetched_at) "
+            "VALUES('sell_tax_rate',?,?) ON CONFLICT(setting_key) DO UPDATE SET "
+            "setting_value=excluded.setting_value,fetched_at=excluded.fetched_at",
+            (str(tax), timestamp),
+        )
+    return tax
+
+
+def percentiles(db_path: str | Path, item_id: int, *, now: datetime | None = None) -> dict[str, Any]:
+    current = (now or datetime.now(UTC)).astimezone(UTC)
+    try:
+        uri = f"file:{Path(db_path).expanduser().as_posix()}?mode=ro"
+        connection = sqlite3.connect(uri, uri=True, timeout=5.0)
+        connection.row_factory = sqlite3.Row
+        try:
+            rows = connection.execute(
+                "SELECT timestamp,lowest_sell FROM price_history WHERE item_id=? "
+                "AND timestamp>=? AND lowest_sell IS NOT NULL ORDER BY timestamp",
+                (item_id, (current - timedelta(days=14)).isoformat()),
+            ).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        rows = []
+    parsed: list[tuple[datetime, Decimal]] = []
+    for row in rows:
+        try:
+            stamp = datetime.fromisoformat(str(row["timestamp"]).replace("Z", "+00:00"))
+            value = decimal_value(row["lowest_sell"], "lowest_sell")
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=UTC)
+            if value >= 0:
+                parsed.append((stamp.astimezone(UTC), value))
+        except (ValueError, TypeError):
+            continue
+    seven = [value for stamp, value in parsed if stamp >= current - timedelta(days=7)]
+    values = seven if len(seven) >= 10 else [value for _, value in parsed]
+    window = 7 if values is seven else 14
+    values.sort()
+    count = len(values)
+    quality = "OK" if count >= 30 else "LOW_CONFIDENCE" if count >= 10 else "LOW_DATA"
+
+    def percentile(percent: int) -> Decimal | None:
+        if not values:
+            return None
+        # Nearest-rank percentile, deterministic and free of float arithmetic.
+        index = max(0, (count * percent + 99) // 100 - 1)
+        return values[index]
+
+    return {"samples": count, "window_days": window, "data_quality": quality,
+            "p25": percentile(25), "p50": percentile(50), "p60": percentile(60),
+            "p75": percentile(75), "p85": percentile(85)}
+
+
+def sweep_bids(levels: list[dict[str, Any]], quantity: int, tax: Decimal) -> dict[str, Any]:
+    remaining = Decimal(quantity)
+    filled = Decimal("0")
+    gross = Decimal("0")
+    total_qty = 0
+    normalized: list[tuple[Decimal, int]] = []
+    for level in levels:
+        price = decimal_value(level.get("price"), "bid price")
+        raw_qty = decimal_value(level.get("quantity"), "bid quantity")
+        if price < 0 or raw_qty < 0 or raw_qty != raw_qty.to_integral_value():
+            continue
+        qty = int(raw_qty)
+        normalized.append((price, qty))
+        total_qty += qty
+    for price, available in sorted(normalized, key=lambda pair: pair[0], reverse=True):
+        take = min(remaining, Decimal(available))
+        filled += take
+        gross += take * price
+        remaining -= take
+        if remaining <= 0:
+            break
+    net = gross * (Decimal("1") - tax)
+    return {"q_sellable": int(filled), "total_bid_qty": total_qty,
+            "net_proceeds": net, "net_average": net / filled if filled else None}
+
+
+def decide(*, quantity: int, levels: list[dict[str, Any]], stats: dict[str, Any],
+           tax: Decimal, previous_state: str = "HOLD", alert_armed: bool = True,
+           tradeable: bool = True) -> dict[str, Any]:
+    sweep = sweep_bids(levels, quantity, tax)
+    q_max = sweep["total_bid_qty"]
+    quality = stats["data_quality"]
+    p: dict[str, Decimal | None] = {}
+    for key in ("p50", "p60", "p75", "p85"):
+        value = stats.get(key)
+        p[key] = value * (Decimal("1") - tax) if isinstance(value, Decimal) else None
+    price = sweep["net_average"]
+    if not tradeable:
+        state = "HOLD"
+    elif quality != "OK":
+        state = previous_state
+    elif previous_state in {"SELL_NOW", "SELL_NOW_STRONG"}:
+        if p["p60"] is not None and price is not None and price >= p["p60"]:
+            state = "SELL_NOW_STRONG" if quality == "OK" and p["p85"] is not None and price >= p["p85"] else "SELL_NOW"
+        else:
+            state = "HOLD"
+    elif price is None or q_max == 0:
+        state = "HOLD"
+    elif p["p85"] is not None and price >= p["p85"] and quality == "OK":
+        state = "SELL_NOW_STRONG"
+    elif p["p75"] is not None and price >= p["p75"] and sweep["q_sellable"] > 0:
+        state = "SELL_NOW"
+    elif p["p50"] is not None and price >= p["p50"]:
+        state = "LIMIT_SELL"
+    else:
+        state = "HOLD"
+    if quality == "OK" and p["p60"] is not None and price is not None and price < p["p60"] or quality == "OK" and previous_state == "HOLD" and state == "HOLD":
+        alert_armed = True
+    return {**sweep, "q_max": q_max, "signal_state": state,
+            "data_quality": quality, "alert_armed": alert_armed,
+            "reference_net": price, "p50_net": p["p50"], "p60_net": p["p60"],
+            "p75_net": p["p75"], "p85_net": p["p85"],
+            "potential_p75": p["p75"] * quantity if p["p75"] is not None else None}
+
+
+def upsert_inventory(db_path: str | Path, item_id: int, item_name: str, quantity: int) -> None:
+    if quantity < 0:
+        raise ValueError("quantity must be non-negative")
+    timestamp = datetime.now(UTC).isoformat()
+    with _connect(db_path) as connection:
+        if quantity == 0:
+            connection.execute("DELETE FROM player_inventory WHERE item_id=?", (item_id,))
+        else:
+            connection.execute(
+                "INSERT INTO player_inventory(item_id,item_name,quantity,added_at,updated_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET "
+                "item_name=excluded.item_name,quantity=excluded.quantity,updated_at=excluded.updated_at",
+                (item_id, item_name, quantity, timestamp, timestamp),
+            )
+
+
+def sell_inventory(db_path: str | Path, item_id: int, quantity: int,
+                   net_total: object, tax_rate: Decimal) -> int:
+    net = decimal_value(net_total, "net_total_gp")
+    if quantity <= 0 or net < 0:
+        raise ValueError("sale quantity must be positive and net total non-negative")
+    timestamp = datetime.now(UTC).isoformat()
+    with _connect(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute("SELECT item_name,quantity FROM player_inventory WHERE item_id=?", (item_id,)).fetchone()
+        if row is None or int(row["quantity"]) < quantity:
+            raise ValueError("sale quantity exceeds inventory")
+        connection.execute("UPDATE player_inventory SET quantity=quantity-?,updated_at=? WHERE item_id=?", (quantity, timestamp, item_id))
+        cursor = connection.execute(
+            "INSERT INTO player_inventory_sales(item_id,item_name,quantity_sold,net_total_gp,tax_rate_applied,sold_at) VALUES(?,?,?,?,?,?)",
+            (item_id, row["item_name"], quantity, str(net), str(tax_rate), timestamp),
+        )
+        if cursor.lastrowid is None:
+            raise RuntimeError("sale insert did not return an id")
+        return cursor.lastrowid
+
+
+def undo_sale(db_path: str | Path, sale_id: int) -> bool:
+    timestamp = datetime.now(UTC).isoformat()
+    with _connect(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        sale = connection.execute("SELECT * FROM player_inventory_sales WHERE id=?", (sale_id,)).fetchone()
+        if sale is None:
+            raise ValueError("sale not found")
+        cursor = connection.execute("UPDATE player_inventory_sales SET undone_at=? WHERE id=? AND undone_at IS NULL", (timestamp, sale_id))
+        if cursor.rowcount != 1:
+            return False
+        existing = connection.execute("SELECT item_id FROM player_inventory WHERE item_id=?", (sale["item_id"],)).fetchone()
+        if existing is None:
+            connection.execute("INSERT INTO player_inventory(item_id,item_name,quantity,added_at,updated_at) VALUES(?,?,?,?,?)",
+                               (sale["item_id"], sale["item_name"], sale["quantity_sold"], timestamp, timestamp))
+        else:
+            connection.execute("UPDATE player_inventory SET quantity=quantity+?,updated_at=? WHERE item_id=?",
+                               (sale["quantity_sold"], timestamp, sale["item_id"]))
+        return True
