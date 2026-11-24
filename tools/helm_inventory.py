@@ -161,6 +161,7 @@ def replace_item_catalog(db_path: str | Path, metadata: object) -> int:
 
 
 def cached_tax(db_path: str | Path, *, now: datetime | None = None) -> dict[str, Any]:
+    """Return the freshest valid tax, retaining stale last-known-good data safely."""
     current = (now or datetime.now(UTC)).astimezone(UTC)
     try:
         with _connect(db_path) as connection:
@@ -168,15 +169,32 @@ def cached_tax(db_path: str | Path, *, now: datetime | None = None) -> dict[str,
                 "SELECT setting_value,fetched_at FROM helm_market_settings "
                 "WHERE setting_key='sell_tax_rate'"
             ).fetchone()
-        if row is not None:
-            fetched = datetime.fromisoformat(str(row["fetched_at"]).replace("Z", "+00:00"))
-            tax = decimal_value(row["setting_value"], "cached tax")
-            age = (current - fetched.astimezone(UTC)).total_seconds()
-            if tax.is_finite() and Decimal("0") <= tax <= Decimal("1") and 0 <= age < TAX_TTL_SECONDS:
-                return {"rate": tax, "source": "api_cache", "fetched_at": str(row["fetched_at"])}
-    except (sqlite3.Error, OSError, ValueError):
-        pass
-    return {"rate": TAX_FALLBACK, "source": "fallback", "fetched_at": None}
+    except (sqlite3.Error, OSError):
+        return {"rate": TAX_FALLBACK, "source": "fallback",
+                "fallback_reason": "cache_unavailable", "fetched_at": None}
+
+    if row is None:
+        return {"rate": TAX_FALLBACK, "source": "fallback",
+                "fallback_reason": "cache_missing", "fetched_at": None}
+    try:
+        fetched = datetime.fromisoformat(str(row["fetched_at"]).replace("Z", "+00:00"))
+        if fetched.tzinfo is None:
+            raise ValueError("cached timestamp has no timezone")
+        tax = decimal_value(row["setting_value"], "cached tax")
+        if not Decimal("0") <= tax <= Decimal("1"):
+            raise ValueError("cached tax is outside 0..1")
+        age = (current - fetched.astimezone(UTC)).total_seconds()
+        if age < 0:
+            raise ValueError("cached timestamp is in the future")
+    except (TypeError, ValueError):
+        return {"rate": TAX_FALLBACK, "source": "fallback",
+                "fallback_reason": "cache_invalid", "fetched_at": None}
+
+    if age < TAX_TTL_SECONDS:
+        return {"rate": tax, "source": "api_cache",
+                "fallback_reason": None, "fetched_at": str(row["fetched_at"])}
+    return {"rate": tax, "source": "stale_cache",
+            "fallback_reason": "cache_expired", "fetched_at": str(row["fetched_at"])}
 
 
 def save_tax(db_path: str | Path, percentage: object, *, now: datetime | None = None) -> Decimal:
