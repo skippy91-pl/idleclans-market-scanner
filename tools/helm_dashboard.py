@@ -1578,7 +1578,7 @@ def _inventory_payload() -> dict[str, Any]:
             bids = []
         catalog_row = catalog_by_id.get(int(row["item_id"]))
         catalog_known = catalog_row is not None and catalog_row["tradeable"] is not None
-        tradeable = catalog_known and catalog_row["tradeable"] == 1
+        tradeable = catalog_row is not None and catalog_row["tradeable"] == 1
         discontinued = catalog_row is not None and catalog_row["discontinued"] == 1
         advice = inventory_decide(quantity=int(row["quantity"]), levels=bids, stats=stats,
                                   tax=tax_info["rate"], previous_state=row["signal_state"],

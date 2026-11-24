@@ -210,8 +210,10 @@ def decide(*, quantity: int, levels: list[dict[str, Any]], stats: dict[str, Any]
     sweep = sweep_bids(levels, quantity, tax)
     q_max = sweep["total_bid_qty"]
     quality = stats["data_quality"]
-    p = {key: stats.get(key) * (Decimal("1") - tax) if stats.get(key) is not None else None
-         for key in ("p50", "p60", "p75", "p85")}
+    p: dict[str, Decimal | None] = {}
+    for key in ("p50", "p60", "p75", "p85"):
+        value = stats.get(key)
+        p[key] = value * (Decimal("1") - tax) if isinstance(value, Decimal) else None
     price = sweep["net_average"]
     if not tradeable:
         state = "HOLD"
@@ -273,7 +275,9 @@ def sell_inventory(db_path: str | Path, item_id: int, quantity: int,
             "INSERT INTO player_inventory_sales(item_id,item_name,quantity_sold,net_total_gp,tax_rate_applied,sold_at) VALUES(?,?,?,?,?,?)",
             (item_id, row["item_name"], quantity, str(net), str(tax_rate), timestamp),
         )
-        return int(cursor.lastrowid)
+        if cursor.lastrowid is None:
+            raise RuntimeError("sale insert did not return an id")
+        return cursor.lastrowid
 
 
 def undo_sale(db_path: str | Path, sale_id: int) -> bool:
