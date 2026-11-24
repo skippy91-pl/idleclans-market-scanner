@@ -74,7 +74,11 @@ from tools.helm_inventory import decide as inventory_decide
 from tools.helm_inventory import decimal_value as inventory_decimal
 from tools.helm_inventory import (
     percentiles as inventory_percentiles,
+)
+from tools.helm_inventory import (
     replace_item_catalog as inventory_replace_item_catalog,
+)
+from tools.helm_inventory import (
     seed_recipe_catalog as inventory_seed_recipe_catalog,
 )
 
