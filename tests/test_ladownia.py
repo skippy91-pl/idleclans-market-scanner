@@ -63,6 +63,15 @@ class InventoryLedgerTests(unittest.TestCase):
         self.assertEqual(tax["source"], "api_cache")
         self.assertIsNone(tax["fallback_reason"])
 
+    def test_flipper_report_without_tax_does_not_overwrite_cached_rate(self) -> None:
+        now = datetime(2026, 11, 24, tzinfo=UTC)
+        save_tax(self.cache_db, "2", now=now)
+        persisted = persist_helm_market_tax({"settings": {}}, str(self.cache_db))
+        self.assertFalse(persisted)
+        tax = cached_tax(self.cache_db, now=now)
+        self.assertEqual(tax["rate"], Decimal("0.02"))
+        self.assertEqual(tax["source"], "api_cache")
+
     def test_tax_fallback_reports_missing_and_invalid_cache_reasons(self) -> None:
         now = datetime(2026, 11, 24, tzinfo=UTC)
         missing = cached_tax(self.cache_db, now=now)
