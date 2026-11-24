@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from tools.market_flipper import persist_helm_market_tax
 from tools.helm_inventory import (
     cached_tax,
     decide,
@@ -49,7 +50,34 @@ class InventoryLedgerTests(unittest.TestCase):
         self.assertEqual(cached_tax(self.cache_db, now=now)["rate"], Decimal("0.05"))
         save_tax(self.cache_db, "7.5", now=now)
         self.assertEqual(cached_tax(self.cache_db, now=now + timedelta(seconds=10))["rate"], Decimal("0.075"))
-        self.assertEqual(cached_tax(self.cache_db, now=now + timedelta(hours=2))["source"], "fallback")
+        stale = cached_tax(self.cache_db, now=now + timedelta(hours=2))
+        self.assertEqual(stale["source"], "stale_cache")
+        self.assertEqual(stale["rate"], Decimal("0.075"))
+        self.assertEqual(stale["fallback_reason"], "cache_expired")
+
+    def test_flipper_tax_is_synchronized_to_helm_cache_without_inventory(self) -> None:
+        report = {"settings": {"sell_tax_percentage": 1.0}}
+        persist_helm_market_tax(report, str(self.cache_db))
+        tax = cached_tax(self.cache_db)
+        self.assertEqual(tax["rate"], Decimal("0.01"))
+        self.assertEqual(tax["source"], "api_cache")
+        self.assertIsNone(tax["fallback_reason"])
+
+    def test_tax_fallback_reports_missing_and_invalid_cache_reasons(self) -> None:
+        now = datetime(2026, 11, 24, tzinfo=UTC)
+        missing = cached_tax(self.cache_db, now=now)
+        self.assertEqual(missing["source"], "fallback")
+        self.assertEqual(missing["fallback_reason"], "cache_missing")
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "INSERT INTO helm_market_settings(setting_key,setting_value,fetched_at) "
+                "VALUES('sell_tax_rate','NaN',?)",
+                (now.isoformat(),),
+            )
+        invalid = cached_tax(self.cache_db, now=now)
+        self.assertEqual(invalid["source"], "fallback")
+        self.assertEqual(invalid["fallback_reason"], "cache_invalid")
+        self.assertEqual(invalid["rate"], Decimal("0.05"))
 
     def test_inventory_ledger_and_market_cache_are_separate(self) -> None:
         with sqlite3.connect(self.helm_db) as inventory_db:
