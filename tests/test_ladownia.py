@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from tools.market_flipper import persist_helm_market_tax
 from tools.helm_inventory import (
     cached_tax,
     decide,
@@ -26,6 +25,7 @@ from tools.helm_inventory import (
     undo_sale,
     upsert_inventory,
 )
+from tools.market_flipper import persist_helm_market_tax
 
 
 class InventoryLedgerTests(unittest.TestCase):
