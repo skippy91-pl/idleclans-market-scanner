@@ -48,8 +48,8 @@ from tools.helm_dashboard_storage import (
     update_account,
     update_scan_run_metrics,
 )
-from tools.market_flipper import persist_helm_flipper_run, persist_helm_market_tax
 from tools.helm_inventory import cached_tax
+from tools.market_flipper import persist_helm_flipper_run, persist_helm_market_tax
 
 
 class HelmStorageAndSizingTests(unittest.TestCase):
