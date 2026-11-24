@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import uuid4
 
-import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+import requests
 
 from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, get_json
 from idleclans_market_flipper.crafting_depth import PathMode, evaluate_depth_path
