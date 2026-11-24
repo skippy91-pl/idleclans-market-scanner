@@ -16,7 +16,10 @@ from tools.helm_inventory import (
     init_market_cache,
     normalize_tax,
     percentiles,
+    recipe_catalog,
+    replace_item_catalog,
     save_tax,
+    seed_recipe_catalog,
     sell_inventory,
     sweep_bids,
     undo_sale,
@@ -61,6 +64,24 @@ class InventoryLedgerTests(unittest.TestCase):
         self.assertIn("helm_market_settings", cache_tables)
         self.assertIn("helm_item_catalog", cache_tables)
         self.assertIn("helm_inventory_books", cache_tables)
+
+    def test_recipe_catalog_fallback_and_atomic_metadata_refresh(self) -> None:
+        recipe_path = Path(__file__).resolve().parents[1] / "data" / "crafting_recipes.json"
+        fallback = recipe_catalog(recipe_path)
+        self.assertTrue(fallback)
+        self.assertTrue(any(row["item_name"] == "Chestnut plank" for row in fallback))
+        seed_recipe_catalog(self.cache_db, recipe_path)
+        with sqlite3.connect(self.cache_db) as connection:
+            before = connection.execute("SELECT COUNT(*) FROM helm_item_catalog").fetchone()[0]
+        self.assertEqual(replace_item_catalog(self.cache_db, []), 0)
+        with sqlite3.connect(self.cache_db) as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM helm_item_catalog").fetchone()[0], before)
+        self.assertEqual(replace_item_catalog(self.cache_db, [
+            {"id": 101, "name": "Spruce Plank", "tradeable": True, "discontinued": False},
+        ]), 1)
+        with sqlite3.connect(self.cache_db) as connection:
+            row = connection.execute("SELECT item_name,tradeable,discontinued FROM helm_item_catalog WHERE item_id=101").fetchone()
+        self.assertEqual(row, ("Spruce Plank", 1, 0))
 
     def test_bid_sweep_uses_depth_and_never_invents_liquidity(self) -> None:
         levels = [{"price": "100", "quantity": "2"}, {"price": "80", "quantity": "3"}]

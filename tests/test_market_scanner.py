@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -19,6 +20,18 @@ class ProjectPathTests(unittest.TestCase):
         self.assertEqual(Path(scanner.STATE_FILE), project_dir / "scanner_state.json")
         self.assertTrue(Path(scanner.DB_FILE).is_absolute())
         self.assertTrue(Path(scanner.STATE_FILE).is_absolute())
+
+    def test_catalog_persistence_updates_shared_cache_atomically(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "cache.sqlite"
+            scanner.persist_items_catalog({
+                42: {"name": "Test plank", "tradeable": True, "discontinued": False},
+            }, cache)
+            with sqlite3.connect(cache) as connection:
+                row = connection.execute(
+                    "SELECT item_name,tradeable,discontinued FROM helm_item_catalog WHERE item_id=42"
+                ).fetchone()
+            self.assertEqual(row, ("Test plank", 1, 0))
 
 
 class NumberValidationTests(unittest.TestCase):

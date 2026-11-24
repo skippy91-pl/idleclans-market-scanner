@@ -100,6 +100,66 @@ def init_market_cache(db_path: str | Path) -> None:
         )
 
 
+def recipe_catalog(recipe_path: str | Path) -> list[dict[str, Any]]:
+    """Build a conservative selectable catalogue from canonical crafting recipes."""
+    from idleclans_market_flipper.crafting_recipes import load_recipes
+
+    names: dict[int, str] = {}
+    for recipe in load_recipes(Path(recipe_path)):
+        if recipe.output_item_id is not None:
+            names.setdefault(recipe.output_item_id, recipe.output_name)
+        for ingredient in recipe.inputs:
+            if ingredient.item_id is not None:
+                names.setdefault(ingredient.item_id, ingredient.name)
+    return [{"item_id": item_id, "item_name": name, "tradeable": None,
+             "discontinued": None, "catalog_known": False}
+            for item_id, name in sorted(names.items(), key=lambda pair: pair[1].casefold())]
+
+
+def seed_recipe_catalog(db_path: str | Path, recipe_path: str | Path) -> int:
+    """Insert missing recipe items atomically without overwriting API metadata."""
+    rows = recipe_catalog(recipe_path)
+    timestamp = datetime.now(UTC).isoformat()
+    with _connect(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.executemany(
+            "INSERT OR IGNORE INTO helm_item_catalog(item_id,item_name,tradeable,discontinued,updated_at) VALUES(?,?,NULL,NULL,?)",
+            [(row["item_id"], row["item_name"], timestamp) for row in rows],
+        )
+    return len(rows)
+
+
+def replace_item_catalog(db_path: str | Path, metadata: object) -> int:
+    """Validate and atomically replace catalogue rows from Items/metadata."""
+    if not isinstance(metadata, list):
+        raise ValueError("Invalid item metadata response")
+    rows: dict[int, tuple[str, int | None, int | None]] = {}
+    for item in metadata:
+        if not isinstance(item, dict) or isinstance(item.get("id"), bool):
+            continue
+        try:
+            item_id = int(item["id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if item_id < 0:
+            continue
+        rows[item_id] = (str(item.get("name") or f"Item #{item_id}"),
+                         int(item["tradeable"]) if isinstance(item.get("tradeable"), bool) else None,
+                         int(item["discontinued"]) if isinstance(item.get("discontinued"), bool) else None)
+    if not rows:
+        return 0
+    timestamp = datetime.now(UTC).isoformat()
+    with _connect(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.executemany(
+            "INSERT INTO helm_item_catalog(item_id,item_name,tradeable,discontinued,updated_at) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(item_id) DO UPDATE SET item_name=excluded.item_name,tradeable=excluded.tradeable,discontinued=excluded.discontinued,updated_at=excluded.updated_at",
+            [(item_id, name, tradeable, discontinued, timestamp)
+             for item_id, (name, tradeable, discontinued) in rows.items()],
+        )
+    return len(rows)
+
+
 def cached_tax(db_path: str | Path, *, now: datetime | None = None) -> dict[str, Any]:
     current = (now or datetime.now(UTC)).astimezone(UTC)
     try:
