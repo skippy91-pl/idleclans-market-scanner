@@ -46,14 +46,19 @@ Bez Tailscale lub poprawnego HELM_BIND_HOST serwer nie wystartuje. Domyślny por
 
 Plik wdrożeniowy to `deploy/helm-dashboard.service`. Wskazuje on katalog roboczy projektu, lokalny plik `.env` i interpreter z istniejącego środowiska wirtualnego. Przed instalacją operator musi porównać te ustawienia z rzeczywistym układem hosta; dokumentacja nie powiela prywatnych ścieżek VPS. Pipeline synchronizuje plik jednostki do katalogu projektu, ale **nie instaluje jej do systemd, nie włącza i nie uruchamia**. Instalacja jednostki, konfiguracja hosta i restart serwera pozostają odrębną czynnością operatora. Ten etap nie zmienia UFW, Oracle Security List, cron ani istniejących jednostek.
 
+Jednostka ustawia `WorkingDirectory=/home/ubuntu/my_project`, `StateDirectory=idleclans`, `ProtectSystem=strict` i `ReadOnlyPaths=/home/ubuntu/my_project`. Produkcyjna mapa baz oraz ich granice zapisu są w [docs/SQLITE_STORAGE.md](SQLITE_STORAGE.md). Domyślna ścieżka historii jest obliczana względem położenia `tools/helm_dashboard_storage.py`, a nie bieżącego `WorkingDirectory`; `MARKET_HISTORY_DB_PATH` może ją nadpisać.
+
 ## Widoki i API
 
 - **Okazje & sizing:** ostatni zapisany Crafting TOP-5 i Market Flipper. C-lite używa przechowanych poziomów księgi, Decimal, budżetu konta i wartości `sellTaxPercentage`. Stepper ilości wywołuje `POST /api/opportunities/quote` z debounce 200 ms; endpoint ponownie wycenia poziomy BID/ASK Flippera lub dokładną ścieżkę głębokości Craftingu. Chip Craftingu pokazuje koszt wsadu na jednostkę produktu wyjściowego, a `Kopiuj plan` używa całkowitego kosztu wsadu. `max_qty` oznacza największą ilość mieszczącą się jednocześnie w budżecie i widocznej głębokości, natomiast `optimal_qty` wybiera ilość z najwyższym ściśle dodatnim zyskiem netto po podatku. Dla Market Flipper zakup jest wyceniany po stronie BID (`highestBuyPricesWithVolume`, od najwyższej ceny), a sprzedaż po stronie ASK (`lowestSellPricesWithVolume`, od najniższej ceny), po czym podatek `sellTaxPercentage` jest odejmowany od przychodu. Optimum jest szukane na granicach widocznych poziomów księgi; to wycena referencyjna pasywnej strategii, nie gwarancja realizacji zlecenia. Dla Craftingu `_crafting_optimal_candidates` buduje kandydatów z `1`, `max_qty` oraz granic skumulowanej głębokości ASK każdego wymaganego wejścia i BID produktu (`cumulative` i `cumulative + 1`). Progi wyrażone w jednostkach składników są mapowane na pierwszą liczbę craftów, która osiąga dany próg, przez wyszukiwanie binarne; obejmuje to skokowe zapotrzebowanie ścieżki `expanded`. Pozwala to ominąć liniowe przeliczanie wszystkich ilości od 1 do maksimum. Karta pokazuje kapitał i zysk dla optimum, zachowując maksymalną ilość i zysk przy maksymalnej ilości jako kontekst. Gdy żadna ilość nie daje zysku netto `> 0`, `optimal_qty=0`, a rezerwacja jest wyłączona. Brak głębokości nie jest zamieniany w zero-płynność ani prognozę fillu.
 - **Ledger cykli:** ręczne utworzenie cyklu i ręczne zamknięcie przez faktyczny wpływ GP netto, faktyczny koszt zakupu GP (`actual_cost_gp`) oraz status FULL/PARTIAL. Pole kosztu domyślnie przyjmuje zachowany koszt prognozowany (`predicted_cost_gp`), a operator zmienia je tylko przy odchyleniu ceny zakupu. Czas slotów uwzględnia liczbę zarezerwowanych slotów. Cykl starszy niż HELM_SKIP_AFTER_HOURS bez zamknięcia otrzymuje status SKIPPED i nie trafia do statystyk realizacji.
 - **Status & telemetry:** liczba żądań w ostatnich 60 sekundach z tabeli wspólnego limitera, liczba ksiąg cache, aktywne lease, liczniki przebiegów zapisane przy skanie i read-only metadane market_history.db. Nazwy jednostek systemd pochodzą wyłącznie z HELM_SYSTEMD_UNITS.
+- **Ładownia:** ręczny stan pozycji, sygnały i wyceny z ksiąg cache oraz historii cen, zapis sprzedaży i cofnięcie przez Undo. Zapas i sprzedaże należą do `helm.sqlite`; odczyt historii i cache nie zapisuje do tych baz źródłowych.
 - **Konta & budżety:** edycja lokalnego budżetu GP i limitu slotów; zajętość oraz dostępność są wyliczane z aktywnych rezerwacji Ledgeru. Tapnięcie statusu `Zajęte / Wolne` filtruje Ledger według konta.
 
 Endpointy wewnętrzne: GET /, GET /api/dashboard, GET /api/analytics, GET /api/accounts, PUT /api/accounts/{account_id}, POST /api/opportunities/quote, GET /api/cycles, POST /api/cycles, POST /api/cycles/{cycle_id}/partial-fill, POST /api/cycles/{cycle_id}/sell, POST /api/cycles/{cycle_id}/close, GET /api/status, GET /api/refresh, POST /api/refresh.
+
+Moduł Ładowni udostępnia również `GET /api/inventory`, `POST /api/inventory/upsert`, `POST /api/inventory/sell` i `POST /api/inventory/undo-sale`.
 
 Wszystkie endpointy są dostępne tylko klientom, których adres źródłowy należy do tailnetu.
 
@@ -89,6 +94,15 @@ Snapshot pojedynczej księgi nie jest gwarancją wypełnienia oferty, pozycji FI
 ## RAM i zależności
 
 Proces jest jednokrotny (jeden worker), bez front-endowego bundlera i bez importowania Matplotlib do ścieżki serwera. Limit poniżej 60 MB jest celem projektowym, a nie potwierdzonym pomiarem na docelowym VPS. Należy zmierzyć RSS po wdrożeniu; do tego czasu nie deklarujemy spełnienia budżetu RAM.
+
+## Znane luki telemetryczne — plan Etapu 0
+
+- `market_history_status()` korzysta już z helpera `_read_only()` i otwiera SQLite przez URI `mode=ro`; domyślną ścieżkę buduje z położenia modułu. Sama rozbieżność `WorkingDirectory` / `StateDirectory` nie tłumaczy więc jeszcze stanu `UNAVAILABLE`. Funkcja przechwytuje `sqlite3.Error` i zwraca tylko status, bez przyczyny błędu.
+- `tools/helm_inventory.py::percentiles()` również otwiera bazę przez `mode=ro`, ale ma własny kod połączenia. Błąd SQLite jest zamieniany na pustą próbkę, co może wyglądać jak `LOW_DATA`. Oba odczyty powinny używać wspólnego helpera read-only i przekazywać stan niedostępności bez udawania braku historii.
+- Jeśli historia jest w WAL, SQLite wymaga dostępnych plików `-wal` / `-shm` albo możliwości ich utworzenia (względnie trybu immutable); sandbox `ReadOnlyPaths` może więc powodować błąd mimo poprawnego `mode=ro`. Najpierw trzeba potwierdzić journal mode, obecność i prawa plików sidecar oraz dokładny wyjątek.
+- `systemd_unit_status()` pobiera obecnie wyłącznie `ActiveState` jednostek z `HELM_SYSTEMD_UNITS`. Dla okresowego `Type=oneshot` `inactive` pomiędzy uruchomieniami nie jest samo w sobie awarią; obecna warstwa nie odczytuje powiązanego timera ani wyniku ostatniego wykonania.
+
+Konkretny plan diagnostyki i kryteria rozróżnienia `WAITING / OK` od `FAILED` są w [docs/HELM_TELEMETRY_REMEDIATION_PLAN.md](HELM_TELEMETRY_REMEDIATION_PLAN.md). Opis jest analizą, nie zmianą kodu aplikacji ani potwierdzeniem stanu VPS.
 
 ## Testy
 

@@ -1,5 +1,7 @@
 # IdleClans Market Suite
 
+> **FEATURE FREEZE — aktywne od 2026-11-24.** Nie inicjujemy ani nie wdrażamy nowych modułów funkcjonalnych do czasu pełnej stabilizacji, przejścia testów integracyjnych i potwierdzenia poprawnego działania istniejących usług w produkcji. Dozwolone są wyłącznie prace `fix/*` (błędy, telemetria, odczyt read-only), `test/*` (integracyjne cross-module) oraz `docs/*` (synchronizacja dokumentacji). Szczegóły i bieżący status: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
+
 ## Nawigacja dla agentów AI
 
 Przed rozpoczęciem pracy przeczytaj dokumenty w kolejności:
@@ -16,11 +18,12 @@ Bieżący stan repozytorium, SHA `main`, wyniki CI, wdrożenia, otwarte PR-y i d
 
 ## Architektura
 
-Repozytorium zawiera trzy niezależne obszary:
+Repozytorium zawiera niezależne moduły Market Scanner, Trend Analyzer, Market Flipper, Crafting Arbitrage i HELM:
 
 - `market_scanner.py` — utrzymaniowy skaner rynku. Pobiera dane rynkowe, ocenia kandydatów, zapisuje migawki/stan i obsługuje skonfigurowane powiadomienia. Próg marży 8% i produkcyjny ranking pozostają niezmienione.
 - `analyze_market_trends.py` — utrzymaniowy analizator historii cen i trendów, z raportowaniem Discord/Uptime Kuma i trwałym zapisem danych historycznych.
 - `idleclans_market_flipper/` — niezależny, analityczny moduł Market Flipper. Klient API jest GET-only; rekomendacje nie są zleceniami i nie gwarantują realizacji.
+- `data/crafting_recipes.json` — katalog Crafting Arbitrage z 168 recepturami; wyceny i skany pozostają analityczne.
 
 ### Market Flipper
 
@@ -44,12 +47,15 @@ Repozytorium zawiera trzy niezależne obszary:
 - `tools/helm_dashboard.py` — lekki panel FastAPI i wewnętrzne REST API.
 - `tools/helm_dashboard_server.py` — serwer ograniczony do adresu Tailscale i klientów z tailnetu.
 - `tools/helm_dashboard_storage.py` — osobna baza wyników skanów, budżetów i slotów kont; odczyt telemetryczny cache oraz historii jest read-only.
+- `tools/helm_inventory.py` — ręczna Ładownia zapasów, historia sprzedaży i doradca wyceny; moduł jest scalony na `main`, ale wdrożenie tej wersji nie jest jeszcze potwierdzone.
 - `tools/helm.html` — responsywny, bezbundlowy interfejs mobilny.
 - `deploy/helm-dashboard.service` — jednostka systemd; procedura instalacji i warunki aktywacji są opisane w [docs/HELM_DASHBOARD.md](docs/HELM_DASHBOARD.md).
-- Widoki obejmują okazje i dobór ilości, ledger cykli, status/telemetry, konta/budżety oraz **Skarbiec Skippy'ego** z analityką zamkniętych cykli.
+- Widoki obejmują okazje i dobór ilości, ledger cykli, **Ładownię**, status/telemetry, konta/budżety oraz **Skarbiec Skippy'ego** z analityką zamkniętych cykli.
 - C-lite dobiera `optimal_qty` na granicach głębokości rynku. Dla Craftingu punkty załamania księgi są mapowane na liczbę craftów bez liniowego przeglądania wszystkich ilości.
 
 HELM nie jest wymagany do pracy CLI. Odświeżenie skanów uruchamia dotychczasowe skrypty z opcjonalnym `--helm-store`; zwykły GET dashboardu nie odpytuje API gry. Wewnętrzne `GET /api/analytics` agreguje dane ledgeru, nie udostępnia historii transakcji gry. HELM nie zmienia produkcyjnego rankingu ani progu 8% i nie automatyzuje handlu. Stan aktywacji usługi w środowisku produkcyjnym jest prowadzony w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
+
+W produkcyjnej konfiguracji HELM `market_history.db` jest w katalogu projektu tylko do odczytu; `helm.sqlite` i `cache.sqlite` znajdują się w `/var/lib/idleclans`; `market_flipper.db` i `notifications.db` są w `~/.idleclans-market-flipper`. Szczegóły i rozdział odpowiedzialności baz: [docs/SQLITE_STORAGE.md](docs/SQLITE_STORAGE.md).
 
 Szczegółowa mapa badań nad modelami ekonomicznymi, kalibracją prognoz, ryzykiem i rotacją kapitału znajduje się w [mapie dalszego rozwoju ekonomicznego](docs/ECONOMIC_MICROSTRUCTURE_ROADMAP.md).
 

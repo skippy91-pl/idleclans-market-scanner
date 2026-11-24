@@ -1,5 +1,7 @@
 # Plan realizacji — mapa dalszego rozwoju
 
+> **FEATURE FREEZE — aktywny od 2026-11-24.** Wszystkie propozycje rozwoju funkcjonalnego poniżej są odroczone. W czasie zamrożenia realizujemy wyłącznie `fix/*`, `test/*` i `docs/*` do pełnej stabilizacji, integracji i potwierdzenia usług produkcyjnych. Bieżący stan i warunki freeze: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
+
 Ten dokument opisuje wyłącznie przyszłe zadania. Bieżący stan, wdrożenie, decyzje produkcyjne i metryki znajdują się w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Obowiązujący kontrakt agenta znajduje się w [AGENTS.md](AGENTS.md), a specyfikacje skryptów w [docs/SCRIPT_SPECIFICATIONS.md](docs/SCRIPT_SPECIFICATIONS.md).
 
 ## 1. HELM — aktywacja i odbiór operacyjny
@@ -25,7 +27,7 @@ Najważniejszym zadaniem analitycznym jest wykorzystanie lokalnego dziennika `jo
 
 Prace pozostają analityczne; składanie ofert jest ręczne.
 
-## 3. Crafting Arbitrage — dopracowanie raportów
+## 3. Crafting Arbitrage — propozycje odroczone
 
 V3, V3.1, 168-recepturowy katalog, porównanie ścieżek `expanded`/ `direct` i CLI są już scalone na `main` oraz wdrożone. Dalsze prace powinny rozwijać czytelność raportów i walidację założeń, bez automatycznego handlu.
 
