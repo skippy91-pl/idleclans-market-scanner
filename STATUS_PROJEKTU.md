@@ -12,7 +12,7 @@
 
 **HELM systemd:** bieżący stan usługi na VPS jest niezweryfikowany. Plik jednostki repozytorium ustawia `WorkingDirectory=/home/ubuntu/my_project`, `StateDirectory=idleclans`, `ProtectSystem=strict` i `ReadOnlyPaths=/home/ubuntu/my_project`.
 
-**Otwarte Pull Requesty:** 1 — PR #108 (ta aktualizacja dokumentacji, OPEN; oczekuje na CI/review). PR #105 i #107 scalone; PR #106 zamknięty bez merge.
+**Otwarte Pull Requesty:** 1 — PR #108 (ta aktualizacja dokumentacji, OPEN; CI #800 SUCCESS, oczekuje na review). PR #105 i #107 scalone; PR #106 zamknięty bez merge.
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
 ## 1. Bieżący stan repozytorium
@@ -22,7 +22,7 @@
 | Gałąź główna | `main` |
 | Bazowy HEAD `main` | `a15dd71ed63ace138df4cde59d1aa262e9ee4139` |
 | Ostatni commit | merge poprawki deployu HELM inventory z PR #107 |
-| Otwarte Pull Requesty | 1 — #108 (OPEN, ten PR dokumentacyjny) |
+| Otwarte Pull Requesty | 1 — #108 (OPEN, CI #800 SUCCESS; oczekuje na review) |
 | Ostatni scalony PR | #107 (po #105: moduł Ładownia) |
 | Ostatni potwierdzony deploy | run #677 na starszym SHA; redeploy `a15dd71` niepotwierdzony |
 
@@ -43,7 +43,7 @@
 | [#105](https://github.com/skippy91-pl/idleclans-market-scanner/pull/105) | Ładownia zapasów, advisor sprzedaży, izolowane tabele i interfejs mobile-first | Scalony; moduł jest na `main`, deploy niepotwierdzony |
 | [#106](https://github.com/skippy91-pl/idleclans-market-scanner/pull/106) | Próba PR follow-up z nieaktualną historią gałęzi | Zamknięty bez merge; zastąpiony przez #107 |
 | [#107](https://github.com/skippy91-pl/idleclans-market-scanner/pull/107) | Dopisanie `tools/helm_inventory.py` do walidacji, stage, backupu i instalacji deployu | Scalony; `a15dd71ed63ace138df4cde59d1aa262e9ee4139`; CI #796 SUCCESS |
-| [#108](https://github.com/skippy91-pl/idleclans-market-scanner/pull/108) | Synchronizacja dokumentacji, FEATURE FREEZE i plan Etapu 0 telemetryki | OPEN; oczekuje na CI/review |
+| [#108](https://github.com/skippy91-pl/idleclans-market-scanner/pull/108) | Synchronizacja dokumentacji, FEATURE FREEZE i plan Etapu 0 telemetryki | OPEN; CI #800 SUCCESS, oczekuje na review |
 
 Listę starych branchy pominięto celowo: nie jest źródłem bieżącego statusu i szybko się dezaktualizuje.
 
