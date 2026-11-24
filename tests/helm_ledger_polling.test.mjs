@@ -1042,3 +1042,16 @@ test('manual refresh waits for Crafting and Flipper before reloading dashboard d
   assert.ok(statusUpdates.includes('Odświeżono Crafting + Market Flipper'));
   assert.deepEqual(toasts, []);
 });
+
+test('inventory view exposes mobile navigation, offer history labels and isolated input polling', () => {
+  assert.match(html, /data-tab="inventory">Ładownia<\/button>/);
+  assert.match(html, /\.active\{[^}]*border-color:var\(--action\)/);
+  assert.match(script, /button\.scrollIntoView\(\{behavior:"smooth",block:"nearest",inline:"center"\}\)/);
+  assert.match(html, /Obserwowane ceny ofertowe 7d\/14d/);
+  assert.match(script, /function inventoryFrozen\(\)[\s\S]*?return inventoryDirty\|\|\["#inventoryItem","#inventoryQuantity"\]/);
+  assert.match(script, /const fragment=document\.createDocumentFragment\(\)/);
+  assert.match(script, /item\.tradeable\?"":"📦 "/);
+  assert.match(script, /showUndoToast\(saleId\)[\s\S]*?"COFNIJ"[\s\S]*?"X"[\s\S]*?setTimeout\(dismiss,5000\)/);
+  assert.match(script, /api\("\/api\/inventory\/undo-sale"/);
+  assert.match(script, /net\.value=quantity\.value\&\&item\.net_average_gp/);
+});
