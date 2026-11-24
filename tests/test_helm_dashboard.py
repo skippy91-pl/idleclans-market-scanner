@@ -48,7 +48,8 @@ from tools.helm_dashboard_storage import (
     update_account,
     update_scan_run_metrics,
 )
-from tools.market_flipper import persist_helm_flipper_run
+from tools.market_flipper import persist_helm_flipper_run, persist_helm_market_tax
+from tools.helm_inventory import cached_tax
 
 
 class HelmStorageAndSizingTests(unittest.TestCase):
@@ -76,6 +77,17 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         self.environment.stop()
         self.temporary.cleanup()
 
+
+    def test_tax_cache_sync_is_independent_of_active_inventory(self) -> None:
+        persist_helm_market_tax(
+            {"settings": {"sell_tax_percentage": 1.0}}, str(self.cache_db)
+        )
+        with patch.object(helm_dashboard_module, "get_json") as get_json:
+            self.assertEqual(helm_dashboard_module._refresh_inventory_market_data(), 0)
+            get_json.assert_not_called()
+        tax = cached_tax(self.cache_db)
+        self.assertEqual(tax["rate"], Decimal("0.01"))
+        self.assertEqual(tax["source"], "api_cache")
 
     def test_fleet_slots_derive_from_limit_and_active_ledger_reservations(self) -> None:
         update_account("main", budget_gp="1000", max_slots=6, db_path=self.helm_db)
