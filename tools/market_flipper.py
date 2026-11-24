@@ -91,6 +91,20 @@ def _serialize_offer_levels(raw: object) -> list[dict[str, str]]:
     return result
 
 
+def persist_helm_market_tax(report: dict[str, Any], cache_db: str) -> bool:
+    """Persist a validated API tax when the scan report contains one."""
+    settings = report.get("settings")
+    if not isinstance(settings, dict) or "sell_tax_percentage" not in settings:
+        # Some callers and test doubles provide a reduced report. Missing tax
+        # data must not turn an otherwise successful scan into a failure.
+        return False
+    from tools.helm_inventory import init_market_cache, save_tax
+
+    init_market_cache(cache_db)
+    save_tax(cache_db, settings["sell_tax_percentage"])
+    return True
+
+
 def persist_helm_flipper_run(
     report: dict[str, Any],
     *,
@@ -399,6 +413,7 @@ def main(argv: list[str] | None = None) -> int:
                         Decimal(str(time.perf_counter() - scan_started))
                     ),
                 }
+            persist_helm_market_tax(report, args.cache_db)
             if args.helm_store or os.getenv("HELM_DB_PATH"):
                 persist_helm_flipper_run(
                     report,

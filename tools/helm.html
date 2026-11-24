@@ -1960,7 +1960,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     inventoryStat(root,"Zysk zrealizowany ze skarbca",data.realized_gp);
     inventoryTextStat(root,"Lider ładowni",data.leader?.item_name||"n/d");
     const taxPercent=decimalPercentString(data.tax_rate);
-    $("#inventoryTax").textContent=taxPercent+"% · "+(data.tax_source==="fallback"?"fallback 5%":"API");
+    const taxLabel=data.tax_source==="fallback"?"fallback 5% · "+(data.tax_source_reason||"brak danych"):data.tax_source==="stale_cache"?"ostatnia znana stawka · cache nieaktualny":"API";
+    $("#inventoryTax").textContent=taxPercent+"% · "+taxLabel;
     const slots=$("#inventorySlots");
     if(data.slots?.slots_unavailable){slots.textContent="⚠ Stan slotów niedostępny — błąd odczytu Ledgera";slots.className="warning";return;}
     slots.className="muted";

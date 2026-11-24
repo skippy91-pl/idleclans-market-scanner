@@ -65,7 +65,6 @@ from tools.helm_inventory import (
     cached_tax,
     init_inventory,
     init_market_cache,
-    save_tax,
     sell_inventory,
     undo_sale,
     upsert_inventory,
@@ -1648,6 +1647,7 @@ def _inventory_payload() -> dict[str, Any]:
         entry["catalog_known"] = entry["tradeable"] is not None
     return _safe_json({"items": rows, "catalog": catalog_rows,
                        "tax_rate": str(tax_info["rate"]), "tax_source": tax_info["source"],
+                       "tax_source_reason": tax_info.get("fallback_reason"),
                        "tax_fetched_at": tax_info["fetched_at"], "net_now_gp": str(net_now),
                        "potential_p75_gp": str(potential),
                        "patience_gp": str(max(Decimal("0"), potential - net_now)),
@@ -2044,6 +2044,9 @@ def _market_decimal_levels(payload: object, field: str) -> list[dict[str, str]]:
 def _refresh_inventory_market_data() -> int:
     """Refresh active inventory quotes after a manual market scan using GET only."""
     helm_db, _, cache_db, _ = _paths()
+    # Market Flipper has already fetched and validated market-settings and
+    # synchronized the shared tax cache. Do not issue a duplicate settings GET.
+    tax = cached_tax(cache_db)["rate"]
     try:
         with sqlite3.connect(f"file:{Path(helm_db).expanduser().as_posix()}?mode=ro", uri=True) as connection:
             active = connection.execute("SELECT item_id FROM player_inventory WHERE quantity>0").fetchall()
@@ -2053,14 +2056,6 @@ def _refresh_inventory_market_data() -> int:
         return 0
     session = requests.Session()
     limiter = SQLiteMarketCache(cache_db)
-    try:
-        settings = get_json(session, base_url=DEFAULT_BASE_URL, path="/api/Configuration/market-settings", request_limiter=limiter)
-    except MarketApiError:
-        tax = cached_tax(cache_db)["rate"]
-    else:
-        if not isinstance(settings, dict):
-            raise ValueError("Invalid market settings response")
-        tax = save_tax(cache_db, settings.get("sellTaxPercentage"))
     metadata = get_json(session, base_url=DEFAULT_BASE_URL, path="/api/Items/metadata", request_limiter=limiter)
     inventory_replace_item_catalog(cache_db, metadata)
     timestamp = datetime.now(UTC).isoformat()
