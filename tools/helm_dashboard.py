@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import math
@@ -77,6 +78,8 @@ from tools.helm_inventory import (
 )
 from tools.helm_inventory import (
     percentiles as inventory_percentiles,
+    replace_item_catalog as inventory_replace_item_catalog,
+    seed_recipe_catalog as inventory_seed_recipe_catalog,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1277,6 +1280,20 @@ async def initialize_helm_databases() -> None:
     init_inventory(helm_db)
     init_market_cache(cache_db)
     init_helm_ledger(journal_db)
+    inventory_seed_recipe_catalog(cache_db, ROOT / "data" / "crafting_recipes.json")
+    asyncio.create_task(asyncio.to_thread(_refresh_inventory_catalog))
+
+
+def _refresh_inventory_catalog() -> int:
+    """Fetch catalog once in the background; dashboard GET handlers stay offline."""
+    _, _, cache_db, _ = _paths()
+    session = requests.Session()
+    try:
+        metadata = get_json(session, base_url=DEFAULT_BASE_URL, path="/api/Items/metadata",
+                            request_limiter=SQLiteMarketCache(cache_db))
+        return inventory_replace_item_catalog(cache_db, metadata)
+    except (MarketApiError, OSError, sqlite3.Error, ValueError):
+        return 0
 
 
 def _compact_gp(value: Decimal) -> str:
@@ -1626,7 +1643,10 @@ def _inventory_payload() -> dict[str, Any]:
             for account in account_rows]}
     except (sqlite3.Error, OSError):
         slots = {"slots_unavailable": True, "accounts": []}
-    return _safe_json({"items": rows, "catalog": [dict(row) for row in catalog],
+    catalog_rows = [dict(row) for row in catalog]
+    for entry in catalog_rows:
+        entry["catalog_known"] = entry["tradeable"] is not None
+    return _safe_json({"items": rows, "catalog": catalog_rows,
                        "tax_rate": str(tax_info["rate"]), "tax_source": tax_info["source"],
                        "tax_fetched_at": tax_info["fetched_at"], "net_now_gp": str(net_now),
                        "potential_p75_gp": str(potential),
@@ -2042,8 +2062,7 @@ def _refresh_inventory_market_data() -> int:
             raise ValueError("Invalid market settings response")
         tax = save_tax(cache_db, settings.get("sellTaxPercentage"))
     metadata = get_json(session, base_url=DEFAULT_BASE_URL, path="/api/Items/metadata", request_limiter=limiter)
-    if not isinstance(metadata, list):
-        raise ValueError("Invalid item metadata response")
+    inventory_replace_item_catalog(cache_db, metadata)
     timestamp = datetime.now(UTC).isoformat()
     with sqlite3.connect(cache_db, timeout=5.0) as connection:
         for item in metadata:

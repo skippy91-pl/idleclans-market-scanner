@@ -1054,4 +1054,10 @@ test('inventory view exposes mobile navigation, offer history labels and isolate
   assert.match(script, /showUndoToast\(saleId\)[\s\S]*?"COFNIJ"[\s\S]*?"X"[\s\S]*?setTimeout\(dismiss,5000\)/);
   assert.match(script, /api\("\/api\/inventory\/undo-sale"/);
   assert.match(script, /net\.value=quantity\.value\&\&item\.net_average_gp/);
+  assert.match(script, /option\.setAttribute\("role","option"\)/);
+  assert.match(script, /\$\("#inventoryItemId"\)\.value=String\(item\.item_id\)/);
+  assert.match(script, /input\.value\.replace\(\/\\D\/g,""\)/);
+  assert.match(script, /\\u00a0/);
+  assert.match(html, /\.inventory-stat\{[^}]*display:flex;flex-direction:column;gap:6px/);
+  assert.match(html, /#inventorySubmit\{grid-column:1\/-1;width:100%;min-height:48px\}/);
 });

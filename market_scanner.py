@@ -323,7 +323,32 @@ def get_all_items_catalog(session):
 
     if not catalog:
         raise RuntimeError("Katalog nie zawiera poprawnych identyfikatorów.")
+    try:
+        persist_items_catalog(catalog)
+    except (OSError, sqlite3.Error) as exc:
+        print(f"⚠️ Nie udało się zsynchronizować katalogu HELM: {exc}")
     return catalog
+
+
+def persist_items_catalog(catalog, path=None):
+    """Publish validated metadata to HELM's shared cache in one SQLite transaction."""
+    cache_path = Path(path or os.getenv("IDLECLANS_CACHE_DB", "/var/lib/idleclans/cache.sqlite"))
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now(UTC).isoformat()
+    with sqlite3.connect(cache_path, timeout=5.0) as connection:
+        connection.execute("PRAGMA busy_timeout=5000")
+        connection.execute("""CREATE TABLE IF NOT EXISTS helm_item_catalog (
+            item_id INTEGER PRIMARY KEY, item_name TEXT NOT NULL, tradeable INTEGER NULL,
+            discontinued INTEGER NULL, updated_at TEXT NOT NULL)""")
+        connection.execute("BEGIN IMMEDIATE")
+        connection.executemany(
+            "INSERT INTO helm_item_catalog(item_id,item_name,tradeable,discontinued,updated_at) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(item_id) DO UPDATE SET item_name=excluded.item_name,tradeable=excluded.tradeable,discontinued=excluded.discontinued,updated_at=excluded.updated_at",
+            [(int(item_id), str(item.get("name") or f"Item #{item_id}"),
+              int(item["tradeable"]) if isinstance(item.get("tradeable"), bool) else None,
+              int(item["discontinued"]) if isinstance(item.get("discontinued"), bool) else None,
+              timestamp) for item_id, item in catalog.items()],
+        )
 
 
 def get_market_volumes(session):
