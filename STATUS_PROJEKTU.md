@@ -4,6 +4,8 @@
 
 **Stan na:** 2026-11-24
 
+**Rejestr zweryfikowanych usterek produkcyjnych i uwag UX:** [KNOWN_ISSUES.md](KNOWN_ISSUES.md) (szczegóły i powiązane zgłoszenia GitHub Issues).
+
 **Aktualny `main`:** `a15dd71ed63ace138df4cde59d1aa262e9ee4139` (po scaleniu PR #105 i #107).
 
 **CI zmian:** PR #107, [run #796](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/45466767311), SUCCESS dla head `06764a940a1213a27603c8a6122e5953a7c521bb`; testy, kontrole statyczne, coverage i kompilacja zakończone sukcesem.
