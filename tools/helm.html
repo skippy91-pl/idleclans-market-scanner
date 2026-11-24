@@ -214,7 +214,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .vault-table th{color:var(--text);background:var(--surface-elevated);font-size:11px;letter-spacing:.02em}
     .vault-table tbody tr:nth-child(even){background:rgba(167,186,204,.045)}
     .vault-table tbody tr:hover{background:rgba(89,209,255,.07)}
-    .inventory-stats{display:flex;gap:9px;overflow:auto;scroll-snap-type:x mandatory;padding:8px 2px;margin:8px 0}.inventory-stat{flex:0 0 min(82vw,250px);scroll-snap-align:center;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);min-height:74px}.inventory-stat strong{display:block;font-size:17px;font-variant-numeric:tabular-nums}.inventory-form{display:grid;gap:10px}.inventory-form label{display:grid;gap:6px}.inventory-card{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:10px}.inventory-actions{display:grid;gap:5px}.inventory-actions button{min-height:44px;min-width:44px;padding:4px;font-size:11px}.inventory-card .muted{line-height:1.45}.inventory-untradeable{opacity:.62}.inventory-suggestion{display:block;width:100%;min-height:44px;text-align:left;padding:8px}.inventory-suggestion[aria-disabled="true"]{opacity:.6}.toast.interactive{pointer-events:auto;display:flex;align-items:center;gap:9px;flex-wrap:wrap}.toast.interactive button{min-height:40px;padding:7px 11px}.toast-undo{background:var(--action);color:var(--ink);font-weight:900}
+    .inventory-stats{display:flex;gap:9px;overflow:auto;scroll-snap-type:x mandatory;padding:8px 2px;margin:8px 0}.inventory-stat{flex:0 0 min(82vw,250px);scroll-snap-align:center;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);min-height:74px}.inventory-stat strong{display:block;font-size:17px;font-variant-numeric:tabular-nums}.inventory-form{display:grid;gap:10px}.inventory-form label{display:grid;gap:6px}.inventory-form button{min-height:48px}.inventory-card{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:10px}.inventory-actions{display:grid;gap:5px}.inventory-actions button{min-height:44px;min-width:44px;padding:4px;font-size:11px}.inventory-card .muted{line-height:1.45}.inventory-untradeable{opacity:.62}.inventory-suggestion{display:block;width:100%;min-height:44px;text-align:left;padding:8px}.inventory-suggestion[aria-disabled="true"]{opacity:.6}.toast.interactive{pointer-events:auto;display:flex;align-items:center;gap:9px;flex-wrap:wrap}.toast.interactive button{min-height:40px;padding:7px 11px}.toast-undo{background:var(--action);color:var(--ink);font-weight:900}
     .cycle-status--active{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}
     .cycle-status{white-space:nowrap}
     .cycle-age{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
@@ -1956,6 +1956,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const root=$("#inventoryStats");if(!root)return;root.replaceChildren();
     inventoryStat(root,"Wycena netto teraz",data.net_now_gp);
     inventoryStat(root,"Potencjał Target P75",data.potential_p75_gp);
+    inventoryStat(root,"Zysk z cierpliwości",data.patience_gp);
     inventoryStat(root,"Zysk zrealizowany ze skarbca",data.realized_gp);
     inventoryTextStat(root,"Lider ładowni",data.leader?.item_name||"n/d");
     const taxPercent=decimalPercentString(data.tax_rate);
@@ -1972,7 +1973,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const card=document.createElement("article");card.className="card inventory-card"+(item.tradeable?"":" inventory-untradeable");
       const left=add(card,"div","inventory-copy");add(left,"h2","",(item.tradeable?"":"📦 ")+item.item_name);
       add(left,"div","muted","Stan: "+fmt(item.quantity)+" szt. · "+fmt(item.net_now_gp)+" GP netto · "+item.data_quality+" · obserwowane ceny ofertowe "+item.window_days+"d (N="+item.samples+")");
-      add(left,"div","muted","Q_max: "+fmt(item.q_max)+" · Q_sellable: "+fmt(item.q_sellable)+" · "+({SELL_NOW:"🟢 SPRZEDAWAJ TERAZ",SELL_NOW_STRONG:"🟢 SPRZEDAWAJ TERAZ",LIMIT_SELL:"🟡 WYSTAW PO "+fmt(item.target_p75_net_gp)+" GP",HOLD:"🔴 TRZYMAJ"}[item.signal_state]||"⚪ BRAK HISTORII"));
+      const signal=!item.tradeable?"📦 ZADANIOWY":item.data_quality==="LOW_DATA"?"⚪ BRAK HISTORII":({SELL_NOW:"🟢 SPRZEDAWAJ TERAZ",SELL_NOW_STRONG:"🟢 SPRZEDAWAJ TERAZ",LIMIT_SELL:"🟡 WYSTAW PO "+fmt(item.target_p75_net_gp)+" GP",HOLD:"🔴 TRZYMAJ"}[item.signal_state]||"🔴 TRZYMAJ");
+      add(left,"div","muted","Q_max: "+fmt(item.q_max)+" · Q_sellable: "+fmt(item.q_sellable)+" · "+signal+" — cena netto "+fmt(item.net_average_gp)+" GP, jakość "+item.data_quality+" (N="+item.samples+")");
       const actions=add(card,"div","inventory-actions");
       const copyName=add(actions,"button","secondary","⧉ nazwa");copyName.type="button";copyName.addEventListener("click",()=>copyText(item.item_name,copyName,"Skopiowano nazwę"));
       const batch=add(actions,"button","secondary","⧉ partia");batch.type="button";batch.addEventListener("click",()=>{const qty=Math.min(item.quantity,item.q_max);copyText(String(qty),batch,"Skopiowano partię: "+qty+" szt.");});

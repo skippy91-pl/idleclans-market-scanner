@@ -33,6 +33,7 @@ from idleclans_market_flipper.crafting_recipes import (
     expand_recipe_inputs,
     load_recipes,
 )
+from idleclans_market_flipper.discord import validate_webhook_url
 from idleclans_market_flipper.journal import (
     add_helm_cycle_partial_fill,
     add_helm_cycle_partial_sell,
@@ -42,18 +43,6 @@ from idleclans_market_flipper.journal import (
     init_helm_ledger,
     list_helm_cycles,
     mark_stale_helm_cycles,
-)
-from idleclans_market_flipper.discord import validate_webhook_url
-from tools.helm_inventory import (
-    cached_tax,
-    decide as inventory_decide,
-    decimal_value as inventory_decimal,
-    init_inventory,
-    percentiles as inventory_percentiles,
-    save_tax,
-    sell_inventory,
-    undo_sale,
-    upsert_inventory,
 )
 from tools.helm_dashboard_storage import (
     ACCOUNT_DEFAULTS,
@@ -70,6 +59,17 @@ from tools.helm_dashboard_storage import (
     systemd_unit_status,
     update_account,
     update_scan_run_metrics,
+)
+from tools.helm_inventory import (
+    cached_tax,
+    decide as inventory_decide,
+    decimal_value as inventory_decimal,
+    init_inventory,
+    percentiles as inventory_percentiles,
+    save_tax,
+    sell_inventory,
+    undo_sale,
+    upsert_inventory,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1610,7 +1610,9 @@ def _inventory_payload() -> dict[str, Any]:
     return _safe_json({"items": rows, "catalog": [dict(row) for row in catalog],
                        "tax_rate": str(tax_info["rate"]), "tax_source": tax_info["source"],
                        "tax_fetched_at": tax_info["fetched_at"], "net_now_gp": str(net_now),
-                       "potential_p75_gp": str(potential), "realized_gp": str(realized),
+                       "potential_p75_gp": str(potential),
+                       "patience_gp": str(max(Decimal("0"), potential - net_now)),
+                       "realized_gp": str(realized),
                        "leader": leader, "slots": slots})
 
 
