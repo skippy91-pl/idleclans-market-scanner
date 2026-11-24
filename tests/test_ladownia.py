@@ -13,6 +13,7 @@ from tools.helm_inventory import (
     cached_tax,
     decide,
     init_inventory,
+    init_market_cache,
     normalize_tax,
     percentiles,
     save_tax,
@@ -27,8 +28,10 @@ class InventoryLedgerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.helm_db = Path(self.temporary.name) / "helm.sqlite"
+        self.cache_db = Path(self.temporary.name) / "cache.sqlite"
         self.history_db = Path(self.temporary.name) / "market_history.db"
         init_inventory(self.helm_db)
+        init_market_cache(self.cache_db)
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
@@ -40,10 +43,24 @@ class InventoryLedgerTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 normalize_tax(invalid)
         now = datetime(2026, 11, 24, tzinfo=UTC)
-        self.assertEqual(cached_tax(self.helm_db, now=now)["rate"], Decimal("0.05"))
-        save_tax(self.helm_db, "7.5", now=now)
-        self.assertEqual(cached_tax(self.helm_db, now=now + timedelta(seconds=10))["rate"], Decimal("0.075"))
-        self.assertEqual(cached_tax(self.helm_db, now=now + timedelta(hours=2))["source"], "fallback")
+        self.assertEqual(cached_tax(self.cache_db, now=now)["rate"], Decimal("0.05"))
+        save_tax(self.cache_db, "7.5", now=now)
+        self.assertEqual(cached_tax(self.cache_db, now=now + timedelta(seconds=10))["rate"], Decimal("0.075"))
+        self.assertEqual(cached_tax(self.cache_db, now=now + timedelta(hours=2))["source"], "fallback")
+
+    def test_inventory_ledger_and_market_cache_are_separate(self) -> None:
+        with sqlite3.connect(self.helm_db) as inventory_db:
+            inventory_tables = {row[0] for row in inventory_db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+        with sqlite3.connect(self.cache_db) as cache_db:
+            cache_tables = {row[0] for row in cache_db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertIn("player_inventory", inventory_tables)
+        self.assertIn("player_inventory_sales", inventory_tables)
+        self.assertNotIn("helm_market_settings", inventory_tables)
+        self.assertIn("helm_market_settings", cache_tables)
+        self.assertIn("helm_item_catalog", cache_tables)
+        self.assertIn("helm_inventory_books", cache_tables)
 
     def test_bid_sweep_uses_depth_and_never_invents_liquidity(self) -> None:
         levels = [{"price": "100", "quantity": "2"}, {"price": "80", "quantity": "3"}]

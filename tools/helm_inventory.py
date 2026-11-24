@@ -67,6 +67,17 @@ def init_inventory(db_path: str | Path) -> None:
                 sold_at TEXT NOT NULL,
                 undone_at TEXT NULL
             );
+            CREATE INDEX IF NOT EXISTS idx_inventory_sales_item
+                ON player_inventory_sales(item_id, sold_at);
+            """
+        )
+
+
+def init_market_cache(db_path: str | Path) -> None:
+    """Create inventory market settings, catalog and book cache tables."""
+    with _connect(db_path) as connection:
+        connection.executescript(
+            """
             CREATE TABLE IF NOT EXISTS helm_market_settings (
                 setting_key TEXT PRIMARY KEY,
                 setting_value TEXT NOT NULL,
@@ -85,8 +96,6 @@ def init_inventory(db_path: str | Path) -> None:
                 asks_json TEXT NOT NULL,
                 captured_at TEXT NOT NULL
             );
-            CREATE INDEX IF NOT EXISTS idx_inventory_sales_item
-                ON player_inventory_sales(item_id, sold_at);
             """
         )
 
@@ -223,9 +232,7 @@ def decide(*, quantity: int, levels: list[dict[str, Any]], stats: dict[str, Any]
         state = "LIMIT_SELL"
     else:
         state = "HOLD"
-    if quality == "OK" and p["p60"] is not None and price is not None and price < p["p60"]:
-        alert_armed = True
-    elif quality == "OK" and previous_state == "HOLD" and state == "HOLD":
+    if quality == "OK" and p["p60"] is not None and price is not None and price < p["p60"] or quality == "OK" and previous_state == "HOLD" and state == "HOLD":
         alert_armed = True
     return {**sweep, "q_max": q_max, "signal_state": state,
             "data_quality": quality, "alert_armed": alert_armed,
