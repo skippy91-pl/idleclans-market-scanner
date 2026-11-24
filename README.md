@@ -16,6 +16,8 @@ Przed rozpoczęciem pracy przeczytaj dokumenty w kolejności:
 
 Bieżący stan repozytorium, SHA `main`, wyniki CI, wdrożenia, otwarte PR-y i decyzje produkcyjne są utrzymywane wyłącznie w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Nie kopiuj tych zmiennych w czasie informacji do README.
 
+Rejestr zweryfikowanych usterek produkcyjnych i uwag UX: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
 ## Architektura
 
 Repozytorium zawiera niezależne moduły Market Scanner, Trend Analyzer, Market Flipper, Crafting Arbitrage i HELM:
