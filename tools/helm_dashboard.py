@@ -86,6 +86,8 @@ DEFAULT_CACHE_PATH = str(DEFAULT_CACHE_DB_PATH)
 DEFAULT_HELM_PATH = str(DEFAULT_HELM_DB_PATH)
 DEFAULT_JOURNAL_PATH = str(DEFAULT_JOURNAL_DB_PATH)
 DEFAULT_HISTORY_PATH = str(DEFAULT_MARKET_HISTORY_DB_PATH)
+INVENTORY_BOOK_TTL_SECONDS = 300
+INVENTORY_REFRESH_INTERVAL_SECONDS = 60
 TAILSCALE_IPV4 = ipaddress.ip_network("100.64.0.0/10")
 TAILSCALE_IPV6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
@@ -1281,6 +1283,7 @@ async def initialize_helm_databases() -> None:
     init_helm_ledger(journal_db)
     inventory_seed_recipe_catalog(cache_db, ROOT / "data" / "crafting_recipes.json")
     asyncio.create_task(asyncio.to_thread(_refresh_inventory_catalog))
+    asyncio.create_task(_inventory_market_refresh_loop())
 
 
 def _refresh_inventory_catalog() -> int:
@@ -1574,8 +1577,13 @@ def _inventory_payload() -> dict[str, Any]:
                 "SELECT item_id,item_name,tradeable,discontinued FROM helm_item_catalog ORDER BY item_name COLLATE NOCASE"
             ).fetchall()
             books = {
-                int(row["item_id"]): str(row["bids_json"])
-                for row in connection.execute("SELECT item_id,bids_json FROM helm_inventory_books")
+                int(row["item_id"]): {
+                    "bids_json": str(row["bids_json"]),
+                    "captured_at": str(row["captured_at"]),
+                }
+                for row in connection.execute(
+                    "SELECT item_id,bids_json,captured_at FROM helm_inventory_books"
+                )
             }
     except sqlite3.Error as exc:
         raise HTTPException(status_code=503, detail="Inventory or market cache database is unavailable") from exc
@@ -1586,12 +1594,30 @@ def _inventory_payload() -> dict[str, Any]:
     catalog_by_id = {int(item["item_id"]): item for item in catalog}
     for row in items:
         stats = inventory_percentiles(history_db, int(row["item_id"]))
+        cached_book = books.get(int(row["item_id"]))
         try:
-            bids = json.loads(books.get(int(row["item_id"]), "[]"))
+            bids = json.loads(cached_book["bids_json"]) if cached_book else []
         except (TypeError, json.JSONDecodeError):
             bids = []
         if not isinstance(bids, list):
             bids = []
+        book_captured_at = cached_book["captured_at"] if cached_book else None
+        book_age_seconds: int | None = None
+        book_status = "missing"
+        if book_captured_at:
+            try:
+                captured = datetime.fromisoformat(book_captured_at.replace("Z", "+00:00"))
+                if captured.tzinfo is None:
+                    captured = captured.replace(tzinfo=UTC)
+                age = (datetime.now(UTC) - captured.astimezone(UTC)).total_seconds()
+                book_age_seconds = max(0, int(age))
+                book_status = (
+                    "invalid" if age < -5
+                    else "stale" if age >= INVENTORY_BOOK_TTL_SECONDS
+                    else "fresh"
+                )
+            except (TypeError, ValueError):
+                book_status = "invalid"
         catalog_row = catalog_by_id.get(int(row["item_id"]))
         catalog_known = catalog_row is not None and catalog_row["tradeable"] is not None
         tradeable = catalog_row is not None and catalog_row["tradeable"] == 1
@@ -1611,7 +1637,10 @@ def _inventory_payload() -> dict[str, Any]:
                 "net_average_gp": str(advice["net_average"]) if advice["net_average"] is not None else None,
                 "target_p75_net_gp": str(advice["p75_net"]) if advice["p75_net"] is not None else None,
                 "potential_p75_gp": str(advice["potential_p75"]) if advice["potential_p75"] is not None else None,
-                "bids": bids, "last_alert_at": row["last_alert_at"]}
+                "bids": bids, "book_status": book_status,
+                "book_captured_at": book_captured_at,
+                "book_age_seconds": book_age_seconds,
+                "last_alert_at": row["last_alert_at"]}
         rows.append(item)
         net_now += advice["net_proceeds"]
         if advice["potential_p75"] is not None:
@@ -1652,7 +1681,8 @@ def _inventory_payload() -> dict[str, Any]:
                        "potential_p75_gp": str(potential),
                        "patience_gp": str(max(Decimal("0"), potential - net_now)),
                        "realized_gp": str(realized),
-                       "leader": leader, "slots": slots})
+                       "leader": leader, "slots": slots,
+                       "book_ttl_seconds": INVENTORY_BOOK_TTL_SECONDS})
 
 
 @app.get("/api/inventory")
@@ -2041,92 +2071,212 @@ def _market_decimal_levels(payload: object, field: str) -> list[dict[str, str]]:
     return sorted(result, key=lambda row: inventory_decimal(row["price"], field), reverse=field == "bid")
 
 
-def _refresh_inventory_market_data() -> int:
-    """Refresh active inventory quotes after a manual market scan using GET only."""
-    helm_db, _, cache_db, _ = _paths()
-    # Market Flipper has already fetched and validated market-settings and
-    # synchronized the shared tax cache. Do not issue a duplicate settings GET.
-    tax = cached_tax(cache_db)["rate"]
+def _inventory_book_is_stale(
+    captured_at: str | None,
+    *,
+    now: datetime,
+    force: bool = False,
+) -> bool:
+    if force or not captured_at:
+        return True
     try:
-        with sqlite3.connect(f"file:{Path(helm_db).expanduser().as_posix()}?mode=ro", uri=True) as connection:
-            active = connection.execute("SELECT item_id FROM player_inventory WHERE quantity>0").fetchall()
-    except sqlite3.Error:
+        captured = datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
+        if captured.tzinfo is None:
+            captured = captured.replace(tzinfo=UTC)
+        age = (now - captured.astimezone(UTC)).total_seconds()
+    except (TypeError, ValueError):
+        return True
+    return age < -5 or age >= INVENTORY_BOOK_TTL_SECONDS
+
+
+def _refresh_inventory_market_data(
+    *,
+    now: datetime | None = None,
+    force: bool = False,
+    send_alerts: bool = False,
+) -> int:
+    """Refresh missing/expired books for active inventory using background GETs only."""
+    helm_db, _, cache_db, history_db = _paths()
+    current = (now or datetime.now(UTC)).astimezone(UTC)
+    try:
+        with sqlite3.connect(
+            f"file:{Path(helm_db).expanduser().as_posix()}?mode=ro", uri=True
+        ) as connection:
+            active = connection.execute(
+                "SELECT item_id FROM player_inventory WHERE quantity>0 ORDER BY item_id"
+            ).fetchall()
+        with sqlite3.connect(
+            f"file:{Path(cache_db).expanduser().as_posix()}?mode=ro", uri=True
+        ) as connection:
+            cached = {
+                int(row[0]): str(row[1])
+                for row in connection.execute(
+                    "SELECT item_id,captured_at FROM helm_inventory_books"
+                )
+            }
+    except (OSError, sqlite3.Error):
         return 0
-    if not active:
+
+    stale_ids = [
+        int(row[0])
+        for row in active
+        if _inventory_book_is_stale(cached.get(int(row[0])), now=current, force=force)
+    ]
+    if not stale_ids:
         return 0
+
     session = requests.Session()
     limiter = SQLiteMarketCache(cache_db)
-    metadata = get_json(session, base_url=DEFAULT_BASE_URL, path="/api/Items/metadata", request_limiter=limiter)
-    inventory_replace_item_catalog(cache_db, metadata)
-    timestamp = datetime.now(UTC).isoformat()
-    with sqlite3.connect(cache_db, timeout=5.0) as connection:
-        for item in metadata:
-            if not isinstance(item, dict) or isinstance(item.get("id"), bool):
-                continue
-            try:
-                item_id = int(item["id"])
-            except (KeyError, TypeError, ValueError):
-                continue
-            if item_id < 0:
-                continue
-            connection.execute(
-                "INSERT INTO helm_item_catalog(item_id,item_name,tradeable,discontinued,updated_at) VALUES(?,?,?,?,?) "
-                "ON CONFLICT(item_id) DO UPDATE SET item_name=excluded.item_name,tradeable=excluded.tradeable,discontinued=excluded.discontinued,updated_at=excluded.updated_at",
-                (item_id, str(item.get("name") or f"Item #{item_id}"),
-                 int(item["tradeable"]) if isinstance(item.get("tradeable"), bool) else None,
-                 int(item["discontinued"]) if isinstance(item.get("discontinued"), bool) else None, timestamp),
+    try:
+        try:
+            metadata = get_json(
+                session,
+                base_url=DEFAULT_BASE_URL,
+                path="/api/Items/metadata",
+                request_limiter=limiter,
             )
-    updated = 0
-    for row in active:
-        item_id = int(row[0])
-        payload = get_json(session, base_url=DEFAULT_BASE_URL,
-                           path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
-                           request_limiter=limiter)
-        if not isinstance(payload, dict) or "highestBuyPricesWithVolume" not in payload or "lowestSellPricesWithVolume" not in payload:
-            continue
-        if payload.get("itemId") is not None and str(payload["itemId"]) != str(item_id):
-            continue
-        bids = _market_decimal_levels(payload["highestBuyPricesWithVolume"], "bid")
-        asks = _market_decimal_levels(payload["lowestSellPricesWithVolume"], "ask")
-        with sqlite3.connect(cache_db, timeout=5.0) as connection:
-            connection.execute(
-                "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) VALUES(?,?,?,?) "
-                "ON CONFLICT(item_id) DO UPDATE SET bids_json=excluded.bids_json,asks_json=excluded.asks_json,captured_at=excluded.captured_at",
-                (item_id, json.dumps(bids), json.dumps(asks), timestamp),
-            )
-            catalog = connection.execute("SELECT tradeable,discontinued FROM helm_item_catalog WHERE item_id=?", (item_id,)).fetchone()
-        with sqlite3.connect(helm_db, timeout=5.0) as connection:
-            item = connection.execute("SELECT item_name,quantity,signal_state,data_quality,alert_armed,last_alert_at FROM player_inventory WHERE item_id=?", (item_id,)).fetchone()
-        if item is None:
-            continue
-        _, _, _, history_db = _paths()
-        stats = inventory_percentiles(history_db, item_id)
-        advice = inventory_decide(quantity=int(item[1]), levels=bids, stats=stats, tax=tax,
-                                  previous_state=str(item[2]), alert_armed=bool(item[4]),
-                                  tradeable=catalog is not None and catalog[0] == 1 and catalog[1] != 1)
-        should_alert = bool(item[4]) and stats["data_quality"] == "OK" and advice["q_max"] > 0 and advice["reference_net"] is not None and advice["p75_net"] is not None and advice["reference_net"] >= advice["p75_net"]
-        last_alert = item[5]
-        alert_sent = False
-        if should_alert and last_alert:
+            inventory_replace_item_catalog(cache_db, metadata)
+        except (MarketApiError, requests.RequestException, OSError, sqlite3.Error, ValueError):
+            # Catalog refresh is best-effort; an existing book can still be refreshed.
+            pass
+
+        updated = 0
+        for item_id in stale_ids:
             try:
-                last_dt = datetime.fromisoformat(str(last_alert).replace("Z", "+00:00"))
-                should_alert = (datetime.now(UTC) - last_dt.astimezone(UTC)).total_seconds() >= 300
-            except ValueError:
-                should_alert = True
-        if should_alert:
-            webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
-            if webhook:
-                url = validate_webhook_url(webhook)
-                variant = "MOCNY SYGNAŁ" if advice["signal_state"] == "SELL_NOW_STRONG" else "SYGNAŁ SPRZEDAŻY"
-                response = session.post(url, json={"content": f"{variant}: {item[0]} · wykonalna cena netto {advice['reference_net']} GP · Q_max {advice['q_max']}"}, timeout=10)
-                response.raise_for_status()
-                last_alert = timestamp
-                alert_sent = True
-        with sqlite3.connect(helm_db, timeout=5.0) as connection:
-            connection.execute("UPDATE player_inventory SET signal_state=?,data_quality=?,alert_armed=?,last_alert_at=?,updated_at=? WHERE item_id=?",
-                               (advice["signal_state"], stats["data_quality"], int(advice["alert_armed"] if not alert_sent else False), last_alert, timestamp, item_id))
-        updated += 1
-    return updated
+                payload = get_json(
+                    session,
+                    base_url=DEFAULT_BASE_URL,
+                    path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+                    request_limiter=limiter,
+                )
+                if (
+                    not isinstance(payload, dict)
+                    or "highestBuyPricesWithVolume" not in payload
+                    or "lowestSellPricesWithVolume" not in payload
+                ):
+                    continue
+                if payload.get("itemId") is not None and str(payload["itemId"]) != str(item_id):
+                    continue
+                bids = _market_decimal_levels(payload["highestBuyPricesWithVolume"], "bid")
+                asks = _market_decimal_levels(payload["lowestSellPricesWithVolume"], "ask")
+            except (
+                MarketApiError,
+                requests.RequestException,
+                OSError,
+                sqlite3.Error,
+                TypeError,
+                ValueError,
+            ):
+                # Preserve the last known good book and retry after the next interval.
+                continue
+
+            timestamp = current.isoformat()
+            try:
+                with sqlite3.connect(cache_db, timeout=5.0) as connection:
+                    connection.execute(
+                        "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
+                        "VALUES(?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET "
+                        "bids_json=excluded.bids_json,asks_json=excluded.asks_json,"
+                        "captured_at=excluded.captured_at",
+                        (item_id, json.dumps(bids), json.dumps(asks), timestamp),
+                    )
+                    catalog = connection.execute(
+                        "SELECT tradeable,discontinued FROM helm_item_catalog WHERE item_id=?",
+                        (item_id,),
+                    ).fetchone()
+                with sqlite3.connect(helm_db, timeout=5.0) as connection:
+                    item = connection.execute(
+                        "SELECT item_name,quantity,signal_state,data_quality,alert_armed,last_alert_at "
+                        "FROM player_inventory WHERE item_id=? AND quantity>0",
+                        (item_id,),
+                    ).fetchone()
+            except sqlite3.Error:
+                continue
+            if item is None:
+                updated += 1
+                continue
+
+            stats = inventory_percentiles(history_db, item_id)
+            advice = inventory_decide(
+                quantity=int(item[1]),
+                levels=bids,
+                stats=stats,
+                tax=cached_tax(cache_db)["rate"],
+                previous_state=str(item[2]),
+                alert_armed=bool(item[4]),
+                tradeable=catalog is not None and catalog[0] == 1 and catalog[1] != 1,
+            )
+            should_alert = (
+                send_alerts
+                and bool(item[4])
+                and stats["data_quality"] == "OK"
+                and advice["q_max"] > 0
+                and advice["reference_net"] is not None
+                and advice["p75_net"] is not None
+                and advice["reference_net"] >= advice["p75_net"]
+            )
+            last_alert = item[5]
+            alert_sent = False
+            if should_alert and last_alert:
+                try:
+                    last_dt = datetime.fromisoformat(str(last_alert).replace("Z", "+00:00"))
+                    should_alert = (
+                        datetime.now(UTC) - last_dt.astimezone(UTC)
+                    ).total_seconds() >= 300
+                except ValueError:
+                    should_alert = True
+            if should_alert:
+                webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+                if webhook:
+                    try:
+                        url = validate_webhook_url(webhook)
+                        variant = (
+                            "MOCNY SYGNAŁ"
+                            if advice["signal_state"] == "SELL_NOW_STRONG"
+                            else "SYGNAŁ SPRZEDAŻY"
+                        )
+                        response = session.post(
+                            url,
+                            json={
+                                "content": (
+                                    f"{variant}: {item[0]} · wykonalna cena netto "
+                                    f"{advice['reference_net']} GP · Q_max {advice['q_max']}"
+                                )
+                            },
+                            timeout=10,
+                        )
+                        response.raise_for_status()
+                        last_alert = timestamp
+                        alert_sent = True
+                    except (ValueError, requests.RequestException):
+                        pass
+            with sqlite3.connect(helm_db, timeout=5.0) as connection:
+                connection.execute(
+                    "UPDATE player_inventory SET signal_state=?,data_quality=?,alert_armed=?,"
+                    "last_alert_at=?,updated_at=? WHERE item_id=?",
+                    (
+                        advice["signal_state"],
+                        stats["data_quality"],
+                        int(advice["alert_armed"] if not alert_sent else False),
+                        last_alert,
+                        timestamp,
+                        item_id,
+                    ),
+                )
+            updated += 1
+        return updated
+    finally:
+        session.close()
+
+
+async def _inventory_market_refresh_loop() -> None:
+    """Keep active inventory books fresh without putting HTTP on dashboard GETs."""
+    while True:
+        try:
+            await asyncio.to_thread(_refresh_inventory_market_data)
+        except (MarketApiError, requests.RequestException, OSError, sqlite3.Error, ValueError):
+            pass
+        await asyncio.sleep(INVENTORY_REFRESH_INTERVAL_SECONDS)
 
 
 def _run_scan(scanners: list[str]) -> dict[str, Any]:
@@ -2217,7 +2367,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
                 raise RuntimeError("Market Flipper scan failed; inspect scanner logs")
             outputs.append(scanned.stderr)
             completed_scanners.append("flipper")
-            _refresh_inventory_market_data()
+            _refresh_inventory_market_data(send_alerts=True)
     return {
         "status": "completed",
         "scanners": completed_scanners,
