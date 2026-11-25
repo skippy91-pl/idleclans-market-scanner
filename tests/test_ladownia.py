@@ -165,9 +165,13 @@ class InventoryLedgerTests(unittest.TestCase):
 
     def test_read_only_connection_encodes_special_path_characters(self) -> None:
         database = Path(self.temporary.name) / "market history #1?.db"
-        with sqlite3.connect(database) as connection:
+        connection = sqlite3.connect(database)
+        try:
             connection.execute("CREATE TABLE sample(value TEXT)")
             connection.execute("INSERT INTO sample(value) VALUES ('readable')")
+            connection.commit()
+        finally:
+            connection.close()
         connection = connect_read_only(database)
         try:
             self.assertEqual(connection.execute("SELECT value FROM sample").fetchone()["value"], "readable")
