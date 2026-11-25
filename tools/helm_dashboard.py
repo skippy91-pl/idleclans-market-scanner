@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import math
@@ -1293,10 +1294,8 @@ async def stop_inventory_market_refresh_loop() -> None:
     task = getattr(app.state, "inventory_market_refresh_task", None)
     if task is not None:
         task.cancel()
-        try:
+        with contextlib.suppress(asyncio.CancelledError):
             await task
-        except asyncio.CancelledError:
-            pass
 
 
 def _refresh_inventory_catalog() -> int:
@@ -2289,10 +2288,10 @@ def _refresh_inventory_market_data(
 async def _inventory_market_refresh_loop() -> None:
     """Keep active inventory books fresh without putting HTTP on dashboard GETs."""
     while True:
-        try:
+        with contextlib.suppress(
+            MarketApiError, requests.RequestException, OSError, sqlite3.Error, ValueError
+        ):
             await asyncio.to_thread(_refresh_inventory_market_data)
-        except (MarketApiError, requests.RequestException, OSError, sqlite3.Error, ValueError):
-            pass
         await asyncio.sleep(INVENTORY_REFRESH_INTERVAL_SECONDS)
 
 
