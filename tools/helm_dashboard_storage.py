@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+from contextlib import closing
 import time
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -391,7 +392,7 @@ def market_history_status(
     if not stat.S_ISREG(metadata.st_mode):
         return _history_unavailable(ValueError("history database path is not a regular file"))
     try:
-        with connect_read_only(database) as connection:
+        with closing(connect_read_only(database)) as connection:
             tables = {
                 str(row[0])
                 for row in connection.execute(
