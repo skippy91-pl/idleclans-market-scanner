@@ -8,8 +8,8 @@ import shutil
 import sqlite3
 import stat
 import subprocess
-from contextlib import closing
 import time
+from contextlib import closing
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
