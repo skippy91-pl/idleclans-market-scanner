@@ -2300,6 +2300,16 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(history["price_history_rows"], 1)
         self.assertEqual(history["last_price_at"], "2026-11-20T08:00:00+00:00")
 
+    def test_dashboard_exposes_safe_market_history_sqlite_error(self) -> None:
+        self.history_db.write_text("not a sqlite database", encoding="utf-8")
+        response = self.client.get("/api/dashboard")
+        self.assertEqual(response.status_code, 200)
+        history = response.json()["market_history"]
+        self.assertEqual(history["status"], "unavailable")
+        self.assertEqual(history["error_type"], "DatabaseError")
+        self.assertEqual(history["sqlite_errorname"], "SQLITE_NOTADB")
+        self.assertNotIn(str(self.history_db), response.text)
+
     def test_non_tailnet_client_is_rejected(self) -> None:
         outside = TestClient(app, client=("127.0.0.1", 12345))
         try:
