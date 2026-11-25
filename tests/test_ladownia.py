@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from tools.helm_dashboard_storage import connect_read_only, market_history_status
 from tools.helm_inventory import (
     cached_tax,
     decide,
@@ -156,10 +157,53 @@ class InventoryLedgerTests(unittest.TestCase):
                 connection.execute("INSERT INTO price_history VALUES(?,?,?)",
                                    (17, (now - timedelta(hours=index)).isoformat(), str(100 + index)))
         result = percentiles(self.history_db, 17, now=now)
+        self.assertEqual(result["history_status"], "ok")
         self.assertEqual(result["data_quality"], "LOW_CONFIDENCE")
         self.assertEqual(result["samples"], 12)
         self.assertEqual(result["window_days"], 7)
         self.assertIsInstance(result["p75"], Decimal)
+
+    def test_read_only_connection_encodes_special_path_characters(self) -> None:
+        database = Path(self.temporary.name) / "market history #1?.db"
+        connection = sqlite3.connect(database)
+        try:
+            connection.execute("CREATE TABLE sample(value TEXT)")
+            connection.execute("INSERT INTO sample(value) VALUES ('readable')")
+            connection.commit()
+        finally:
+            connection.close()
+        connection = connect_read_only(database)
+        try:
+            self.assertEqual(connection.execute("SELECT value FROM sample").fetchone()["value"], "readable")
+            with self.assertRaises(sqlite3.OperationalError):
+                connection.execute("CREATE TABLE forbidden(value TEXT)")
+        finally:
+            connection.close()
+
+    def test_history_status_exposes_safe_sqlite_diagnostics(self) -> None:
+        database = Path(self.temporary.name) / "invalid-history.db"
+        database.write_text("not a sqlite database", encoding="utf-8")
+        result = market_history_status(database)
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["error_type"], "DatabaseError")
+        self.assertEqual(result["sqlite_errorname"], "SQLITE_NOTADB")
+        self.assertNotIn(str(database), str(result))
+
+    def test_missing_history_is_not_created_and_inventory_fails_closed(self) -> None:
+        database = Path(self.temporary.name) / "missing history.db"
+        stats = percentiles(database, 17, now=datetime(2026, 11, 24, tzinfo=UTC))
+        self.assertFalse(database.exists())
+        self.assertEqual(stats["history_status"], "unavailable")
+        self.assertEqual(stats["data_quality"], "HISTORY_UNAVAILABLE")
+        self.assertIsNone(stats["samples"])
+        advice = decide(
+            quantity=5,
+            levels=[{"price": "200", "quantity": 5}],
+            stats=stats,
+            tax=Decimal("0.05"),
+            previous_state="SELL_NOW",
+        )
+        self.assertEqual(advice["signal_state"], "HOLD")
 
     def test_sale_is_atomic_idempotent_and_separate_from_ledger_tables(self) -> None:
         with sqlite3.connect(self.helm_db) as connection:

@@ -97,8 +97,9 @@ Proces jest jednokrotny (jeden worker), bez front-endowego bundlera i bez import
 
 ## Znane luki telemetryczne — plan Etapu 0
 
-- `market_history_status()` korzysta już z helpera `_read_only()` i otwiera SQLite przez URI `mode=ro`; domyślną ścieżkę buduje z położenia modułu. Sama rozbieżność `WorkingDirectory` / `StateDirectory` nie tłumaczy więc jeszcze stanu `UNAVAILABLE`. Funkcja przechwytuje `sqlite3.Error` i zwraca tylko status, bez przyczyny błędu.
-- `tools/helm_inventory.py::percentiles()` również otwiera bazę przez `mode=ro`, ale ma własny kod połączenia. Błąd SQLite jest zamieniany na pustą próbkę, co może wyglądać jak `LOW_DATA`. Oba odczyty powinny używać wspólnego helpera read-only i przekazywać stan niedostępności bez udawania braku historii.
+- `market_history_status()` i `tools/helm_inventory.py::percentiles()` korzystają ze wspólnego `connect_read_only()`, który buduje URI przez `Path.as_uri()`, nie tworzy pliku i zamyka połączenia po odczycie.
+- Błędy odczytu historii są odróżniane od braku próbek: telemetryka zwraca bezpieczny typ/kod błędu SQLite bez ścieżki pliku, a Ładownia otrzymuje `HISTORY_UNAVAILABLE` i nie generuje rekomendacji sprzedaży zależnych od percentyli.
+- Poprawka jest przygotowana w gałęzi `fix/issue-113-readonly-history-telemetry`; do czasu read-only weryfikacji VPS nie można potwierdzić, czy produkcyjny błąd wynika z WAL/sidecarów, praw dostępu czy konfiguracji ścieżki. Nie używać `immutable=1` ani nie modyfikować produkcyjnych plików `-wal` / `-shm`.
 - Jeśli historia jest w WAL, SQLite wymaga dostępnych plików `-wal` / `-shm` albo możliwości ich utworzenia (względnie trybu immutable); sandbox `ReadOnlyPaths` może więc powodować błąd mimo poprawnego `mode=ro`. Najpierw trzeba potwierdzić journal mode, obecność i prawa plików sidecar oraz dokładny wyjątek.
 - `systemd_unit_status()` pobiera obecnie wyłącznie `ActiveState` jednostek z `HELM_SYSTEMD_UNITS`. Dla okresowego `Type=oneshot` `inactive` pomiędzy uruchomieniami nie jest samo w sobie awarią; obecna warstwa nie odczytuje powiązanego timera ani wyniku ostatniego wykonania.
 

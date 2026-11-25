@@ -8,6 +8,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from tools.helm_dashboard_storage import connect_read_only
+
 TAX_FALLBACK = Decimal("0.05")
 TAX_TTL_SECONDS = 3600
 
@@ -213,9 +215,7 @@ def save_tax(db_path: str | Path, percentage: object, *, now: datetime | None = 
 def percentiles(db_path: str | Path, item_id: int, *, now: datetime | None = None) -> dict[str, Any]:
     current = (now or datetime.now(UTC)).astimezone(UTC)
     try:
-        uri = f"file:{Path(db_path).expanduser().as_posix()}?mode=ro"
-        connection = sqlite3.connect(uri, uri=True, timeout=5.0)
-        connection.row_factory = sqlite3.Row
+        connection = connect_read_only(db_path)
         try:
             rows = connection.execute(
                 "SELECT timestamp,lowest_sell FROM price_history WHERE item_id=? "
@@ -224,8 +224,23 @@ def percentiles(db_path: str | Path, item_id: int, *, now: datetime | None = Non
             ).fetchall()
         finally:
             connection.close()
-    except sqlite3.Error:
-        rows = []
+    except (OSError, sqlite3.Error) as exc:
+        result: dict[str, Any] = {
+            "history_status": "unavailable",
+            "samples": None,
+            "window_days": None,
+            "data_quality": "HISTORY_UNAVAILABLE",
+            "p25": None,
+            "p50": None,
+            "p60": None,
+            "p75": None,
+            "p85": None,
+            "history_error_type": type(exc).__name__,
+        }
+        if isinstance(exc, sqlite3.Error):
+            result["sqlite_errorcode"] = getattr(exc, "sqlite_errorcode", None)
+            result["sqlite_errorname"] = getattr(exc, "sqlite_errorname", None)
+        return result
     parsed: list[tuple[datetime, Decimal]] = []
     for row in rows:
         try:
@@ -251,9 +266,9 @@ def percentiles(db_path: str | Path, item_id: int, *, now: datetime | None = Non
         index = max(0, (count * percent + 99) // 100 - 1)
         return values[index]
 
-    return {"samples": count, "window_days": window, "data_quality": quality,
-            "p25": percentile(25), "p50": percentile(50), "p60": percentile(60),
-            "p75": percentile(75), "p85": percentile(85)}
+    return {"history_status": "ok", "samples": count, "window_days": window,
+            "data_quality": quality, "p25": percentile(25), "p50": percentile(50),
+            "p60": percentile(60), "p75": percentile(75), "p85": percentile(85)}
 
 
 def sweep_bids(levels: list[dict[str, Any]], quantity: int, tax: Decimal) -> dict[str, Any]:
@@ -293,7 +308,7 @@ def decide(*, quantity: int, levels: list[dict[str, Any]], stats: dict[str, Any]
         value = stats.get(key)
         p[key] = value * (Decimal("1") - tax) if isinstance(value, Decimal) else None
     price = sweep["net_average"]
-    if not tradeable:
+    if not tradeable or quality == "HISTORY_UNAVAILABLE":
         state = "HOLD"
     elif quality != "OK":
         state = previous_state
