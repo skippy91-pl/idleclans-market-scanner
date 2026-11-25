@@ -2256,7 +2256,11 @@ def _refresh_inventory_market_data(
                     "last_alert_at=?,updated_at=? WHERE item_id=?",
                     (
                         advice["signal_state"],
-                        stats["data_quality"],
+                        (
+                            stats["data_quality"]
+                            if stats["data_quality"] in {"OK", "LOW_CONFIDENCE", "LOW_DATA"}
+                            else "LOW_DATA"
+                        ),
                         int(advice["alert_armed"] if not alert_sent else False),
                         last_alert,
                         timestamp,
