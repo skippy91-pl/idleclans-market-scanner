@@ -53,6 +53,7 @@ from tools.helm_dashboard_storage import (
     DEFAULT_JOURNAL_DB_PATH,
     DEFAULT_MARKET_HISTORY_DB_PATH,
     cache_telemetry,
+    connect_read_only,
     init_helm_storage,
     latest_opportunities,
     list_accounts,
@@ -2111,15 +2112,11 @@ def _refresh_inventory_market_data(
     helm_db, _, cache_db, history_db = _paths()
     current = (now or datetime.now(UTC)).astimezone(UTC)
     try:
-        with sqlite3.connect(
-            f"file:{Path(helm_db).expanduser().as_posix()}?mode=ro", uri=True
-        ) as connection:
+        with contextlib.closing(connect_read_only(helm_db)) as connection:
             active = connection.execute(
                 "SELECT item_id FROM player_inventory WHERE quantity>0 ORDER BY item_id"
             ).fetchall()
-        with sqlite3.connect(
-            f"file:{Path(cache_db).expanduser().as_posix()}?mode=ro", uri=True
-        ) as connection:
+        with contextlib.closing(connect_read_only(cache_db)) as connection:
             cached = {
                 int(row[0]): str(row[1])
                 for row in connection.execute(
@@ -2184,7 +2181,7 @@ def _refresh_inventory_market_data(
 
             timestamp = current.isoformat()
             try:
-                with sqlite3.connect(cache_db, timeout=5.0) as connection:
+                with contextlib.closing(sqlite3.connect(cache_db, timeout=5.0)) as connection:
                     connection.execute(
                         "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
                         "VALUES(?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET "
@@ -2196,7 +2193,8 @@ def _refresh_inventory_market_data(
                         "SELECT tradeable,discontinued FROM helm_item_catalog WHERE item_id=?",
                         (item_id,),
                     ).fetchone()
-                with sqlite3.connect(helm_db, timeout=5.0) as connection:
+                    connection.commit()
+                with contextlib.closing(sqlite3.connect(helm_db, timeout=5.0)) as connection:
                     item = connection.execute(
                         "SELECT item_name,quantity,signal_state,data_quality,alert_armed,last_alert_at "
                         "FROM player_inventory WHERE item_id=? AND quantity>0",
@@ -2262,7 +2260,7 @@ def _refresh_inventory_market_data(
                         alert_sent = True
                     except (ValueError, requests.RequestException):
                         pass
-            with sqlite3.connect(helm_db, timeout=5.0) as connection:
+            with contextlib.closing(sqlite3.connect(helm_db, timeout=5.0)) as connection:
                 connection.execute(
                     "UPDATE player_inventory SET signal_state=?,data_quality=?,alert_armed=?,"
                     "last_alert_at=?,updated_at=? WHERE item_id=?",
@@ -2279,6 +2277,7 @@ def _refresh_inventory_market_data(
                         item_id,
                     ),
                 )
+                connection.commit()
             updated += 1
         return updated
     finally:
