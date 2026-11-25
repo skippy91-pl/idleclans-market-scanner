@@ -1283,7 +1283,20 @@ async def initialize_helm_databases() -> None:
     init_helm_ledger(journal_db)
     inventory_seed_recipe_catalog(cache_db, ROOT / "data" / "crafting_recipes.json")
     asyncio.create_task(asyncio.to_thread(_refresh_inventory_catalog))
-    asyncio.create_task(_inventory_market_refresh_loop())
+    app.state.inventory_market_refresh_task = asyncio.create_task(
+        _inventory_market_refresh_loop()
+    )
+
+
+@app.on_event("shutdown")
+async def stop_inventory_market_refresh_loop() -> None:
+    task = getattr(app.state, "inventory_market_refresh_task", None)
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 def _refresh_inventory_catalog() -> int:
@@ -2371,7 +2384,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
                 raise RuntimeError("Market Flipper scan failed; inspect scanner logs")
             outputs.append(scanned.stderr)
             completed_scanners.append("flipper")
-            _refresh_inventory_market_data(send_alerts=True)
+            _refresh_inventory_market_data(force=True, send_alerts=True)
     return {
         "status": "completed",
         "scanners": completed_scanners,
