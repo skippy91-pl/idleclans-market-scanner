@@ -1,6 +1,6 @@
 # Known Issues — rejestr usterek produkcyjnych i uwag UX
 
-**Stan na:** 2026-11-24  
+**Stan na:** 2026-11-25  
 **Zakres:** zgłoszenia potwierdzone podczas weryfikacji produkcyjnej i testów UX. Rejestr służy do grupowania prac naprawczych w ramach FEATURE FREEZE; sam wpis nie oznacza zgody na wdrożenie ani zmianę zachowania produkcji.
 
 ## 🔴 Wysoki / krytyczny
@@ -9,6 +9,7 @@
 |---|---|---|
 | HELM — telemetry `market_history.db` | Kafelek Status & telemetry pokazuje `UNAVAILABLE` i `n/d`, chociaż `/home/ubuntu/my_project/market_history.db` istnieje i jest aktualizowana. Do weryfikacji tryb otwarcia SQLite `file:...?mode=ro` dla `ReadOnlyPaths` oraz zgodność ścieżek z `StateDirectory`. | [#113 — market_history.db raportuje UNAVAILABLE](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) |
 | Ładownia — płynność BID | Pine plank i Spruce plank mają historię cen (jakość OK, N=36) i potencjał P75, ale wycena teraz oraz `Q_max` / `Q_sellable` wynoszą 0 z powodu braku aktywnych ksiąg BID w cache. Zweryfikować odświeżanie pozycji z `player_inventory` i cykl życia cache. | [#110 — Brak aktywnych ksiąg BID dla zapasów](https://github.com/skippy91-pl/idleclans-market-scanner/issues/110) |
+| Ładownia — agregacja Target P75 | Kafelek „Potencjał Target P75” pokazuje `0 GP`, gdy pozycje zapasu nie mają wiarygodnego P75 (`HISTORY_UNAVAILABLE` / `N=n/d`). Backend pomija nieznane składowe, ale serializuje sumę częściową jako liczbę; analogicznie zaniżony może być „Zysk z cierpliwości”. | [#120 — Niedostępny Target P75 agregowany jako 0 GP](https://github.com/skippy91-pl/idleclans-market-scanner/issues/120) |
 | Ładownia — podatek rynkowy | UI pokazuje fallback 5%, gdy raportowana stawka API gry i rekordów `helm_cycles` wynosi 1%. Zweryfikować zasilanie i TTL cache `sellTaxPercentage`; fallback 5% ma być stosowany wyłącznie przy braku danych. | [#111 — Cache podatku pokazuje fallback 5% zamiast stawki API 1%](https://github.com/skippy91-pl/idleclans-market-scanner/issues/111) |
 
 ## 🟡 Średni — UI i ergonomia mobile (360–412 px)
