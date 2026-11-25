@@ -1980,6 +1980,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       add(left,"div","muted","Stan: "+fmt(item.quantity)+" szt. · "+fmt(item.net_now_gp)+" GP netto · "+item.data_quality+" · obserwowane ceny ofertowe "+(item.window_days??"n/d")+"d (N="+(item.samples??"n/d")+")");
       const signal=!item.catalog_known?"⚪ BRAK METADANYCH":!item.tradeable?"📦 ZADANIOWY":item.data_quality==="HISTORY_UNAVAILABLE"?"⚠ HISTORIA NIEDOSTĘPNA":item.data_quality==="LOW_DATA"?"⚪ BRAK HISTORII":({SELL_NOW:"🟢 SPRZEDAWAJ TERAZ",SELL_NOW_STRONG:"🟢 SPRZEDAWAJ TERAZ",LIMIT_SELL:"🟡 WYSTAW PO "+fmt(item.target_p75_net_gp)+" GP",HOLD:"🔴 TRZYMAJ"}[item.signal_state]||"🔴 TRZYMAJ");
       add(left,"div","muted","Q_max: "+fmt(item.q_max)+" · Q_sellable: "+fmt(item.q_sellable)+" · "+signal+" — cena netto "+fmt(item.net_average_gp)+" GP, jakość "+item.data_quality+" (N="+(item.samples??"n/d")+")");
+      const bookStatus=item.book_status==="fresh"?"księga BID aktualna":item.book_status==="stale"?"⚠ księga BID nieaktualna":item.book_status==="missing"?"brak księgi BID":"⚠ status księgi nieznany";
+      add(left,"div","muted",bookStatus+(item.book_age_seconds===null||item.book_age_seconds===undefined?"":" · "+Math.floor(item.book_age_seconds/60)+" min temu"));
       const actions=add(card,"div","inventory-actions");
       const copyName=add(actions,"button","secondary","⧉ nazwa");copyName.type="button";copyName.addEventListener("click",()=>copyText(item.item_name,copyName,"Skopiowano nazwę"));
       const batch=add(actions,"button","secondary","⧉ partia");batch.type="button";batch.addEventListener("click",()=>{const qty=Math.min(item.quantity,item.q_max);copyText(String(qty),batch,"Skopiowano partię: "+qty+" szt.");});
