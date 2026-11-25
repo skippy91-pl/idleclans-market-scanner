@@ -11,7 +11,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import tools.helm_dashboard as helm_dashboard_module
-
 from tools.helm_dashboard_storage import connect_read_only, market_history_status
 from tools.helm_inventory import (
     cached_tax,
