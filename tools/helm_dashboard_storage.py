@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import subprocess
 import time
 from datetime import UTC, datetime
@@ -43,16 +44,30 @@ def _connect(path: str | Path) -> sqlite3.Connection:
     return connection
 
 
-def _read_only(path: str | Path) -> sqlite3.Connection:
-    database = Path(path).expanduser()
+def connect_read_only(path: str | Path) -> sqlite3.Connection:
+    """Open an existing SQLite database without creating or mutating it."""
+    database = Path(path).expanduser().resolve()
     connection = sqlite3.connect(
-        f"file:{database.as_posix()}?mode=ro",
+        f"{database.as_uri()}?mode=ro",
         uri=True,
         timeout=5.0,
     )
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA busy_timeout=5000")
     return connection
+
+
+def _history_unavailable(error: BaseException) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "status": "unavailable",
+        "price_history_rows": None,
+        "last_price_at": None,
+        "error_type": type(error).__name__,
+    }
+    if isinstance(error, sqlite3.Error):
+        result["sqlite_errorcode"] = getattr(error, "sqlite_errorcode", None)
+        result["sqlite_errorname"] = getattr(error, "sqlite_errorname", None)
+    return result
 
 
 def _decimal(value: object, field: str) -> Decimal:
@@ -367,10 +382,16 @@ def market_history_status(
     history_db_path: str | Path = DEFAULT_MARKET_HISTORY_DB_PATH,
 ) -> dict[str, Any]:
     database = Path(history_db_path).expanduser()
-    if not database.is_file():
-        return {"status": "missing", "price_history_rows": None, "last_price_at": None}
     try:
-        with _read_only(database) as connection:
+        metadata = database.stat()
+    except FileNotFoundError:
+        return {"status": "missing", "price_history_rows": None, "last_price_at": None}
+    except OSError as exc:
+        return _history_unavailable(exc)
+    if not stat.S_ISREG(metadata.st_mode):
+        return _history_unavailable(ValueError("history database path is not a regular file"))
+    try:
+        with connect_read_only(database) as connection:
             tables = {
                 str(row[0])
                 for row in connection.execute(
@@ -396,8 +417,8 @@ def market_history_status(
                     }
                 )
             return result
-    except sqlite3.Error:
-        return {"status": "unavailable"}
+    except (OSError, sqlite3.Error) as exc:
+        return _history_unavailable(exc)
 
 
 def systemd_unit_status(units: tuple[str, ...] | None = None) -> list[dict[str, str]]:
