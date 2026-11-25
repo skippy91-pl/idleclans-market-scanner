@@ -322,7 +322,7 @@ def active_cycle_counts(
     if not database.is_file():
         return {}
     try:
-        with _read_only(database) as connection:
+        with closing(connect_read_only(database)) as connection:
             exists = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='helm_cycles'"
             ).fetchone()
@@ -342,7 +342,7 @@ def cache_telemetry(cache_db_path: str | Path = DEFAULT_CACHE_DB_PATH) -> dict[s
     if not database.is_file():
         return {"status": "unavailable", "requests_in_window": None, "limit": 45}
     try:
-        with _read_only(database) as connection:
+        with closing(connect_read_only(database)) as connection:
             tables = {
                 str(row[0])
                 for row in connection.execute(
