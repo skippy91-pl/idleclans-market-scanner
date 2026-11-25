@@ -8,7 +8,9 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
+import tools.helm_dashboard as helm_dashboard_module
 from tools.helm_dashboard_storage import connect_read_only, market_history_status
 from tools.helm_inventory import (
     cached_tax,
@@ -120,6 +122,84 @@ class InventoryLedgerTests(unittest.TestCase):
         with sqlite3.connect(self.cache_db) as connection:
             row = connection.execute("SELECT item_name,tradeable,discontinued FROM helm_item_catalog WHERE item_id=101").fetchone()
         self.assertEqual(row, ("Spruce Plank", 1, 0))
+
+    def test_inventory_book_refresh_fetches_missing_and_expired_books_only(self) -> None:
+        upsert_inventory(self.helm_db, 17, "Pine plank", 10)
+        now = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+        calls: list[str] = []
+
+        def fake_get_json(session: object, *, base_url: str, path: str,
+                          request_limiter: object) -> object:
+            calls.append(path)
+            if path == "/api/Items/metadata":
+                return [{"id": 17, "name": "Pine plank", "tradeable": True, "discontinued": False}]
+            return {
+                "itemId": 17,
+                "highestBuyPricesWithVolume": [{"key": "100", "value": "5"}],
+                "lowestSellPricesWithVolume": [{"key": "110", "value": "4"}],
+            }
+
+        paths = (str(self.helm_db), str(self.helm_db), str(self.cache_db), str(self.history_db))
+        with patch.object(helm_dashboard_module, "_paths", return_value=paths), patch.object(
+            helm_dashboard_module, "get_json", side_effect=fake_get_json
+        ):
+            self.assertEqual(helm_dashboard_module._refresh_inventory_market_data(now=now), 1)
+            self.assertEqual(len(calls), 2)
+            with sqlite3.connect(self.cache_db) as connection:
+                first = connection.execute(
+                    "SELECT bids_json,captured_at FROM helm_inventory_books WHERE item_id=17"
+                ).fetchone()
+            self.assertEqual(first[0], '[{"price": "100", "quantity": "5"}]')
+            self.assertEqual(first[1], now.isoformat())
+
+            calls.clear()
+            self.assertEqual(
+                helm_dashboard_module._refresh_inventory_market_data(
+                    now=now + timedelta(seconds=60)
+                ),
+                0,
+            )
+            self.assertEqual(calls, [])
+
+            self.assertEqual(
+                helm_dashboard_module._refresh_inventory_market_data(
+                    now=now + timedelta(seconds=helm_dashboard_module.INVENTORY_BOOK_TTL_SECONDS + 1)
+                ),
+                1,
+            )
+            self.assertEqual(len(calls), 2)
+
+    def test_inventory_book_refresh_failure_preserves_last_known_good_cache(self) -> None:
+        upsert_inventory(self.helm_db, 18, "Spruce plank", 7)
+        captured_at = "2026-11-25T11:00:00+00:00"
+        original_bids = '[{"price": "90", "quantity": "3"}]'
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
+                "VALUES(?,?,?,?)",
+                (18, original_bids, "[]", captured_at),
+            )
+
+        def fake_get_json(session: object, *, base_url: str, path: str,
+                          request_limiter: object) -> object:
+            if path == "/api/Items/metadata":
+                return [{"id": 18, "name": "Spruce plank", "tradeable": True, "discontinued": False}]
+            raise OSError("simulated market API outage")
+
+        paths = (str(self.helm_db), str(self.helm_db), str(self.cache_db), str(self.history_db))
+        with patch.object(helm_dashboard_module, "_paths", return_value=paths), patch.object(
+            helm_dashboard_module, "get_json", side_effect=fake_get_json
+        ):
+            refreshed = helm_dashboard_module._refresh_inventory_market_data(
+                now=datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+            )
+        self.assertEqual(refreshed, 0)
+        with sqlite3.connect(self.cache_db) as connection:
+            cached = connection.execute(
+                "SELECT bids_json,captured_at FROM helm_inventory_books WHERE item_id=18"
+            ).fetchone()
+        self.assertEqual(cached, (original_bids, captured_at))
+
 
     def test_bid_sweep_uses_depth_and_never_invents_liquidity(self) -> None:
         levels = [{"price": "100", "quantity": "2"}, {"price": "80", "quantity": "3"}]
