@@ -1,6 +1,6 @@
 # HELM telemetry — Etap 0 i plan naprawczy
 
-**Status:** analiza bez zmian kodu aplikacji. Gałąź `fix/helm-telemetry-and-readonly-history` nie została utworzona. Plan wymaga osobnego GO przed implementacją.
+**Status:** poprawka #113 zaimplementowana na gałęzi `fix/issue-113-readonly-history-telemetry`; nie wdrożono jej na VPS. Dokładna przyczyna zgłoszenia produkcyjnego pozostaje niepotwierdzona do czasu read-only diagnostyki hosta. Hipoteza WAL/sidecarów nadal wymaga weryfikacji.
 
 ## 1. `market_history.db` raportuje `UNAVAILABLE`
 
@@ -29,11 +29,12 @@ Domyślna ścieżka kodu nie wygląda na błąd `WorkingDirectory`/`StateDirecto
 
 ### Plan implementacji po GO
 
-1. Dodać jeden wspólny helper read-only z URI poprawnie kodującym ścieżkę, `uri=True`, timeout i `sqlite3.Row`; helper nie tworzy katalogów ani bazy i nie ustawia PRAGMA zapisu.
-2. Przepiąć `market_history_status()` oraz `percentiles()` na helper. Odczyt percentyli dla widoku Ładowni i workera ma zachować jawny stan niedostępności, zamiast redukować błąd do pustej próbki/`LOW_DATA`.
-3. Zachować fail-closed: jeśli historia nie jest dostępna, nie generować rekomendacji sprzedaży zależnych od percentyli. Oddzielić `LOW_DATA` dla poprawnego zapytania z małą liczbą próbek od `HISTORY_UNAVAILABLE` dla błędu otwarcia/odczytu.
-4. Dodać ograniczoną, bezpieczną diagnostykę bez pełnej ścieżki zawierającej dane prywatne: typ i kod błędu, identyfikator źródła, stan sidecarów bez zawartości.
-5. Dodać testy z tymczasowymi bazami: nieistniejący plik nie jest tworzony, URI jest read-only, bazowe SELECT działa, błędy są zachowane jako unavailable, a API/status i Ładownia korzystają ze wspólnego helpera. Żadnych testów na produkcyjnej bazie.
+1. **Wykonano:** wspólny `connect_read_only()` używa `Path.as_uri()`, `uri=True`, timeoutu i `sqlite3.Row`; nie tworzy bazy ani katalogów i nie ustawia PRAGMA zapisu.
+2. **Wykonano:** `market_history_status()` i `percentiles()` korzystają ze wspólnego helpera. Połączenia są zamykane jawnie.
+3. **Wykonano:** awaria odczytu percentyli zwraca `HISTORY_UNAVAILABLE`; doradca wymusza `HOLD` zamiast zachowywać poprzedni sygnał sprzedaży.
+4. **Wykonano:** telemetryka zwraca typ oraz kod/nazwę błędu SQLite bez komunikatu wyjątku i bez ścieżki pliku. UI pokazuje bezpieczny szczegół błędu.
+5. **Dodano testy:** kodowanie ścieżek ze znakami specjalnymi, read-only, brak tworzenia brakującej bazy, `SQLITE_NOTADB`, fail-closed i ekspozycja diagnostyki przez API. Pełny wynik CI pozostaje do potwierdzenia.
+6. **Pozostaje:** read-only diagnostyka VPS według kroków powyżej. Nie zmieniać sidecarów, uprawnień, konfiguracji ani bazy produkcyjnej.
 
 ## 2. Fałszywe alarmy `INACTIVE` dla usług oneshot
 
