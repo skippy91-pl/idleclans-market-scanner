@@ -1643,9 +1643,13 @@ def _closed_edit_status(
         ):
             raise ValueError("Use CLOSED_PARTIAL when the SELL target is below the planned output.")
     raw_received = changes.get("actual_received_net_gp", row["actual_received_net_gp"])
-    if status == "CLOSED_PARTIAL" and sold_quantity == 0 and raw_received is not None:
-        if _closed_edit_decimal(raw_received, "actual_received_net_gp") > 0:
-            raise ValueError("sold_quantity must be positive when proceeds were received.")
+    if (
+        status == "CLOSED_PARTIAL"
+        and sold_quantity == 0
+        and raw_received is not None
+        and _closed_edit_decimal(raw_received, "actual_received_net_gp") > 0
+    ):
+        raise ValueError("sold_quantity must be positive when proceeds were received.")
 
 
 def _closed_edit_quantities(
