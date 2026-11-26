@@ -141,7 +141,7 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 
 Issue #113: PR #118 (`fix(helm): diagnose read-only market history failures`) jest scalony, CI run #818 zakończył się SUCCESS. Diagnostyka na sandboxie wskazała problem dostępu SQLite WAL/SHM zależny od lokalizacji. Obsługa wspólnej ścieżki `MARKET_HISTORY_DB_PATH` jest przygotowywana; migracja bazy, aktualizacja `.env`, dostosowanie ścieżki audytu/backupów w workflow CI oraz ponowny deploy pozostają osobnymi działaniami operatora. Issue pozostaje otwarte do potwierdzenia telemetryki po wdrożeniu.
 
-Kod HELM i Ładowni znajduje się na `main` (`a15dd71...`). **Wdrożenie tej wersji nie jest potwierdzone.** Poprzednia próba zatrzymała się na imporcie brakującego modułu i została wycofana; PR #107 naprawił pakietowanie. Stan procesu HELM, konfiguracja hosta, Tailscale ACL, uprawnienia baz i pomiar RSS wymagają aktualnej weryfikacji.
+Kod HELM i Ładowni znajduje się na `main` (`df8caac...`). **Wdrożenie tej wersji nie jest potwierdzone.** Poprzednia próba zatrzymała się na imporcie brakującego modułu i została wycofana; PR #107 naprawił pakietowanie. Stan procesu HELM, konfiguracja hosta, Tailscale ACL, uprawnienia baz i pomiar RSS wymagają aktualnej weryfikacji.
 
 Szczegóły architektury, endpointów i konfiguracji są w [docs/HELM_DASHBOARD.md](docs/HELM_DASHBOARD.md).
 
