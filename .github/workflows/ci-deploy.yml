@@ -83,6 +83,8 @@ jobs:
           exit "$format_status"
       - name: Run HELM vault JavaScript DOM regression
         run: node --test tests/helm_vault_chart.test.mjs
+      - name: Run HELM Ledger polling DOM regression
+        run: node --test tests/helm_ledger_polling.test.mjs
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
       - name: Run pytest suite
