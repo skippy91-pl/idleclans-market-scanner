@@ -14,13 +14,13 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+
+from idleclans_market_flipper.sqlite_utils import market_history_db_path
 from uuid import uuid4
 
 DEFAULT_HELM_DB_PATH = Path(os.getenv("HELM_DB_PATH", "/var/lib/idleclans/helm.sqlite"))
 DEFAULT_CACHE_DB_PATH = Path(os.getenv("IDLECLANS_CACHE_DB", "/var/lib/idleclans/cache.sqlite"))
-DEFAULT_MARKET_HISTORY_DB_PATH = Path(
-    os.getenv("MARKET_HISTORY_DB_PATH", str(Path(__file__).resolve().parents[1] / "market_history.db"))
-)
+DEFAULT_MARKET_HISTORY_DB_PATH = market_history_db_path(Path(__file__).resolve().parents[1])
 DEFAULT_JOURNAL_DB_PATH = Path(
     os.getenv(
         "HELM_JOURNAL_DB_PATH",
