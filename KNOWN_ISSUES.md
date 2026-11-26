@@ -1,6 +1,6 @@
 # Known Issues — rejestr usterek produkcyjnych i uwag UX
 
-**Stan na:** 2026-11-25  
+**Stan na:** 2026-11-26  
 **Zakres:** zgłoszenia potwierdzone podczas weryfikacji produkcyjnej i testów UX. Rejestr służy do grupowania prac naprawczych w ramach FEATURE FREEZE; sam wpis nie oznacza zgody na wdrożenie ani zmianę zachowania produkcji.
 
 ## 🔴 Wysoki / krytyczny
