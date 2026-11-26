@@ -8,13 +8,13 @@
 
 **Aktualny `main`:** `df8caac2ee318a1b197ffe96727f50cf64a853a4` (merge PR #121 z 2026-11-26).
 
-**CI zmian:** PR #118, run #818, SUCCESS dla head `9754555a7288fc6327fbbe74d3768e57e3e6ba4e`. PR #122 (issue #113) ma aktywny run #45857933050; wynik końcowy oczekuje na zakończenie testów i coverage.
+**CI zmian:** PR #118, run #818, SUCCESS dla head `9754555a7288fc6327fbbe74d3768e57e3e6ba4e`. PR #122 (issue #113) pozostaje w CI; bieżący wynik i SHA należy potwierdzić z GitHub Actions przed merge.
 
 **Ostatni potwierdzony deploy:** historyczny run #677 dla SHA `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`; nie obejmuje Ładowni ani poprawki deploy whitelisty. Późniejsza próba wdrożenia Ładowni nie powiodła się na brakującym `tools.helm_inventory` i wycofała kod; komunikat deployu potwierdził brak zmian w live SQLite. Po scaleniu PR #107 nie ma potwierdzonego udanego ponownego deployu.
 
 **HELM systemd:** bieżący stan usługi na VPS jest niezweryfikowany. Plik jednostki repozytorium ustawia `WorkingDirectory=/home/ubuntu/my_project`, `StateDirectory=idleclans`, `ProtectSystem=strict` i `ReadOnlyPaths=/home/ubuntu/my_project`.
 
-**Otwarte Pull Requesty:** 1 — PR #122 (`fix/issue-113-shared-history-storage`, OPEN; CI #45857933050 w toku). PR #118, #121 scalone.
+**Otwarte Pull Requesty:** 1 — PR #122 (`fix/issue-113-shared-history-storage`, OPEN; CI w toku). PR #118, #121 scalone.
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
 ## 1. Bieżący stan repozytorium
@@ -24,7 +24,7 @@
 | Gałąź główna | `main` |
 | Bazowy HEAD `main` | `df8caac2ee318a1b197ffe96727f50cf64a853a4` |
 | Ostatni commit | merge aktualizacji rejestru usterek PR #121 |
-| Otwarte Pull Requesty | 1 — #122 (OPEN; CI #45857933050 w toku) |
+| Otwarte Pull Requesty | 1 — #122 (OPEN; CI w toku) |
 | Ostatni scalony PR | #121 (po #118: diagnostyka issue #113) |
 | Ostatni potwierdzony deploy | run #677 na starszym SHA; redeploy `a15dd71` niepotwierdzony |
 
@@ -47,7 +47,7 @@
 | [#107](https://github.com/skippy91-pl/idleclans-market-scanner/pull/107) | Dopisanie `tools/helm_inventory.py` do walidacji, stage, backupu i instalacji deployu | Scalony; `a15dd71ed63ace138df4cde59d1aa262e9ee4139`; CI #796 SUCCESS |
 | [#118](https://github.com/skippy91-pl/idleclans-market-scanner/pull/118) | Diagnostyka read-only `market_history.db` i fail-closed w Ładowni | Scalony; CI #818 SUCCESS; deploy niepotwierdzony |
 | [#121](https://github.com/skippy91-pl/idleclans-market-scanner/pull/121) | Rejestracja issue #120 w Known Issues | Scalony; `df8caac2ee318a1b197ffe96727f50cf64a853a4` |
-| [#122](https://github.com/skippy91-pl/idleclans-market-scanner/pull/122) | Wspólna ścieżka historii rynku w HELM/skanerach (issue #113) | OPEN; CI #45857933050 w toku |
+| [#122](https://github.com/skippy91-pl/idleclans-market-scanner/pull/122) | Wspólna ścieżka historii rynku w HELM/skanerach (issue #113) | OPEN; CI w toku |
 
 Listę starych branchy pominięto celowo: nie jest źródłem bieżącego statusu i szybko się dezaktualizuje.
 
