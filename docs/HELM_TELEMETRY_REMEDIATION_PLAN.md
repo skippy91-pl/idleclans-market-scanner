@@ -43,7 +43,7 @@ Bezpieczny kierunek: przenieść wspólną bazę pod zapisywalny `StateDirectory
 4. **Wykonano:** telemetryka zwraca typ oraz kod/nazwę błędu SQLite bez komunikatu wyjątku i bez ścieżki pliku. UI pokazuje bezpieczny szczegół błędu.
 5. **Dodano testy:** kodowanie ścieżek ze znakami specjalnymi, read-only, brak tworzenia brakującej bazy, `SQLITE_NOTADB`, fail-closed i ekspozycja diagnostyki przez API. Pełny wynik CI pozostaje do potwierdzenia.
 6. **Dodano w tej poprawce:** wspólny resolver `MARKET_HISTORY_DB_PATH` używany przez skaner, Trend Analyzer i HELM; lokalny default pozostaje bez zmian.
-7. **Pozostaje po stronie operatora:** utworzyć spójną kopię przez SQLite Backup API do zapisywalnego `StateDirectory`, ustawić tę samą wartość środowiskową dla wszystkich procesów, wykonać osobno autoryzowane przełączenie/deploy i zweryfikować telemetry. Nie modyfikować produkcyjnych sidecarów ani praw dostępu.
+7. **Pozostaje po stronie operatora:** przed migracją dostosować ścieżkę audytu read-only i backupu w workflow CI (obecnie wskazują legacy ścieżkę projektu), utworzyć spójną kopię przez SQLite Backup API do zapisywalnego `StateDirectory`, ustawić tę samą wartość środowiskową dla wszystkich procesów, wykonać osobno autoryzowane przełączenie/deploy i zweryfikować telemetry. Nie modyfikować produkcyjnych sidecarów ani praw dostępu.
 
 ## 2. Fałszywe alarmy `INACTIVE` dla usług oneshot
 
