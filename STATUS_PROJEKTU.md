@@ -14,7 +14,7 @@
 
 **HELM systemd:** bieżący stan usługi na VPS jest niezweryfikowany. Plik jednostki repozytorium ustawia `WorkingDirectory=/home/ubuntu/my_project`, `StateDirectory=idleclans`, `ProtectSystem=strict` i `ReadOnlyPaths=/home/ubuntu/my_project`.
 
-**Otwarte Pull Requesty:** 1 — PR #122 (`fix/issue-113-shared-history-storage`, OPEN; CI w toku). PR #118, #121 scalone.
+**Otwarte Pull Requesty:** 1 — bieżący PR stabilizacyjny (workflow `MARKET_HISTORY_DB_PATH`). PR #122 scalony.
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
 ## 1. Bieżący stan repozytorium
@@ -24,7 +24,7 @@
 | Gałąź główna | `main` |
 | Bazowy HEAD `main` | `df8caac2ee318a1b197ffe96727f50cf64a853a4` |
 | Ostatni commit | merge aktualizacji rejestru usterek PR #121 |
-| Otwarte Pull Requesty | 1 — #122 (OPEN; CI w toku) |
+| Otwarte Pull Requesty | 1 — bieżący PR stabilizacyjny (workflow market-history path) |
 | Ostatni scalony PR | #121 (po #118: diagnostyka issue #113) |
 | Ostatni potwierdzony deploy | run #677 na starszym SHA; redeploy `a15dd71` niepotwierdzony |
 
@@ -47,7 +47,7 @@
 | [#107](https://github.com/skippy91-pl/idleclans-market-scanner/pull/107) | Dopisanie `tools/helm_inventory.py` do walidacji, stage, backupu i instalacji deployu | Scalony; `a15dd71ed63ace138df4cde59d1aa262e9ee4139`; CI #796 SUCCESS |
 | [#118](https://github.com/skippy91-pl/idleclans-market-scanner/pull/118) | Diagnostyka read-only `market_history.db` i fail-closed w Ładowni | Scalony; CI #818 SUCCESS; deploy niepotwierdzony |
 | [#121](https://github.com/skippy91-pl/idleclans-market-scanner/pull/121) | Rejestracja issue #120 w Known Issues | Scalony; `df8caac2ee318a1b197ffe96727f50cf64a853a4` |
-| [#122](https://github.com/skippy91-pl/idleclans-market-scanner/pull/122) | Wspólna ścieżka historii rynku w HELM/skanerach (issue #113) | OPEN; CI w toku |
+| [#122](https://github.com/skippy91-pl/idleclans-market-scanner/pull/122) | Wspólna ścieżka historii rynku w HELM/skanerach (issue #113) | Scalony; `2de8b7c8f4b90deb504a4345f015d89c2edd9204` |
 
 Listę starych branchy pominięto celowo: nie jest źródłem bieżącego statusu i szybko się dezaktualizuje.
 
@@ -139,7 +139,7 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 
 ### Granice wdrożenia
 
-Issue #113: PR #118 (`fix(helm): diagnose read-only market history failures`) jest scalony, CI run #818 zakończył się SUCCESS. Diagnostyka na sandboxie wskazała problem dostępu SQLite WAL/SHM zależny od lokalizacji. Obsługa wspólnej ścieżki `MARKET_HISTORY_DB_PATH` jest przygotowywana; migracja bazy, aktualizacja `.env`, dostosowanie ścieżki audytu/backupów w workflow CI oraz ponowny deploy pozostają osobnymi działaniami operatora. Issue pozostaje otwarte do potwierdzenia telemetryki po wdrożeniu.
+Issue #113: PR #118 (diagnostyka read-only i fail-closed) oraz PR #122 (wspólny resolver `MARKET_HISTORY_DB_PATH`) są scalone. Blokada workflow CI dotycząca starej ścieżki została usunięta w osobnym PR stabilizacyjnym: audyt i backup rozpoznają ścieżkę z `.env`, domyślną `/var/lib/idleclans/market_history.db` oraz fallback do legacy `/home/ubuntu/my_project/market_history.db`; backup aktywnej bazy korzysta z SQLite Backup API. Do zamknięcia issue pozostaje jednorazowa migracja pliku bazy na VPS, ustawienie spójnej wartości `MARKET_HISTORY_DB_PATH` i uruchomienie autoryzowanego deployu, a następnie potwierdzenie telemetryki. Nie wykonano SSH ani operacji na VPS.
 
 Kod HELM i Ładowni znajduje się na `main` (`df8caac...`). **Wdrożenie tej wersji nie jest potwierdzone.** Poprzednia próba zatrzymała się na imporcie brakującego modułu i została wycofana; PR #107 naprawił pakietowanie. Stan procesu HELM, konfiguracja hosta, Tailscale ACL, uprawnienia baz i pomiar RSS wymagają aktualnej weryfikacji.
 
