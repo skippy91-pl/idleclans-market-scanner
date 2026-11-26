@@ -1,13 +1,13 @@
 # Known Issues — rejestr usterek produkcyjnych i uwag UX
 
-**Stan na:** 2026-11-25  
+**Stan na:** 2026-11-26  
 **Zakres:** zgłoszenia potwierdzone podczas weryfikacji produkcyjnej i testów UX. Rejestr służy do grupowania prac naprawczych w ramach FEATURE FREEZE; sam wpis nie oznacza zgody na wdrożenie ani zmianę zachowania produkcji.
 
 ## 🔴 Wysoki / krytyczny
 
 | Obszar | Objaw | Powiązane zgłoszenie |
 |---|---|---|
-| HELM — telemetry `market_history.db` | Potwierdzono w testach sandboxa: normalne `mode=ro` zawodzi w katalogu aplikacji tylko do odczytu (`SQLITE_CANTOPEN`), a identyczna kopia w zapisywalnym `tmp` działa z WAL. Poprawka wspólnej ścieżki `MARKET_HISTORY_DB_PATH` dla HELM, skanera i analizatora trendów jest w [PR #122](https://github.com/skippy91-pl/idleclans-market-scanner/pull/122); CI i niezależny audyt przed merge oczekują. Migracja przez SQLite Backup API, konfiguracja i deploy nadal wymagają operatora. | [#113 — market_history.db raportuje UNAVAILABLE](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) |
+| HELM — telemetry `market_history.db` | PR #122 wprowadził wspólny resolver `MARKET_HISTORY_DB_PATH`. PR #123 przygotowuje usunięcie blokady workflow CI: audyt i backup mają korzystać ze ścieżki z `.env`, domyślnej `/var/lib/idleclans/market_history.db` i fallbacku do legacy lokalizacji, a spójny backup wykonuje SQLite Backup API. Po scaleniu #123 do zamknięcia #113 pozostanie jednorazowa migracja pliku bazy na VPS, ustawienie zgodnej wartości `.env`, uruchomienie autoryzowanego deployu i potwierdzenie telemetryki. | [#113 — market_history.db raportuje UNAVAILABLE](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) |
 | Ładownia — płynność BID | Pine plank i Spruce plank mają historię cen (jakość OK, N=36) i potencjał P75, ale wycena teraz oraz `Q_max` / `Q_sellable` wynoszą 0 z powodu braku aktywnych ksiąg BID w cache. Zweryfikować odświeżanie pozycji z `player_inventory` i cykl życia cache. | [#110 — Brak aktywnych ksiąg BID dla zapasów](https://github.com/skippy91-pl/idleclans-market-scanner/issues/110) |
 | Ładownia — agregacja Target P75 | Kafelek „Potencjał Target P75” pokazuje `0 GP`, gdy pozycje zapasu nie mają wiarygodnego P75 (`HISTORY_UNAVAILABLE` / `N=n/d`). Backend pomija nieznane składowe, ale serializuje sumę częściową jako liczbę; analogicznie zaniżony może być „Zysk z cierpliwości”. | [#120 — Niedostępny Target P75 agregowany jako 0 GP](https://github.com/skippy91-pl/idleclans-market-scanner/issues/120) |
 | Ładownia — podatek rynkowy | UI pokazuje fallback 5%, gdy raportowana stawka API gry i rekordów `helm_cycles` wynosi 1%. Zweryfikować zasilanie i TTL cache `sellTaxPercentage`; fallback 5% ma być stosowany wyłącznie przy braku danych. | [#111 — Cache podatku pokazuje fallback 5% zamiast stawki API 1%](https://github.com/skippy91-pl/idleclans-market-scanner/issues/111) |
