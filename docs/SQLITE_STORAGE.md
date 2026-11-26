@@ -39,7 +39,10 @@ Zmiana lokalizacji produkcyjnej wymaga osobnej operacji operatora:
 2. Nie kopiować samego pliku `.db`, gdy writer może utrzymywać aktywne WAL.
 3. Ustawić tę samą wartość `MARKET_HISTORY_DB_PATH` w środowisku HELM,
    Market Scanner i Trend Analyzer.
-4. Po osobno autoryzowanym przełączeniu zweryfikować odczyt HELM oraz zapis
+4. Przed wdrożeniem uzgodnić z konfiguracją CI ścieżkę bazy: aktualny workflow
+   ma jeszcze legacy ścieżkę projektu w audycie read-only i kopii przed deployem.
+   Nie uznawać tego snapshotu za backup nowej lokalizacji.
+5. Po osobno autoryzowanym przełączeniu zweryfikować odczyt HELM oraz zapis
    skanera. Zachować dotychczasową bazę jako kopię rollback do czasu odbioru.
 
 Ładownia nie dopisuje sprzedaży ani kosztu alternatywnego do `helm_cycles`.
