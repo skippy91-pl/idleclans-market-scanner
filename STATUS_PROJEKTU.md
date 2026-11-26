@@ -121,13 +121,13 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 - Po PR #92 formularz zamykania cyklu Ledger zachowuje drafty per `cycle_id` podczas pollingu co 15 sekund; draft jest usuwany dopiero po udanym POST zamknięcia cyklu.
 - C-lite dla Craftingu używa granic skumulowanej głębokości wejść i wyjścia; progi ilości składników mapuje na liczbę craftów przez wyszukiwanie binarne, z uwzględnieniem zaokrągleń pośrednich ścieżki `expanded`. Zamiast liniowo przeliczać każdą ilość, ocenia punkty załamania. Test dla ilości 150 000 potwierdza optimum na granicy księgi i maksymalnie 24 wywołania quote.
 - Zwykły GET dashboardu i polling nie odpytują API gry. Ręczne odświeżenie uruchamia istniejące programy CLI, sekwencyjnie, z limitem wspólnych żądań i bez automatycznego handlu.
-- Ładownia zapisuje ilości i historię sprzedaży w `helm.sqlite`; katalog, podatek i księgi z cache w `cache.sqlite`; `market_history.db` jest dla tych odczytów tylko do odczytu.
+- Ładownia zapisuje ilości i historię sprzedaży w `helm.sqlite`; katalog, podatek i księgi z cache w `cache.sqlite`; `market_history.db` jest dla tych odczytów tylko do odczytu. Wspólna zmienna `MARKET_HISTORY_DB_PATH` jest obsługiwana przez HELM, Market Scanner i Trend Analyzer; produkcyjna wartość ma wskazywać zapisywalny `StateDirectory`.
 
 ### Produkcyjna mapa baz SQLite
 
 | Baza | Ścieżka produkcyjna | Właściciel danych / polityka |
 |---|---|---|
-| `market_history.db` | `/home/ubuntu/my_project/market_history.db` | Historia cen i skany rynku; HELM otwiera wyłącznie read-only. Katalog projektu jest oznaczony jako `ReadOnlyPaths` w jednostce HELM. |
+| `market_history.db` | Domyślnie katalog projektu; produkcyjnie wspólna ścieżka `MARKET_HISTORY_DB_PATH` wewnątrz zapisywalnego `StateDirectory`. | Historia cen i skany rynku; Market Scanner/Trend Analyzer zapisują, HELM otwiera wyłącznie read-only. |
 | `helm.sqlite` | `/var/lib/idleclans/helm.sqlite` | Zapis HELM: skany dashboardu, konta, ładownia i historia sprzedaży. Wspierany przez `StateDirectory=idleclans`. |
 | `cache.sqlite` | `/var/lib/idleclans/cache.sqlite` | Wspólny cache skanerów i HELM, w tym katalogu, ustawień rynku i ksiąg. |
 | `market_flipper.db` | `~/.idleclans-market-flipper/market_flipper.db` | Ledger ręcznych ofert/cykli Market Flippera i Craftingu; odrębny od księgowości Ładowni. |
@@ -136,6 +136,8 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 Ścieżki domyślne pochodzą z kodu i wersjonowanej jednostki systemd; wartości `.env` i bieżący stan plików na VPS nie były odczytywane w ramach aktualizacji dokumentacji.
 
 ### Granice wdrożenia
+
+Issue #113: PR #118 (`fix(helm): diagnose read-only market history failures`) jest scalony, CI run #818 zakończył się SUCCESS. Diagnostyka na sandboxie wskazała problem dostępu SQLite WAL/SHM zależny od lokalizacji. Obsługa wspólnej ścieżki `MARKET_HISTORY_DB_PATH` jest przygotowywana; migracja bazy, aktualizacja `.env` i ponowny deploy pozostają osobnymi działaniami operatora. Issue pozostaje otwarte do potwierdzenia telemetryki po wdrożeniu.
 
 Kod HELM i Ładowni znajduje się na `main` (`a15dd71...`). **Wdrożenie tej wersji nie jest potwierdzone.** Poprzednia próba zatrzymała się na imporcie brakującego modułu i została wycofana; PR #107 naprawił pakietowanie. Stan procesu HELM, konfiguracja hosta, Tailscale ACL, uprawnienia baz i pomiar RSS wymagają aktualnej weryfikacji.
 
