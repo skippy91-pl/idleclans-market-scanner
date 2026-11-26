@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 
 from idleclans_market_flipper.sqlite_utils import (
     connect_sqlite,
+    market_history_db_path,
     reclaim_incremental_space,
 )
 
@@ -29,7 +30,7 @@ MEGA_FLIP_MARGIN_PCT = float(os.getenv("MEGA_FLIP_MARGIN_PCT", "20.0"))
 
 BASE_URL = "https://query.idleclans.com"
 STATE_FILE = PROJECT_DIR / "scanner_state.json"
-DB_FILE = PROJECT_DIR / "market_history.db"
+DB_FILE = market_history_db_path(PROJECT_DIR)
 MIN_HISTORY_POINTS = 3
 ANTI_PUMP_MULTIPLIER = 1.6
 MAX_DEPTH_SNAPSHOT_ITEMS = 5
