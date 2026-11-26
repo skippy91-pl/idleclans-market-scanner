@@ -1,6 +1,6 @@
 # HELM telemetry — Etap 0 i plan naprawczy
 
-**Status:** poprawka #113 zaimplementowana na gałęzi `fix/issue-113-readonly-history-telemetry`; nie wdrożono jej na VPS. Dokładna przyczyna zgłoszenia produkcyjnego pozostaje niepotwierdzona do czasu read-only diagnostyki hosta. Hipoteza WAL/sidecarów nadal wymaga weryfikacji.
+**Status:** kod diagnostyczny z PR #118 jest scalony, ale sam nie usuwa ograniczenia filesystemu w produkcyjnym sandboxie. Read-only testy z 26.11.2026 zawęziły przyczynę do dostępu SQLite WAL/sidecarów zależnego od lokalizacji. Proponowana poprawka kodu ujednolica `MARKET_HISTORY_DB_PATH` dla writerów i HELM; migracja danych oraz zmiana `.env` wymagają osobnej autoryzacji operatora. Deploy nadal niepotwierdzony.
 
 ## 1. `market_history.db` raportuje `UNAVAILABLE`
 
@@ -13,13 +13,21 @@
 5. Odczyt historii odbywa się z `GET /api/status` i `GET /api/dashboard` przez `market_history_status()`, a z `GET /api/inventory` i workera odświeżającego dane Ładowni przez `percentiles()`. To wszystkie obecne punkty dostępu z tych modułów.
 6. `market_history_status()` przechwytuje `sqlite3.Error` i zwraca tylko `{"status": "unavailable"}`. Brakuje diagnostyki, która odróżni złą ścieżkę, `PermissionError`, błąd URI, brak tabeli, `SQLITE_BUSY` i błąd sidecarów WAL.
 
-### Najbardziej prawdopodobna hipoteza do sprawdzenia
+### Wyniki diagnostyki i zawężenie przyczyny — 26.11.2026
 
-Jeśli plik istnieje w katalogu podanym przez operatora, najbardziej konkretną hipotezą zgodną z `ProtectSystem=strict` jest tryb WAL: przy odczycie WAL SQLite potrzebuje dostępnych plików `-wal` i `-shm`, albo możliwości ich utworzenia. HELM nie może tworzyć plików w `ReadOnlyPaths`. To hipoteza, nie potwierdzona przyczyna; aktualna telemetria ukrywa wyjątek. SQLite opisuje warunki odczytu bazy WAL tylko do odczytu w [dokumentacji WAL](https://www.sqlite.org/wal.html).
+Testy wykonane w transient systemd sandbox (opisane w komentarzach issue #113) potwierdziły:
 
-Domyślna ścieżka kodu nie wygląda na błąd `WorkingDirectory`/`StateDirectory`. Nadal trzeba sprawdzić, czy produkcyjny `.env` nie ustawia błędnego `MARKET_HISTORY_DB_PATH`, i potwierdzić realne położenie modułu na hoście. W repozytorium nie ma produkcyjnego `.env` ani jednostek timerów usług skanerów.
+- Usługa działa jako użytkownik `ubuntu`; katalog projektu jest tylko do odczytu przez `ReadOnlyPaths`, a `StateDirectory=idleclans` jest osobnym zapisywalnym obszarem.
+- Efektywna ścieżka HELM wskazywała tę samą bazę co skaner. W chwili kontroli pliki `-wal` i `-shm` nie istniały.
+- `mode=ro` pozwalał utworzyć połączenie z oryginalnym plikiem, ale pierwsze SELECT kończyło się `SQLITE_CANTOPEN (14)`.
+- Identyczna kopia bazy w zapisywalnym `/tmp` działała z normalnym `mode=ro`; SELECT zwrócił 94 845 rekordów, a journal mode kopii wyniósł `wal`.
+- Odczyt oryginału przez `immutable=1` także działał, ale zwrócił `delete` i nie jest wiarygodnym sposobem odczytu aktywnej bazy WAL.
 
-### Read-only plan diagnostyczny (przed implementacją)
+**Wniosek:** silne, powtarzalne dowody wskazują na zależny od lokalizacji problem dostępu SQLite do koordynacji WAL/SHM w katalogu tylko do odczytu. Nie ma podstaw, by uznać bazę za uszkodzoną. Nie zebrano śladu syscall, więc nie wskazujemy konkretnego syscall jako dowiedzionego.
+
+Bezpieczny kierunek: przenieść wspólną bazę pod zapisywalny `StateDirectory=idleclans` i ustawić tę samą bezwzględną wartość `MARKET_HISTORY_DB_PATH` w HELM, Market Scanner i Trend Analyzer. Katalog kodu pozostaje tylko do odczytu, a SQLite zachowuje normalne blokady i obsługę sidecarów. Nie używać `immutable=1` ani nie rozszerzać `ReadWritePaths` na katalog aplikacji.
+
+### Read-only plan diagnostyczny (zebrane dowody; migracja nadal oczekuje)
 
 1. Bez wypisywania całego środowiska procesu odczytać wyłącznie `WorkingDirectory`, `StateDirectory`, `ReadOnlyPaths` oraz wartość samej zmiennej `MARKET_HISTORY_DB_PATH` (jeśli istnieje); nie ujawniać pozostałych wartości `.env`.
 2. Porównać rozstrzygniętą ścieżkę z `/home/ubuntu/my_project/market_history.db`; odczytać `stat`/prawa dostępu pliku i katalogu oraz obecność i prawa `market_history.db-wal` i `market_history.db-shm`. Nie tworzyć, nie usuwać, nie chmodować i nie checkpointować żadnego z tych plików.
@@ -34,7 +42,8 @@ Domyślna ścieżka kodu nie wygląda na błąd `WorkingDirectory`/`StateDirecto
 3. **Wykonano:** awaria odczytu percentyli zwraca `HISTORY_UNAVAILABLE`; doradca wymusza `HOLD` zamiast zachowywać poprzedni sygnał sprzedaży.
 4. **Wykonano:** telemetryka zwraca typ oraz kod/nazwę błędu SQLite bez komunikatu wyjątku i bez ścieżki pliku. UI pokazuje bezpieczny szczegół błędu.
 5. **Dodano testy:** kodowanie ścieżek ze znakami specjalnymi, read-only, brak tworzenia brakującej bazy, `SQLITE_NOTADB`, fail-closed i ekspozycja diagnostyki przez API. Pełny wynik CI pozostaje do potwierdzenia.
-6. **Pozostaje:** read-only diagnostyka VPS według kroków powyżej. Nie zmieniać sidecarów, uprawnień, konfiguracji ani bazy produkcyjnej.
+6. **Dodano w tej poprawce:** wspólny resolver `MARKET_HISTORY_DB_PATH` używany przez skaner, Trend Analyzer i HELM; lokalny default pozostaje bez zmian.
+7. **Pozostaje po stronie operatora:** przed migracją dostosować ścieżkę audytu read-only i backupu w workflow CI (obecnie wskazują legacy ścieżkę projektu), utworzyć spójną kopię przez SQLite Backup API do zapisywalnego `StateDirectory`, ustawić tę samą wartość środowiskową dla wszystkich procesów, wykonać osobno autoryzowane przełączenie/deploy i zweryfikować telemetry. Nie modyfikować produkcyjnych sidecarów ani praw dostępu.
 
 ## 2. Fałszywe alarmy `INACTIVE` dla usług oneshot
 

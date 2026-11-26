@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -21,6 +22,19 @@ else:
 LOGGER = logging.getLogger(__name__)
 SQLITE_TIMEOUT_SECONDS = 30.0
 SQLITE_CACHE_SIZE_KIB = 65_536
+
+
+def market_history_db_path(project_dir: str | Path) -> Path:
+    """Resolve the shared market-history path, preserving the local default."""
+    root = Path(project_dir).expanduser().resolve()
+    configured_path = os.environ.get("MARKET_HISTORY_DB_PATH", "").strip()
+    if not configured_path:
+        return root / "market_history.db"
+
+    database = Path(configured_path).expanduser()
+    if not database.is_absolute():
+        database = root / database
+    return database.resolve()
 
 
 @contextmanager

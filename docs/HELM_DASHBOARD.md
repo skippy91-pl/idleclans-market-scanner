@@ -26,11 +26,23 @@ Jednostka systemd korzysta z lokalnego pliku `.env` wskazanego w `deploy/helm-da
     HELM_DB_PATH=<lokalna_ścieżka_do_bazy_HELM>
     HELM_JOURNAL_DB_PATH=<lokalna_ścieżka_do_bazy_dziennika>
     IDLECLANS_CACHE_DB=<lokalna_ścieżka_do_cache>
-    MARKET_HISTORY_DB_PATH=<lokalna_ścieżka_do_historii_rynku>
+    MARKET_HISTORY_DB_PATH=<wspólna_bezwzględna_ścieżka_do_historii_rynku>
     HELM_SKIP_AFTER_HOURS=48
     HELM_SYSTEMD_UNITS=<lista_nazw_jednostek_oddzielona_przecinkami>
 
 Budżety kont i limity slotów są zapisywane lokalnie w tabeli helm_accounts; wartości początkowe limitów to 6 + 3 + 3. Wolne sloty nie są ręcznie edytowane ani przechowywane jako źródło prawdy: `max(0, max_slots - aktywne_rezerwacje_ledgeru)`. Budżety startują od zera i muszą być uzupełnione ręcznie. API gry nie udostępnia salda portfela konta.
+
+`MARKET_HISTORY_DB_PATH` jest wspólne dla HELM, `market_scanner.py` i
+`analyze_market_trends.py`. Wszystkie trzy procesy muszą odczytywać dokładnie
+ten sam plik. Na hoście z aktywnym sandboxem systemd ustaw ścieżkę wewnątrz
+zapisywalnego `StateDirectory=idleclans`, a nie w katalogu aplikacji objętym
+`ReadOnlyPaths`. Normalny odczyt WAL może wymagać plików sidecar `-wal` i
+`-shm`; nie zastępuj tego ustawieniem `immutable=1`. Domyślna ścieżka katalogu
+projektu pozostaje używana, gdy zmienna nie jest ustawiona.
+
+Zmiana produkcyjnej lokalizacji wymaga przeniesienia spójnej bazy przez SQLite
+Backup API i osobno autoryzowanego przełączenia konfiguracji. Nie kopiuj
+aktywnego pliku `.db` bez uwzględnienia WAL/SHM.
 
 Aby bieżące, zaplanowane przebiegi Crafting Alert i Market Flipper zapisywały wyniki pasywnie, dodaj tę samą wartość `HELM_DB_PATH` także do środowiska tych skryptów (np. lokalnego `.env` albo ich już istniejącego `EnvironmentFile`). Zmienna w pliku środowiskowym jednostki HELM dotyczy procesu dashboardu i jego ręcznie uruchamianych procesów potomnych; nie zmienia środowiska oddzielnych usług cron/systemd. Użytkownik wykonujący skan musi mieć prawo zapisu do katalogu bazy.
 

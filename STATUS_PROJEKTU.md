@@ -2,19 +2,19 @@
 
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wstrzymujemy inicjowanie i implementację nowych modułów funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych i potwierdzenia działania istniejących usług w produkcji. Dozwolone są wyłącznie `fix/*` (błędy, telemetria, połączenia read-only), `test/*` (integracja cross-module) i `docs/*` (synchronizacja dokumentacji).
 
-**Stan na:** 2026-11-24
+**Stan na:** 2026-11-26
 
 **Rejestr zweryfikowanych usterek produkcyjnych i uwag UX:** [KNOWN_ISSUES.md](KNOWN_ISSUES.md) (szczegóły i powiązane zgłoszenia GitHub Issues).
 
-**Aktualny `main`:** `a15dd71ed63ace138df4cde59d1aa262e9ee4139` (po scaleniu PR #105 i #107).
+**Aktualny `main`:** `df8caac2ee318a1b197ffe96727f50cf64a853a4` (merge PR #121 z 2026-11-26).
 
-**CI zmian:** PR #107, [run #796](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/45466767311), SUCCESS dla head `06764a940a1213a27603c8a6122e5953a7c521bb`; testy, kontrole statyczne, coverage i kompilacja zakończone sukcesem.
+**CI zmian:** PR #118, run #818, SUCCESS dla head `9754555a7288fc6327fbbe74d3768e57e3e6ba4e`. PR #122 (issue #113) pozostaje w CI; bieżący wynik i SHA należy potwierdzić z GitHub Actions przed merge.
 
 **Ostatni potwierdzony deploy:** historyczny run #677 dla SHA `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`; nie obejmuje Ładowni ani poprawki deploy whitelisty. Późniejsza próba wdrożenia Ładowni nie powiodła się na brakującym `tools.helm_inventory` i wycofała kod; komunikat deployu potwierdził brak zmian w live SQLite. Po scaleniu PR #107 nie ma potwierdzonego udanego ponownego deployu.
 
 **HELM systemd:** bieżący stan usługi na VPS jest niezweryfikowany. Plik jednostki repozytorium ustawia `WorkingDirectory=/home/ubuntu/my_project`, `StateDirectory=idleclans`, `ProtectSystem=strict` i `ReadOnlyPaths=/home/ubuntu/my_project`.
 
-**Otwarte Pull Requesty:** 1 — PR #108 (ta aktualizacja dokumentacji, OPEN; CI #800 SUCCESS, oczekuje na review). PR #105 i #107 scalone; PR #106 zamknięty bez merge.
+**Otwarte Pull Requesty:** 1 — PR #122 (`fix/issue-113-shared-history-storage`, OPEN; CI w toku). PR #118, #121 scalone.
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
 
 ## 1. Bieżący stan repozytorium
@@ -22,10 +22,10 @@
 | Element | Stan |
 |---|---|
 | Gałąź główna | `main` |
-| Bazowy HEAD `main` | `a15dd71ed63ace138df4cde59d1aa262e9ee4139` |
-| Ostatni commit | merge poprawki deployu HELM inventory z PR #107 |
-| Otwarte Pull Requesty | 1 — #108 (OPEN, CI #800 SUCCESS; oczekuje na review) |
-| Ostatni scalony PR | #107 (po #105: moduł Ładownia) |
+| Bazowy HEAD `main` | `df8caac2ee318a1b197ffe96727f50cf64a853a4` |
+| Ostatni commit | merge aktualizacji rejestru usterek PR #121 |
+| Otwarte Pull Requesty | 1 — #122 (OPEN; CI w toku) |
+| Ostatni scalony PR | #121 (po #118: diagnostyka issue #113) |
 | Ostatni potwierdzony deploy | run #677 na starszym SHA; redeploy `a15dd71` niepotwierdzony |
 
 ### Ostatnie scalenia
@@ -45,7 +45,9 @@
 | [#105](https://github.com/skippy91-pl/idleclans-market-scanner/pull/105) | Ładownia zapasów, advisor sprzedaży, izolowane tabele i interfejs mobile-first | Scalony; moduł jest na `main`, deploy niepotwierdzony |
 | [#106](https://github.com/skippy91-pl/idleclans-market-scanner/pull/106) | Próba PR follow-up z nieaktualną historią gałęzi | Zamknięty bez merge; zastąpiony przez #107 |
 | [#107](https://github.com/skippy91-pl/idleclans-market-scanner/pull/107) | Dopisanie `tools/helm_inventory.py` do walidacji, stage, backupu i instalacji deployu | Scalony; `a15dd71ed63ace138df4cde59d1aa262e9ee4139`; CI #796 SUCCESS |
-| [#108](https://github.com/skippy91-pl/idleclans-market-scanner/pull/108) | Synchronizacja dokumentacji, FEATURE FREEZE i plan Etapu 0 telemetryki | OPEN; CI #800 SUCCESS, oczekuje na review |
+| [#118](https://github.com/skippy91-pl/idleclans-market-scanner/pull/118) | Diagnostyka read-only `market_history.db` i fail-closed w Ładowni | Scalony; CI #818 SUCCESS; deploy niepotwierdzony |
+| [#121](https://github.com/skippy91-pl/idleclans-market-scanner/pull/121) | Rejestracja issue #120 w Known Issues | Scalony; `df8caac2ee318a1b197ffe96727f50cf64a853a4` |
+| [#122](https://github.com/skippy91-pl/idleclans-market-scanner/pull/122) | Wspólna ścieżka historii rynku w HELM/skanerach (issue #113) | OPEN; CI w toku |
 
 Listę starych branchy pominięto celowo: nie jest źródłem bieżącego statusu i szybko się dezaktualizuje.
 
@@ -121,13 +123,13 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 - Po PR #92 formularz zamykania cyklu Ledger zachowuje drafty per `cycle_id` podczas pollingu co 15 sekund; draft jest usuwany dopiero po udanym POST zamknięcia cyklu.
 - C-lite dla Craftingu używa granic skumulowanej głębokości wejść i wyjścia; progi ilości składników mapuje na liczbę craftów przez wyszukiwanie binarne, z uwzględnieniem zaokrągleń pośrednich ścieżki `expanded`. Zamiast liniowo przeliczać każdą ilość, ocenia punkty załamania. Test dla ilości 150 000 potwierdza optimum na granicy księgi i maksymalnie 24 wywołania quote.
 - Zwykły GET dashboardu i polling nie odpytują API gry. Ręczne odświeżenie uruchamia istniejące programy CLI, sekwencyjnie, z limitem wspólnych żądań i bez automatycznego handlu.
-- Ładownia zapisuje ilości i historię sprzedaży w `helm.sqlite`; katalog, podatek i księgi z cache w `cache.sqlite`; `market_history.db` jest dla tych odczytów tylko do odczytu.
+- Ładownia zapisuje ilości i historię sprzedaży w `helm.sqlite`; katalog, podatek i księgi z cache w `cache.sqlite`; `market_history.db` jest dla tych odczytów tylko do odczytu. Wspólna zmienna `MARKET_HISTORY_DB_PATH` jest obsługiwana przez HELM, Market Scanner i Trend Analyzer; produkcyjna wartość ma wskazywać zapisywalny `StateDirectory`.
 
 ### Produkcyjna mapa baz SQLite
 
 | Baza | Ścieżka produkcyjna | Właściciel danych / polityka |
 |---|---|---|
-| `market_history.db` | `/home/ubuntu/my_project/market_history.db` | Historia cen i skany rynku; HELM otwiera wyłącznie read-only. Katalog projektu jest oznaczony jako `ReadOnlyPaths` w jednostce HELM. |
+| `market_history.db` | Domyślnie katalog projektu; produkcyjnie wspólna ścieżka `MARKET_HISTORY_DB_PATH` wewnątrz zapisywalnego `StateDirectory`. | Historia cen i skany rynku; Market Scanner/Trend Analyzer zapisują, HELM otwiera wyłącznie read-only. |
 | `helm.sqlite` | `/var/lib/idleclans/helm.sqlite` | Zapis HELM: skany dashboardu, konta, ładownia i historia sprzedaży. Wspierany przez `StateDirectory=idleclans`. |
 | `cache.sqlite` | `/var/lib/idleclans/cache.sqlite` | Wspólny cache skanerów i HELM, w tym katalogu, ustawień rynku i ksiąg. |
 | `market_flipper.db` | `~/.idleclans-market-flipper/market_flipper.db` | Ledger ręcznych ofert/cykli Market Flippera i Craftingu; odrębny od księgowości Ładowni. |
@@ -137,7 +139,9 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 
 ### Granice wdrożenia
 
-Kod HELM i Ładowni znajduje się na `main` (`a15dd71...`). **Wdrożenie tej wersji nie jest potwierdzone.** Poprzednia próba zatrzymała się na imporcie brakującego modułu i została wycofana; PR #107 naprawił pakietowanie. Stan procesu HELM, konfiguracja hosta, Tailscale ACL, uprawnienia baz i pomiar RSS wymagają aktualnej weryfikacji.
+Issue #113: PR #118 (`fix(helm): diagnose read-only market history failures`) jest scalony, CI run #818 zakończył się SUCCESS. Diagnostyka na sandboxie wskazała problem dostępu SQLite WAL/SHM zależny od lokalizacji. Obsługa wspólnej ścieżki `MARKET_HISTORY_DB_PATH` jest przygotowywana; migracja bazy, aktualizacja `.env`, dostosowanie ścieżki audytu/backupów w workflow CI oraz ponowny deploy pozostają osobnymi działaniami operatora. Issue pozostaje otwarte do potwierdzenia telemetryki po wdrożeniu.
+
+Kod HELM i Ładowni znajduje się na `main` (`df8caac...`). **Wdrożenie tej wersji nie jest potwierdzone.** Poprzednia próba zatrzymała się na imporcie brakującego modułu i została wycofana; PR #107 naprawił pakietowanie. Stan procesu HELM, konfiguracja hosta, Tailscale ACL, uprawnienia baz i pomiar RSS wymagają aktualnej weryfikacji.
 
 Szczegóły architektury, endpointów i konfiguracji są w [docs/HELM_DASHBOARD.md](docs/HELM_DASHBOARD.md).
 
