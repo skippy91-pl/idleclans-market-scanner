@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 from idleclans_market_flipper import sqlite_utils
 from idleclans_market_flipper.sqlite_utils import (
     connect_sqlite,
+    market_history_db_path,
     reclaim_incremental_space,
 )
 
@@ -35,6 +36,23 @@ class SQLiteConnectionPolicyTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_market_history_path_defaults_to_project_directory(self):
+        with patch.dict("os.environ", {"MARKET_HISTORY_DB_PATH": ""}):
+            self.assertEqual(
+                market_history_db_path(self.database.parent),
+                self.database.parent.resolve() / "market_history.db",
+            )
+
+    def test_market_history_path_uses_absolute_environment_override(self):
+        target = self.database.parent / "shared" / "market_history.db"
+        with patch.dict("os.environ", {"MARKET_HISTORY_DB_PATH": str(target)}):
+            self.assertEqual(market_history_db_path(self.database.parent), target.resolve())
+
+    def test_market_history_path_resolves_relative_override_from_project_directory(self):
+        target = self.database.parent / "shared" / "market_history.db"
+        with patch.dict("os.environ", {"MARKET_HISTORY_DB_PATH": "shared/market_history.db"}):
+            self.assertEqual(market_history_db_path(self.database.parent), target.resolve())
 
     def test_connection_enforces_wal_incremental_vacuum_and_cache_policy(self):
         with connect_sqlite(self.database) as connection:
