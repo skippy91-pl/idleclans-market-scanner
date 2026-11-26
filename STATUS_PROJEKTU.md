@@ -141,7 +141,7 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 
 Issue #113: PR #118 (diagnostyka read-only i fail-closed) oraz PR #122 (wspólny resolver `MARKET_HISTORY_DB_PATH`) są scalone. PR #123 przygotowuje usunięcie blokady workflow CI: audyt i backup mają rozpoznawać ścieżkę z `.env`, domyślną `/var/lib/idleclans/market_history.db` oraz fallback do legacy `/home/ubuntu/my_project/market_history.db`; backup aktywnej bazy korzysta z SQLite Backup API. Po scaleniu PR #123 do zamknięcia issue pozostanie jednorazowa migracja pliku bazy na VPS, ustawienie spójnej wartości `MARKET_HISTORY_DB_PATH` i uruchomienie autoryzowanego deployu, a następnie potwierdzenie telemetryki. Nie wykonano SSH ani operacji na VPS.
 
-Kod HELM i Ładowni znajduje się na `main` (`df8caac...`). **Wdrożenie tej wersji nie jest potwierdzone.** Poprzednia próba zatrzymała się na imporcie brakującego modułu i została wycofana; PR #107 naprawił pakietowanie. Stan procesu HELM, konfiguracja hosta, Tailscale ACL, uprawnienia baz i pomiar RSS wymagają aktualnej weryfikacji.
+Kod HELM i Ładowni wraz ze wspólnym resolverem historii rynku znajduje się na `main` (`2de8b7c...`). **Wdrożenie tej wersji nie jest potwierdzone.** Poprzednia próba zatrzymała się na imporcie brakującego modułu i została wycofana; PR #107 naprawił pakietowanie. Stan procesu HELM, konfiguracja hosta, Tailscale ACL, uprawnienia baz i pomiar RSS wymagają aktualnej weryfikacji.
 
 Szczegóły architektury, endpointów i konfiguracji są w [docs/HELM_DASHBOARD.md](docs/HELM_DASHBOARD.md).
 
