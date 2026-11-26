@@ -31,6 +31,7 @@ from idleclans_market_flipper.journal import (
     advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
+    edit_closed_helm_cycle,
     get_helm_cycle,
     init_helm_ledger,
     list_helm_cycles,
@@ -613,6 +614,895 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed["forecast_deviation_gp"]), Decimal("50.00"))
         self.assertEqual(Decimal(closed["forecast_deviation_pct"]), Decimal("25"))
 
+
+
+    def test_closed_cycle_edit_recalculates_decimal_metrics_and_keeps_reserved_slots(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-closed-cycle",
+            account_id="main",
+            opportunity_id="flipper:edit-closed",
+            scanner="flipper",
+            item_id=42,
+            item_name="Editable cycle",
+            quantity=5,
+            predicted_cost_gp="1000",
+            predicted_profit_gp="200",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-closed-cycle",
+            actual_received_net_gp="1250",
+            actual_cost_gp="1000",
+            status="FULL",
+            closed_at="2026-11-18T12:00:00+00:00",
+        )
+        corrected = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-closed-cycle",
+            changes={
+                "filled_quantity": 4,
+                "actual_cost_gp": "1100.25",
+                "sold_quantity": 4,
+                "sell_quantity": 4,
+                "actual_received_net_gp": "1350.75",
+                "sell_price_gp": "340.5",
+                "closed_at": "2026-11-18T13:00:00Z",
+                "status": "CLOSED_FULL",
+            },
+        )
+        self.assertEqual(corrected["status"], "CLOSED_FULL")
+        self.assertEqual(corrected["actual_cost_gp"], "1100.25")
+        self.assertEqual(corrected["actual_received_net_gp"], "1350.75")
+        self.assertEqual(corrected["filled_quantity"], 4)
+        self.assertEqual(corrected["sold_quantity"], 4)
+        self.assertEqual(corrected["sell_quantity"], 4)
+        self.assertEqual(corrected["sell_price_gp"], "340.5")
+        self.assertEqual(corrected["closed_at"], "2026-11-18T13:00:00Z")
+        self.assertEqual(Decimal(corrected["realized_profit_gp"]), Decimal("250.50"))
+        self.assertEqual(
+            Decimal(corrected["realized_roi_pct"]),
+            Decimal("250.50") / Decimal("1100.25") * Decimal("100"),
+        )
+        self.assertEqual(Decimal(corrected["slot_hours"]), Decimal("6"))
+        self.assertEqual(Decimal(corrected["realized_gp_per_hour"]), Decimal("41.75"))
+        self.assertEqual(Decimal(corrected["forecast_deviation_gp"]), Decimal("50.50"))
+        self.assertEqual(Decimal(corrected["forecast_deviation_pct"]), Decimal("25.25"))
+        with sqlite3.connect(self.database) as connection:
+            reserved_slots = connection.execute(
+                "SELECT reserved_slots FROM helm_cycles WHERE cycle_id=?",
+                ("edit-closed-cycle",),
+            ).fetchone()[0]
+        self.assertEqual(reserved_slots, 2)
+
+    def test_closed_cycle_edit_rejects_active_cycles_and_invalid_values(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-active-cycle",
+            account_id="main",
+            opportunity_id="flipper:edit-active",
+            scanner="flipper",
+            item_id=42,
+            item_name="Active cycle",
+            quantity=5,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+        with self.assertRaisesRegex(ValueError, "Only a closed cycle"):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="edit-active-cycle",
+                changes={"actual_cost_gp": "80"},
+            )
+
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-invalid-cycle",
+            account_id="main",
+            opportunity_id="flipper:edit-invalid",
+            scanner="flipper",
+            item_id=43,
+            item_name="Closed cycle",
+            quantity=5,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-invalid-cycle",
+            actual_received_net_gp="120",
+            actual_cost_gp="100",
+            status="FULL",
+            closed_at="2026-11-18T12:00:00+00:00",
+        )
+        invalid_changes = (
+            {"actual_cost_gp": "-1"},
+            {"actual_received_net_gp": "NaN"},
+            {"actual_cost_gp": 100.5},
+            {"filled_quantity": True},
+            {"filled_quantity": 6},
+            {"closed_at": "2026-11-18T09:00:00+00:00"},
+            {"status": "ACTIVE"},
+        )
+        for changes in invalid_changes:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                edit_closed_helm_cycle(
+                    db_path=self.database,
+                    cycle_id="edit-invalid-cycle",
+                    changes=changes,
+                )
+        unchanged = get_helm_cycle("edit-invalid-cycle", db_path=self.database)
+        self.assertEqual(unchanged["actual_cost_gp"], "100")
+        self.assertEqual(unchanged["realized_profit_gp"], "20")
+
+    def test_closed_crafting_cost_edit_rescales_buy_tranches_atomically(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            account_id="main",
+            opportunity_id="crafting:edit-cost",
+            scanner="crafting",
+            item_id=None,
+            item_name="Crafting output",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="30",
+            sell_tax_percentage="0",
+            started_at="2026-11-18T10:00:00+00:00",
+            ingredients=[
+                {
+                    "item_id": 100,
+                    "item_name": "Oak plank",
+                    "required_qty": 2,
+                    "qty_per_craft": "2",
+                    "est_unit_buy_price_gp": "50",
+                }
+            ],
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            quantity=1,
+            total_cost_gp="40",
+            ingredient_item_id=100,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            quantity=1,
+            total_cost_gp="60",
+            ingredient_item_id=100,
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            sell_price_gp="150",
+            quantity=1,
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            actual_received_net_gp="150",
+            actual_cost_gp="100",
+            status="FULL",
+            closed_at="2026-11-18T11:00:00+00:00",
+        )
+        corrected = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            changes={"actual_cost_gp": "120"},
+        )
+        self.assertEqual(Decimal(corrected["actual_cost_gp"]), Decimal("120"))
+        self.assertEqual(Decimal(corrected["cogs_gp"]), Decimal("120"))
+        self.assertEqual(Decimal(corrected["realized_profit_gp"]), Decimal("30"))
+        self.assertEqual(
+            Decimal(corrected["ingredients"][0]["realized_buy_cost_gp"]),
+            Decimal("120"),
+        )
+        with sqlite3.connect(self.database) as connection:
+            tranche_values = connection.execute(
+                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=?",
+                ("edit-crafting-cost",),
+            ).fetchall()
+        tranche_amounts = [Decimal(value[0]) for value in tranche_values]
+        self.assertEqual(tranche_amounts, [Decimal("48"), Decimal("72")])
+        self.assertEqual(sum(tranche_amounts, Decimal("0")), Decimal("120"))
+        repeated = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            changes={"actual_cost_gp": "120"},
+        )
+        self.assertEqual(Decimal(repeated["actual_cost_gp"]), Decimal("120"))
+
+
+    def test_closed_edit_request_decimal_and_timestamp_validation_edges(self) -> None:
+        self.assertIsNone(journal_module._validate_closed_edit_request({"status": "SKIPPED"}))
+        for invalid_changes in ({}, [], {"unexpected_field": "value"}):
+            with self.subTest(changes=invalid_changes), self.assertRaises(ValueError):
+                journal_module._validate_closed_edit_request(invalid_changes)
+
+        self.assertEqual(
+            journal_module._closed_edit_decimal("0", "actual_cost_gp"),
+            Decimal("0"),
+        )
+        with self.assertRaisesRegex(ValueError, "exact decimal"):
+            journal_module._closed_edit_decimal(1.25, "actual_cost_gp")
+        with self.assertRaisesRegex(ValueError, "must be numeric"):
+            journal_module._closed_edit_decimal("not-a-number", "actual_cost_gp")
+        with self.assertRaisesRegex(ValueError, "must be numeric"):
+            journal_module._decimal(True, field="actual_cost_gp")
+        with self.assertRaisesRegex(ValueError, "Timestamp must be ISO-8601"):
+            journal_module.utc_timestamp("not-a-date")
+
+        row = {
+            "started_at": "2026-11-18T10:00:00+00:00",
+            "closed_at": None,
+        }
+        self.assertEqual(
+            journal_module._closed_edit_timestamp(row, {}),
+            "2026-11-18T10:00:00Z",
+        )
+        self.assertEqual(
+            journal_module._closed_edit_timestamp(
+                row,
+                {"closed_at": "2026-11-18T12:00:00+00:00"},
+            ),
+            "2026-11-18T12:00:00Z",
+        )
+        for invalid_timestamp in (None, 123, "2026-11-18 12:00:00"):
+            with self.subTest(timestamp=invalid_timestamp), self.assertRaises(ValueError):
+                journal_module._closed_edit_timestamp(
+                    row,
+                    {"closed_at": invalid_timestamp},
+                )
+        with self.assertRaisesRegex(ValueError, "valid ISO-8601"):
+            journal_module._closed_edit_timestamp(
+                row,
+                {"closed_at": "2026-02-30T12:00:00Z"},
+            )
+        with self.assertRaisesRegex(ValueError, "valid ISO-8601"):
+            journal_module._closed_edit_timestamp(
+                {"started_at": "invalid-start", "closed_at": None},
+                {"closed_at": "2026-11-18T12:00:00Z"},
+            )
+        with self.assertRaisesRegex(ValueError, "timezone offset"):
+            journal_module._closed_edit_timestamp(
+                row,
+                {"closed_at": "2026-11-18T12:00:00"},
+            )
+        self.assertEqual(
+            journal_module._closed_edit_timestamp(
+                {"started_at": "2026-11-18T10:00:00", "closed_at": None},
+                {"closed_at": "2026-11-18T11:00:00Z"},
+            ),
+            "2026-11-18T11:00:00Z",
+        )
+
+    def test_closed_edit_quantity_and_status_validation_edges(self) -> None:
+        base = {
+            "quantity": 5,
+            "filled_quantity": 2,
+            "sell_units_per_cycle": 1,
+            "sell_quantity": None,
+            "sold_quantity": 0,
+            "status": "CLOSED_PARTIAL",
+            "phase": "BUY",
+            "ingredients_json": None,
+            "actual_received_net_gp": "0",
+        }
+        default_state = journal_module._closed_edit_quantities(base, {})
+        self.assertEqual(default_state["filled_quantity"], 2)
+        self.assertEqual(default_state["sell_target"], 2)
+        self.assertEqual(default_state["sold_quantity"], 0)
+        self.assertEqual(default_state["status"], "CLOSED_PARTIAL")
+        self.assertEqual(
+            journal_module._closed_edit_quantities(base, {"status": "SKIPPED"})["status"],
+            "SKIPPED",
+        )
+
+        invalid_changes = (
+            {"filled_quantity": -1},
+            {"filled_quantity": 2.5},
+            {"sell_quantity": -1},
+            {"sell_quantity": 2.5},
+            {"sell_quantity": 3},
+            {"sold_quantity": True},
+            {"sold_quantity": -1},
+            {"sold_quantity": 3},
+            {"status": "ACTIVE"},
+        )
+        for changes in invalid_changes:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                journal_module._closed_edit_quantities(base, changes)
+
+        with self.assertRaisesRegex(ValueError, "match the SELL target"):
+            journal_module._closed_edit_quantities(
+                base,
+                {"status": "CLOSED_FULL", "sold_quantity": 1},
+            )
+        sell_phase = {
+            **base,
+            "phase": "SELL",
+            "sell_quantity": 1,
+            "sold_quantity": 1,
+        }
+        with self.assertRaisesRegex(ValueError, "Use CLOSED_PARTIAL"):
+            journal_module._closed_edit_quantities(
+                sell_phase,
+                {"status": "CLOSED_FULL"},
+            )
+        crafting_sell = {
+            **base,
+            "quantity": 4,
+            "filled_quantity": 2,
+            "sell_quantity": 2,
+            "sold_quantity": 2,
+            "phase": "SELL",
+            "ingredients_json": "[]",
+        }
+        with self.assertRaisesRegex(ValueError, "Use CLOSED_PARTIAL"):
+            journal_module._closed_edit_quantities(
+                crafting_sell,
+                {"status": "CLOSED_FULL"},
+            )
+        with self.assertRaisesRegex(ValueError, "sold_quantity must be positive"):
+            journal_module._closed_edit_quantities(
+                base,
+                {
+                    "status": "CLOSED_PARTIAL",
+                    "sold_quantity": 0,
+                    "actual_received_net_gp": "1",
+                },
+            )
+        self.assertEqual(
+            journal_module._closed_edit_quantities(
+                base,
+                {"status": "CLOSED_PARTIAL", "actual_received_net_gp": "0"},
+            )["sold_quantity"],
+            0,
+        )
+
+    def test_closed_edit_crafting_cost_state_and_tranche_rescale_edges(self) -> None:
+        with sqlite3.connect(self.database) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute(
+                """CREATE TABLE helm_buy_tranches (
+                    tranche_id INTEGER PRIMARY KEY,
+                    cycle_id TEXT NOT NULL,
+                    ingredient_item_id INTEGER NOT NULL,
+                    quantity INTEGER NOT NULL,
+                    total_cost_gp TEXT NOT NULL,
+                    bought_at TEXT
+                )"""
+            )
+            connection.executemany(
+                """INSERT INTO helm_buy_tranches
+                   (cycle_id,ingredient_item_id,quantity,total_cost_gp)
+                   VALUES (?,?,?,?)""",
+                (
+                    ("scale-cycle", 100, 1, "40"),
+                    ("scale-cycle", 100, 1, "60"),
+                    ("zero-cycle", 101, 1, "0"),
+                ),
+            )
+            tranches = connection.execute(
+                "SELECT * FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
+                ("scale-cycle",),
+            ).fetchall()
+            journal_module._rescale_closed_crafting_tranches(
+                connection,
+                "scale-cycle",
+                tranches,
+                current_cost=Decimal("100"),
+                requested_cost=Decimal("120"),
+            )
+            scaled = connection.execute(
+                "SELECT * FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
+                ("scale-cycle",),
+            ).fetchall()
+            self.assertEqual(
+                [Decimal(row["total_cost_gp"]) for row in scaled],
+                [Decimal("48"), Decimal("72")],
+            )
+
+            journal_module._rescale_closed_crafting_tranches(
+                connection,
+                "scale-cycle",
+                scaled,
+                current_cost=Decimal("120"),
+                requested_cost=Decimal("0"),
+            )
+            zeroed = connection.execute(
+                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
+                ("scale-cycle",),
+            ).fetchall()
+            self.assertEqual(
+                [Decimal(row["total_cost_gp"]) for row in zeroed],
+                [Decimal("0"), Decimal("0")],
+            )
+            with self.assertRaisesRegex(ValueError, "without recorded BUY tranches"):
+                journal_module._rescale_closed_crafting_tranches(
+                    connection,
+                    "empty-cycle",
+                    [],
+                    current_cost=Decimal("0"),
+                    requested_cost=Decimal("10"),
+                )
+            zero_tranches = connection.execute(
+                "SELECT * FROM helm_buy_tranches WHERE cycle_id=?",
+                ("zero-cycle",),
+            ).fetchall()
+            with self.assertRaisesRegex(ValueError, "zero-cost baseline"):
+                journal_module._rescale_closed_crafting_tranches(
+                    connection,
+                    "zero-cycle",
+                    zero_tranches,
+                    current_cost=Decimal("0"),
+                    requested_cost=Decimal("10"),
+                )
+
+            flipper_state = journal_module._closed_edit_cost_state(
+                connection,
+                {
+                    "ingredients_json": None,
+                    "actual_cost_gp": None,
+                    "predicted_cost_gp": "75",
+                },
+                "flipper-fallback",
+                {},
+            )
+            self.assertEqual(flipper_state["actual_cost"], Decimal("75"))
+            self.assertIsNone(flipper_state["stored_actual_cost"])
+
+            crafting_row = {"ingredients_json": "[]"}
+            unchanged_cost = journal_module._closed_edit_cost_state(
+                connection,
+                crafting_row,
+                "zero-cycle",
+                {"actual_cost_gp": "0"},
+            )
+            self.assertEqual(unchanged_cost["actual_cost"], Decimal("0"))
+            self.assertEqual(unchanged_cost["stored_actual_cost"], "0")
+            with self.assertRaisesRegex(ValueError, "without recorded BUY tranches"):
+                journal_module._closed_edit_cost_state(
+                    connection,
+                    crafting_row,
+                    "empty-cycle",
+                    {"actual_cost_gp": "10"},
+                )
+
+    def test_closed_edit_money_metrics_and_component_cogs_edges(self) -> None:
+        empty_money = {
+            "actual_received_net_gp": None,
+            "sell_price_gp": None,
+        }
+        skipped_money = journal_module._closed_edit_money_state(
+            empty_money,
+            {},
+            status="SKIPPED",
+        )
+        self.assertIsNone(skipped_money["actual_received"])
+        self.assertIsNone(skipped_money["sell_price"])
+        with self.assertRaisesRegex(ValueError, "actual_received_net_gp is required"):
+            journal_module._closed_edit_money_state(
+                empty_money,
+                {},
+                status="CLOSED_FULL",
+            )
+
+        no_components = {"ingredients_json": None}
+        self.assertEqual(
+            journal_module._component_cogs_consumed(no_components, {}),
+            Decimal("0"),
+        )
+        invalid_output = {
+            "ingredients_json": '[{"item_id": 1, "required_qty": 1}]',
+            "quantity": 0,
+            "filled_quantity": 0,
+        }
+        with self.assertRaisesRegex(ValueError, "invalid planned or produced"):
+            journal_module._component_cogs_consumed(invalid_output, {})
+        unfilled = {
+            "ingredients_json": '[{"item_id": 1, "required_qty": 1}]',
+            "quantity": 1,
+            "filled_quantity": 0,
+        }
+        self.assertEqual(
+            journal_module._component_cogs_consumed(unfilled, {}),
+            Decimal("0"),
+        )
+        zero_requirement = {
+            "ingredients_json": '[{"item_id": 1, "required_qty": 0}]',
+            "quantity": 1,
+            "filled_quantity": 1,
+        }
+        self.assertEqual(
+            journal_module._component_cogs_consumed(zero_requirement, {}),
+            Decimal("0"),
+        )
+        missing_buy = {
+            "ingredients_json": '[{"item_id": 1, "required_qty": 1}]',
+            "quantity": 1,
+            "filled_quantity": 1,
+        }
+        with self.assertRaisesRegex(ValueError, "do not cover produced"):
+            journal_module._component_cogs_consumed(missing_buy, {})
+
+        component_row = {
+            "ingredients_json": '[{"item_id": 1, "required_qty": 1}]',
+            "phase": "BUY",
+            "quantity": 1,
+            "filled_quantity": 0,
+        }
+        with self.assertRaisesRegex(ValueError, "Component BUY progress is required"):
+            journal_module._allocate_helm_close_cost(
+                component_row,
+                Decimal("10"),
+                sold_quantity=0,
+                max_output_quantity=0,
+            )
+        self.assertEqual(
+            journal_module._allocate_helm_close_cost(
+                component_row,
+                Decimal("10"),
+                sold_quantity=0,
+                max_output_quantity=0,
+                component_progress={},
+            ),
+            Decimal("0"),
+        )
+        with self.assertRaisesRegex(ValueError, "zero available Crafting output"):
+            journal_module._allocate_helm_close_cost(
+                component_row,
+                Decimal("10"),
+                sold_quantity=1,
+                max_output_quantity=0,
+                component_progress={},
+            )
+        with self.assertRaisesRegex(ValueError, "actual BUY output quantity"):
+            journal_module._allocate_helm_close_cost(
+                component_row,
+                Decimal("10"),
+                sold_quantity=2,
+                max_output_quantity=1,
+                component_progress={},
+            )
+
+        metric_row = {
+            "ingredients_json": None,
+            "phase": "BUY",
+            "quantity": 1,
+            "reserved_slots": 1,
+            "started_at": "2026-11-18T10:00:00Z",
+            "predicted_profit_gp": "0",
+        }
+        skipped_metrics = journal_module._closed_edit_metrics(
+            metric_row,
+            {**metric_row, "filled_quantity": 0, "sell_quantity": None},
+            status="SKIPPED",
+            actual_cost=Decimal("0"),
+            actual_received=None,
+            sold_quantity=0,
+            max_output_quantity=0,
+            component_progress=None,
+            closed_at="2026-11-18T10:00:00Z",
+        )
+        self.assertTrue(all(value is None for value in skipped_metrics.values()))
+        with self.assertRaisesRegex(ValueError, "actual_received_net_gp is required"):
+            journal_module._closed_edit_metrics(
+                metric_row,
+                {**metric_row, "filled_quantity": 1, "sell_quantity": None},
+                status="CLOSED_FULL",
+                actual_cost=Decimal("0"),
+                actual_received=None,
+                sold_quantity=1,
+                max_output_quantity=1,
+                component_progress=None,
+                closed_at="2026-11-18T10:00:00Z",
+            )
+        zero_metrics = journal_module._closed_edit_metrics(
+            metric_row,
+            {**metric_row, "filled_quantity": 1, "sell_quantity": None},
+            status="CLOSED_FULL",
+            actual_cost=Decimal("0"),
+            actual_received=Decimal("0"),
+            sold_quantity=1,
+            max_output_quantity=1,
+            component_progress=None,
+            closed_at="2026-11-18T10:00:00Z",
+        )
+        self.assertEqual(zero_metrics["cogs"], Decimal("0"))
+        self.assertEqual(zero_metrics["realized_profit"], Decimal("0"))
+        self.assertIsNone(zero_metrics["roi"])
+        self.assertEqual(zero_metrics["slot_hours"], Decimal("0"))
+        self.assertIsNone(zero_metrics["gp_per_hour"])
+        self.assertEqual(zero_metrics["deviation"], Decimal("0"))
+        self.assertIsNone(zero_metrics["deviation_pct"])
+
+        connection = sqlite3.connect(":memory:")
+        try:
+            with self.assertRaisesRegex(ValueError, "ingredient metadata is unavailable"):
+                journal_module._add_helm_cycle_component_buy(
+                    connection,
+                    {"ingredients_json": None},
+                    cycle_id="missing-ingredients",
+                    quantity=1,
+                    total_cost=Decimal("1"),
+                    ingredient_item_id=None,
+                )
+            journal_module._validate_helm_cycle_sell_transition(
+                connection,
+                {
+                    "scanner": "crafting",
+                    "sell_units_per_cycle": 1,
+                    "phase": "BUY",
+                    "ingredients_json": None,
+                },
+                cycle_id="legacy-crafting",
+                allow_partial=False,
+            )
+        finally:
+            connection.close()
+
+    def test_closed_edit_skipped_unknown_status_and_compare_and_swap_guards(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Unknown HELM cycle"):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="missing-cycle",
+                changes={"status": "SKIPPED"},
+            )
+
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="skip-edit-cycle",
+            account_id="main",
+            opportunity_id="flipper:skip-edit",
+            scanner="flipper",
+            item_id=50,
+            item_name="Skipped edit",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="skip-edit-cycle",
+            actual_received_net_gp="120",
+            actual_cost_gp="100",
+            status="FULL",
+            closed_at="2026-11-18T11:00:00+00:00",
+        )
+        skipped = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="skip-edit-cycle",
+            changes={
+                "actual_cost_gp": None,
+                "actual_received_net_gp": None,
+                "sell_price_gp": None,
+                "status": "SKIPPED",
+            },
+        )
+        self.assertEqual(skipped["status"], "SKIPPED")
+        self.assertEqual(skipped["skip_reason"], "operator status correction")
+        self.assertIsNone(skipped["actual_cost_gp"])
+        self.assertIsNone(skipped["actual_received_net_gp"])
+        for field in (
+            "cogs_gp",
+            "realized_profit_gp",
+            "realized_roi_pct",
+            "slot_hours",
+            "realized_gp_per_hour",
+            "forecast_deviation_gp",
+            "forecast_deviation_pct",
+        ):
+            self.assertIsNone(skipped[field])
+        repeated_skip = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="skip-edit-cycle",
+            changes={"status": "SKIPPED"},
+        )
+        self.assertEqual(repeated_skip["skip_reason"], "operator status correction")
+        with self.assertRaisesRegex(ValueError, "actual_received_net_gp is required"):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="skip-edit-cycle",
+                changes={"status": "CLOSED_PARTIAL"},
+            )
+
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="unsupported-edit-cycle",
+            account_id="main",
+            opportunity_id="flipper:unsupported-edit",
+            scanner="flipper",
+            item_id=51,
+            item_name="Unsupported edit",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="0",
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="unsupported-edit-cycle",
+            actual_received_net_gp="12",
+            actual_cost_gp="10",
+            status="FULL",
+            closed_at="2026-11-18T11:00:00+00:00",
+        )
+        fake_row_connection = SimpleNamespace(
+            execute=lambda *_args: SimpleNamespace(
+                fetchone=lambda: {"status": "UNSUPPORTED"}
+            )
+        )
+
+        @contextmanager
+        def unsupported_status_connection(_db_path: Path):
+            yield fake_row_connection
+
+        with (
+            patch.object(journal_module, "init_helm_ledger"),
+            patch.object(journal_module, "_connection", unsupported_status_connection),
+            self.assertRaisesRegex(ValueError, "unsupported closed status"),
+        ):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="unsupported-edit-cycle",
+                changes={"actual_cost_gp": "10"},
+            )
+
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="cas-edit-cycle",
+            account_id="main",
+            opportunity_id="flipper:cas-edit",
+            scanner="flipper",
+            item_id=52,
+            item_name="CAS edit",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="0",
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="cas-edit-cycle",
+            actual_received_net_gp="12",
+            actual_cost_gp="10",
+            status="FULL",
+            closed_at="2026-11-18T11:00:00+00:00",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.row_factory = sqlite3.Row
+            snapshot = connection.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id=?",
+                ("cas-edit-cycle",),
+            ).fetchone()
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp='11' WHERE cycle_id=?",
+                ("cas-edit-cycle",),
+            )
+            empty_metrics = {
+                "cogs": None,
+                "realized_profit": None,
+                "roi": None,
+                "slot_hours": None,
+                "gp_per_hour": None,
+                "deviation": None,
+                "deviation_pct": None,
+            }
+            with self.assertRaisesRegex(ValueError, "changed during correction"):
+                journal_module._persist_closed_helm_cycle_edit(
+                    connection,
+                    snapshot,
+                    cycle_id="cas-edit-cycle",
+                    closed_at=str(snapshot["closed_at"]),
+                    status="CLOSED_FULL",
+                    filled_quantity=int(snapshot["filled_quantity"] or 0),
+                    stored_actual_cost=snapshot["actual_cost_gp"],
+                    actual_received=Decimal(str(snapshot["actual_received_net_gp"])),
+                    sold_quantity=int(snapshot["sold_quantity"] or 0),
+                    sell_quantity=snapshot["sell_quantity"],
+                    sell_price=(
+                        Decimal(str(snapshot["sell_price_gp"]))
+                        if snapshot["sell_price_gp"] is not None
+                        else None
+                    ),
+                    metrics=empty_metrics,
+                )
+
+    def test_partial_sell_and_helm_transition_validation_edges(self) -> None:
+        with self.assertRaisesRegex(ValueError, "only for ACTIVE cycles"):
+            journal_module._partial_sell_quantities(
+                {
+                    "status": "CLOSED_FULL",
+                    "phase": "SELL",
+                    "sell_quantity": 1,
+                    "sold_quantity": 0,
+                },
+                "closed-cycle",
+            )
+        with self.assertRaisesRegex(ValueError, "only during the SELL phase"):
+            journal_module._partial_sell_quantities(
+                {
+                    "status": "ACTIVE",
+                    "phase": "BUY",
+                    "sell_quantity": 1,
+                    "sold_quantity": 0,
+                },
+                "buy-phase-cycle",
+            )
+        with self.assertRaisesRegex(ValueError, "SELL quantity must be set"):
+            journal_module._partial_sell_quantities(
+                {
+                    "status": "ACTIVE",
+                    "phase": "SELL",
+                    "sell_quantity": None,
+                    "sold_quantity": 0,
+                },
+                "unset-target-cycle",
+            )
+
+        connection = sqlite3.connect(":memory:")
+        try:
+            with self.assertRaisesRegex(ValueError, "No remaining SELL quantity"):
+                journal_module._record_partial_sell_tranche(
+                    connection,
+                    {"actual_received_net_gp": None},
+                    cycle_id="sold-out-cycle",
+                    quantity=1,
+                    total_revenue=Decimal("1"),
+                    target_quantity=1,
+                    sold_quantity=1,
+                )
+            with self.assertRaisesRegex(ValueError, "actual BUY output quantity"):
+                journal_module._auto_close_partial_sell(
+                    connection,
+                    {
+                        "actual_cost_gp": "10",
+                        "filled_quantity": 1,
+                        "sell_units_per_cycle": 1,
+                        "quantity": 1,
+                        "ingredients_json": None,
+                    },
+                    new_sold_quantity=1,
+                    target_quantity=2,
+                    actual_received=Decimal("12"),
+                    timestamp="2026-11-18T11:00:00Z",
+                )
+        finally:
+            connection.close()
+
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            journal_module.add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="missing-partial-sell",
+                quantity=0,
+                total_revenue_gp="1",
+            )
+        with self.assertRaisesRegex(ValueError, "Unknown HELM cycle"):
+            journal_module.add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="missing-partial-sell",
+                quantity=1,
+                total_revenue_gp="1",
+            )
+        with self.assertRaisesRegex(ValueError, "Unknown HELM cycle"):
+            advance_helm_cycle_to_sell(
+                db_path=self.database,
+                cycle_id="missing-sell-cycle",
+                sell_price_gp="1",
+            )
 
     def test_helm_journal_connection_keeps_wal_and_30_second_busy_timeout(self) -> None:
         connection = journal_module._connect(self.database)
@@ -1926,6 +2816,67 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(Decimal(closed.json()["realized_profit_gp"]), Decimal("20.00"))
 
 
+
+
+    def test_closed_cycle_edit_endpoint_recalculates_and_rejects_active_cycles(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-closed",
+            account_id="main",
+            opportunity_id="flipper:api-edit-closed",
+            scanner="flipper",
+            item_id=7,
+            item_name="API editable item",
+            quantity=3,
+            predicted_cost_gp="300",
+            predicted_profit_gp="60",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-closed",
+            actual_received_net_gp="390",
+            actual_cost_gp="300",
+            status="FULL",
+            closed_at="2026-11-20T11:00:00+00:00",
+        )
+        response = self.client.post(
+            "/api/cycles/api-edit-closed/edit-closed",
+            json={
+                "filled_quantity": 3,
+                "actual_cost_gp": "330",
+                "sold_quantity": 3,
+                "sell_quantity": 3,
+                "actual_received_net_gp": "420",
+                "sell_price_gp": "140",
+                "closed_at": "2026-11-20T12:00:00+00:00",
+                "status": "CLOSED_FULL",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["actual_cost_gp"], "330")
+        self.assertEqual(Decimal(response.json()["realized_profit_gp"]), Decimal("90"))
+
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-active",
+            account_id="main",
+            opportunity_id="flipper:api-edit-active",
+            scanner="flipper",
+            item_id=8,
+            item_name="API active item",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="5",
+        )
+        rejected = self.client.post(
+            "/api/cycles/api-edit-active/edit-closed",
+            json={"actual_cost_gp": "9"},
+        )
+        self.assertEqual(rejected.status_code, 409, rejected.text)
 
     def test_real_market_flipper_snapshot_sizes_positive_one_percent_after_tax(self) -> None:
         depth = parse_depth_payload(

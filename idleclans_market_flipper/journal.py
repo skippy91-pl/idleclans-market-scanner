@@ -1453,7 +1453,7 @@ def _manual_close_quantity_state(
 
 
 def _allocate_helm_close_cost(
-    row: sqlite3.Row,
+    row: sqlite3.Row | dict[str, Any],
     cost: Decimal,
     *,
     sold_quantity: int,
@@ -1571,6 +1571,421 @@ def close_helm_cycle(
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
 
+
+
+
+def _closed_edit_decimal(value: Any, field: str) -> Decimal:
+    """Parse a finite GP amount without accepting binary floating-point input."""
+    if isinstance(value, float):
+        raise ValueError(f"{field} must be supplied as an exact decimal value.")
+    return _decimal(value, field=field, nonnegative=True)
+
+
+def _validate_closed_edit_request(changes: dict[str, Any]) -> None:
+    allowed_fields = {
+        "filled_quantity",
+        "actual_cost_gp",
+        "sold_quantity",
+        "sell_quantity",
+        "actual_received_net_gp",
+        "sell_price_gp",
+        "closed_at",
+        "status",
+    }
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError("At least one closed-cycle field must be supplied.")
+    unknown_fields = set(changes) - allowed_fields
+    if unknown_fields:
+        raise ValueError("Unsupported closed-cycle fields: " + ", ".join(sorted(unknown_fields)))
+
+
+def _closed_edit_timestamp(row: sqlite3.Row, changes: dict[str, Any]) -> str:
+    started_at = str(row["started_at"])
+    raw_closed_at = changes.get("closed_at", row["closed_at"] or started_at)
+    if not isinstance(raw_closed_at, str) or "T" not in raw_closed_at:
+        raise ValueError("closed_at must be an ISO-8601 date-time.")
+    try:
+        parsed_closed_at = datetime.fromisoformat(raw_closed_at.replace("Z", "+00:00"))
+        parsed_started_at = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("closed_at and started_at must be valid ISO-8601 date-times.") from exc
+    if parsed_closed_at.tzinfo is None:
+        parsed_closed_at = parsed_closed_at.replace(tzinfo=UTC)
+    if parsed_started_at.tzinfo is None:
+        parsed_started_at = parsed_started_at.replace(tzinfo=UTC)
+    if parsed_closed_at.astimezone(UTC) < parsed_started_at.astimezone(UTC):
+        raise ValueError("closed_at cannot precede started_at.")
+    return utc_timestamp(raw_closed_at)
+
+
+def _closed_edit_status(
+    row: sqlite3.Row,
+    changes: dict[str, Any],
+    *,
+    status: str,
+    sold_quantity: int,
+    sell_target: int,
+    max_output_quantity: int,
+    planned_quantity: int,
+    sell_units: int,
+) -> None:
+    if status not in {"CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED"}:
+        raise ValueError("status must be CLOSED_FULL, CLOSED_PARTIAL or SKIPPED.")
+    if status == "CLOSED_FULL":
+        if sold_quantity != sell_target:
+            raise ValueError("CLOSED_FULL requires sold_quantity to match the SELL target.")
+        if str(row["phase"] or "BUY") == "SELL" and (
+            sell_target < max_output_quantity
+            or (
+                row["ingredients_json"] is not None
+                and sell_target < planned_quantity * sell_units
+            )
+        ):
+            raise ValueError("Use CLOSED_PARTIAL when the SELL target is below the planned output.")
+    raw_received = changes.get("actual_received_net_gp", row["actual_received_net_gp"])
+    if (
+        status == "CLOSED_PARTIAL"
+        and sold_quantity == 0
+        and raw_received is not None
+        and _closed_edit_decimal(raw_received, "actual_received_net_gp") > 0
+    ):
+        raise ValueError("sold_quantity must be positive when proceeds were received.")
+
+
+def _closed_edit_quantities(
+    row: sqlite3.Row,
+    changes: dict[str, Any],
+) -> dict[str, Any]:
+    planned_quantity = int(row["quantity"])
+    filled_quantity = int(row["filled_quantity"] or 0)
+    if "filled_quantity" in changes:
+        value = changes["filled_quantity"]
+        if type(value) is not int or value < 0:
+            raise ValueError("filled_quantity must be a non-negative integer.")
+        filled_quantity = value
+    if filled_quantity > planned_quantity:
+        raise ValueError("filled_quantity cannot exceed the planned quantity.")
+
+    sell_units = int(row["sell_units_per_cycle"] or 1)
+    max_output_quantity = filled_quantity * sell_units
+    sell_quantity = row["sell_quantity"]
+    if "sell_quantity" in changes:
+        value = changes["sell_quantity"]
+        if value is not None and (type(value) is not int or value < 0):
+            raise ValueError("sell_quantity must be null or a non-negative integer.")
+        sell_quantity = value
+    if sell_quantity is not None and int(sell_quantity) > max_output_quantity:
+        raise ValueError("sell_quantity cannot exceed the actual BUY output quantity.")
+
+    sold_quantity = int(row["sold_quantity"] or 0)
+    if "sold_quantity" in changes:
+        value = changes["sold_quantity"]
+        if type(value) is not int or value < 0:
+            raise ValueError("sold_quantity must be a non-negative integer.")
+        sold_quantity = value
+    sell_target = int(sell_quantity) if sell_quantity is not None else max_output_quantity
+    if sold_quantity > max_output_quantity or sold_quantity > sell_target:
+        raise ValueError("sold_quantity cannot exceed the actual SELL target.")
+
+    status = str(changes.get("status", row["status"]))
+    _closed_edit_status(
+        row,
+        changes,
+        status=status,
+        sold_quantity=sold_quantity,
+        sell_target=sell_target,
+        max_output_quantity=max_output_quantity,
+        planned_quantity=planned_quantity,
+        sell_units=sell_units,
+    )
+    return {
+        "filled_quantity": filled_quantity,
+        "sell_quantity": sell_quantity,
+        "sold_quantity": sold_quantity,
+        "sell_target": sell_target,
+        "max_output_quantity": max_output_quantity,
+        "status": status,
+    }
+
+
+def _rescale_closed_crafting_tranches(
+    conn: sqlite3.Connection,
+    cycle_id: str,
+    tranches: list[sqlite3.Row],
+    *,
+    current_cost: Decimal,
+    requested_cost: Decimal,
+) -> None:
+    if not tranches and requested_cost != 0:
+        raise ValueError("Crafting component cost cannot be corrected without recorded BUY tranches.")
+    if current_cost == 0 and requested_cost != 0:
+        raise ValueError("Crafting component cost cannot be rescaled from a zero-cost baseline.")
+    remaining_cost = requested_cost
+    scale = requested_cost / current_cost if current_cost != 0 else Decimal("0")
+    for index, tranche in enumerate(tranches):
+        old_cost = Decimal(str(tranche["total_cost_gp"]))
+        corrected_cost = remaining_cost if index == len(tranches) - 1 else old_cost * scale
+        conn.execute(
+            "UPDATE helm_buy_tranches SET total_cost_gp=? WHERE tranche_id=? AND cycle_id=?",
+            (str(corrected_cost), int(tranche["tranche_id"]), cycle_id),
+        )
+        remaining_cost -= corrected_cost
+
+
+def _closed_edit_cost_state(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    cycle_id: str,
+    changes: dict[str, Any],
+) -> dict[str, Any]:
+    component_cycle = row["ingredients_json"] is not None
+    if component_cycle:
+        tranches = conn.execute(
+            """SELECT tranche_id,total_cost_gp FROM helm_buy_tranches
+               WHERE cycle_id=? ORDER BY tranche_id""",
+            (cycle_id,),
+        ).fetchall()
+        current_cost = sum(
+            (Decimal(str(tranche["total_cost_gp"])) for tranche in tranches),
+            Decimal("0"),
+        )
+        if "actual_cost_gp" in changes:
+            requested_cost = _closed_edit_decimal(changes["actual_cost_gp"], "actual_cost_gp")
+            if requested_cost != current_cost:
+                _rescale_closed_crafting_tranches(
+                    conn,
+                    cycle_id,
+                    tranches,
+                    current_cost=current_cost,
+                    requested_cost=requested_cost,
+                )
+        progress = _component_buy_progress(conn, cycle_id)
+        actual_cost = sum(
+            (component_cost for _, component_cost in progress.values()),
+            Decimal("0"),
+        )
+        return {
+            "component_cycle": True,
+            "actual_cost": actual_cost,
+            "stored_actual_cost": str(actual_cost),
+            "component_progress": progress,
+        }
+
+    raw_cost = changes.get("actual_cost_gp", row["actual_cost_gp"])
+    if raw_cost is None:
+        actual_cost = _closed_edit_decimal(row["predicted_cost_gp"], "predicted_cost_gp")
+        stored_cost = None
+    else:
+        actual_cost = _closed_edit_decimal(raw_cost, "actual_cost_gp")
+        stored_cost = str(actual_cost)
+    return {
+        "component_cycle": False,
+        "actual_cost": actual_cost,
+        "stored_actual_cost": stored_cost,
+        "component_progress": None,
+    }
+
+
+def _closed_edit_money_state(
+    row: sqlite3.Row,
+    changes: dict[str, Any],
+    *,
+    status: str,
+) -> dict[str, Decimal | None]:
+    raw_received = changes.get("actual_received_net_gp", row["actual_received_net_gp"])
+    if raw_received is None and status != "SKIPPED":
+        raise ValueError("actual_received_net_gp is required for a realized closed cycle.")
+    actual_received = (
+        _closed_edit_decimal(raw_received, "actual_received_net_gp")
+        if raw_received is not None
+        else None
+    )
+    raw_sell_price = changes.get("sell_price_gp", row["sell_price_gp"])
+    sell_price = (
+        _closed_edit_decimal(raw_sell_price, "sell_price_gp")
+        if raw_sell_price is not None
+        else None
+    )
+    return {"actual_received": actual_received, "sell_price": sell_price}
+
+
+def _closed_edit_metrics(
+    row: sqlite3.Row,
+    row_values: dict[str, Any],
+    *,
+    status: str,
+    actual_cost: Decimal,
+    actual_received: Decimal | None,
+    sold_quantity: int,
+    max_output_quantity: int,
+    component_progress: dict[int, tuple[int, Decimal]] | None,
+    closed_at: str,
+) -> dict[str, Decimal | None]:
+    component_cycle = row["ingredients_json"] is not None
+    if component_cycle and component_progress is not None:
+        _component_cogs_consumed(row_values, component_progress)
+    if status == "SKIPPED":
+        return {
+            "cogs": None,
+            "realized_profit": None,
+            "roi": None,
+            "slot_hours": None,
+            "gp_per_hour": None,
+            "deviation": None,
+            "deviation_pct": None,
+        }
+    if actual_received is None:
+        raise ValueError("actual_received_net_gp is required for a realized closed cycle.")
+    cogs = _allocate_helm_close_cost(
+        row_values,
+        actual_cost,
+        sold_quantity=sold_quantity,
+        max_output_quantity=max_output_quantity,
+        component_progress=component_progress,
+    )
+    realized_profit = actual_received - cogs
+    roi = realized_profit / cogs * Decimal("100") if cogs > 0 else None
+    slot_hours = _elapsed_hours(str(row["started_at"]), closed_at) * int(row["reserved_slots"])
+    gp_per_hour = realized_profit / slot_hours if slot_hours > 0 else None
+    predicted_profit = Decimal(str(row["predicted_profit_gp"]))
+    deviation = abs(realized_profit - predicted_profit)
+    deviation_pct = (
+        deviation / abs(predicted_profit) * Decimal("100")
+        if predicted_profit != 0
+        else None
+    )
+    return {
+        "cogs": cogs,
+        "realized_profit": realized_profit,
+        "roi": roi,
+        "slot_hours": slot_hours,
+        "gp_per_hour": gp_per_hour,
+        "deviation": deviation,
+        "deviation_pct": deviation_pct,
+    }
+
+
+def _persist_closed_helm_cycle_edit(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    closed_at: str,
+    status: str,
+    filled_quantity: int,
+    stored_actual_cost: str | None,
+    actual_received: Decimal | None,
+    sold_quantity: int,
+    sell_quantity: int | None,
+    sell_price: Decimal | None,
+    metrics: dict[str, Decimal | None],
+) -> None:
+    skip_reason = (
+        (row["skip_reason"] or "operator status correction")
+        if status == "SKIPPED"
+        else None
+    )
+    cursor = conn.execute(
+        """UPDATE helm_cycles SET
+               status=?,closed_at=?,filled_quantity=?,actual_cost_gp=?,
+               actual_received_net_gp=?,sold_quantity=?,sell_quantity=?,sell_price_gp=?,
+               cogs_gp=?,realized_profit_gp=?,realized_roi_pct=?,slot_hours=?,
+               realized_gp_per_hour=?,forecast_deviation_gp=?,forecast_deviation_pct=?,
+               skip_reason=?
+           WHERE cycle_id=? AND status=? AND closed_at IS ?
+             AND filled_quantity IS ? AND sold_quantity IS ?
+             AND actual_cost_gp IS ? AND actual_received_net_gp IS ?
+             AND sell_quantity IS ? AND sell_price_gp IS ?""",
+        (
+            status,
+            closed_at,
+            filled_quantity,
+            stored_actual_cost,
+            str(actual_received) if actual_received is not None else None,
+            sold_quantity,
+            sell_quantity,
+            str(sell_price) if sell_price is not None else None,
+            str(metrics["cogs"]) if metrics["cogs"] is not None else None,
+            str(metrics["realized_profit"]) if metrics["realized_profit"] is not None else None,
+            str(metrics["roi"]) if metrics["roi"] is not None else None,
+            str(metrics["slot_hours"]) if metrics["slot_hours"] is not None else None,
+            str(metrics["gp_per_hour"]) if metrics["gp_per_hour"] is not None else None,
+            str(metrics["deviation"]) if metrics["deviation"] is not None else None,
+            str(metrics["deviation_pct"]) if metrics["deviation_pct"] is not None else None,
+            skip_reason,
+            cycle_id,
+            row["status"],
+            row["closed_at"],
+            row["filled_quantity"],
+            row["sold_quantity"],
+            row["actual_cost_gp"],
+            row["actual_received_net_gp"],
+            row["sell_quantity"],
+            row["sell_price_gp"],
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise ValueError("Closed cycle changed during correction; reload and retry.")
+
+
+def edit_closed_helm_cycle(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    changes: dict[str, Any],
+) -> dict[str, Any]:
+    """Correct a completed cycle and rebuild its realized accounting atomically."""
+    _validate_closed_edit_request(changes)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?",
+            (cycle_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] == "ACTIVE":
+            raise ValueError("Only a closed cycle can be edited.")
+        if row["status"] not in {"CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED"}:
+            raise ValueError("Cycle has an unsupported closed status.")
+
+        closed_at = _closed_edit_timestamp(row, changes)
+        quantity_state = _closed_edit_quantities(row, changes)
+        cost_state = _closed_edit_cost_state(conn, row, cycle_id, changes)
+        money_state = _closed_edit_money_state(
+            row,
+            changes,
+            status=quantity_state["status"],
+        )
+        row_values = dict(row)
+        row_values["filled_quantity"] = quantity_state["filled_quantity"]
+        row_values["sell_quantity"] = quantity_state["sell_quantity"]
+        metrics = _closed_edit_metrics(
+            row,
+            row_values,
+            status=quantity_state["status"],
+            actual_cost=cost_state["actual_cost"],
+            actual_received=money_state["actual_received"],
+            sold_quantity=quantity_state["sold_quantity"],
+            max_output_quantity=quantity_state["max_output_quantity"],
+            component_progress=cost_state["component_progress"],
+            closed_at=closed_at,
+        )
+        _persist_closed_helm_cycle_edit(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            closed_at=closed_at,
+            status=quantity_state["status"],
+            filled_quantity=quantity_state["filled_quantity"],
+            stored_actual_cost=cost_state["stored_actual_cost"],
+            actual_received=money_state["actual_received"],
+            sold_quantity=quantity_state["sold_quantity"],
+            sell_quantity=quantity_state["sell_quantity"],
+            sell_price=money_state["sell_price"],
+            metrics=metrics,
+        )
+    return get_helm_cycle(cycle_id, db_path=db_path)
 
 def mark_stale_helm_cycles(
     *,

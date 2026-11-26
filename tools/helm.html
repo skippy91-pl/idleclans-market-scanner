@@ -1367,11 +1367,16 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
   }
   const cycleCloseDrafts = new Map();
+  const cycleEditDrafts = new Map();
+  const cycleDetailsState = new Map();
   let closedCyclesExpanded = false;
   const cycleActionsInFlight = new Set();
 
   function rememberCycleCloseDraft(cycleId,field,value) {
     const draft=cycleCloseDrafts.get(cycleId)||{};draft[field]=value;cycleCloseDrafts.set(cycleId,draft);
+  }
+  function rememberCycleEditDraft(cycleId,field,value) {
+    const draft=cycleEditDrafts.get(cycleId)||{};draft[field]=value;cycleEditDrafts.set(cycleId,draft);
   }
   function clearCycleDraftFields(cycleId,fields) {
     const draft=cycleCloseDrafts.get(cycleId)||{};
@@ -1455,7 +1460,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       add(card,"div","small",componentCycle
         ?cycleAccountName+" · "+fmt(cycle.filled_quantity||0)+"/"+fmt(cycle.quantity)+" craftów możliwych · rozpoczęto "+compactTimestamp(cycle.started_at)
         :cycleAccountName+" · "+cycle.filled_quantity+"/"+cycle.quantity+" BUY · rozpoczęto "+compactTimestamp(cycle.started_at));
-      const details=add(card,"details","cycle-details");add(details,"summary","","ⓘ Szczegóły / nota");
+      const details=add(card,"details","cycle-details");
+      details.open=cycleDetailsState.get(cycle.cycle_id)===true;
+      details.addEventListener("toggle",()=>{cycleDetailsState.set(cycle.cycle_id,details.open);});
+      add(details,"summary","","ⓘ Szczegóły / nota");
       const facts=add(details,"div","cycle-facts");
       const forecasts=add(details,"div","cycle-forecasts");
       kvWithCopy(
@@ -1465,6 +1473,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         cycle.filled_quantity,
       );
       const draft=cycleCloseDrafts.get(cycle.cycle_id)||{};
+      const editDraft=cycleEditDrafts.get(cycle.cycle_id)||{};
       let sellQuantity=null,sellPrice=null;
       if(cycle.status==="ACTIVE"){
         kvWithCopy(facts,componentCycle?"Łączny koszt składników (COGS)":"Zrealizowany koszt BUY",
@@ -1832,6 +1841,114 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         kvWithCopy(facts,"Czas slotów",fmt2(cycle.slot_hours)+" h",cycle.slot_hours);
         kvWithCopy(facts,"GP / godz. slotu",fmt2(cycle.realized_gp_per_hour),cycle.realized_gp_per_hour);
         kvWithCopy(facts,"Odchylenie prognozy",cycle.forecast_deviation_pct===null?"n/d":fmt2(cycle.forecast_deviation_pct)+"%",cycle.forecast_deviation_pct);
+
+        const editForm=cycleAccordion(card,cycle.cycle_id,"edit-closed","Edytuj rozliczenie");
+        if(componentCycle)add(editForm,"div","small","Korekta kosztu całkowitego rozdziela zmianę proporcjonalnie między zapisane transze BUY składników.");
+        const editGrid=add(editForm,"div","cycle-inline-grid");
+        const addEditInput=(field,label,value,type="text",decimal=false)=>{
+          const fieldLabel=add(editGrid,"label","",label),input=add(fieldLabel,"input");
+          input.type=type;input.id="edit-"+field+"-"+cycle.cycle_id;
+          input.value=editDraft[field]??String(value??"");
+          if(type==="number"){input.min="0";input.step="1";}
+          if(decimal){input.inputMode="decimal";bindGroupedNumericInput(input);}
+          fieldLabel.htmlFor=input.id;
+          input.addEventListener("input",()=>rememberCycleEditDraft(cycle.cycle_id,field,input.value));
+          return input;
+        };
+        const editFilled=addEditInput("filled_quantity","Ilość kupiona / wykonana",cycle.filled_quantity||0,"number");
+        const editCost=addEditInput("actual_cost_gp","Faktyczny koszt całkowity GP",
+          cycle.actual_cost_gp??(cycle.status==="SKIPPED"?"":cycle.predicted_cost_gp??""),"text",true);
+        const editReceived=addEditInput("actual_received_net_gp","Faktyczny przychód netto GP",cycle.actual_received_net_gp??"","text",true);
+        const editSold=addEditInput("sold_quantity","Ilość sprzedana",cycle.sold_quantity||0,"number");
+        const editSellQuantity=addEditInput("sell_quantity","Docelowa ilość SELL",cycle.sell_quantity??"","number");
+        const editSellPrice=addEditInput("sell_price_gp","Cena SELL brutto / szt. GP",cycle.sell_price_gp??"","text",true);
+        const editClosedAt=addEditInput("closed_at","Czas zamknięcia (ISO-8601)",cycle.closed_at??cycle.started_at??"");
+        const editStatusLabel=add(editGrid,"label","","Status rozliczenia"),editStatus=add(editStatusLabel,"select");
+        for(const [value,label] of [
+          ["CLOSED_FULL","Zamknięty w całości"],
+          ["CLOSED_PARTIAL","Zamknięty częściowo"],
+          ["SKIPPED","Pominięty (SKIPPED)"],
+        ]){
+          const option=add(editStatus,"option","",label);option.value=value;
+        }
+        editStatus.id="edit-status-"+cycle.cycle_id;
+        editStatus.value=editDraft.status??cycle.status;
+        editStatusLabel.htmlFor=editStatus.id;
+        editStatus.addEventListener("change",()=>rememberCycleEditDraft(cycle.cycle_id,"status",editStatus.value));
+
+        const editActions=add(editForm,"div","cycle-edit-actions");
+        const saveEdit=add(editActions,"button","primary","Zapisz korektę");
+        saveEdit.type="button";saveEdit.disabled=cycleActionsInFlight.has(cycle.cycle_id);
+        const cancelEdit=add(editActions,"button","secondary","Anuluj");
+        cancelEdit.type="button";
+        cancelEdit.addEventListener("click",()=>{
+          cycleEditDrafts.delete(cycle.cycle_id);
+          cycleAccordionState.delete(cycle.cycle_id);
+          cycleDetailsState.set(cycle.cycle_id,true);
+          renderCycles(latestCyclesData);
+        });
+        saveEdit.addEventListener("click",async()=>{
+          if(cycleActionsInFlight.has(cycle.cycle_id))return;
+          const readInteger=value=>{
+            const raw=String(value??"").trim();
+            if(!/^\d+$/.test(raw))return null;
+            const parsed=Number(raw);
+            return Number.isSafeInteger(parsed)?parsed:null;
+          };
+          const readGp=value=>{
+            const raw=normalizeNumericInput(value);
+            return /^\d+(?:\.\d+)?$/.test(raw)?raw:null;
+          };
+          const filled=readInteger(editFilled.value),sold=readInteger(editSold.value);
+          const sellTarget=editSellQuantity.value.trim()===""?null:readInteger(editSellQuantity.value);
+          const cost=readGp(editCost.value);
+          const received=editReceived.value.trim()===""?null:readGp(editReceived.value);
+          const sellPrice=editSellPrice.value.trim()===""?null:readGp(editSellPrice.value);
+          const closedAt=editClosedAt.value.trim();
+          if(filled===null||sold===null||(editSellQuantity.value.trim()!==""&&sellTarget===null)){
+            showToast("Ilości muszą być nieujemnymi liczbami całkowitymi.","warning");return;
+          }
+          if((cost===null&&componentCycle)||(!cost&&editStatus.value!=="SKIPPED")){
+            showToast("Podaj prawidłowy, nieujemny koszt GP.","warning");return;
+          }
+          if(editReceived.value.trim()!==""&&received===null){
+            showToast("Podaj prawidłowy przychód netto GP.","warning");return;
+          }
+          if(editStatus.value!=="SKIPPED"&&received===null){
+            showToast("Dla cyklu rozliczonego podaj faktyczny przychód netto GP.","warning");return;
+          }
+          if(editSellPrice.value.trim()!==""&&sellPrice===null){
+            showToast("Podaj prawidłową cenę SELL GP.","warning");return;
+          }
+          if(!closedAt){
+            showToast("Czas zamknięcia jest wymagany.","warning");return;
+          }
+          const body={
+            filled_quantity:filled,
+            actual_cost_gp:cost,
+            actual_received_net_gp:received,
+            sold_quantity:sold,
+            sell_quantity:sellTarget,
+            sell_price_gp:sellPrice,
+            closed_at:closedAt,
+            status:editStatus.value,
+          };
+          cycleActionsInFlight.add(cycle.cycle_id);saveEdit.disabled=true;
+          try{
+            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/edit-closed",{
+              method:"POST",body:JSON.stringify(body)
+            });
+            cycleEditDrafts.delete(cycle.cycle_id);
+            cycleAccordionState.delete(cycle.cycle_id);
+            cycleDetailsState.set(cycle.cycle_id,true);
+          }catch(error){
+            showToast(error.message,"error");saveEdit.disabled=false;return;
+          }finally{
+            cycleActionsInFlight.delete(cycle.cycle_id);
+          }
+          showToast("Rozliczenie cyklu zostało skorygowane.","success");
+          await load();
+        });
       }
       kvWithCopy(forecasts,"Koszt prognozowany",fmt2(cycle.predicted_cost_gp)+" GP",cycle.predicted_cost_gp);
       kvWithCopy(forecasts,"Zysk prognozowany",fmt2(cycle.predicted_profit_gp)+" GP",cycle.predicted_profit_gp);

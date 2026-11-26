@@ -42,6 +42,7 @@ from idleclans_market_flipper.journal import (
     advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
+    edit_closed_helm_cycle,
     init_helm_ledger,
     list_helm_cycles,
     mark_stale_helm_cycles,
@@ -770,6 +771,18 @@ class CycleClose(BaseModel):
     actual_cost_gp: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+)?$")
     status: Literal["FULL", "PARTIAL"]
     sold_quantity: int | None = Field(default=None, ge=0, strict=True)
+
+
+class CycleClosedEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    filled_quantity: int | None = Field(default=None, ge=0, strict=True)
+    actual_cost_gp: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+)?$")
+    sold_quantity: int | None = Field(default=None, ge=0, strict=True)
+    sell_quantity: int | None = Field(default=None, ge=0, strict=True)
+    actual_received_net_gp: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+)?$")
+    sell_price_gp: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+)?$")
+    closed_at: str | None = Field(default=None, min_length=1, max_length=64)
+    status: Literal["CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED"] | None = None
 
 
 class PartialFill(BaseModel):
@@ -2066,6 +2079,26 @@ async def close_cycle(cycle_id: str, payload: CycleClose) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/edit-closed")
+async def edit_closed_cycle(cycle_id: str, payload: CycleClosedEdit) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = edit_closed_helm_cycle(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            changes=payload.model_dump(exclude_unset=True),
+        )
+    except ValueError as exc:
+        status_code = (
+            409
+            if "Only a closed cycle" in str(exc)
+            or "changed during correction" in str(exc)
+            else 422
+        )
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     return _safe_json(_cycle_payload(result))
 
 
