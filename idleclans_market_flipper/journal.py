@@ -1453,7 +1453,7 @@ def _manual_close_quantity_state(
 
 
 def _allocate_helm_close_cost(
-    row: sqlite3.Row,
+    row: sqlite3.Row | dict[str, Any],
     cost: Decimal,
     *,
     sold_quantity: int,
@@ -1760,6 +1760,8 @@ def edit_closed_helm_cycle(
         row_values = dict(row)
         row_values["filled_quantity"] = filled_quantity
         row_values["sell_quantity"] = sell_quantity
+        if component_cycle and component_progress is not None:
+            _component_cogs_consumed(row_values, component_progress)
         if status == "SKIPPED":
             cogs = None
             realized_profit = None

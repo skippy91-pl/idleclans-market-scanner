@@ -1856,7 +1856,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           return input;
         };
         const editFilled=addEditInput("filled_quantity","Ilość kupiona / wykonana",cycle.filled_quantity||0,"number");
-        const editCost=addEditInput("actual_cost_gp","Faktyczny koszt całkowity GP",cycle.actual_cost_gp??cycle.predicted_cost_gp??"","text",true);
+        const editCost=addEditInput("actual_cost_gp","Faktyczny koszt całkowity GP",
+          cycle.actual_cost_gp??(cycle.status==="SKIPPED"?"":cycle.predicted_cost_gp??""),"text",true);
         const editReceived=addEditInput("actual_received_net_gp","Faktyczny przychód netto GP",cycle.actual_received_net_gp??"","text",true);
         const editSold=addEditInput("sold_quantity","Ilość sprzedana",cycle.sold_quantity||0,"number");
         const editSellQuantity=addEditInput("sell_quantity","Docelowa ilość SELL",cycle.sell_quantity??"","number");

@@ -795,11 +795,12 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(corrected["realized_profit_gp"], "30")
         self.assertEqual(corrected["ingredients"][0]["realized_buy_cost_gp"], "120")
         with sqlite3.connect(self.database) as connection:
-            tranche_total = connection.execute(
-                "SELECT SUM(CAST(total_cost_gp AS REAL)) FROM helm_buy_tranches WHERE cycle_id=?",
+            tranche_values = connection.execute(
+                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=?",
                 ("edit-crafting-cost",),
-            ).fetchone()[0]
-        self.assertEqual(tranche_total, 120.0)
+            ).fetchall()
+        tranche_total = sum((Decimal(value[0]) for value in tranche_values), Decimal("0"))
+        self.assertEqual(tranche_total, Decimal("120"))
 
     def test_helm_journal_connection_keeps_wal_and_30_second_busy_timeout(self) -> None:
         connection = journal_module._connect(self.database)
