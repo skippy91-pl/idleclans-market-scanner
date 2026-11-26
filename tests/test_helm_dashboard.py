@@ -711,6 +711,7 @@ class HelmLedgerTests(unittest.TestCase):
             predicted_cost_gp="100",
             predicted_profit_gp="20",
             sell_tax_percentage="5",
+            started_at="2026-11-18T10:00:00+00:00",
         )
         close_helm_cycle(
             db_path=self.database,
