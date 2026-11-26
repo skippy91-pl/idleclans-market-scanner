@@ -798,10 +798,13 @@ class HelmLedgerTests(unittest.TestCase):
             cycle_id="edit-crafting-cost",
             changes={"actual_cost_gp": "120"},
         )
-        self.assertEqual(corrected["actual_cost_gp"], "120")
-        self.assertEqual(corrected["cogs_gp"], "120")
-        self.assertEqual(corrected["realized_profit_gp"], "30")
-        self.assertEqual(corrected["ingredients"][0]["realized_buy_cost_gp"], "120")
+        self.assertEqual(Decimal(corrected["actual_cost_gp"]), Decimal("120"))
+        self.assertEqual(Decimal(corrected["cogs_gp"]), Decimal("120"))
+        self.assertEqual(Decimal(corrected["realized_profit_gp"]), Decimal("30"))
+        self.assertEqual(
+            Decimal(corrected["ingredients"][0]["realized_buy_cost_gp"]),
+            Decimal("120"),
+        )
         with sqlite3.connect(self.database) as connection:
             tranche_values = connection.execute(
                 "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=?",
@@ -815,7 +818,7 @@ class HelmLedgerTests(unittest.TestCase):
             cycle_id="edit-crafting-cost",
             changes={"actual_cost_gp": "120"},
         )
-        self.assertEqual(repeated["actual_cost_gp"], "120")
+        self.assertEqual(Decimal(repeated["actual_cost_gp"]), Decimal("120"))
 
 
     def test_closed_edit_request_decimal_and_timestamp_validation_edges(self) -> None:
@@ -1000,7 +1003,7 @@ class HelmLedgerTests(unittest.TestCase):
                 requested_cost=Decimal("120"),
             )
             scaled = connection.execute(
-                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
+                "SELECT * FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
                 ("scale-cycle",),
             ).fetchall()
             self.assertEqual(
@@ -1336,12 +1339,21 @@ class HelmLedgerTests(unittest.TestCase):
             status="FULL",
             closed_at="2026-11-18T11:00:00+00:00",
         )
-        with sqlite3.connect(self.database) as connection:
-            connection.execute(
-                "UPDATE helm_cycles SET status='UNSUPPORTED' WHERE cycle_id=?",
-                ("unsupported-edit-cycle",),
+        fake_row_connection = SimpleNamespace(
+            execute=lambda *_args: SimpleNamespace(
+                fetchone=lambda: {"status": "UNSUPPORTED"}
             )
-        with self.assertRaisesRegex(ValueError, "unsupported closed status"):
+        )
+
+        @contextmanager
+        def unsupported_status_connection(_db_path: Path):
+            yield fake_row_connection
+
+        with (
+            patch.object(journal_module, "init_helm_ledger"),
+            patch.object(journal_module, "_connection", unsupported_status_connection),
+            self.assertRaisesRegex(ValueError, "unsupported closed status"),
+        ):
             edit_closed_helm_cycle(
                 db_path=self.database,
                 cycle_id="unsupported-edit-cycle",
