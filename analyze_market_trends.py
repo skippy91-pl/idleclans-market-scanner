@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 
 from idleclans_market_flipper.sqlite_utils import (
     connect_sqlite,
+    market_history_db_path,
     reclaim_incremental_space,
 )
 
@@ -27,7 +28,7 @@ UPTIME_KUMA_PUSH_URL = os.getenv("UPTIME_KUMA_MARKET_TRENDS_PUSH_URL", "")
 BASE_URL = "https://query.idleclans.com"
 CACHE_FILE = PROJECT_DIR / "items_cache.json"
 CACHE_TTL = 86400
-DB_FILE = PROJECT_DIR / "market_history.db"
+DB_FILE = market_history_db_path(PROJECT_DIR)
 MAX_DB_SIZE_MB = 1024
 CHART_FILE = PROJECT_DIR / "top_opportunity_chart.png"
 
