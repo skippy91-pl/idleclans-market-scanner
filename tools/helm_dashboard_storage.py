@@ -14,9 +14,9 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from idleclans_market_flipper.sqlite_utils import market_history_db_path
-from uuid import uuid4
 
 DEFAULT_HELM_DB_PATH = Path(os.getenv("HELM_DB_PATH", "/var/lib/idleclans/helm.sqlite"))
 DEFAULT_CACHE_DB_PATH = Path(os.getenv("IDLECLANS_CACHE_DB", "/var/lib/idleclans/cache.sqlite"))
