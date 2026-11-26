@@ -395,8 +395,39 @@ jobs:
               except FileNotFoundError:
                   print(f"STATE {path}: exists=no")
 
+          def resolve_market_history_db():
+              configured = os.environ.get("MARKET_HISTORY_DB_PATH", "").strip()
+              env_file = project / ".env"
+              if not configured and env_file.is_file():
+                  try:
+                      for line in env_file.read_text(encoding="utf-8").splitlines():
+                          stripped = line.strip()
+                          if not stripped or stripped.startswith("#"):
+                              continue
+                          key, separator, value = stripped.partition("=")
+                          if separator and key.strip() == "MARKET_HISTORY_DB_PATH":
+                              configured = value.strip().strip('"').strip("'")
+                              break
+                  except OSError as exc:
+                      print(f"ENV MARKET_HISTORY_DB_PATH: unreadable ({type(exc).__name__})")
+
+              candidates = []
+              if configured:
+                  configured_path = Path(configured).expanduser()
+                  if not configured_path.is_absolute():
+                      configured_path = project / configured_path
+                  candidates.append(configured_path.resolve())
+              candidates.extend((
+                  Path("/var/lib/idleclans/market_history.db"),
+                  project / "market_history.db",
+              ))
+              unique_candidates = list(dict.fromkeys(candidates))
+              return next((path for path in unique_candidates if path.is_file()), unique_candidates[0])
+
           print("=== DATABASE READ-ONLY CHECK ===")
-          db_paths = [project / "market_history.db"]
+          active_db = resolve_market_history_db()
+          print(f"MARKET_HISTORY_DB_PATH={active_db}")
+          db_paths = [active_db]
           backup_root = project / ".deploy-backups"
           if backup_root.is_dir():
               db_paths.extend(sorted(backup_root.glob("**/*.db"), key=lambda p: p.stat().st_mtime, reverse=True)[:20])
@@ -553,7 +584,38 @@ jobs:
 
           release_id = sys.argv[1]
           project = Path('/home/ubuntu/my_project')
-          target_db = project / 'market_history.db'
+
+          def resolve_market_history_db():
+              configured = os.environ.get('MARKET_HISTORY_DB_PATH', '').strip()
+              env_file = project / '.env'
+              if not configured and env_file.is_file():
+                  try:
+                      for line in env_file.read_text(encoding='utf-8').splitlines():
+                          stripped = line.strip()
+                          if not stripped or stripped.startswith('#'):
+                              continue
+                          key, separator, value = stripped.partition('=')
+                          if separator and key.strip() == 'MARKET_HISTORY_DB_PATH':
+                              configured = value.strip().strip('"').strip("'")
+                              break
+                  except OSError as exc:
+                      print(f'ENV MARKET_HISTORY_DB_PATH: unreadable ({type(exc).__name__})')
+
+              candidates = []
+              if configured:
+                  configured_path = Path(configured).expanduser()
+                  if not configured_path.is_absolute():
+                      configured_path = project / configured_path
+                  candidates.append(configured_path.resolve())
+              candidates.extend((
+                  Path('/var/lib/idleclans/market_history.db'),
+                  project / 'market_history.db',
+              ))
+              unique_candidates = list(dict.fromkeys(candidates))
+              return next((path for path in unique_candidates if path.is_file()), unique_candidates[0])
+
+          target_db = resolve_market_history_db()
+          print(f'MARKET_HISTORY_DB_PATH={target_db}')
           release = Path('/tmp') / f'idleclans-release-{release_id}'
           stamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
           backup_dir = project / '.deploy-backups' / f'{stamp}_{release_id[:8]}'
@@ -613,8 +675,6 @@ jobs:
                   saved.parent.mkdir(parents=True, exist_ok=True)
                   shutil.copy2(current, saved)
 
-          if not target_db.is_file():
-              raise SystemExit(f'Missing expected project database: {target_db}')
           required_files = (
               release / 'market_scanner.py',
               release / 'analyze_market_trends.py',
@@ -640,11 +700,16 @@ jobs:
               raise SystemExit('Missing staged release files: ' + ', '.join(missing))
 
           # This is a backup snapshot only. Deployment never writes to or restores over the live DB.
-          backup_sqlite(target_db, backup_dir / 'market_history.db')
-          with sqlite3.connect(target_db.resolve().as_uri() + '?mode=ro', uri=True, timeout=15) as conn:
-              integrity = conn.execute('PRAGMA integrity_check').fetchone()[0]
-          if integrity != 'ok':
-              raise SystemExit(f'SQLite integrity check failed before deployment: {integrity}')
+          if target_db.is_file():
+              backup_path = backup_dir / 'market_history.db'
+              backup_sqlite(target_db, backup_path)
+              with sqlite3.connect(target_db.resolve().as_uri() + '?mode=ro', uri=True, timeout=15) as conn:
+                  integrity = conn.execute('PRAGMA integrity_check').fetchone()[0]
+              if integrity != 'ok':
+                  raise SystemExit(f'SQLite integrity check failed before deployment: {integrity}')
+              print(f'SQLite backup created: {backup_path}')
+          else:
+              print(f'SQLite backup skipped; no database exists at resolved path: {target_db}')
 
           try:
               # Prepare the new package before swapping it into place.
