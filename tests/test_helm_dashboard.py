@@ -1099,14 +1099,14 @@ class HelmLedgerTests(unittest.TestCase):
             Decimal("0"),
         )
         invalid_output = {
-            "ingredients_json": "[]",
+            "ingredients_json": '[{"item_id": 1, "required_qty": 1}]',
             "quantity": 0,
             "filled_quantity": 0,
         }
         with self.assertRaisesRegex(ValueError, "invalid planned or produced"):
             journal_module._component_cogs_consumed(invalid_output, {})
         unfilled = {
-            "ingredients_json": "[]",
+            "ingredients_json": '[{"item_id": 1, "required_qty": 1}]',
             "quantity": 1,
             "filled_quantity": 0,
         }
@@ -1132,7 +1132,7 @@ class HelmLedgerTests(unittest.TestCase):
             journal_module._component_cogs_consumed(missing_buy, {})
 
         component_row = {
-            "ingredients_json": "[]",
+            "ingredients_json": '[{"item_id": 1, "required_qty": 1}]',
             "phase": "BUY",
             "quantity": 1,
             "filled_quantity": 0,
