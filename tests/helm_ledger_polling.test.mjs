@@ -601,6 +601,113 @@ test('cycle age uses the latest phase timestamp and marks positions older than 2
   assert.ok(renderedText.includes('Dryf >24 h'), 'the >24h warning remains separate from the neutral age chip');
 });
 
+
+test('closed cycle edit drafts survive polling and clear after a successful correction', async () => {
+  const closedCycle = {
+    ...cycle,
+    cycle_id: 'closed-cycle-42',
+    status: 'CLOSED_PARTIAL',
+    filled_quantity: 2,
+    actual_cost_gp: '1200',
+    actual_received_net_gp: '1300',
+    sold_quantity: 1,
+    sell_quantity: 2,
+    sell_price_gp: '700',
+    closed_at: '2026-11-22T12:00:00Z',
+    realized_profit_gp: '100',
+    realized_roi_pct: '8.33',
+    slot_hours: '4',
+    realized_gp_per_hour: '25',
+    forecast_deviation_pct: '50',
+  };
+  vm.runInContext('cycleAccordionState.set("closed-cycle-42", "edit-closed")', run);
+  render([closedCycle]);
+  let controls = inputs();
+  const byId = id => controls.find(node => node.id === id);
+  assert.ok(controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Edytuj rozliczenie'));
+  assert.ok(byId('edit-filled_quantity-closed-cycle-42'));
+  assert.ok(byId('edit-actual_cost_gp-closed-cycle-42'));
+  assert.ok(byId('edit-actual_received_net_gp-closed-cycle-42'));
+  assert.ok(byId('edit-sold_quantity-closed-cycle-42'));
+  assert.ok(byId('edit-sell_quantity-closed-cycle-42'));
+  assert.ok(byId('edit-sell_price_gp-closed-cycle-42'));
+  assert.ok(byId('edit-closed_at-closed-cycle-42'));
+  assert.ok(byId('edit-status-closed-cycle-42'));
+
+  byId('edit-filled_quantity-closed-cycle-42').value = '3';
+  byId('edit-filled_quantity-closed-cycle-42').dispatchEvent('input');
+  byId('edit-actual_cost_gp-closed-cycle-42').value = '1250,75';
+  byId('edit-actual_cost_gp-closed-cycle-42').dispatchEvent('input');
+  byId('edit-actual_received_net_gp-closed-cycle-42').value = '1400,25';
+  byId('edit-actual_received_net_gp-closed-cycle-42').dispatchEvent('input');
+  byId('edit-sold_quantity-closed-cycle-42').value = '2';
+  byId('edit-sold_quantity-closed-cycle-42').dispatchEvent('input');
+  byId('edit-closed_at-closed-cycle-42').value = '2026-11-22T13:00:00Z';
+  byId('edit-closed_at-closed-cycle-42').dispatchEvent('input');
+  byId('edit-status-closed-cycle-42').value = 'CLOSED_FULL';
+  byId('edit-status-closed-cycle-42').dispatchEvent('change');
+
+  render([closedCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'edit-filled_quantity-closed-cycle-42').value, '3');
+  assert.equal(controls.find(node => node.id === 'edit-actual_cost_gp-closed-cycle-42').value, '1250,75');
+  assert.equal(controls.find(node => node.id === 'edit-actual_received_net_gp-closed-cycle-42').value, '1400,25');
+  assert.equal(controls.find(node => node.id === 'edit-sold_quantity-closed-cycle-42').value, '2');
+  assert.equal(controls.find(node => node.id === 'edit-closed_at-closed-cycle-42').value, '2026-11-22T13:00:00Z');
+  assert.equal(controls.find(node => node.id === 'edit-status-closed-cycle-42').value, 'CLOSED_FULL');
+
+  const previousLoadCalls = loadCalls;
+  shouldFailClose = true;
+  await controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz korektę').dispatchEvent('click');
+  render([closedCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'edit-actual_cost_gp-closed-cycle-42').value, '1250,75');
+
+  shouldFailClose = false;
+  await controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz korektę').dispatchEvent('click');
+  assert.equal(requests.at(-1).path, '/api/cycles/closed-cycle-42/edit-closed');
+  const body = JSON.parse(requests.at(-1).options.body);
+  assert.equal(body.actual_cost_gp, '1250.75');
+  assert.equal(body.actual_received_net_gp, '1400.25');
+  assert.equal(body.filled_quantity, 3);
+  assert.equal(body.status, 'CLOSED_FULL');
+  assert.equal(loadCalls, previousLoadCalls + 1);
+
+  render([closedCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'edit-actual_cost_gp-closed-cycle-42').value, '1200');
+  assert.equal(controls.find(node => node.id === 'edit-status-closed-cycle-42').value, 'CLOSED_PARTIAL');
+});
+
+test('canceling a closed cycle edit discards its per-cycle draft', () => {
+  const skippedCycle = {
+    ...cycle,
+    cycle_id: 'skipped-cycle-9',
+    status: 'SKIPPED',
+    filled_quantity: 1,
+    actual_cost_gp: '20',
+    actual_received_net_gp: null,
+    sold_quantity: 0,
+    sell_quantity: null,
+    sell_price_gp: null,
+    closed_at: '2026-11-22T12:00:00Z',
+  };
+  vm.runInContext('cycleAccordionState.set("skipped-cycle-9", "edit-closed")', run);
+  render([skippedCycle]);
+  let controls = inputs();
+  const cost = controls.find(node => node.id === 'edit-actual_cost_gp-skipped-cycle-9');
+  assert.ok(cost);
+  cost.value = '25';
+  cost.dispatchEvent('input');
+  render([skippedCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'edit-actual_cost_gp-skipped-cycle-9').value, '25');
+  controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Anuluj').dispatchEvent('click');
+  render([skippedCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'edit-actual_cost_gp-skipped-cycle-9').value, '20');
+});
+
 test('partial BUY and quick SELL forms preserve drafts during polling rerenders', () => {
   const filledCycle = {
     ...cycle,

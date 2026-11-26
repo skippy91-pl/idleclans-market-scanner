@@ -31,6 +31,7 @@ from idleclans_market_flipper.journal import (
     advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
+    edit_closed_helm_cycle,
     get_helm_cycle,
     init_helm_ledger,
     list_helm_cycles,
@@ -613,6 +614,192 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed["forecast_deviation_gp"]), Decimal("50.00"))
         self.assertEqual(Decimal(closed["forecast_deviation_pct"]), Decimal("25"))
 
+
+
+    def test_closed_cycle_edit_recalculates_decimal_metrics_and_keeps_reserved_slots(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-closed-cycle",
+            account_id="main",
+            opportunity_id="flipper:edit-closed",
+            scanner="flipper",
+            item_id=42,
+            item_name="Editable cycle",
+            quantity=5,
+            predicted_cost_gp="1000",
+            predicted_profit_gp="200",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-closed-cycle",
+            actual_received_net_gp="1250",
+            actual_cost_gp="1000",
+            status="FULL",
+            closed_at="2026-11-18T12:00:00+00:00",
+        )
+        corrected = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-closed-cycle",
+            changes={
+                "filled_quantity": 4,
+                "actual_cost_gp": "1100.25",
+                "sold_quantity": 4,
+                "sell_quantity": 4,
+                "actual_received_net_gp": "1350.75",
+                "sell_price_gp": "340.5",
+                "closed_at": "2026-11-18T13:00:00Z",
+                "status": "CLOSED_FULL",
+            },
+        )
+        self.assertEqual(corrected["status"], "CLOSED_FULL")
+        self.assertEqual(corrected["actual_cost_gp"], "1100.25")
+        self.assertEqual(corrected["actual_received_net_gp"], "1350.75")
+        self.assertEqual(corrected["filled_quantity"], 4)
+        self.assertEqual(corrected["sold_quantity"], 4)
+        self.assertEqual(corrected["sell_quantity"], 4)
+        self.assertEqual(corrected["sell_price_gp"], "340.5")
+        self.assertEqual(corrected["closed_at"], "2026-11-18T13:00:00Z")
+        self.assertEqual(Decimal(corrected["realized_profit_gp"]), Decimal("250.50"))
+        self.assertEqual(
+            Decimal(corrected["realized_roi_pct"]),
+            Decimal("250.50") / Decimal("1100.25") * Decimal("100"),
+        )
+        self.assertEqual(Decimal(corrected["slot_hours"]), Decimal("6"))
+        self.assertEqual(Decimal(corrected["realized_gp_per_hour"]), Decimal("41.75"))
+        self.assertEqual(Decimal(corrected["forecast_deviation_gp"]), Decimal("50.50"))
+        self.assertEqual(Decimal(corrected["forecast_deviation_pct"]), Decimal("25.25"))
+        with sqlite3.connect(self.database) as connection:
+            reserved_slots = connection.execute(
+                "SELECT reserved_slots FROM helm_cycles WHERE cycle_id=?",
+                ("edit-closed-cycle",),
+            ).fetchone()[0]
+        self.assertEqual(reserved_slots, 2)
+
+    def test_closed_cycle_edit_rejects_active_cycles_and_invalid_values(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-active-cycle",
+            account_id="main",
+            opportunity_id="flipper:edit-active",
+            scanner="flipper",
+            item_id=42,
+            item_name="Active cycle",
+            quantity=5,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+        with self.assertRaisesRegex(ValueError, "Only a closed cycle"):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="edit-active-cycle",
+                changes={"actual_cost_gp": "80"},
+            )
+
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-invalid-cycle",
+            account_id="main",
+            opportunity_id="flipper:edit-invalid",
+            scanner="flipper",
+            item_id=43,
+            item_name="Closed cycle",
+            quantity=5,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-invalid-cycle",
+            actual_received_net_gp="120",
+            actual_cost_gp="100",
+            status="FULL",
+            closed_at="2026-11-18T12:00:00+00:00",
+        )
+        invalid_changes = (
+            {"actual_cost_gp": "-1"},
+            {"actual_received_net_gp": "NaN"},
+            {"actual_cost_gp": 100.5},
+            {"filled_quantity": True},
+            {"filled_quantity": 6},
+            {"closed_at": "2026-11-18T09:00:00+00:00"},
+            {"status": "ACTIVE"},
+        )
+        for changes in invalid_changes:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                edit_closed_helm_cycle(
+                    db_path=self.database,
+                    cycle_id="edit-invalid-cycle",
+                    changes=changes,
+                )
+        unchanged = get_helm_cycle("edit-invalid-cycle", db_path=self.database)
+        self.assertEqual(unchanged["actual_cost_gp"], "100")
+        self.assertEqual(unchanged["realized_profit_gp"], "20")
+
+    def test_closed_crafting_cost_edit_rescales_buy_tranches_atomically(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            account_id="main",
+            opportunity_id="crafting:edit-cost",
+            scanner="crafting",
+            item_id=None,
+            item_name="Crafting output",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="30",
+            sell_tax_percentage="0",
+            started_at="2026-11-18T10:00:00+00:00",
+            ingredients=[
+                {
+                    "item_id": 100,
+                    "item_name": "Oak plank",
+                    "required_qty": 2,
+                    "qty_per_craft": "2",
+                    "est_unit_buy_price_gp": "50",
+                }
+            ],
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            quantity=2,
+            total_cost_gp="100",
+            ingredient_item_id=100,
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            sell_price_gp="150",
+            quantity=1,
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            actual_received_net_gp="150",
+            actual_cost_gp="100",
+            status="FULL",
+            closed_at="2026-11-18T11:00:00+00:00",
+        )
+        corrected = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-crafting-cost",
+            changes={"actual_cost_gp": "120"},
+        )
+        self.assertEqual(corrected["actual_cost_gp"], "120")
+        self.assertEqual(corrected["cogs_gp"], "120")
+        self.assertEqual(corrected["realized_profit_gp"], "30")
+        self.assertEqual(corrected["ingredients"][0]["realized_buy_cost_gp"], "120")
+        with sqlite3.connect(self.database) as connection:
+            tranche_total = connection.execute(
+                "SELECT SUM(CAST(total_cost_gp AS REAL)) FROM helm_buy_tranches WHERE cycle_id=?",
+                ("edit-crafting-cost",),
+            ).fetchone()[0]
+        self.assertEqual(tranche_total, 120.0)
 
     def test_helm_journal_connection_keeps_wal_and_30_second_busy_timeout(self) -> None:
         connection = journal_module._connect(self.database)
@@ -1926,6 +2113,67 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(Decimal(closed.json()["realized_profit_gp"]), Decimal("20.00"))
 
 
+
+
+    def test_closed_cycle_edit_endpoint_recalculates_and_rejects_active_cycles(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-closed",
+            account_id="main",
+            opportunity_id="flipper:api-edit-closed",
+            scanner="flipper",
+            item_id=7,
+            item_name="API editable item",
+            quantity=3,
+            predicted_cost_gp="300",
+            predicted_profit_gp="60",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-closed",
+            actual_received_net_gp="390",
+            actual_cost_gp="300",
+            status="FULL",
+            closed_at="2026-11-20T11:00:00+00:00",
+        )
+        response = self.client.post(
+            "/api/cycles/api-edit-closed/edit-closed",
+            json={
+                "filled_quantity": 3,
+                "actual_cost_gp": "330",
+                "sold_quantity": 3,
+                "sell_quantity": 3,
+                "actual_received_net_gp": "420",
+                "sell_price_gp": "140",
+                "closed_at": "2026-11-20T12:00:00+00:00",
+                "status": "CLOSED_FULL",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["actual_cost_gp"], "330")
+        self.assertEqual(Decimal(response.json()["realized_profit_gp"]), Decimal("90"))
+
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-active",
+            account_id="main",
+            opportunity_id="flipper:api-edit-active",
+            scanner="flipper",
+            item_id=8,
+            item_name="API active item",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="5",
+        )
+        rejected = self.client.post(
+            "/api/cycles/api-edit-active/edit-closed",
+            json={"actual_cost_gp": "9"},
+        )
+        self.assertEqual(rejected.status_code, 409, rejected.text)
 
     def test_real_market_flipper_snapshot_sizes_positive_one_percent_after_tax(self) -> None:
         depth = parse_depth_payload(
