@@ -122,3 +122,39 @@ Konkretny plan diagnostyki i kryteria rozróżnienia `WAITING / OK` od `FAILED` 
 ## Testy
 
 Testy HELM korzystają z FastAPI TestClient, adresu klienta z puli Tailscale oraz tymczasowych baz SQLite. Testy nie używają aktywnego cache, API gry, prawdziwych webhooków, prywatnego IP ani produkcyjnych DB.
+
+
+## Standard UX/UI dla HELM (mobile first)
+
+Ten standard dotyczy wszystkich sześciu widoków: Okazje & sizing, Ledger cykli, Status & telemetry, Konta & budżety, Skarbiec Skippy'ego oraz Ładownia. Każda zmiana interfejsu powinna zachować istniejące identyfikatory DOM, selektory używane przez testy i kontrakty API.
+
+### 1. Ergonomia mobilna i prawo Fittsa
+
+- Widok bazowy testujemy przy szerokości viewportu **360 px**, a następnie 390 px i 412 px. Dokument nie może powodować poziomego przewijania całego viewportu; zawartość tabel ma przechodzić w układ kart, a filtry i nawigacja mogą się zawijać.
+- Główne przyciski, akcje kart, nawigacja, filtry i kontrolki rozwijania mają cel dotykowy co najmniej **44 × 44 px**. Odstęp między sąsiadującymi akcjami wynosi co najmniej **8 px**.
+- Akcje destrukcyjne lub finansowo istotne (sprzedaż, cofnięcie, zamknięcie cyklu) muszą być wizualnie odseparowane od akcji pomocniczych; nie wolno opierać bezpieczeństwa wyłącznie na kolorze.
+- Formularze mobilne układają etykiety nad polami, nie mogą wymuszać stałej szerokości ani ściskać wartości liczbowych. Kwoty zachowują jednostkę GP, polski separator dziesiętny i grupowanie tysięcy.
+
+### 2. Heurystyki Nielsena i język operatorski
+
+- Każde żądanie z opóźnieniem pokazuje czytelny stan: trwa, zakończono, brak danych lub błąd. Komunikaty powinny wskazywać następny bezpieczny krok.
+- Używamy spójnych polskich nazw działań i metryk. Stan aktywny, ostrzeżenie, błąd i brak danych muszą być rozróżnialne tekstem lub ikoną, nie tylko barwą.
+- **`n/d` nie oznacza zera.** Brak próbki, niedostępna księga lub błąd odczytu pozostają jawnie nieznane; prawidłowe zero jest prezentowane jako `0`. Jednostki i kontekst liczb są widoczne przy wartości.
+- Przyciski zablokowane muszą wyjaśniać przyczynę. Akcja podstawowa ma jeden, spójny styl; pomocnicza i destrukcyjna nie konkurują z nią wizualnie.
+
+### 3. Hierarchia wizualna i prawo Millera
+
+- Długie widoki grupujemy w krótkie, nazwane sekcje. Formularze Ledgeru dzielimy na logiczne grupy, a szczegóły i noty pozostają zwijane, dopóki operator ich nie otworzy.
+- Karty okazji eksponują najpierw przedmiot, rentowną ilość, kapitał i zysk. Szczegóły receptury, zakupów i wyceny nie powinny wypierać podstawowej decyzji z pierwszego ekranu.
+- Tabele o wielu kolumnach zmieniają się na wąskim ekranie w czytelne wiersze-karty z etykietami pól. Nie maskujemy przepełnienia przez obcinanie kwot lub jednostek.
+- Zachowujemy ustaloną semantykę kategorii Crafting/Flipper, hierarchię przycisków i format liczb pomiędzy zakładkami.
+
+### 4. WCAG w ciemnym motywie i odporność na polling
+
+- Zwykły tekst utrzymuje kontrast co najmniej **4,5:1** względem tła, a duży tekst co najmniej **3:1**. Wartości `--muted` i `--dim` sprawdzamy na tle `--surface` oraz `--surface-elevated`; fokus klawiatury ma widoczny obrys.
+- Wszystkie interaktywne elementy obsługują `:focus-visible`, a animacje respektują `prefers-reduced-motion`.
+- Polling dashboardu co **15 sekund** nie może zastępować elementu zawierającego aktywny fokus (`input`, `select`, `textarea`, `button`, `summary` oraz kontrolki z `tabindex` innym niż `-1`) ani czyścić niezapisanych draftów. Poza formularzem można odświeżać dane, ale rozwinięte akordeony, zaznaczenia i przewinięcie nie mogą znikać bez działania operatora.
+- Renderer powinien pomijać niezmieniony payload, zamiast bez potrzeby przebudowywać cały DOM. Sygnatura Skarbca obejmuje payload oraz aktywne filtry okresu i konta, więc zmiana filtra wymusza świeży render także przy identycznej odpowiedzi API. Błąd ładowania Skarbca lub Kont unieważnia odpowiednią sygnaturę, aby kolejna próba mogła odtworzyć widok.
+- Regresje dotyczące fokusu, draftów, rozwiniętych szczegółów, stref dotyku i wąskich tabel pokrywamy testami DOM.
+
+Standard jest częścią przeglądu każdego PR zmieniającego HELM. Nie upoważnia do zmiany obliczeń, semantyki API, danych księgowych ani konfiguracji produkcyjnej.

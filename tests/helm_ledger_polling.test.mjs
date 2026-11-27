@@ -1238,6 +1238,9 @@ test('inventory view exposes mobile navigation, offer history labels and isolate
   assert.match(script, /\\u00a0/);
   assert.match(html, /\.inventory-stat\{[^}]*display:flex;flex-direction:column;gap:6px/);
   assert.match(html, /#inventorySubmit\{grid-column:1\/-1;width:100%;min-height:48px\}/);
+  assert.match(html, /\.inventory-stats\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(html, /\.inventory-card\{grid-template-columns:minmax\(0,1fr\)/);
+  assert.ok(html.includes('.inventory-actions{grid-template-columns:repeat(3,minmax(0,1fr))'));
 });
 test('inventory P75 and patience aggregates render null as n/d without a GP suffix', () => {
   const formatterStart = script.indexOf('  const fmt = value => {');
@@ -1293,4 +1296,89 @@ test('inventory P75 and patience aggregates render null as n/d without a GP suff
   assert.equal(tile('Wycena netto teraz').children[1].children[0].textContent, '80');
   assert.equal(tile('Wycena netto teraz').children[1].children[1].textContent, 'GP');
   assert.equal(tile('Zysk zrealizowany ze skarbca').children[1].children[1].textContent, 'GP');
+});
+
+
+test('account budget drafts and focus survive changed 15-second polling payloads', () => {
+  const start = script.indexOf('  let lastAccountsDataSignature=null;');
+  const end = script.indexOf('  function renderStatus(data)', start);
+  assert.notEqual(start, -1, 'account render signature state must exist');
+  assert.notEqual(end, -1, 'account renderer boundary must exist');
+  const source = script.slice(start, end);
+
+  const accountRoot = new Element('div');
+  const document = { activeElement: null };
+  const findInput = node => {
+    if (node.tagName === 'INPUT') return node;
+    for (const child of node.children) {
+      const match = findInput(child);
+      if (match) return match;
+    }
+    return null;
+  };
+  const context = vm.createContext({
+    $: selector => selector === '#accountList' ? accountRoot : null,
+    document,
+    accountDisplayName: accountId => String(accountId),
+    fmt: value => String(value),
+    bindGroupedNumericInput: () => {},
+    add: (parent, tag, className, value) => {
+      const element = new Element(tag);
+      element.className = className || '';
+      if (value !== undefined) element.textContent = String(value);
+      parent.append(element);
+      return element;
+    },
+    showLedgerForAccount: () => {},
+    api: async () => ({}),
+    load: async () => {},
+  });
+  vm.runInContext(source, context, { filename: 'tools/helm.html' });
+  const renderAccounts = context.renderAccounts;
+  const initial = [{
+    account_id: 'main', label: 'Main', occupied_slots: 1, max_slots: 6,
+    available_slots: 5, budget_gp: '1000',
+  }];
+  renderAccounts(initial);
+  const accountCard = accountRoot.children[0];
+  const accountButton = accountCard.children.find(node => node.tagName === 'BUTTON');
+  const accountSelect = new Element('select');
+  accountSelect.value = 'alt1';
+  accountCard.append(accountSelect);
+  const tabbable = new Element('div');
+  tabbable.hasAttribute = name => name === 'tabindex';
+  tabbable.getAttribute = name => name === 'tabindex' ? '0' : null;
+  accountCard.append(tabbable);
+  const budget = findInput(accountRoot);
+  assert.ok(budget, 'account budget input must render');
+  budget.value = '1234';
+  document.activeElement = budget;
+
+  const changed = [{
+    ...initial[0], budget_gp: '2000', occupied_slots: 2, available_slots: 4,
+  }];
+  document.activeElement = accountSelect;
+  renderAccounts(changed);
+  assert.strictEqual(accountRoot.children[0], accountCard, 'polling must preserve a focused select and its card');
+  assert.strictEqual(accountCard.children.includes(accountSelect), true);
+  assert.equal(accountSelect.value, 'alt1', 'focused select value must survive polling');
+
+  document.activeElement = accountButton;
+  renderAccounts(changed);
+  assert.strictEqual(accountRoot.children[0], accountCard, 'polling must preserve a focused button and its card');
+  assert.strictEqual(accountCard.children.includes(accountButton), true);
+
+  document.activeElement = tabbable;
+  renderAccounts(changed);
+  assert.strictEqual(accountRoot.children[0], accountCard, 'polling must preserve focused tabindex controls');
+
+  document.activeElement = budget;
+  renderAccounts(changed);
+  assert.strictEqual(findInput(accountRoot), budget, 'polling must not replace the focused input');
+  assert.equal(budget.value, '1234', 'operator draft must remain untouched while focused');
+
+  document.activeElement = null;
+  renderAccounts(changed);
+  assert.notStrictEqual(findInput(accountRoot), budget, 'latest account data should render after blur');
+  assert.equal(findInput(accountRoot).value, '2000');
 });
