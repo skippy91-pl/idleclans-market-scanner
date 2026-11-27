@@ -543,7 +543,7 @@ test('HELM mobile layout uses card rows, wrapped filters and accessible touch ta
   assert.match(html, /@media\(max-width:559px\)\{[\s\S]*?\.vault-table\{display:block;width:100%;min-width:0/);
   assert.match(html, /\.vault-table td::before\{content:attr\(data-label\)[^}]*font:700 11px/);
   assert.equal((html.match(/@media\(max-width:559px\)/g)||[]).length, 1, 'mobile 559px rules must share one media block');
-  assert.match(html, /textarea:focus-visible,a\[href\]:focus-visible,\[tabindex\]:not\(\[tabindex="-1"\]\):focus-visible/);
+  assert.match(html, /textarea:focus-visible,summary:focus-visible,a\[href\]:focus-visible,\[tabindex\]:not\(\[tabindex="-1"\]\):focus-visible/);
   assert.match(script, /setAttribute\("data-label","Przedmiot"\)/);
   assert.match(script, /setAttribute\("data-label","GP \/ godz\. slotu"\)/);
   assert.match(script, /JSON.stringify\(\{data,period:vaultPeriod,account:vaultAccount\}\)/);
