@@ -20,6 +20,10 @@ TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
 EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"}
 
 
+class CycleConflictError(ValueError):
+    """Raised when a closed-cycle edit conflicts with the current cycle state."""
+
+
 def utc_timestamp(value: str | None = None) -> str:
     """Normalize an ISO-8601 timestamp to UTC; default to the current time."""
     if value is None:
@@ -1925,7 +1929,7 @@ def _persist_closed_helm_cycle_edit(
         ),
     )
     if cursor.rowcount != 1:
-        raise ValueError("Closed cycle changed during correction; reload and retry.")
+        raise CycleConflictError("Closed cycle changed during correction; reload and retry.")
 
 
 def edit_closed_helm_cycle(
@@ -1945,7 +1949,7 @@ def edit_closed_helm_cycle(
         if row is None:
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] == "ACTIVE":
-            raise ValueError("Only a closed cycle can be edited.")
+            raise CycleConflictError("Only a closed cycle can be edited.")
         if row["status"] not in {"CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED"}:
             raise ValueError("Cycle has an unsupported closed status.")
 
