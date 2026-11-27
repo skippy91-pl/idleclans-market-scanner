@@ -2884,6 +2884,84 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(rejected.status_code, 409, rejected.text)
 
+    def test_closed_cycle_edit_rejects_invalid_iso_and_maps_cas_conflict(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-invalid-date",
+            account_id="main",
+            opportunity_id="flipper:api-edit-invalid-date",
+            scanner="flipper",
+            item_id=71,
+            item_name="Invalid date cycle",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="5",
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-invalid-date",
+            actual_received_net_gp="12",
+            actual_cost_gp="10",
+            status="FULL",
+            closed_at="2026-11-20T11:00:00+00:00",
+        )
+        invalid_date = self.client.post(
+            "/api/cycles/api-edit-invalid-date/edit-closed",
+            json={"closed_at": "20-11-2026 12:00"},
+        )
+        self.assertEqual(invalid_date.status_code, 422, invalid_date.text)
+        self.assertEqual(invalid_date.json()["detail"][0]["type"], "value_error")
+
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-cas-conflict",
+            account_id="main",
+            opportunity_id="flipper:api-edit-cas-conflict",
+            scanner="flipper",
+            item_id=72,
+            item_name="CAS conflict cycle",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="5",
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-edit-cas-conflict",
+            actual_received_net_gp="12",
+            actual_cost_gp="10",
+            status="FULL",
+            closed_at="2026-11-20T11:00:00+00:00",
+        )
+        persist = journal_module._persist_closed_helm_cycle_edit
+
+        def force_cas_conflict(connection: sqlite3.Connection, row: sqlite3.Row, **kwargs: Any) -> None:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp='11' WHERE cycle_id=?",
+                ("api-edit-cas-conflict",),
+            )
+            persist(connection, row, **kwargs)
+
+        with patch.object(
+            journal_module,
+            "_persist_closed_helm_cycle_edit",
+            side_effect=force_cas_conflict,
+        ):
+            conflict = self.client.post(
+                "/api/cycles/api-edit-cas-conflict/edit-closed",
+                json={"actual_cost_gp": "11"},
+            )
+        self.assertEqual(conflict.status_code, 409, conflict.text)
+        self.assertEqual(
+            conflict.json()["detail"],
+            "Closed cycle changed during correction; reload and retry.",
+        )
+        cycle = get_helm_cycle("api-edit-cas-conflict", db_path=self.journal_db)
+        self.assertEqual(cycle["actual_cost_gp"], "10")
+
     def test_real_market_flipper_snapshot_sizes_positive_one_percent_after_tax(self) -> None:
         depth = parse_depth_payload(
             {

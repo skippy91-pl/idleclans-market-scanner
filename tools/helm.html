@@ -231,7 +231,14 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     footer{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
     footer svg{flex:0 0 auto;color:var(--positive)}
     @media(prefers-reduced-motion:reduce){.opportunity-filter-toggle input,.opportunity-filter-toggle input::after{transition:none!important}}
-  </style>
+  .cycle-edit-section{border:1px solid var(--border);border-radius:11px;padding:10px;margin:10px 0;background:rgba(20,36,56,.55)}
+.cycle-edit-section h3{margin:0 0 4px;color:var(--action);font-size:12px;font-weight:850;letter-spacing:.04em;text-transform:uppercase}
+.cycle-edit-section .cycle-inline-grid{gap:7px 10px}.cycle-edit-hint{display:block;margin-top:5px;font-size:10px;line-height:1.35;color:var(--muted)}
+.cycle-edit-required{color:var(--warning)!important;font-weight:800}.cycle-edit-required::after{content:" · wymagane"}.cycle-edit-skipped-hint{font-size:11px;line-height:1.4;margin-top:10px}
+.cycle-edit-actions{display:grid;grid-template-columns:1fr;gap:14px;margin-top:16px;padding-top:13px;border-top:1px solid var(--border)}
+.cycle-edit-actions button{width:100%;min-height:50px;padding:12px 14px}
+@media(min-width:560px){.cycle-edit-actions{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}}
+</style>
 </head>
 <body>
 <header>
@@ -1378,6 +1385,34 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function rememberCycleEditDraft(cycleId,field,value) {
     const draft=cycleEditDrafts.get(cycleId)||{};draft[field]=value;cycleEditDrafts.set(cycleId,draft);
   }
+  function isoToLocalDateTimeInput(value) {
+    const raw=String(value??"").trim();
+    if(!raw)return "";
+    if(!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw))return raw.slice(0,19);
+    const date=new Date(raw);
+    if(!Number.isFinite(date.getTime()))return "";
+    const pad=part=>String(part).padStart(2,"0");
+    return date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+
+      "T"+pad(date.getHours())+":"+pad(date.getMinutes())+":"+pad(date.getSeconds());
+  }
+  function localDateTimeToIso(value) {
+    const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(value??"").trim());
+    if(!match)return null;
+    const parts=match.slice(1).map(part=>Number(part||0));
+    const [year,month,day,hour,minute,second]=parts;
+    const date=new Date(year,month-1,day,hour,minute,second);
+    if(date.getFullYear()!==year||date.getMonth()!==month-1||date.getDate()!==day||
+       date.getHours()!==hour||date.getMinutes()!==minute||date.getSeconds()!==second)return null;
+    const offset=-date.getTimezoneOffset(),sign=offset>=0?"+":"-",absolute=Math.abs(offset);
+    const pad=part=>String(part).padStart(2,"0");
+    return year+"-"+pad(month)+"-"+pad(day)+"T"+pad(hour)+":"+pad(minute)+":"+pad(second)+
+      sign+pad(Math.floor(absolute/60))+":"+pad(absolute%60);
+  }
+  function cycleEditErrorMessage(error) {
+    if(Number(error?.status)===409)return "Cykl został zmieniony lub nie jest już zamknięty. Odśwież Ledger i ponów korektę.";
+    if(Number(error?.status)===422)return "Dane korekty są nieprawidłowe. Sprawdź datę, ilości, koszt, przychód i status.";
+    return "Nie udało się zapisać korekty cyklu. Szczegóły zapisano w konsoli.";
+  }
   function clearCycleDraftFields(cycleId,fields) {
     const draft=cycleCloseDrafts.get(cycleId)||{};
     for(const field of fields)delete draft[field];
@@ -1844,26 +1879,41 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 
         const editForm=cycleAccordion(card,cycle.cycle_id,"edit-closed","Edytuj rozliczenie");
         if(componentCycle)add(editForm,"div","small","Korekta kosztu całkowitego rozdziela zmianę proporcjonalnie między zapisane transze BUY składników.");
-        const editGrid=add(editForm,"div","cycle-inline-grid");
-        const addEditInput=(field,label,value,type="text",decimal=false)=>{
-          const fieldLabel=add(editGrid,"label","",label),input=add(fieldLabel,"input");
+        const editSection=title=>{
+          const section=add(editForm,"div","cycle-edit-section");
+          add(section,"h3","",title);
+          return add(section,"div","cycle-inline-grid");
+        };
+        const addEditInput=(parent,field,label,value,type="text",decimal=false)=>{
+          const fieldLabel=add(parent,"label","",label),input=add(fieldLabel,"input");
           input.type=type;input.id="edit-"+field+"-"+cycle.cycle_id;
-          input.value=editDraft[field]??String(value??"");
+          const draftValue=editDraft[field];
+          input.value=field==="closed_at"
+            ?isoToLocalDateTimeInput(draftValue??value)
+            :(draftValue??String(value??""));
           if(type==="number"){input.min="0";input.step="1";}
+          if(type==="datetime-local")input.step="1";
           if(decimal){input.inputMode="decimal";bindGroupedNumericInput(input);}
           fieldLabel.htmlFor=input.id;
           input.addEventListener("input",()=>rememberCycleEditDraft(cycle.cycle_id,field,input.value));
-          return input;
+          return {input,label:fieldLabel,baseLabel:label};
         };
-        const editFilled=addEditInput("filled_quantity","Ilość kupiona / wykonana",cycle.filled_quantity||0,"number");
-        const editCost=addEditInput("actual_cost_gp","Faktyczny koszt całkowity GP",
+        const quantitiesGrid=editSection("Ilości");
+        const editFilled=addEditInput(quantitiesGrid,"filled_quantity","Ilość kupiona / wykonana",cycle.filled_quantity||0,"number").input;
+        const editSold=addEditInput(quantitiesGrid,"sold_quantity","Ilość sprzedana",cycle.sold_quantity||0,"number").input;
+        const editSellQuantity=addEditInput(quantitiesGrid,"sell_quantity","Docelowa ilość SELL",cycle.sell_quantity??"","number").input;
+        const moneyGrid=editSection("Koszty i przychody");
+        const editCostField=addEditInput(moneyGrid,"actual_cost_gp","Faktyczny koszt całkowity GP",
           cycle.actual_cost_gp??(cycle.status==="SKIPPED"?"":cycle.predicted_cost_gp??""),"text",true);
-        const editReceived=addEditInput("actual_received_net_gp","Faktyczny przychód netto GP",cycle.actual_received_net_gp??"","text",true);
-        const editSold=addEditInput("sold_quantity","Ilość sprzedana",cycle.sold_quantity||0,"number");
-        const editSellQuantity=addEditInput("sell_quantity","Docelowa ilość SELL",cycle.sell_quantity??"","number");
-        const editSellPrice=addEditInput("sell_price_gp","Cena SELL brutto / szt. GP",cycle.sell_price_gp??"","text",true);
-        const editClosedAt=addEditInput("closed_at","Czas zamknięcia (ISO-8601)",cycle.closed_at??cycle.started_at??"");
-        const editStatusLabel=add(editGrid,"label","","Status rozliczenia"),editStatus=add(editStatusLabel,"select");
+        const editReceivedField=addEditInput(moneyGrid,"actual_received_net_gp","Faktyczny przychód netto GP",cycle.actual_received_net_gp??"","text",true);
+        const editSellPrice=addEditInput(moneyGrid,"sell_price_gp","Cena SELL brutto / szt. GP",cycle.sell_price_gp??"","text",true).input;
+        const timeStatusGrid=editSection("Czas i status");
+        const editClosedAtField=addEditInput(timeStatusGrid,"closed_at","Czas zamknięcia",cycle.closed_at??cycle.started_at??"","datetime-local");
+        const timezoneName=Intl.DateTimeFormat().resolvedOptions().timeZone||"lokalna strefa czasowa";
+        add(editClosedAtField.label,"span","cycle-edit-hint","Czas lokalny: "+timezoneName+". Zapis zostanie wysłany z przesunięciem UTC.");
+        const editClosedAt=editClosedAtField.input;
+        const editCost=editCostField.input,editReceived=editReceivedField.input;
+        const editStatusLabel=add(timeStatusGrid,"label","","Status rozliczenia"),editStatus=add(editStatusLabel,"select");
         for(const [value,label] of [
           ["CLOSED_FULL","Zamknięty w całości"],
           ["CLOSED_PARTIAL","Zamknięty częściowo"],
@@ -1874,7 +1924,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         editStatus.id="edit-status-"+cycle.cycle_id;
         editStatus.value=editDraft.status??cycle.status;
         editStatusLabel.htmlFor=editStatus.id;
-        editStatus.addEventListener("change",()=>rememberCycleEditDraft(cycle.cycle_id,"status",editStatus.value));
+        editStatus.addEventListener("change",()=>{
+          rememberCycleEditDraft(cycle.cycle_id,"status",editStatus.value);
+          updateEditRequirements();
+        });
+        const updateEditRequirements=()=>{
+          const required=editStatus.value!=="SKIPPED";
+          for(const field of [editCostField,editReceivedField]){
+            field.label.className=required?"cycle-edit-required":"";
+          }
+          skippedHint.hidden=editStatus.value!=="SKIPPED";
+        };
+        const skippedHint=add(editForm,"div","note cycle-edit-skipped-hint",
+          "SKIPPED: pola rozliczeniowe mogą pozostać puste. Metryki realizacji zostaną wyczyszczone.");
+        updateEditRequirements();
 
         const editActions=add(editForm,"div","cycle-edit-actions");
         const saveEdit=add(editActions,"button","primary","Zapisz korektę");
@@ -1904,7 +1967,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           const cost=readGp(editCost.value);
           const received=editReceived.value.trim()===""?null:readGp(editReceived.value);
           const sellPrice=editSellPrice.value.trim()===""?null:readGp(editSellPrice.value);
-          const closedAt=editClosedAt.value.trim();
+          const closedAt=localDateTimeToIso(editClosedAt.value);
           if(filled===null||sold===null||(editSellQuantity.value.trim()!==""&&sellTarget===null)){
             showToast("Ilości muszą być nieujemnymi liczbami całkowitymi.","warning");return;
           }
@@ -1921,7 +1984,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             showToast("Podaj prawidłową cenę SELL GP.","warning");return;
           }
           if(!closedAt){
-            showToast("Czas zamknięcia jest wymagany.","warning");return;
+            showToast("Podaj prawidłowy czas zamknięcia w lokalnej strefie czasowej.","warning");return;
           }
           const body={
             filled_quantity:filled,
@@ -1942,7 +2005,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             cycleAccordionState.delete(cycle.cycle_id);
             cycleDetailsState.set(cycle.cycle_id,true);
           }catch(error){
-            showToast(error.message,"error");saveEdit.disabled=false;return;
+            console.error("Cycle correction failed", {status:error.status,detail:error.message});
+            showToast(cycleEditErrorMessage(error),"error");saveEdit.disabled=false;return;
           }finally{
             cycleActionsInFlight.delete(cycle.cycle_id);
           }

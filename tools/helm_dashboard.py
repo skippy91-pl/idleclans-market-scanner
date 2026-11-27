@@ -25,7 +25,7 @@ from uuid import uuid4
 import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, get_json
 from idleclans_market_flipper.crafting_depth import PathMode, evaluate_depth_path
@@ -37,6 +37,7 @@ from idleclans_market_flipper.crafting_recipes import (
 )
 from idleclans_market_flipper.discord import validate_webhook_url
 from idleclans_market_flipper.journal import (
+    CycleConflictError,
     add_helm_cycle_partial_fill,
     add_helm_cycle_partial_sell,
     advance_helm_cycle_to_sell,
@@ -783,6 +784,19 @@ class CycleClosedEdit(BaseModel):
     sell_price_gp: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+)?$")
     closed_at: str | None = Field(default=None, min_length=1, max_length=64)
     status: Literal["CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED"] | None = None
+
+    @field_validator("closed_at")
+    @staticmethod
+    def validate_closed_at_iso8601(value: str | None) -> str | None:
+        if value is None:
+            return value
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("closed_at must be a valid ISO-8601 date-time.") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("closed_at must include a timezone offset.")
+        return value
 
 
 class PartialFill(BaseModel):
@@ -2098,14 +2112,10 @@ async def edit_closed_cycle(cycle_id: str, payload: CycleClosedEdit) -> dict[str
             cycle_id=cycle_id,
             changes=payload.model_dump(exclude_unset=True),
         )
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
-        status_code = (
-            409
-            if "Only a closed cycle" in str(exc)
-            or "changed during correction" in str(exc)
-            else 422
-        )
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _safe_json(_cycle_payload(result))
 
 
