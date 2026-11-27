@@ -544,7 +544,7 @@ test('HELM mobile layout uses card rows, wrapped filters and accessible touch ta
 });
 
 test('account management polling guard is limited to focused form controls', () => {
-  assert.match(script, /if\(signature===lastAccountsDataSignature\)return/);
+  assert.match(script, /if\(dataSignature===lastAccountsDataSignature\)return/);
   assert.match(script, /if\(activeElement&&root\.contains\(activeElement\)&&\["INPUT","SELECT","TEXTAREA"\]\.includes\(activeElement\.tagName\)\)return/);
-  assert.match(script, /lastAccountsDataSignature=signature/);
+  assert.match(script, /lastAccountsDataSignature=dataSignature/);
 });
