@@ -1299,6 +1299,11 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(skipped["status"], "SKIPPED")
         self.assertEqual(skipped["skip_reason"], "operator status correction")
         self.assertIsNone(skipped["actual_cost_gp"])
+        self.assertEqual(
+            skipped["predicted_cost_gp"],
+            "100",
+            "clearing actual_cost_gp must preserve the forecast cost reference",
+        )
         self.assertIsNone(skipped["actual_received_net_gp"])
         for field in (
             "cogs_gp",

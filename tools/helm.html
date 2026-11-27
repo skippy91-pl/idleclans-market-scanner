@@ -1989,8 +1989,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           return {input,label:fieldLabel,baseLabel:label};
         };
         const quantitiesGrid=editSection("Ilości");
-        const editFilled=addEditInput(quantitiesGrid,"filled_quantity","Ilość kupiona / wykonana",cycle.filled_quantity||0,"number").input;
-        const editSold=addEditInput(quantitiesGrid,"sold_quantity","Ilość sprzedana",cycle.sold_quantity||0,"number").input;
+        const editFilledField=addEditInput(quantitiesGrid,"filled_quantity","Ilość kupiona / wykonana",cycle.filled_quantity||0,"number");
+        editFilledField.label.className="cycle-edit-required";
+        const editFilled=editFilledField.input;
+        const editSoldField=addEditInput(quantitiesGrid,"sold_quantity","Ilość sprzedana",cycle.sold_quantity||0,"number");
+        editSoldField.label.className="cycle-edit-required";
+        const editSold=editSoldField.input;
         const editSellQuantity=addEditInput(quantitiesGrid,"sell_quantity","Docelowa ilość SELL",cycle.sell_quantity??"","number").input;
         const moneyGrid=editSection("Koszty i przychody");
         const editCostField=addEditInput(moneyGrid,"actual_cost_gp","Faktyczny koszt całkowity GP",
@@ -2026,7 +2030,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           skippedHint.hidden=editStatus.value!=="SKIPPED";
         };
         const skippedHint=add(editForm,"div","note cycle-edit-skipped-hint",
-          "SKIPPED: pola rozliczeniowe mogą pozostać puste. Metryki realizacji zostaną wyczyszczone.");
+          "SKIPPED: puste pole „Faktyczny koszt całkowity GP” czyści actual_cost_gp; koszt prognozowany pozostaje punktem odniesienia. Wpisana kwota zapisuje actual_cost_gp. W cyklach Crafting koszt z transz BUY pozostaje wymagany. Metryki realizacji zostaną wyczyszczone.");
         updateEditRequirements();
 
         const editActions=add(editForm,"div","cycle-edit-actions");

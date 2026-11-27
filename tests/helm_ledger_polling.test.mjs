@@ -748,6 +748,56 @@ test('datetime-local conversion preserves an explicit local offset in ISO payloa
   assert.match(iso, /^2026-11-22T13:45:30[+-]\d{2}:\d{2}$/);
   assert.equal(vm.runInContext('isoToLocalDateTimeInput('+JSON.stringify(iso)+')', run), value);
   assert.equal(vm.runInContext('localDateTimeToIso("not-a-date")', run), null);
+  assert.equal(
+    vm.runInContext('localDateTimeToIso("2026-02-30T12:00:00")', run),
+    null,
+    'calendar-impossible dates must be rejected instead of rolling into March',
+  );
+});
+
+
+test('closed cycle editor marks required quantities and clarifies empty SKIPPED cost', async () => {
+  const skippedCycle = {
+    ...cycle,
+    cycle_id: 'skipped-cost-semantics',
+    status: 'SKIPPED',
+    filled_quantity: 1,
+    actual_cost_gp: '20',
+    predicted_cost_gp: '100',
+    actual_received_net_gp: null,
+    sold_quantity: 0,
+    sell_quantity: null,
+    sell_price_gp: null,
+    closed_at: '2026-11-22T12:00:00Z',
+  };
+  vm.runInContext('cycleAccordionState.set("skipped-cost-semantics", "edit-closed")', run);
+  render([skippedCycle]);
+  const controls = inputs();
+  const byId = id => controls.find(node => node.id === id);
+  const labelFor = id => {
+    let found = null;
+    const visit = node => {
+      if (node.tagName === 'LABEL' && node.children.some(child => child.id === id)) found = node;
+      for (const child of node.children) visit(child);
+    };
+    visit(root);
+    return found;
+  };
+  assert.equal(labelFor('edit-filled_quantity-skipped-cost-semantics')?.className, 'cycle-edit-required');
+  assert.equal(labelFor('edit-sold_quantity-skipped-cost-semantics')?.className, 'cycle-edit-required');
+  const hint = byClass(root, 'cycle-edit-skipped-hint');
+  assert.match(hint.textContent, /puste pole.*czyści actual_cost_gp/);
+  assert.match(hint.textContent, /koszt prognozowany pozostaje punktem odniesienia/);
+
+  const cost = byId('edit-actual_cost_gp-skipped-cost-semantics');
+  assert.equal(cost.value, '20', 'an existing explicit cost is shown rather than silently discarded');
+  cost.value = '';
+  cost.dispatchEvent('input');
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz korektę');
+  await save.dispatchEvent('click');
+  const body = JSON.parse(requests.at(-1).options.body);
+  assert.equal(body.status, 'SKIPPED');
+  assert.equal(body.actual_cost_gp, null, 'an empty SKIPPED cost is sent as an explicit clear');
 });
 
 test('canceling a closed cycle edit discards its per-cycle draft', () => {
