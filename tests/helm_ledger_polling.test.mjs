@@ -678,7 +678,7 @@ test('closed cycle edit drafts survive polling and clear after a successful corr
   assert.equal(body.filled_quantity, 3);
   assert.equal(body.status, 'CLOSED_FULL');
   assert.equal(body.closed_at, vm.runInContext('localDateTimeToIso("2026-11-22T13:00:00")', run));
-  assert.match(body.closed_at, /[+-]\\d{2}:\\d{2}$/);
+  assert.match(body.closed_at, /[+-]\d{2}:\d{2}$/);
   assert.equal(loadCalls, previousLoadCalls + 1);
 
   render([closedCycle]);
