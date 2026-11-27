@@ -786,6 +786,7 @@ class CycleClosedEdit(BaseModel):
     status: Literal["CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED"] | None = None
 
     @field_validator("closed_at")
+    @staticmethod
     def validate_closed_at_iso8601(value: str | None) -> str | None:
         if value is None:
             return value
