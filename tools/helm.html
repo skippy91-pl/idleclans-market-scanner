@@ -2055,7 +2055,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function inventoryStat(parent,label,value){
     const tile=add(parent,"div","inventory-stat");add(tile,"span","muted",label);
-    const row=add(tile,"div","money");add(row,"strong","money-amount",fmt(value));add(row,"span","money-unit","GP");
+    const row=add(tile,"div","money");add(row,"strong","money-amount",fmt(value));
+    if(value!==null&&value!==undefined)add(row,"span","money-unit","GP");
   }
   function inventoryTextStat(parent,label,value){const tile=add(parent,"div","inventory-stat");add(tile,"span","muted",label);add(tile,"strong","",value||"n/d");}
   function multiplyDecimalString(value,quantity){
