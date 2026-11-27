@@ -153,8 +153,8 @@ Ten standard dotyczy wszystkich sześciu widoków: Okazje & sizing, Ledger cykli
 
 - Zwykły tekst utrzymuje kontrast co najmniej **4,5:1** względem tła, a duży tekst co najmniej **3:1**. Wartości `--muted` i `--dim` sprawdzamy na tle `--surface` oraz `--surface-elevated`; fokus klawiatury ma widoczny obrys.
 - Wszystkie interaktywne elementy obsługują `:focus-visible`, a animacje respektują `prefers-reduced-motion`.
-- Polling dashboardu co **15 sekund** nie może zastępować elementu zawierającego aktywny fokus ani czyścić niezapisanych draftów. Poza formularzem można odświeżać dane, ale rozwinięte akordeony, zaznaczenia i przewinięcie nie mogą znikać bez działania operatora.
-- Renderer powinien pomijać niezmieniony payload, zamiast bez potrzeby przebudowywać cały DOM. Po zmianie danych odroczony render następuje po zakończeniu edycji, a nie w trakcie wpisywania.
+- Polling dashboardu co **15 sekund** nie może zastępować elementu zawierającego aktywny fokus (`input`, `select`, `textarea`, `button`, `summary` oraz kontrolki z `tabindex` innym niż `-1`) ani czyścić niezapisanych draftów. Poza formularzem można odświeżać dane, ale rozwinięte akordeony, zaznaczenia i przewinięcie nie mogą znikać bez działania operatora.
+- Renderer powinien pomijać niezmieniony payload, zamiast bez potrzeby przebudowywać cały DOM. Sygnatura Skarbca obejmuje payload oraz aktywne filtry okresu i konta, więc zmiana filtra wymusza świeży render także przy identycznej odpowiedzi API. Błąd ładowania Skarbca lub Kont unieważnia odpowiednią sygnaturę, aby kolejna próba mogła odtworzyć widok.
 - Regresje dotyczące fokusu, draftów, rozwiniętych szczegółów, stref dotyku i wąskich tabel pokrywamy testami DOM.
 
 Standard jest częścią przeglądu każdego PR zmieniającego HELM. Nie upoważnia do zmiany obliczeń, semantyki API, danych księgowych ani konfiguracji produkcyjnej.
