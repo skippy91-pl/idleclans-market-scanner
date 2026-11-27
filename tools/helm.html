@@ -242,7 +242,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     /* Mobile-first interaction and reflow rules for 360–559 px viewports. */
     button{min-height:44px;min-width:44px;touch-action:manipulation}
     input:not([type="checkbox"]):not([type="hidden"]),select{min-height:44px}
-    button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{
+    button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,a[href]:focus-visible,[tabindex]:not([tabindex="-1"]):focus-visible{
       outline:2px solid var(--action);outline-offset:2px
     }
     #skippyModeBtn,.freshness,.fleet-pill,.account-slot-status,.accordion-toggle,
@@ -276,7 +276,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       .vault-table tbody,.vault-table tr{display:grid;width:100%;min-width:0}
       .vault-table tr{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;padding:10px;margin:0 0 8px;border:1px solid var(--border);border-radius:11px;background:var(--surface)}
       .vault-table td{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;padding:4px 0;border:0;text-align:right;white-space:normal;overflow-wrap:anywhere}
-      .vault-table td::before{content:attr(data-label);color:var(--muted);font:700 10px system-ui,sans-serif;text-align:left;flex:0 0 auto}
+      .vault-table td::before{content:attr(data-label);color:var(--muted);font:700 11px system-ui,sans-serif;text-align:left;flex:0 0 auto}
       .vault-table td:first-child{grid-column:1/-1;display:block;text-align:left;font-weight:800}
       .vault-table td:first-child::before{display:block;margin-bottom:4px}
       .inventory-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:visible;scroll-snap-type:none}
@@ -290,19 +290,17 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       .opportunity-shopping-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(44px,auto));gap:8px;align-items:center}
       .opportunity-shopping-row>span{min-width:0;overflow-wrap:anywhere}
       .opportunity-shopping-row button{min-height:44px;white-space:normal}
-    }
-    @media(prefers-reduced-motion:reduce){
-      button,summary{scroll-behavior:auto}
-    }
-
-
-    @media(max-width:559px){
       .row{flex-wrap:wrap}
       .kv{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
       .kv>*{min-width:0;overflow-wrap:anywhere}
       .kv strong{text-align:right;overflow-wrap:anywhere}
       .loot-rank-head{flex-wrap:wrap}
+      .loot-record,.loot-progress-label,.loot-badge,.opportunity-sector,.vault-filter-label{font-size:11px}
     }
+    @media(prefers-reduced-motion:reduce){
+      button,summary{scroll-behavior:auto}
+    }
+
     .opportunity-shopping-list summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-weight:850}
 
 </style>
@@ -863,7 +861,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   let lastVaultDataSignature=null;
   function renderVault(data) {
-    const dataSignature=JSON.stringify(data);
+    const dataSignature=JSON.stringify({data,period:vaultPeriod,account:vaultAccount});
     if(dataSignature===lastVaultDataSignature)return;
     const root=$("#vaultContent");if(!root)return;root.replaceChildren();
     const kpi=data.kpi||{},operational=data.operational_counts||{};
@@ -2131,7 +2129,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const dataSignature=JSON.stringify(accounts||[]);
     if(dataSignature===lastAccountsDataSignature)return;
     const activeElement=document.activeElement;
-    if(activeElement&&root.contains(activeElement)&&["INPUT","SELECT","TEXTAREA"].includes(activeElement.tagName))return;
+    const isStandardControl=["INPUT","SELECT","TEXTAREA","BUTTON","SUMMARY"].includes(activeElement?.tagName);
+    const isTabbable=activeElement?.hasAttribute?.("tabindex")&&activeElement.getAttribute("tabindex")!=="-1";
+    if(activeElement&&root.contains(activeElement)&&(isStandardControl||isTabbable))return;
     root.replaceChildren();
     for(const account of accounts){
       const card=add(root,"article","card");add(card,"div","op-name",accountDisplayName(account.account_id,account.label||account.account_id));
@@ -2318,7 +2318,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       renderRefreshButton(data.refresh||{});
       renderOpportunities(data,{backgroundPolling,force:forceOpportunities});renderCycles(data.cycles||[]);renderAccounts(data.accounts||[]);renderStatus(data);
       setState("Połączono");
-    } catch(error) {setState("Brak dostępu",false);}
+    } catch(error) {lastAccountsDataSignature=null;setState("Brak dostępu",false);}
   }
 
   async function waitForRefreshCompletion() {
