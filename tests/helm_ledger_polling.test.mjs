@@ -1168,3 +1168,58 @@ test('inventory view exposes mobile navigation, offer history labels and isolate
   assert.match(html, /\.inventory-stat\{[^}]*display:flex;flex-direction:column;gap:6px/);
   assert.match(html, /#inventorySubmit\{grid-column:1\/-1;width:100%;min-height:48px\}/);
 });
+test('inventory P75 and patience aggregates render null as n/d without a GP suffix', () => {
+  const formatterStart = script.indexOf('  const fmt = value => {');
+  const formatterEnd = script.indexOf('  const ACCOUNT_LABELS', formatterStart);
+  const statsStart = script.indexOf('  function inventoryStat(parent,label,value){');
+  const statsEnd = script.indexOf('  function renderInventoryCards(data)', statsStart);
+  assert.notEqual(formatterStart, -1, 'shared GP formatter must exist');
+  assert.notEqual(formatterEnd, -1, 'shared GP formatter block must be complete');
+  assert.notEqual(statsStart, -1, 'inventory statistics renderer must exist');
+  assert.notEqual(statsEnd, -1, 'inventory statistics renderer block must be complete');
+
+  const inventoryStats = new Element('div');
+  const inventoryTax = new Element('div');
+  const inventorySlots = new Element('div');
+  const roots = new Map([
+    ['#inventoryStats', inventoryStats],
+    ['#inventoryTax', inventoryTax],
+    ['#inventorySlots', inventorySlots],
+  ]);
+  const inventoryContext = vm.createContext({
+    $: selector => roots.get(selector),
+    add: (parent, tag, className, value) => {
+      const element = new Element(tag);
+      element.className = className || '';
+      if (value !== undefined) element.textContent = value;
+      parent.append(element);
+      return element;
+    },
+  });
+  vm.runInContext(script.slice(formatterStart, formatterEnd), inventoryContext);
+  vm.runInContext(script.slice(statsStart, statsEnd), inventoryContext);
+  inventoryContext.data = {
+    net_now_gp: '80',
+    potential_p75_gp: null,
+    patience_gp: null,
+    realized_gp: '12',
+    leader: null,
+    tax_rate: '0',
+    tax_source: 'api_cache',
+    slots: { slots_unavailable: false, accounts: [] },
+  };
+  vm.runInContext('renderInventoryStats(data)', inventoryContext);
+
+  const tile = label => inventoryStats.children.find(
+    candidate => candidate.children[0]?.textContent === label,
+  );
+  for (const label of ['Potencjał Target P75', 'Zysk z cierpliwości']) {
+    const stat = tile(label);
+    assert.ok(stat, label + ' tile must render');
+    assert.equal(stat.children[1].children[0].textContent, 'n/d');
+    assert.equal(stat.children[1].children.length, 1, 'unknown values must not receive a GP suffix');
+  }
+  assert.equal(tile('Wycena netto teraz').children[1].children[0].textContent, '80');
+  assert.equal(tile('Wycena netto teraz').children[1].children[1].textContent, 'GP');
+  assert.equal(tile('Zysk zrealizowany ze skarbca').children[1].children[1].textContent, 'GP');
+});

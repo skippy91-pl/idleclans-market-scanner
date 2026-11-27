@@ -49,7 +49,13 @@ from tools.helm_dashboard_storage import (
     update_account,
     update_scan_run_metrics,
 )
-from tools.helm_inventory import cached_tax
+from tools.helm_inventory import (
+    cached_tax,
+    init_inventory,
+    init_market_cache,
+    save_tax,
+    upsert_inventory,
+)
 from tools.market_flipper import persist_helm_flipper_run, persist_helm_market_tax
 
 
@@ -3664,6 +3670,170 @@ def test_analytics_normalizes_legacy_account_aliases_without_duplicate_buckets(
         label_filter = client.get("/api/analytics?period=all&account_id=Konto%203")
         assert label_filter.status_code == 200, label_filter.text
         assert label_filter.json()["kpi"]["closed_count"] == 1
+
+
+class HelmInventoryAggregateApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.helm_db = self.root / "helm.sqlite"
+        self.journal_db = self.root / "journal.sqlite"
+        self.cache_db = self.root / "cache.sqlite"
+        self.history_db = self.root / "market_history.db"
+        self.environment = patch.dict(
+            os.environ,
+            {
+                "HELM_DB_PATH": str(self.helm_db),
+                "HELM_JOURNAL_DB_PATH": str(self.journal_db),
+                "IDLECLANS_CACHE_DB": str(self.cache_db),
+                "MARKET_HISTORY_DB_PATH": str(self.history_db),
+                "HELM_SYSTEMD_UNITS": "",
+            },
+        )
+        self.environment.start()
+        self.now = datetime.now(UTC).replace(microsecond=0)
+        init_helm_storage(self.helm_db)
+        init_inventory(self.helm_db)
+        init_helm_ledger(self.journal_db)
+        init_market_cache(self.cache_db)
+        save_tax(self.cache_db, "0")
+        self.catalog_refresh_patch = patch.object(
+            helm_dashboard_module, "_refresh_inventory_catalog", return_value=0
+        )
+        self.market_refresh_patch = patch.object(
+            helm_dashboard_module, "_refresh_inventory_market_data", return_value=0
+        )
+        self.catalog_refresh_patch.start()
+        self.market_refresh_patch.start()
+        self.client = TestClient(app, client=("100.100.0.1", 12345))
+        self.client.__enter__()
+
+    def tearDown(self) -> None:
+        self.client.__exit__(None, None, None)
+        self.market_refresh_patch.stop()
+        self.catalog_refresh_patch.stop()
+        self.environment.stop()
+        self.temporary.cleanup()
+
+    def _add_item(
+        self,
+        *,
+        item_id: int,
+        name: str,
+        quantity: int,
+        bid_price: int,
+        history_base: int | None,
+    ) -> None:
+        upsert_inventory(self.helm_db, item_id, name, quantity)
+        captured_at = self.now.isoformat()
+        bids_json = f'[{{"price":"{bid_price}","quantity":"{quantity}"}}]'
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "INSERT INTO helm_item_catalog "
+                "(item_id,item_name,tradeable,discontinued,updated_at) VALUES(?,?,1,0,?) "
+                "ON CONFLICT(item_id) DO UPDATE SET item_name=excluded.item_name,"
+                "tradeable=excluded.tradeable,discontinued=excluded.discontinued,"
+                "updated_at=excluded.updated_at",
+                (item_id, name, captured_at),
+            )
+            connection.execute(
+                "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
+                "VALUES(?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET "
+                "bids_json=excluded.bids_json,asks_json=excluded.asks_json,"
+                "captured_at=excluded.captured_at",
+                (item_id, bids_json, "[]", captured_at),
+            )
+        if history_base is None:
+            return
+        with sqlite3.connect(self.history_db) as connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS price_history("
+                "item_id INTEGER,timestamp TEXT,lowest_sell TEXT)"
+            )
+            connection.executemany(
+                "INSERT INTO price_history(item_id,timestamp,lowest_sell) VALUES(?,?,?)",
+                [
+                    (
+                        item_id,
+                        (self.now - timedelta(hours=index)).isoformat(),
+                        str(history_base + index),
+                    )
+                    for index in range(30)
+                ],
+            )
+
+    def _inventory_payload(self) -> dict[str, Any]:
+        response = self.client.get("/api/inventory")
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_inventory_aggregates_are_zero_for_empty_inventory(self) -> None:
+        payload = self._inventory_payload()
+        self.assertEqual(payload["items"], [])
+        self.assertEqual(payload["potential_p75_gp"], "0")
+        self.assertEqual(payload["patience_gp"], "0")
+        self.assertEqual(payload["net_now_gp"], "0")
+
+    def test_inventory_aggregates_sum_complete_p75_values_with_decimal(self) -> None:
+        self._add_item(
+            item_id=900001,
+            name="P75 complete one",
+            quantity=2,
+            bid_price=10,
+            history_base=100,
+        )
+        self._add_item(
+            item_id=900002,
+            name="P75 complete two",
+            quantity=3,
+            bid_price=20,
+            history_base=200,
+        )
+        payload = self._inventory_payload()
+        self.assertEqual(payload["potential_p75_gp"], "910")
+        self.assertEqual(payload["patience_gp"], "830")
+        self.assertEqual(payload["net_now_gp"], "80")
+
+    def test_inventory_missing_one_p75_invalidates_aggregates_not_current_value(self) -> None:
+        self._add_item(
+            item_id=900001,
+            name="P75 present",
+            quantity=2,
+            bid_price=10,
+            history_base=100,
+        )
+        self._add_item(
+            item_id=900002,
+            name="P75 missing",
+            quantity=3,
+            bid_price=20,
+            history_base=None,
+        )
+        payload = self._inventory_payload()
+        self.assertIsNone(payload["potential_p75_gp"])
+        self.assertIsNone(payload["patience_gp"])
+        self.assertEqual(payload["net_now_gp"], "80")
+
+    def test_inventory_unavailable_history_invalidates_all_p75_aggregates(self) -> None:
+        self._add_item(
+            item_id=900001,
+            name="History unavailable one",
+            quantity=2,
+            bid_price=10,
+            history_base=None,
+        )
+        self._add_item(
+            item_id=900002,
+            name="History unavailable two",
+            quantity=3,
+            bid_price=20,
+            history_base=None,
+        )
+        payload = self._inventory_payload()
+        self.assertFalse(self.history_db.exists())
+        self.assertIsNone(payload["potential_p75_gp"])
+        self.assertIsNone(payload["patience_gp"])
+        self.assertEqual(payload["net_now_gp"], "80")
 
 
 if __name__ == "__main__":

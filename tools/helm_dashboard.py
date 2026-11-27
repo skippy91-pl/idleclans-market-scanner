@@ -1616,6 +1616,7 @@ def _inventory_payload() -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     net_now = Decimal("0")
     potential = Decimal("0")
+    potential_complete = True
     leader: dict[str, Any] | None = None
     catalog_by_id = {int(item["item_id"]): item for item in catalog}
     for row in items:
@@ -1669,8 +1670,11 @@ def _inventory_payload() -> dict[str, Any]:
                 "last_alert_at": row["last_alert_at"]}
         rows.append(item)
         net_now += advice["net_proceeds"]
-        if advice["potential_p75"] is not None:
-            potential += advice["potential_p75"]
+        if int(row["quantity"]) > 0:
+            if advice["potential_p75"] is None:
+                potential_complete = False
+            else:
+                potential += advice["potential_p75"]
         if leader is None or advice["net_proceeds"] > Decimal(leader["net_now_gp"]):
             leader = item
     realized = sum((inventory_decimal(row["net_total_gp"], "sale total") for row in sales), Decimal("0"))
@@ -1704,8 +1708,11 @@ def _inventory_payload() -> dict[str, Any]:
                        "tax_rate": str(tax_info["rate"]), "tax_source": tax_info["source"],
                        "tax_source_reason": tax_info.get("fallback_reason"),
                        "tax_fetched_at": tax_info["fetched_at"], "net_now_gp": str(net_now),
-                       "potential_p75_gp": str(potential),
-                       "patience_gp": str(max(Decimal("0"), potential - net_now)),
+                       "potential_p75_gp": str(potential) if potential_complete else None,
+                       "patience_gp": (
+                           str(max(Decimal("0"), potential - net_now))
+                           if potential_complete else None
+                       ),
                        "realized_gp": str(realized),
                        "leader": leader, "slots": slots,
                        "book_ttl_seconds": INVENTORY_BOOK_TTL_SECONDS})
