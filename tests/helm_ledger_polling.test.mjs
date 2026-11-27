@@ -1340,6 +1340,15 @@ test('account budget drafts and focus survive changed 15-second polling payloads
     available_slots: 5, budget_gp: '1000',
   }];
   renderAccounts(initial);
+  const accountCard = accountRoot.children[0];
+  const accountButton = accountCard.children.find(node => node.tagName === 'BUTTON');
+  const accountSelect = new Element('select');
+  accountSelect.value = 'alt1';
+  accountCard.append(accountSelect);
+  const tabbable = new Element('div');
+  tabbable.hasAttribute = name => name === 'tabindex';
+  tabbable.getAttribute = name => name === 'tabindex' ? '0' : null;
+  accountCard.append(tabbable);
   const budget = findInput(accountRoot);
   assert.ok(budget, 'account budget input must render');
   budget.value = '1234';
@@ -1348,6 +1357,22 @@ test('account budget drafts and focus survive changed 15-second polling payloads
   const changed = [{
     ...initial[0], budget_gp: '2000', occupied_slots: 2, available_slots: 4,
   }];
+  document.activeElement = accountSelect;
+  renderAccounts(changed);
+  assert.strictEqual(accountRoot.children[0], accountCard, 'polling must preserve a focused select and its card');
+  assert.strictEqual(accountCard.children.includes(accountSelect), true);
+  assert.equal(accountSelect.value, 'alt1', 'focused select value must survive polling');
+
+  document.activeElement = accountButton;
+  renderAccounts(changed);
+  assert.strictEqual(accountRoot.children[0], accountCard, 'polling must preserve a focused button and its card');
+  assert.strictEqual(accountCard.children.includes(accountButton), true);
+
+  document.activeElement = tabbable;
+  renderAccounts(changed);
+  assert.strictEqual(accountRoot.children[0], accountCard, 'polling must preserve focused tabindex controls');
+
+  document.activeElement = budget;
   renderAccounts(changed);
   assert.strictEqual(findInput(accountRoot), budget, 'polling must not replace the focused input');
   assert.equal(budget.value, '1234', 'operator draft must remain untouched while focused');
