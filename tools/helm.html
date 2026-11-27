@@ -234,7 +234,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   .cycle-edit-section{border:1px solid var(--border);border-radius:11px;padding:10px;margin:10px 0;background:rgba(20,36,56,.55)}
 .cycle-edit-section h3{margin:0 0 4px;color:var(--action);font-size:12px;font-weight:850;letter-spacing:.04em;text-transform:uppercase}
 .cycle-edit-section .cycle-inline-grid{gap:7px 10px}.cycle-edit-hint{display:block;margin-top:5px;font-size:10px;line-height:1.35;color:var(--muted)}
-.cycle-edit-required{color:var(--warning)!important;font-weight:800}.cycle-edit-skipped-hint{font-size:11px;line-height:1.4;margin-top:10px}
+.cycle-edit-required{color:var(--warning)!important;font-weight:800}.cycle-edit-required::after{content:" · wymagane"}.cycle-edit-skipped-hint{font-size:11px;line-height:1.4;margin-top:10px}
 .cycle-edit-actions{display:grid;grid-template-columns:1fr;gap:14px;margin-top:16px;padding-top:13px;border-top:1px solid var(--border)}
 .cycle-edit-actions button{width:100%;min-height:50px;padding:12px 14px}
 @media(min-width:560px){.cycle-edit-actions{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}}
@@ -1388,7 +1388,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function isoToLocalDateTimeInput(value) {
     const raw=String(value??"").trim();
     if(!raw)return "";
-    if(!/(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(raw))return raw.slice(0,19);
+    if(!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw))return raw.slice(0,19);
     const date=new Date(raw);
     if(!Number.isFinite(date.getTime()))return "";
     const pad=part=>String(part).padStart(2,"0");
@@ -1396,7 +1396,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       "T"+pad(date.getHours())+":"+pad(date.getMinutes())+":"+pad(date.getSeconds());
   }
   function localDateTimeToIso(value) {
-    const match=/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})(?::(\\d{2}))?$/.exec(String(value??"").trim());
+    const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(value??"").trim());
     if(!match)return null;
     const parts=match.slice(1).map(part=>Number(part||0));
     const [year,month,day,hour,minute,second]=parts;
@@ -1880,7 +1880,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         const editForm=cycleAccordion(card,cycle.cycle_id,"edit-closed","Edytuj rozliczenie");
         if(componentCycle)add(editForm,"div","small","Korekta kosztu całkowitego rozdziela zmianę proporcjonalnie między zapisane transze BUY składników.");
         const editSection=title=>{
-          const section=add(editForm,"section","cycle-edit-section");
+          const section=add(editForm,"div","cycle-edit-section");
           add(section,"h3","",title);
           return add(section,"div","cycle-inline-grid");
         };
@@ -1932,7 +1932,6 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           const required=editStatus.value!=="SKIPPED";
           for(const field of [editCostField,editReceivedField]){
             field.label.className=required?"cycle-edit-required":"";
-            field.label.textContent=field.baseLabel+(required?" · wymagane":"");
           }
           skippedHint.hidden=editStatus.value!=="SKIPPED";
         };
