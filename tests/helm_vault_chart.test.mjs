@@ -160,6 +160,7 @@ test('renderVault renders charts and exactly three unique account cards from dup
     extractBetween('  function vaultSvgFrame(title,description) {', '  function renderCumulativeChart(series) {'),
     extractBetween('  function renderCumulativeChart(series) {', '  function renderDailyChart(series) {'),
     extractBetween('  function renderDailyChart(series) {', '  function renderVault(data) {'),
+    'let lastVaultDataSignature=null;',
     extractBetween('  function renderVault(data) {', '  async function loadVault() {'),
     'renderVault(payload);',
   ].join('\n\n');
@@ -253,6 +254,7 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
     extractBetween('  function vaultSvgFrame(title,description) {', '  function renderCumulativeChart(series) {'),
     extractBetween('  function renderCumulativeChart(series) {', '  function renderDailyChart(series) {'),
     extractBetween('  function renderDailyChart(series) {', '  function renderVault(data) {'),
+    'let lastVaultDataSignature=null;',
     extractBetween('  function renderVault(data) {', '  async function loadVault() {'),
     'renderVault(payload);',
   ].join('\n\n');
