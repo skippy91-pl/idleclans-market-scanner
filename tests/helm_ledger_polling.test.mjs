@@ -1240,7 +1240,7 @@ test('inventory view exposes mobile navigation, offer history labels and isolate
   assert.match(html, /#inventorySubmit\{grid-column:1\/-1;width:100%;min-height:48px\}/);
   assert.match(html, /\.inventory-stats\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(html, /\.inventory-card\{grid-template-columns:minmax\(0,1fr\)/);
-  assert.match(html, /\.inventory-actions\{grid-template-columns:repeat\(3,minmax\(0,1fr\))/);
+  assert.match(html, /\.inventory-actions\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
 });
 test('inventory P75 and patience aggregates render null as n/d without a GP suffix', () => {
   const formatterStart = script.indexOf('  const fmt = value => {');

@@ -540,7 +540,7 @@ test('HELM mobile layout uses card rows, wrapped filters and accessible touch ta
   assert.match(html, /button\{min-height:44px;min-width:44px;touch-action:manipulation\}/);
   assert.match(html, /--dim:#8098AD/);
   assert.match(html, /\.inventory-stats\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
-  assert.match(html, /\.inventory-actions\{grid-template-columns:repeat\(3,minmax\(0,1fr\))/);
+  assert.match(html, /\.inventory-actions\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
 });
 
 test('account management polling guard is limited to focused form controls', () => {
