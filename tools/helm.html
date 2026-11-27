@@ -295,6 +295,16 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       button,summary{scroll-behavior:auto}
     }
 
+
+    @media(max-width:559px){
+      .row{flex-wrap:wrap}
+      .kv{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+      .kv>*{min-width:0;overflow-wrap:anywhere}
+      .kv strong{text-align:right;overflow-wrap:anywhere}
+      .loot-rank-head{flex-wrap:wrap}
+    }
+    .opportunity-shopping-list summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-weight:850}
+
 </style>
 </head>
 <body>
@@ -1232,13 +1242,23 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const priceChips=add(card,"div","opportunity-price-chips");
       const buyChip=addPriceChip(priceChips,buyLabel,initialBuy);
       const sellChip=addPriceChip(priceChips,"SELL ≥",initialSell);
-      const shoppingListBlock=item.scanner==="crafting"?add(card,"div","note opportunity-shopping-list"):null;
+      const shoppingListBlock=item.scanner==="crafting"?add(card,"details","note opportunity-shopping-list"):null;
+      const shoppingListSummary=shoppingListBlock
+        ?add(shoppingListBlock,"summary","","Lista zakupów (BUY)"):null;
+      const shoppingListRows=shoppingListBlock
+        ?add(shoppingListBlock,"div","opportunity-shopping-items"):null;
+      if(shoppingListBlock){
+        shoppingListBlock.open=remembered?.shoppingListOpen===true;
+        shoppingListBlock.addEventListener("toggle",()=>{
+          const current=opportunityInputValues.get(opportunityKey)||{};
+          opportunityInputValues.set(opportunityKey,{...current,shoppingListOpen:shoppingListBlock.open});
+        });
+      }
       function renderShoppingList(rows) {
-        if(!shoppingListBlock)return;
-        shoppingListBlock.replaceChildren();
+        if(!shoppingListRows)return;
+        shoppingListRows.replaceChildren();
         if(!Array.isArray(rows)||!rows.length){shoppingListBlock.hidden=true;return;}
         shoppingListBlock.hidden=false;
-        add(shoppingListBlock,"strong","small","Do kupienia (BUY):");
         for(const ingredient of rows){
           const price=ingredient.est_unit_buy_price_gp==null
             ?"n/d":fmt2(ingredient.est_unit_buy_price_gp)+" GP/szt.";
@@ -1282,7 +1302,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const slots=add(slotsLabel,"input");slots.type="number";slots.min="1";
       slots.max=String(Math.max(1,...accounts.map(account=>Number(account.available_slots??account.free_slots)||0)));
       slots.step="1";slots.value=remembered?.slots??"1";
-      const rememberInputs=()=>opportunityInputValues.set(opportunityKey,{quantity:quantity.value,slots:slots.value});
+      const rememberInputs=()=>opportunityInputValues.set(opportunityKey,{
+        ...(opportunityInputValues.get(opportunityKey)||{}),
+        quantity:quantity.value,
+        slots:slots.value
+      });
       let quoteTimer=null,quoteVersion=0;
       function clearQuote() {
         liveQuote={...snapshotQuote};
