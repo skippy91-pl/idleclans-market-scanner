@@ -160,15 +160,25 @@ test('renderVault renders charts and exactly three unique account cards from dup
     extractBetween('  function vaultSvgFrame(title,description) {', '  function renderCumulativeChart(series) {'),
     extractBetween('  function renderCumulativeChart(series) {', '  function renderDailyChart(series) {'),
     extractBetween('  function renderDailyChart(series) {', '  function renderVault(data) {'),
+    'let lastVaultDataSignature=null; let vaultPeriod="30d"; let vaultAccount="all";',
     extractBetween('  function renderVault(data) {', '  async function loadVault() {'),
     'renderVault(payload);',
   ].join('\n\n');
 
-  vm.runInNewContext(source, {
+  const context = {
     document,
     payload,
     $: selector => selector === '#vaultContent' ? root : null,
-  }, { filename: 'tools/helm.html' });
+  };
+  vm.runInNewContext(source, context, { filename: 'tools/helm.html' });
+  const initialRender = root.children[0];
+  vm.runInContext('renderVault(payload)', context);
+  assert.strictEqual(root.children[0], initialRender, 'identical data and filters must skip DOM reconstruction');
+  vm.runInContext('vaultPeriod="7d"; renderVault(payload)', context);
+  assert.notStrictEqual(root.children[0], initialRender, 'changing filters must rebuild the vault even when the API payload is identical');
+  const filteredRender = root.children[0];
+  vm.runInContext('renderVault({...payload,kpi:{...payload.kpi,total_net_profit_gp:"75"}})', context);
+  assert.notStrictEqual(root.children[0], filteredRender, 'changing data must rebuild the vault');
 
   const chartCards = root.children.filter(
     node => node.tagName === 'ARTICLE' && node.className.split(/\s+/).includes('vault-chart-card'),
@@ -253,6 +263,7 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
     extractBetween('  function vaultSvgFrame(title,description) {', '  function renderCumulativeChart(series) {'),
     extractBetween('  function renderCumulativeChart(series) {', '  function renderDailyChart(series) {'),
     extractBetween('  function renderDailyChart(series) {', '  function renderVault(data) {'),
+    'let lastVaultDataSignature=null; let vaultPeriod="30d"; let vaultAccount="all";',
     extractBetween('  function renderVault(data) {', '  async function loadVault() {'),
     'renderVault(payload);',
   ].join('\n\n');
@@ -530,9 +541,12 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
 test('HELM mobile layout uses card rows, wrapped filters and accessible touch targets', () => {
   assert.match(html, /@media\(max-width:559px\)\{[\s\S]*?nav\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(html, /@media\(max-width:559px\)\{[\s\S]*?\.vault-table\{display:block;width:100%;min-width:0/);
-  assert.match(html, /\.vault-table td::before\{content:attr\(data-label\)/);
+  assert.match(html, /\.vault-table td::before\{content:attr\(data-label\)[^}]*font:700 11px/);
+  assert.equal((html.match(/@media\(max-width:559px\)/g)||[]).length, 1, 'mobile 559px rules must share one media block');
+  assert.match(html, /textarea:focus-visible,a\[href\]:focus-visible,\[tabindex\]:not\(\[tabindex="-1"\]\):focus-visible/);
   assert.match(script, /setAttribute\("data-label","Przedmiot"\)/);
   assert.match(script, /setAttribute\("data-label","GP \/ godz\. slotu"\)/);
+  assert.match(script, /JSON.stringify\(\{data,period:vaultPeriod,account:vaultAccount\}\)/);
   assert.match(script, /if\(dataSignature===lastVaultDataSignature\)return/);
   assert.match(script, /lastVaultDataSignature=null/);
   assert.match(html, /button\{min-height:44px;min-width:44px;touch-action:manipulation\}/);
@@ -543,6 +557,8 @@ test('HELM mobile layout uses card rows, wrapped filters and accessible touch ta
 
 test('account management polling guard is limited to focused form controls', () => {
   assert.match(script, /if\(dataSignature===lastAccountsDataSignature\)return/);
-  assert.match(script, /if\(activeElement&&root\.contains\(activeElement\)&&\["INPUT","SELECT","TEXTAREA"\]\.includes\(activeElement\.tagName\)\)return/);
+  assert.match(script, /\["INPUT","SELECT","TEXTAREA","BUTTON","SUMMARY"\]\.includes\(activeElement\?\.tagName\)/);
+  assert.match(script, /hasAttribute\?\.\("tabindex"\)/);
+  assert.match(script, /catch\(error\) \{lastAccountsDataSignature=null;setState\("Brak dostępu",false\);\}/);
   assert.match(script, /lastAccountsDataSignature=dataSignature/);
 });
