@@ -126,7 +126,7 @@
     .cycle-form{margin-top:4px}.cycle-form button{min-height:44px}
     @media(max-width:420px){.opportunity-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.opportunity-summary .opportunity-metric:first-child{grid-column:1/-1}.quantity-stepper{grid-template-columns:44px minmax(0,1fr) 44px 48px}.quantity-stepper #inventorySubmit{grid-column:1/-1;width:100%;min-height:48px}.account-action{white-space:normal}}
 
-:root{color-scheme:dark;--bg:#060B12;--surface:#0E1A2A;--surface-elevated:#142438;--border:#2C4A6B;--border-strong:#3A5F86;--text:#EAF3FC;--muted:#A7BACC;--dim:#6E87A0;--positive:#3EE68F;--negative:#FF6B81;--warning:#FFB020;--action:#59D1FF;--capital:#FFC24D;--crafting:#B78CFF;--flipper:#5B9DFF;--ink:#06121C;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-synthesis:none}
+:root{color-scheme:dark;--bg:#060B12;--surface:#0E1A2A;--surface-elevated:#142438;--border:#2C4A6B;--border-strong:#3A5F86;--text:#EAF3FC;--muted:#A7BACC;--dim:#8098AD;--positive:#3EE68F;--negative:#FF6B81;--warning:#FFB020;--action:#59D1FF;--capital:#FFC24D;--crafting:#B78CFF;--flipper:#5B9DFF;--ink:#06121C;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-synthesis:none}
 body{background:radial-gradient(circle at 85% -10%,#153047 0,transparent 36%),var(--bg);color:var(--text)}header{background:rgba(6,11,18,.94);border-color:var(--border)}
 p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--text)}.grid{gap:11px}
 .card,.vault-kpi,.opportunity-metric{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 8px 28px rgba(0,0,0,.22)}.card{padding:13px}
@@ -238,6 +238,63 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 .cycle-edit-actions{display:grid;grid-template-columns:1fr;gap:14px;margin-top:16px;padding-top:13px;border-top:1px solid var(--border)}
 .cycle-edit-actions button{width:100%;min-height:50px;padding:12px 14px}
 @media(min-width:560px){.cycle-edit-actions{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}}
+
+    /* Mobile-first interaction and reflow rules for 360–559 px viewports. */
+    button{min-height:44px;min-width:44px;touch-action:manipulation}
+    input:not([type="checkbox"]):not([type="hidden"]),select{min-height:44px}
+    button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{
+      outline:2px solid var(--action);outline-offset:2px
+    }
+    #skippyModeBtn,.freshness,.fleet-pill,.account-slot-status,.accordion-toggle,
+    .copy-action,.price-chip,.vault-filter-row button,.toast.interactive button{
+      min-height:44px
+    }
+    .copy-action{min-width:44px;padding:7px 9px;white-space:normal}
+    .tab-meta summary{width:44px;height:44px;min-width:44px;min-height:44px}
+    .details>summary, .ledger-note summary, .cycle-details summary, .closed-cycles>summary{
+      min-height:44px;display:flex;align-items:center;gap:8px
+    }
+    .opportunity-actions,.inventory-actions,.vault-filter-row{gap:8px}
+    .fleet-pill{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+    .vault-table td{overflow-wrap:anywhere}
+    .inventory-actions button{white-space:normal;overflow-wrap:anywhere}
+    @media(max-width:559px){
+      header{position:relative;top:auto}
+      .head{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
+      .header-controls{max-width:none;min-width:0;justify-content:flex-start;gap:8px}
+      .header-controls>button{flex:1 1 0;min-height:44px;padding:8px}
+      .sonar-lore{text-align:left}
+      nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;overflow:visible;scroll-snap-type:none;padding-bottom:12px}
+      nav button{min-width:0;min-height:48px;padding:8px 6px;white-space:normal;overflow-wrap:anywhere;line-height:1.2;text-align:center;justify-content:center;font-size:12px}
+      .fleet-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:8px}
+      .fleet-pill{min-width:0;min-height:48px;padding:8px 6px 10px;text-align:center}
+      .vault-filter-row{flex-wrap:wrap;overflow:visible;gap:8px}
+      .vault-filter-row button{min-width:44px;min-height:44px;white-space:normal;overflow-wrap:anywhere;padding:8px 10px}
+      .vault-table-wrap{overflow:visible}
+      .vault-table{display:block;width:100%;min-width:0;border-collapse:separate}
+      .vault-table thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+      .vault-table tbody,.vault-table tr{display:grid;width:100%;min-width:0}
+      .vault-table tr{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;padding:10px;margin:0 0 8px;border:1px solid var(--border);border-radius:11px;background:var(--surface)}
+      .vault-table td{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;padding:4px 0;border:0;text-align:right;white-space:normal;overflow-wrap:anywhere}
+      .vault-table td::before{content:attr(data-label);color:var(--muted);font:700 10px system-ui,sans-serif;text-align:left;flex:0 0 auto}
+      .vault-table td:first-child{grid-column:1/-1;display:block;text-align:left;font-weight:800}
+      .vault-table td:first-child::before{display:block;margin-bottom:4px}
+      .inventory-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:visible;scroll-snap-type:none}
+      .inventory-stat{flex:none;width:auto;min-width:0;padding:10px;overflow-wrap:anywhere}
+      .inventory-stat .money{white-space:normal;flex-wrap:wrap;overflow-wrap:anywhere}
+      .inventory-card{grid-template-columns:minmax(0,1fr);gap:10px}
+      .inventory-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
+      .inventory-actions button{min-width:0;min-height:48px;padding:6px 4px;font-size:11px;line-height:1.2}
+      .cycle-inline-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+      .opportunity-actions{gap:8px}
+      .opportunity-shopping-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(44px,auto));gap:8px;align-items:center}
+      .opportunity-shopping-row>span{min-width:0;overflow-wrap:anywhere}
+      .opportunity-shopping-row button{min-height:44px;white-space:normal}
+    }
+    @media(prefers-reduced-motion:reduce){
+      button,summary{scroll-behavior:auto}
+    }
+
 </style>
 </head>
 <body>
@@ -794,8 +851,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     attachVaultTooltip(svg,card,series,row=>row.date+" · Dzienny: "+fmt2(row.daily_net_gp)+" GP · Rzeczywisty narastająco: "+fmt2(row.cumulative_net_gp)+" GP · Prognoza: "+fmt2(row.cumulative_expected_gp)+" GP",left,width);
     card.append(svg);
   }
+  let lastVaultDataSignature=null;
   function renderVault(data) {
-    const root=$("#vaultContent");root.replaceChildren();
+    const dataSignature=JSON.stringify(data);
+    if(dataSignature===lastVaultDataSignature)return;
+    const root=$("#vaultContent");if(!root)return;root.replaceChildren();
     const kpi=data.kpi||{},operational=data.operational_counts||{};
     const metrics=[
       ["Netto zysk",fmt2(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
@@ -853,6 +913,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     add(operations,"span","pill","Pominięte (SKIPPED): "+fmt(operational.skipped_count));
     if(Number(kpi.closed_count||0)===0){
       add(root,"div","empty","Skarbiec jest jeszcze pusty. Wykresy i ranking wypełnią się po zamknięciu pierwszego cyklu w Ledger cykli.");
+      lastVaultDataSignature=dataSignature;
       return;
     }
     renderCumulativeChart(data.daily_series||[]);
@@ -891,15 +952,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const row=add(tbody,"tr");
       if(topItems.length&&index===bestItemIndex)row.className="vault-record-row";
       const nameCell=add(row,"td","");
+      nameCell.setAttribute("data-label","Przedmiot");
       if(topItems.length&&index===bestItemIndex)add(nameCell,"span","loot-record","★ REKORD REJSU");
       add(nameCell,"span","",item.item_name+" · #"+(item.item_id===null?"n/d":item.item_id));
-      add(row,"td","",fmt(item.cycles_count));add(row,"td","",fmt(item.total_qty));
-      add(row,"td","",fmt2(item.net_profit_gp)+" GP");add(row,"td","",fmt2(item.weighted_roi_pct)+"%");
-      add(row,"td","vault-rate",fmt2(item.avg_gp_per_slot_hour));
+      const cycleCell=add(row,"td","",fmt(item.cycles_count));cycleCell.setAttribute("data-label","Cykle");
+      const quantityCell=add(row,"td","",fmt(item.total_qty));quantityCell.setAttribute("data-label","Ilość");
+      const profitCell=add(row,"td","",fmt2(item.net_profit_gp)+" GP");profitCell.setAttribute("data-label","Zysk netto");
+      const roiCell=add(row,"td","",fmt2(item.weighted_roi_pct)+"%");roiCell.setAttribute("data-label","ROI");
+      const rateCell=add(row,"td","vault-rate",fmt2(item.avg_gp_per_slot_hour));rateCell.setAttribute("data-label","GP / godz. slotu");
     }
     if(!(data.top_items||[]).length){
-      const row=add(tbody,"tr");add(row,"td","","Brak danych przedmiotów");
+      const row=add(tbody,"tr");const emptyCell=add(row,"td","","Brak danych przedmiotów");
+      emptyCell.setAttribute("data-label","Ranking");
     }
+    lastVaultDataSignature=dataSignature;
   }
   async function loadVault() {
     const root=$("#vaultContent");if(!root)return;
@@ -908,6 +974,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const data=await api("/api/analytics?"+query.toString());
       renderVault(data);
     }catch(error){
+      lastVaultDataSignature=null;
       root.replaceChildren();add(root,"div","empty","Nie udało się pobrać analityki: "+error.message);
     }
   }
@@ -2032,8 +2099,15 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     selectedLedgerAccount=accountId;
     document.querySelector('[data-tab="ledger"]').click();renderCycles(latestCyclesData);
   }
+  let lastAccountsDataSignature=null;
   function renderAccounts(accounts) {
-    const root=$("#accountList");root.replaceChildren();
+    const root=$("#accountList");
+    if(!root)return;
+    const dataSignature=JSON.stringify(accounts||[]);
+    if(dataSignature===lastAccountsDataSignature)return;
+    const activeElement=document.activeElement;
+    if(activeElement&&root.contains(activeElement)&&["INPUT","SELECT","TEXTAREA"].includes(activeElement.tagName))return;
+    root.replaceChildren();
     for(const account of accounts){
       const card=add(root,"article","card");add(card,"div","op-name",accountDisplayName(account.account_id,account.label||account.account_id));
       const occupied=Number(account.occupied_slots??0),maxSlots=Number(account.max_slots??0);
@@ -2061,6 +2135,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         }catch(error){showToast(error.message,"error");save.disabled=false;}
       });
     }
+    lastAccountsDataSignature=dataSignature;
   }
   function renderStatus(data) {
     const root=$("#statusGrid");root.replaceChildren();

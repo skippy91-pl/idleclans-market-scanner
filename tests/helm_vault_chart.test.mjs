@@ -512,3 +512,24 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   );
 });
 
+
+
+test('HELM mobile layout uses card rows, wrapped filters and accessible touch targets', () => {
+  assert.match(html, /@media\(max-width:559px\)\{[\s\S]*?nav\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(html, /@media\(max-width:559px\)\{[\s\S]*?\.vault-table\{display:block;width:100%;min-width:0/);
+  assert.match(html, /\.vault-table td::before\{content:attr\(data-label\)/);
+  assert.match(script, /setAttribute\("data-label","Przedmiot"\)/);
+  assert.match(script, /setAttribute\("data-label","GP \/ godz\. slotu"\)/);
+  assert.match(script, /if\(dataSignature===lastVaultDataSignature\)return/);
+  assert.match(script, /lastVaultDataSignature=null/);
+  assert.match(html, /button\{min-height:44px;min-width:44px;touch-action:manipulation\}/);
+  assert.match(html, /--dim:#8098AD/);
+  assert.match(html, /\.inventory-stats\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(html, /\.inventory-actions\{grid-template-columns:repeat\(3,minmax\(0,1fr\))/);
+});
+
+test('account management polling guard is limited to focused form controls', () => {
+  assert.match(script, /if\(signature===lastAccountsDataSignature\)return/);
+  assert.match(script, /if\(activeElement&&root\.contains\(activeElement\)&&\["INPUT","SELECT","TEXTAREA"\]\.includes\(activeElement\.tagName\)\)return/);
+  assert.match(script, /lastAccountsDataSignature=signature/);
+});
