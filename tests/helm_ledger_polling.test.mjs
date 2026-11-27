@@ -33,6 +33,7 @@ class Element {
     this.open = false;
   }
   append(...nodes) { this.children.push(...nodes); }
+  contains(target) { return this===target||this.children.some(child=>child.contains(target)); }
   replaceChildren(...nodes) { this.children = [...nodes]; }
   addEventListener(type, callback) {
     const callbacks = this.listeners.get(type) || [];
@@ -49,7 +50,7 @@ class Element {
   }
 }
 const root = new Element('div');
-const document = { createElement: tag => new Element(tag) };
+const document = { activeElement: null, createElement: tag => new Element(tag) };
 const cycle = {
   cycle_id: 'active-cycle-42',
   status: 'ACTIVE',
@@ -64,6 +65,8 @@ const requests = [];
 const toasts = [];
 let loadCalls = 0;
 let shouldFailClose = false;
+let failureStatus = 0;
+const consoleErrors = [];
 const context = {
   cycleAccordionState: new Map(),
   latestCyclesData: [],
@@ -92,6 +95,7 @@ const context = {
     return button;
   },
   showToast: (message, type) => { toasts.push({ message, type }); },
+  console: { error: (...args) => consoleErrors.push(args) },
   window: { setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} },
   document,
   $: selector => selector === '#cycleList' ? root : null,
@@ -119,6 +123,7 @@ const context = {
   api: async (path, options) => {
     requests.push({ path, options });
     if (shouldFailClose) throw new Error('simulated close failure');
+    if (failureStatus) { const error=new Error('backend detail for status '+failureStatus);error.status=failureStatus;throw error; }
     return {};
   },
   load: async () => { loadCalls += 1; },
@@ -642,7 +647,7 @@ test('closed cycle edit drafts survive polling and clear after a successful corr
   byId('edit-actual_received_net_gp-closed-cycle-42').dispatchEvent('input');
   byId('edit-sold_quantity-closed-cycle-42').value = '2';
   byId('edit-sold_quantity-closed-cycle-42').dispatchEvent('input');
-  byId('edit-closed_at-closed-cycle-42').value = '2026-11-22T13:00:00Z';
+  byId('edit-closed_at-closed-cycle-42').value = '2026-11-22T13:00:00';
   byId('edit-closed_at-closed-cycle-42').dispatchEvent('input');
   byId('edit-status-closed-cycle-42').value = 'CLOSED_FULL';
   byId('edit-status-closed-cycle-42').dispatchEvent('change');
@@ -653,7 +658,8 @@ test('closed cycle edit drafts survive polling and clear after a successful corr
   assert.equal(controls.find(node => node.id === 'edit-actual_cost_gp-closed-cycle-42').value, '1250,75');
   assert.equal(controls.find(node => node.id === 'edit-actual_received_net_gp-closed-cycle-42').value, '1400,25');
   assert.equal(controls.find(node => node.id === 'edit-sold_quantity-closed-cycle-42').value, '2');
-  assert.equal(controls.find(node => node.id === 'edit-closed_at-closed-cycle-42').value, '2026-11-22T13:00:00Z');
+  assert.equal(controls.find(node => node.id === 'edit-closed_at-closed-cycle-42').type, 'datetime-local');
+  assert.equal(controls.find(node => node.id === 'edit-closed_at-closed-cycle-42').value, '2026-11-22T13:00:00');
   assert.equal(controls.find(node => node.id === 'edit-status-closed-cycle-42').value, 'CLOSED_FULL');
 
   const previousLoadCalls = loadCalls;
@@ -671,12 +677,76 @@ test('closed cycle edit drafts survive polling and clear after a successful corr
   assert.equal(body.actual_received_net_gp, '1400.25');
   assert.equal(body.filled_quantity, 3);
   assert.equal(body.status, 'CLOSED_FULL');
+  assert.equal(body.closed_at, vm.runInContext('localDateTimeToIso("2026-11-22T13:00:00")', run));
+  assert.match(body.closed_at, /[+-]\\d{2}:\\d{2}$/);
   assert.equal(loadCalls, previousLoadCalls + 1);
 
   render([closedCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'edit-actual_cost_gp-closed-cycle-42').value, '1200');
   assert.equal(controls.find(node => node.id === 'edit-status-closed-cycle-42').value, 'CLOSED_PARTIAL');
+});
+
+test('closed cycle polling does not replace the focused edit control', () => {
+  const closedCycle = {
+    ...cycle,
+    cycle_id: 'focused-edit-cycle',
+    status: 'CLOSED_FULL',
+    filled_quantity: 2,
+    actual_cost_gp: '120',
+    actual_received_net_gp: '140',
+    sold_quantity: 2,
+    sell_quantity: 2,
+    closed_at: '2026-11-22T12:00:00Z',
+  };
+  vm.runInContext('cycleAccordionState.set("focused-edit-cycle", "edit-closed")', run);
+  render([closedCycle]);
+  const focused = inputs().find(node => node.id === 'edit-actual_cost_gp-focused-edit-cycle');
+  assert.ok(focused);
+  document.activeElement = focused;
+  const before = root.children[0];
+  render([closedCycle]);
+  assert.equal(root.children[0], before, 'polling guard must avoid replacing the focused form');
+  assert.equal(document.activeElement, focused);
+  document.activeElement = null;
+});
+
+test('closed cycle edit maps HTTP 409 and 422 to Polish operator messages and logs details', async () => {
+  const closedCycle = {
+    ...cycle,
+    cycle_id: 'localized-error-cycle',
+    status: 'CLOSED_FULL',
+    filled_quantity: 2,
+    actual_cost_gp: '120',
+    actual_received_net_gp: '140',
+    sold_quantity: 2,
+    sell_quantity: 2,
+    closed_at: '2026-11-22T12:00:00Z',
+  };
+  vm.runInContext('cycleAccordionState.set("localized-error-cycle", "edit-closed")', run);
+  for (const [status, expected] of [
+    [409, /Cykl został zmieniony lub nie jest już zamknięty/],
+    [422, /Dane korekty są nieprawidłowe/],
+  ]) {
+    render([closedCycle]);
+    failureStatus = status;
+    const save = inputs().find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz korektę');
+    await save.dispatchEvent('click');
+    assert.match(toasts.at(-1).message, expected);
+    assert.equal(toasts.at(-1).type, 'error');
+    assert.match(consoleErrors.at(-1)[0], /Cycle correction failed/);
+    assert.equal(consoleErrors.at(-1)[1].status, status);
+    assert.match(consoleErrors.at(-1)[1].detail, /backend detail/);
+  }
+  failureStatus = 0;
+});
+
+test('datetime-local conversion preserves an explicit local offset in ISO payloads', () => {
+  const value = '2026-11-22T13:45:30';
+  const iso = vm.runInContext('localDateTimeToIso("2026-11-22T13:45:30")', run);
+  assert.match(iso, /^2026-11-22T13:45:30[+-]\\d{2}:\\d{2}$/);
+  assert.equal(vm.runInContext('isoToLocalDateTimeInput('+JSON.stringify(iso)+')', run), value);
+  assert.equal(vm.runInContext('localDateTimeToIso("2026-03-29T02:30:00")', run), null);
 });
 
 test('canceling a closed cycle edit discards its per-cycle draft', () => {
