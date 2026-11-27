@@ -68,6 +68,7 @@ let shouldFailClose = false;
 let failureStatus = 0;
 const consoleErrors = [];
 const context = {
+  skippyModeEnabled: true,
   cycleAccordionState: new Map(),
   latestCyclesData: [],
   selectedLedgerAccount: null,
