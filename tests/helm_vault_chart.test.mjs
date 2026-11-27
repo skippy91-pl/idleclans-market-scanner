@@ -469,6 +469,19 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
     3,
     'Crafting cards must retain the existing three summary metrics',
   );
+  const shoppingDetails = findByClass(craftingCard, 'opportunity-shopping-list')[0];
+  assert.ok(shoppingDetails, 'Crafting cards expose the shopping list progressively');
+  assert.equal(shoppingDetails.tagName, 'DETAILS');
+  assert.equal(shoppingDetails.children[0].tagName, 'SUMMARY');
+  assert.equal(shoppingDetails.children[0].textContent, 'Lista zakupów (BUY)');
+  assert.equal(shoppingDetails.open, false, 'long ingredient details stay collapsed by default');
+  shoppingDetails.open = true;
+  shoppingDetails.dispatchEvent('toggle');
+  assert.equal(
+    vm.runInContext('opportunityInputValues.get("crafting:unchanged").shoppingListOpen', vmContext),
+    true,
+    'expanded ingredient details should survive a later card render',
+  );
 
   // A stale account filter must not hide sizing when its account metadata is absent.
   vm.runInNewContext('selectedFleetAccount = "alt1"', vmContext);

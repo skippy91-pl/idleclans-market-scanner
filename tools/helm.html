@@ -1242,9 +1242,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const priceChips=add(card,"div","opportunity-price-chips");
       const buyChip=addPriceChip(priceChips,buyLabel,initialBuy);
       const sellChip=addPriceChip(priceChips,"SELL ≥",initialSell);
+      const opportunityKey=String(item.opportunity_id||item.item_id||item.recipe_id||item.name);
+      const remembered=opportunityInputValues.get(opportunityKey);
       const shoppingListBlock=item.scanner==="crafting"?add(card,"details","note opportunity-shopping-list"):null;
-      const shoppingListSummary=shoppingListBlock
-        ?add(shoppingListBlock,"summary","","Lista zakupów (BUY)"):null;
+      if(shoppingListBlock){
+        add(shoppingListBlock,"summary","","Lista zakupów (BUY)");
+      }
       const shoppingListRows=shoppingListBlock
         ?add(shoppingListBlock,"div","opportunity-shopping-items"):null;
       if(shoppingListBlock){
@@ -1262,7 +1265,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         for(const ingredient of rows){
           const price=ingredient.est_unit_buy_price_gp==null
             ?"n/d":fmt2(ingredient.est_unit_buy_price_gp)+" GP/szt.";
-          const line=add(shoppingListBlock,"div","small opportunity-shopping-row");
+          const line=add(shoppingListRows,"div","small opportunity-shopping-row");
           add(line,"span","",fmt(ingredient.required_qty)+" × ");
           add(line,"span","",ingredient.item_name+" (~"+price+") ");
           addCopyAction(line,ingredient.item_name,"nazwa");
@@ -1279,8 +1282,6 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         shopping_list:null
       };
       let liveQuote={...snapshotQuote};
-      const opportunityKey=String(item.opportunity_id||item.item_id||item.recipe_id||item.name);
-      const remembered=opportunityInputValues.get(opportunityKey);
       const maxQuantity=Math.max(0,Number(summarySizing?.max_qty)||0);
       const controls=add(card,"div","opportunity-controls");
       const quantityLabel=add(controls,"label","quantity-field","Ilość");
