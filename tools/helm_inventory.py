@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -41,9 +43,20 @@ def _connect(path: str | Path) -> sqlite3.Connection:
     return connection
 
 
+@contextmanager
+def _connection(path: str | Path) -> Iterator[sqlite3.Connection]:
+    """Commit or roll back the operation, then always release its connection."""
+    connection = _connect(path)
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
 def init_inventory(db_path: str | Path) -> None:
     """Apply only additive inventory migrations to helm.sqlite."""
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS player_inventory (
@@ -77,7 +90,7 @@ def init_inventory(db_path: str | Path) -> None:
 
 def init_market_cache(db_path: str | Path) -> None:
     """Create inventory market settings, catalog and book cache tables."""
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS helm_market_settings (
@@ -122,7 +135,7 @@ def seed_recipe_catalog(db_path: str | Path, recipe_path: str | Path) -> int:
     """Insert missing recipe items atomically without overwriting API metadata."""
     rows = recipe_catalog(recipe_path)
     timestamp = datetime.now(UTC).isoformat()
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.executemany(
             "INSERT OR IGNORE INTO helm_item_catalog(item_id,item_name,tradeable,discontinued,updated_at) VALUES(?,?,NULL,NULL,?)",
@@ -151,7 +164,7 @@ def replace_item_catalog(db_path: str | Path, metadata: object) -> int:
     if not rows:
         return 0
     timestamp = datetime.now(UTC).isoformat()
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.executemany(
             "INSERT INTO helm_item_catalog(item_id,item_name,tradeable,discontinued,updated_at) VALUES(?,?,?,?,?) "
@@ -166,7 +179,7 @@ def cached_tax(db_path: str | Path, *, now: datetime | None = None) -> dict[str,
     """Return the freshest valid tax, retaining stale last-known-good data safely."""
     current = (now or datetime.now(UTC)).astimezone(UTC)
     try:
-        with _connect(db_path) as connection:
+        with _connection(db_path) as connection:
             row = connection.execute(
                 "SELECT setting_value,fetched_at FROM helm_market_settings "
                 "WHERE setting_key='sell_tax_rate'"
@@ -202,7 +215,7 @@ def cached_tax(db_path: str | Path, *, now: datetime | None = None) -> dict[str,
 def save_tax(db_path: str | Path, percentage: object, *, now: datetime | None = None) -> Decimal:
     tax = normalize_tax(percentage)
     timestamp = (now or datetime.now(UTC)).astimezone(UTC).isoformat()
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         connection.execute(
             "INSERT INTO helm_market_settings(setting_key,setting_value,fetched_at) "
             "VALUES('sell_tax_rate',?,?) ON CONFLICT(setting_key) DO UPDATE SET "
@@ -340,7 +353,7 @@ def upsert_inventory(db_path: str | Path, item_id: int, item_name: str, quantity
     if quantity < 0:
         raise ValueError("quantity must be non-negative")
     timestamp = datetime.now(UTC).isoformat()
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         if quantity == 0:
             connection.execute("DELETE FROM player_inventory WHERE item_id=?", (item_id,))
         else:
@@ -358,7 +371,7 @@ def sell_inventory(db_path: str | Path, item_id: int, quantity: int,
     if quantity <= 0 or net < 0:
         raise ValueError("sale quantity must be positive and net total non-negative")
     timestamp = datetime.now(UTC).isoformat()
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute("SELECT item_name,quantity FROM player_inventory WHERE item_id=?", (item_id,)).fetchone()
         if row is None or int(row["quantity"]) < quantity:
@@ -375,7 +388,7 @@ def sell_inventory(db_path: str | Path, item_id: int, quantity: int,
 
 def undo_sale(db_path: str | Path, sale_id: int) -> bool:
     timestamp = datetime.now(UTC).isoformat()
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         sale = connection.execute("SELECT * FROM player_inventory_sales WHERE id=?", (sale_id,)).fetchone()
         if sale is None:
