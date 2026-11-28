@@ -422,8 +422,39 @@ def market_history_status(
         return _history_unavailable(exc)
 
 
+def _systemd_properties(unit: str, properties: tuple[str, ...]) -> dict[str, str]:
+    """Read a bounded set of systemd properties without changing unit state."""
+    unknown = {property_name: "unknown" for property_name in properties}
+    systemctl_path = shutil.which("systemctl")
+    if systemctl_path is None:
+        return unknown
+    try:
+        completed = subprocess.run(  # noqa: S603
+            [
+                systemctl_path,
+                "show",
+                "--property=" + ",".join(properties),
+                "--value",
+                unit,
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return unknown
+    values = completed.stdout.splitlines()
+    if completed.returncode != 0 or len(values) != len(properties):
+        return unknown
+    return {
+        property_name: value.strip() or "unknown"
+        for property_name, value in zip(properties, values, strict=True)
+    }
+
+
 def systemd_unit_status(units: tuple[str, ...] | None = None) -> list[dict[str, str]]:
-    """Read only ActiveState for explicitly configured units."""
+    """Read service and associated timer state for explicitly configured units."""
     configured = units
     if configured is None:
         configured = tuple(
@@ -435,20 +466,41 @@ def systemd_unit_status(units: tuple[str, ...] | None = None) -> list[dict[str, 
     for unit in configured:
         if not unit or "/" in unit or unit.startswith("-"):
             continue
-        try:
-            systemctl_path = shutil.which("systemctl")
-            if systemctl_path is None:
-                results.append({"unit": unit, "active_state": "unknown"})
-                continue
-            completed = subprocess.run(  # noqa: S603
-                [systemctl_path, "show", "--property=ActiveState", "--value", unit],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=2.0,
+        service = _systemd_properties(
+            unit,
+            (
+                "Type",
+                "ActiveState",
+                "SubState",
+                "Result",
+                "ExecMainStatus",
+                "ExecMainStartTimestamp",
+            ),
+        )
+        result = {
+            "unit": unit,
+            "type": service["Type"],
+            "active_state": service["ActiveState"],
+            "sub_state": service["SubState"],
+            "result": service["Result"],
+            "exec_main_status": service["ExecMainStatus"],
+            "last_run_at": service["ExecMainStartTimestamp"],
+            "timer_active_state": "unknown",
+            "timer_sub_state": "unknown",
+            "timer_next_elapse": "unknown",
+        }
+        if service["Type"] == "oneshot" and unit.endswith(".service"):
+            timer_unit = unit.removesuffix(".service") + ".timer"
+            timer = _systemd_properties(
+                timer_unit,
+                ("ActiveState", "SubState", "NextElapseUSecRealtime"),
             )
-            state = completed.stdout.strip() if completed.returncode == 0 else "unknown"
-        except (OSError, subprocess.SubprocessError):
-            state = "unknown"
-        results.append({"unit": unit, "active_state": state or "unknown"})
+            result.update(
+                {
+                    "timer_active_state": timer["ActiveState"],
+                    "timer_sub_state": timer["SubState"],
+                    "timer_next_elapse": timer["NextElapseUSecRealtime"],
+                }
+            )
+        results.append(result)
     return results
