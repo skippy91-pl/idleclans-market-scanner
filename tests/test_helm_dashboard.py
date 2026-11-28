@@ -1857,6 +1857,56 @@ class HelmLedgerTests(unittest.TestCase):
                 sold_quantity=0,
             )
 
+    def test_buy_to_sell_transition_rejects_compare_and_swap_conflicts(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="cas-buy-to-sell",
+            account_id="main",
+            opportunity_id="flipper:cas-buy-to-sell",
+            scanner="flipper",
+            item_id=43,
+            item_name="CAS phase transition",
+            quantity=2,
+            predicted_cost_gp="200",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="cas-buy-to-sell",
+            quantity=1,
+            total_cost_gp="100",
+        )
+        original_connection = journal_module._connection
+
+        @contextmanager
+        def conflict_connection(db_path: str | Path):
+            with original_connection(db_path) as connection:
+                class ConnectionProxy:
+                    def execute(self, sql: str, parameters: Any = ()) -> Any:
+                        if sql.lstrip().startswith("UPDATE helm_cycles"):
+                            return SimpleNamespace(rowcount=0)
+                        return connection.execute(sql, parameters)
+
+                    def __getattr__(self, name: str) -> Any:
+                        return getattr(connection, name)
+
+                yield ConnectionProxy()
+
+        with (
+            patch.object(journal_module, "_connection", side_effect=conflict_connection),
+            self.assertRaisesRegex(ValueError, "Cycle changed while advancing to SELL"),
+        ):
+            advance_helm_cycle_to_sell(
+                db_path=self.database,
+                cycle_id="cas-buy-to-sell",
+                sell_price_gp="120",
+            )
+
+        unchanged = get_helm_cycle("cas-buy-to-sell", db_path=self.database)
+        self.assertEqual(unchanged["phase"], "BUY")
+        self.assertEqual(unchanged["sell_quantity"], None)
+
     def test_partial_sell_auto_close_allocates_cost_for_partial_output(self) -> None:
         create_helm_cycle(
             db_path=self.database,
