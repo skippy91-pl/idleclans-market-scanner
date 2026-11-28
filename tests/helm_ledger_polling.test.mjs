@@ -1634,7 +1634,7 @@ test('account budget drafts and focus survive changed 15-second polling payloads
   assert.ok(budget, 'account budget input must render');
   budget.value = '1234';
   budget.dispatchEvent('input');
-  const slots = accountCard.children.find(node => node.className === 'account-limit-field').children[1];
+  const slots = accountCard.children.find(node => node.className === 'account-limit-field').children[0];
   slots.value = '8';
   slots.dispatchEvent('input');
   document.activeElement = budget;
@@ -1798,6 +1798,8 @@ test('dashboard, inventory and vault loaders coalesce overlapping polling reques
 
 test('collapsing a Ledger accordion clears only that form draft', async () => {
   const closeCycle = { ...cycle, filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
+  vm.runInContext('cycleAccordionState.set("active-cycle-42", null)', run);
+  document.activeElement = null;
   render([closeCycle]);
   let toggle = inputs().find(
     node => node.tagName === 'BUTTON' && node.textContent === 'ⓘ Zamknięcie cyklu / nota',
