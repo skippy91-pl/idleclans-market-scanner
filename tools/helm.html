@@ -2316,6 +2316,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         }
       });
       editor.addEventListener("toggle",()=>{
+        if(!editor.open&&!inventoryEditDrafts.has(editKey))return;
         const current=inventoryEditDrafts.get(editKey)||{value:String(item.quantity),dirty:false};
         inventoryEditDrafts.set(editKey,{...current,open:editor.open});
       });
