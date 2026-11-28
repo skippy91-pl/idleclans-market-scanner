@@ -1824,7 +1824,7 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
 
   await toggle.dispatchEvent('click');
   assert.deepEqual(
-    vm.runInContext('cycleCloseDrafts.get("active-cycle-42")', run),
+    JSON.parse(JSON.stringify(vm.runInContext('cycleCloseDrafts.get("active-cycle-42")', run))),
     { partial_quantity: '3' },
     'closing the form accordion must discard only its fields and preserve another form draft',
   );
