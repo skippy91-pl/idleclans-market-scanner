@@ -3654,6 +3654,72 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertEqual(account_data["by_account"][1]["cycles_count"], 1)
         self.assertEqual(account_data["by_account"][2]["cycles_count"], 0)
 
+    def test_analytics_daily_buckets_use_warsaw_calendar_dates(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="warsaw-midnight",
+            account_id="main",
+            opportunity_id="flipper:warsaw-midnight",
+            scanner="flipper",
+            item_id=88,
+            item_name="Warsaw midnight item",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="0",
+            started_at="2026-11-27T22:30:00Z",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="warsaw-midnight",
+            actual_received_net_gp="12",
+            actual_cost_gp="10",
+            status="FULL",
+            closed_at="2026-11-27T23:30:00Z",
+        )
+        fixed_now_utc = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> datetime:
+                return fixed_now_utc.astimezone(tz) if tz is not None else fixed_now_utc.replace(tzinfo=None)
+
+        with patch.object(helm_dashboard_module, "datetime", FrozenDateTime):
+            response = self.client.get("/api/analytics?period=7d")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        daily = {row["date"]: row for row in response.json()["daily_series"]}
+        self.assertEqual(daily["2026-11-27"]["daily_net_gp"], "0")
+        self.assertEqual(daily["2026-11-28"]["daily_net_gp"], "2")
+        self.assertEqual(response.json()["daily_series"][-1]["date"], "2026-11-28")
+
+    def test_api_integer_payload_fields_reject_numeric_strings(self) -> None:
+        cases = (
+            (
+                "/api/opportunities/quote",
+                {"opportunity_id": "flipper:test", "account_id": "main", "quantity": "1"},
+            ),
+            (
+                "/api/cycles",
+                {"opportunity_id": "flipper:test", "account_id": "main", "quantity": "1"},
+            ),
+            (
+                "/api/cycles",
+                {"opportunity_id": "flipper:test", "account_id": "main", "quantity": 1, "reserved_slots": "1"},
+            ),
+            ("/api/cycles/missing/sell", {"quantity": "1", "sell_price_gp": "10"}),
+            ("/api/accounts/main", {"budget_gp": "100", "max_slots": "6"}),
+            ("/api/accounts/main", {"budget_gp": "100", "free_slots": "6"}),
+        )
+        for path, payload in cases:
+            with self.subTest(path=path, payload=payload):
+                response = self.client.request(
+                    "PUT" if path.startswith("/api/accounts/") else "POST",
+                    path,
+                    json=payload,
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+
     def test_analytics_rejects_invalid_filters(self) -> None:
         invalid_period = self.client.get("/api/analytics?period=14d")
         invalid_account = self.client.get("/api/analytics?account_id=unknown")

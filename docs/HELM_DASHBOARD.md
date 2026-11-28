@@ -4,6 +4,8 @@ HELM jest lekkim, jednoprocesowym panelem FastAPI z jednym dokumentem HTML/CSS/J
 
 Bieżący stan repozytorium i wdrożenia jest prowadzony w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md). Opisane niżej instrukcje nie oznaczają, że usługa systemd jest automatycznie instalowana lub uruchamiana przez pipeline.
 
+Pełny kontrakt HTTP opisuje [specyfikacja HELM API](HELM_API.md), a prostsze omówienie tras, JSON i skutków operacji zawiera [wizualny przewodnik Barney'a](HELM_API_BARNEY.md).
+
 ## Granice bezpieczeństwa
 
 - Serwer wiąże socket wyłącznie z adresem Tailscale z zakresu IPv4 CGNAT używanego przez Tailscale albo z prefiksu ULA Tailscale IPv6.
