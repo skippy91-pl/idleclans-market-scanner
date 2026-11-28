@@ -1478,7 +1478,7 @@ test('inventory card quantity editor preserves drafts across polling and handles
   await save.dispatchEvent('click');
   const writes = requests.filter(request => request.path === '/api/inventory/upsert');
   assert.equal(writes.length, 3, 'both failed requests and the successful retry must be recorded');
-  assert.deepEqual(JSON.parse(writes[1].options.body), {
+  assert.deepEqual(JSON.parse(writes[2].options.body), {
     item_id: 77,
     item_name: 'Iron ore',
     quantity: 7,
@@ -1517,11 +1517,10 @@ test('inventory card quantity editor preserves drafts across polling and handles
   editor.open = false;
   editor.dispatchEvent('toggle');
   assert.equal(
-    vm.runInContext('inventoryEditDrafts.get("77").dirty', inventoryContext),
+    vm.runInContext('inventoryEditDrafts.has("77")', inventoryContext),
     false,
-    'collapsing the editor must discard the uncommitted draft',
+    'collapsing the editor must remove the uncommitted draft',
   );
-  assert.equal(vm.runInContext('inventoryEditDrafts.get("77").value', inventoryContext), '7');
 });
 
 test('inventory P75 and patience aggregates render null as n/d without a GP suffix', () => {
