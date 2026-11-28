@@ -3850,6 +3850,138 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_inventory_upsert_recomputes_values_without_changing_sales_or_realized_gp(self) -> None:
+        item_id = 900010
+        self._add_item(
+            item_id=item_id,
+            name="Correctable ore",
+            quantity=2,
+            bid_price=10,
+            history_base=100,
+        )
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "UPDATE helm_inventory_books SET bids_json=? WHERE item_id=?",
+                ('[{"price":"10","quantity":"100"}]', item_id),
+            )
+
+        sale = self.client.post(
+            "/api/inventory/sell",
+            json={"item_id": item_id, "quantity_sold": 1, "net_total_gp": "25"},
+        )
+        self.assertEqual(sale.status_code, 200, sale.text)
+        after_sale = self._inventory_payload()
+        self.assertEqual(after_sale["realized_gp"], "25")
+        unit_p75 = Decimal(after_sale["items"][0]["target_p75_net_gp"])
+
+        correction = self.client.post(
+            "/api/inventory/upsert",
+            json={"item_id": item_id, "item_name": "Correctable ore", "quantity": 4},
+        )
+        self.assertEqual(correction.status_code, 200, correction.text)
+        corrected = self._inventory_payload()
+        self.assertEqual(corrected["items"][0]["quantity"], 4)
+        self.assertEqual(corrected["net_now_gp"], "40")
+        self.assertEqual(
+            Decimal(corrected["potential_p75_gp"]),
+            unit_p75 * 4,
+        )
+        self.assertEqual(
+            Decimal(corrected["patience_gp"]),
+            Decimal(corrected["potential_p75_gp"]) - Decimal(corrected["net_now_gp"]),
+        )
+        self.assertEqual(corrected["realized_gp"], "25")
+
+        zero = self.client.post(
+            "/api/inventory/upsert",
+            json={"item_id": item_id, "item_name": "Correctable ore", "quantity": 0},
+        )
+        self.assertEqual(zero.status_code, 200, zero.text)
+        emptied = self._inventory_payload()
+        self.assertEqual(emptied["items"], [])
+        self.assertEqual(emptied["net_now_gp"], "0")
+        self.assertEqual(emptied["potential_p75_gp"], "0")
+        self.assertEqual(emptied["patience_gp"], "0")
+        self.assertEqual(emptied["realized_gp"], "25")
+        with sqlite3.connect(self.helm_db) as connection:
+            inventory_row = connection.execute(
+                "SELECT 1 FROM player_inventory WHERE item_id=?", (item_id,)
+            ).fetchone()
+            sales = connection.execute(
+                "SELECT quantity_sold,net_total_gp,undone_at "
+                "FROM player_inventory_sales WHERE item_id=?",
+                (item_id,),
+            ).fetchall()
+        self.assertIsNone(inventory_row)
+        self.assertEqual(len(sales), 1)
+        self.assertEqual(tuple(sales[0]), (1, "25", None))
+
+    def test_inventory_upsert_rejects_negative_and_non_integer_quantities(self) -> None:
+        for quantity in (-1, 1.5):
+            with self.subTest(quantity=quantity):
+                response = self.client.post(
+                    "/api/inventory/upsert",
+                    json={"item_id": 900011, "item_name": "Invalid quantity", "quantity": quantity},
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+        with sqlite3.connect(self.helm_db) as connection:
+            row = connection.execute(
+                "SELECT 1 FROM player_inventory WHERE item_id=?", (900011,)
+            ).fetchone()
+        self.assertIsNone(row)
+
+    def test_inventory_quantity_correction_preserves_fail_closed_p75_until_incomplete_item_is_zeroed(self) -> None:
+        self._add_item(
+            item_id=900012,
+            name="Known history",
+            quantity=2,
+            bid_price=10,
+            history_base=100,
+        )
+        self._add_item(
+            item_id=900013,
+            name="Missing history",
+            quantity=3,
+            bid_price=20,
+            history_base=None,
+        )
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "UPDATE helm_inventory_books SET bids_json=? WHERE item_id=?",
+                ('[{"price":"10","quantity":"100"}]', 900012),
+            )
+            connection.execute(
+                "UPDATE helm_inventory_books SET bids_json=? WHERE item_id=?",
+                ('[{"price":"20","quantity":"100"}]', 900013),
+            )
+
+        initial = self._inventory_payload()
+        self.assertIsNone(initial["potential_p75_gp"])
+        self.assertIsNone(initial["patience_gp"])
+        self.assertEqual(initial["net_now_gp"], "80")
+
+        correction = self.client.post(
+            "/api/inventory/upsert",
+            json={"item_id": 900012, "item_name": "Known history", "quantity": 4},
+        )
+        self.assertEqual(correction.status_code, 200, correction.text)
+        still_incomplete = self._inventory_payload()
+        self.assertIsNone(still_incomplete["potential_p75_gp"])
+        self.assertIsNone(still_incomplete["patience_gp"])
+        self.assertEqual(still_incomplete["net_now_gp"], "100")
+
+        remove_unknown = self.client.post(
+            "/api/inventory/upsert",
+            json={"item_id": 900013, "item_name": "Missing history", "quantity": 0},
+        )
+        self.assertEqual(remove_unknown.status_code, 200, remove_unknown.text)
+        complete = self._inventory_payload()
+        self.assertEqual(len(complete["items"]), 1)
+        self.assertEqual(complete["items"][0]["item_id"], 900012)
+        self.assertEqual(complete["net_now_gp"], "40")
+        self.assertIsNotNone(complete["potential_p75_gp"])
+        self.assertIsNotNone(complete["patience_gp"])
+
     def test_inventory_aggregates_are_zero_for_empty_inventory(self) -> None:
         payload = self._inventory_payload()
         self.assertEqual(payload["items"], [])

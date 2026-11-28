@@ -285,6 +285,70 @@ class InventoryLedgerTests(unittest.TestCase):
         )
         self.assertEqual(advice["signal_state"], "HOLD")
 
+    def test_inventory_upsert_sets_exact_quantity_preserves_metadata_and_keeps_sales_separate(self) -> None:
+        upsert_inventory(self.helm_db, 91, "Ore", 20)
+        with sqlite3.connect(self.helm_db) as connection:
+            connection.execute(
+                "UPDATE player_inventory SET signal_state='LIMIT_SELL',data_quality='OK',"
+                "alert_armed=0,last_alert_at=?,added_at=? WHERE item_id=?",
+                ("2026-11-20T10:00:00+00:00", "2026-11-01T10:00:00+00:00", 91),
+            )
+
+        sale_id = sell_inventory(self.helm_db, 91, 5, "125.50", Decimal("0.05"))
+        upsert_inventory(self.helm_db, 91, "Ore corrected", 12)
+
+        with sqlite3.connect(self.helm_db) as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute(
+                "SELECT item_name,quantity,signal_state,data_quality,alert_armed,"
+                "last_alert_at,added_at FROM player_inventory WHERE item_id=?",
+                (91,),
+            ).fetchone()
+            sales = connection.execute(
+                "SELECT id,quantity_sold,net_total_gp,undone_at "
+                "FROM player_inventory_sales WHERE item_id=?",
+                (91,),
+            ).fetchall()
+
+        self.assertIsNotNone(row)
+        self.assertEqual(
+            tuple(row),
+            (
+                "Ore corrected",
+                12,
+                "LIMIT_SELL",
+                "OK",
+                0,
+                "2026-11-20T10:00:00+00:00",
+                "2026-11-01T10:00:00+00:00",
+            ),
+        )
+        self.assertEqual(len(sales), 1)
+        self.assertEqual(tuple(sales[0]), (sale_id, 5, "125.50", None))
+
+        self.assertTrue(undo_sale(self.helm_db, sale_id))
+        with sqlite3.connect(self.helm_db) as connection:
+            restored = connection.execute(
+                "SELECT quantity FROM player_inventory WHERE item_id=?", (91,)
+            ).fetchone()
+        self.assertEqual(restored[0], 17)
+
+        upsert_inventory(self.helm_db, 91, "Ore corrected", 0)
+        with sqlite3.connect(self.helm_db) as connection:
+            removed = connection.execute(
+                "SELECT 1 FROM player_inventory WHERE item_id=?", (91,)
+            ).fetchone()
+            sales_count = connection.execute(
+                "SELECT COUNT(*) FROM player_inventory_sales WHERE item_id=?", (91,)
+            ).fetchone()[0]
+            undone_at = connection.execute(
+                "SELECT undone_at FROM player_inventory_sales WHERE id=?", (sale_id,)
+            ).fetchone()[0]
+        self.assertIsNone(removed)
+        self.assertEqual(sales_count, 1)
+        self.assertIsNotNone(undone_at)
+        self.assertFalse(undo_sale(self.helm_db, sale_id))
+
     def test_sale_is_atomic_idempotent_and_separate_from_ledger_tables(self) -> None:
         with sqlite3.connect(self.helm_db) as connection:
             connection.execute("CREATE TABLE helm_cycles(cycle_id TEXT PRIMARY KEY)")
