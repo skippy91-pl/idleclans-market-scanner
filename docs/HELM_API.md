@@ -146,6 +146,39 @@ Bez parametrów. Zwraca `{"cycles":[...]}`, maksymalnie 200 pozycji. Pusty Ledge
 **Statusy:** 200; 500 — nieoczekiwany błąd odczytu.  
 **SQLite:** odczyt `helm_cycles` i `helm_buy_tranches` z `HELM_JOURNAL_DB_PATH`; bez mutacji.
 
+**Przykład response 200** (skrót wspólnego obiektu cyklu):
+```json
+{
+  "cycles": [
+    {
+      "cycle_id":"cycle-example",
+      "account_id":"main",
+      "opportunity_id":"flipper:42:example",
+      "scanner":"flipper",
+      "item_id":42,
+      "item_name":"Iron ore",
+      "quantity":2,
+      "filled_quantity":0,
+      "reserved_slots":1,
+      "status":"ACTIVE",
+      "phase":"BUY",
+      "started_at":"2026-11-28T09:00:00Z",
+      "phase_changed_at":"2026-11-28T09:00:00Z",
+      "closed_at":null,
+      "predicted_cost_gp":"200",
+      "predicted_profit_gp":"20",
+      "actual_cost_gp":null,
+      "actual_received_net_gp":null,
+      "sold_quantity":0,
+      "buy_unit_price_gp":null,
+      "sell_unit_price_gp":null,
+      "break_even_sell_unit_gp":null,
+      "ingredients":null
+    }
+  ]
+}
+```
+
 ### `POST /api/cycles`
 
 Tworzy aktywny cykl z okazji ostatniego skanu. Serwer ponownie sprawdza C-lite i wylicza prognozę.
@@ -271,6 +304,17 @@ Zwraca dokument HTML dashboardu.
 **Statusy:** 200; 503 — brak pliku UI; 403 — żądanie spoza Tailscale.  
 **SQLite:** brak bezpośredniego zapisu.
 
+**Request:** bez body.
+
+**Response 200:** `text/html` (skrót przykładowego dokumentu):
+```html
+<!doctype html>
+<html lang="pl">
+  <head><title>HELM</title></head>
+  <body><!-- pojedynczy dokument dashboardu --></body>
+</html>
+```
+
 ### `GET /api/dashboard`
 
 Snapshot dla Okazji, Ledgera, Statusu i Kont. Odpowiedź zawiera `accounts`, `opportunities`, `cycles` (do 50), `scan_runs`, `last_scan_at`, `cache`, `market_history`, `services`, `refresh`, `process_rss_mb` i `process_rss_target_mb`. Kolekcje są tablicami, a niedostępne pomiary mogą być null.
@@ -304,12 +348,50 @@ Telemetria: `cache`, `market_history`, `services`, `scan_runs`, `refresh`, `proc
 **Statusy:** 200; 500 — nieoczekiwany błąd.  
 **SQLite:** odczyt `helm_scan_runs`, cache limitera i metadanych historii cen. Bez zapisu cykli.
 
+**Przykład response 200** (telemetria zależy od hosta):
+```json
+{
+  "cache": {},
+  "market_history": {},
+  "services": [],
+  "scan_runs": [],
+  "refresh": {
+    "state": "idle",
+    "job_id": null,
+    "started_at": null,
+    "finished_at": null,
+    "message": null,
+    "scanners": [],
+    "completed_scanners": [],
+    "cooldown_until": null,
+    "retry_after_seconds": 0
+  },
+  "process_rss_mb": null,
+  "process_rss_target_mb": 60
+}
+```
+
 ### `GET /api/refresh`
 
 Zwraca stan procesu odświeżania: `state`, `job_id`, `started_at` i `finished_at` (Unix epoch), `message`, `scanners`, `completed_scanners`, `cooldown_until` i `retry_after_seconds`. Przed uruchomieniem część pól jest null.
 
 **Statusy:** 200; 500 — nieoczekiwany błąd.  
 **SQLite:** brak bezpośredniej mutacji.
+
+**Przykład response 200** w stanie początkowym:
+```json
+{
+  "state":"idle",
+  "job_id":null,
+  "started_at":null,
+  "finished_at":null,
+  "message":null,
+  "scanners":[],
+  "completed_scanners":[],
+  "cooldown_until":null,
+  "retry_after_seconds":0
+}
+```
 
 ### `POST /api/refresh`
 
@@ -341,6 +423,25 @@ Zwraca `{"accounts":[...]}`. Konto zawiera `account_id`, `label`, `max_slots`, `
 
 **Statusy:** 200; 503 — Ledger rezerwacji niedostępny; 500 — nieoczekiwany błąd.  
 **SQLite:** read `helm_accounts` z `HELM_DB_PATH` i aktywnych rezerwacji `helm_cycles` z Ledgera.
+
+**Przykład response 200**
+```json
+{
+  "accounts": [
+    {
+      "account_id":"main",
+      "label":"Konto główne",
+      "max_slots":6,
+      "budget_gp":"2500000",
+      "occupied_slots":1,
+      "available_slots":5,
+      "free_slots":5,
+      "free_budget_gp":"2495000",
+      "free_budget_label":"2.5M"
+    }
+  ]
+}
+```
 
 ### `PUT /api/accounts/{account_id}`
 

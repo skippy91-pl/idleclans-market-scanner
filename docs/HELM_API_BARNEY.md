@@ -125,6 +125,57 @@ Puste kolekcje to `[]`; pomiar, którego nie ma, to `null`. Dashboard może też
 Jeśli zadanie już działa, przyjdzie 409. Jeśli serwer odpoczywa po poprzednim skanie, przyjdzie 429 z `Retry-After`.
 </details>
 
+<details>
+<summary>👀 Podgląd tajnej paczuszki JSON — otwarcie panelu</summary>
+
+**Żądanie:** `GET /`, bez body.
+
+**Odpowiedź 200:** HTMLResponse, `Content-Type: text/html`.
+```html
+<!doctype html>
+<html lang="pl"><head><title>HELM</title></head><body>…</body></html>
+```
+
+Brak pliku interfejsu daje 503.
+</details>
+
+<details>
+<summary>👀 Podgląd tajnej paczuszki JSON — status systemu</summary>
+
+**Żądanie:** `GET /api/status`, bez body.
+
+**Odpowiedź 200:**
+```json
+{
+  "cache": {},
+  "market_history": {},
+  "services": [],
+  "scan_runs": [],
+  "refresh": {"state":"idle","retry_after_seconds":0},
+  "process_rss_mb": 32.5,
+  "process_rss_target_mb": 60
+}
+```
+
+Wartości telemetryczne zależą od hosta i konfiguracji usług.
+</details>
+
+<details>
+<summary>👀 Podgląd tajnej paczuszki JSON — stan odświeżania</summary>
+
+**Żądanie:** `GET /api/refresh`, bez body.
+
+**Odpowiedź 200 w stanie początkowym:**
+```json
+{
+  "state":"idle","job_id":null,"started_at":null,"finished_at":null,
+  "message":null,"scanners":[],"completed_scanners":[],
+  "cooldown_until":null,"retry_after_seconds":0
+}
+```
+</details>
+
+
 ## 🔭 Radar Okazji
 
 Radar nie kupuje przedmiotów. Liczy, czy ilość mieści się w budżecie, slotach i widocznej głębokości księgi. To kalkulator, nie robot handlowy.
@@ -237,6 +288,34 @@ Status wejściowy to `FULL` lub `PARTIAL`. `actual_received_net_gp` to wpływ ne
 > [!WARNING]
 > Wiek pozycji pokazuje alarm po 24 h, ale samo ostrzeżenie nie zamyka cyklu. Automatyczna kwalifikacja jako `SKIPPED` zaczyna się przy `HELM_SKIP_AFTER_HOURS`, domyślnie po 48 h.
 
+<details>
+<summary>👀 Podgląd tajnej paczuszki JSON — lista cykli</summary>
+
+**Żądanie:** `GET /api/cycles`, bez body.
+
+**Odpowiedź 200:**
+```json
+{
+  "cycles": [
+    {
+      "cycle_id":"cycle-example","account_id":"main",
+      "opportunity_id":"flipper:42:example","scanner":"flipper",
+      "item_id":42,"item_name":"Iron ore","quantity":2,
+      "filled_quantity":0,"reserved_slots":1,"status":"ACTIVE","phase":"BUY",
+      "started_at":"2026-11-28T09:00:00Z",
+      "phase_changed_at":"2026-11-28T09:00:00Z","closed_at":null,
+      "predicted_cost_gp":"200","predicted_profit_gp":"20",
+      "actual_cost_gp":null,"actual_received_net_gp":null,
+      "sold_quantity":0,"ingredients":null
+    }
+  ]
+}
+```
+
+Brak wpisów daje `{"cycles":[]}`.
+</details>
+
+
 ## 🏦 Konta i budżety
 
 Konto ma budżet i limit slotów. Wolne sloty nie są wpisywane ręcznie. System oblicza je z aktywnych rezerwacji Ledgera.
@@ -256,6 +335,29 @@ Konto ma budżet i limit slotów. Wolne sloty nie są wpisywane ręcznie. System
 
 **Odpowiedź 200:** obiekt konta z `account_id`, `budget_gp`, `max_slots`, `occupied_slots`, `available_slots` i `free_budget_gp`. Kwoty pozostają tekstem.
 </details>
+
+<details>
+<summary>👀 Podgląd tajnej paczuszki JSON — lista kont i wolnych slotów</summary>
+
+**Żądanie:** `GET /api/accounts`, bez body.
+
+**Odpowiedź 200:**
+```json
+{
+  "accounts": [
+    {
+      "account_id":"main","label":"Konto główne",
+      "max_slots":6,"budget_gp":"2500000",
+      "occupied_slots":1,"available_slots":5,"free_slots":5,
+      "free_budget_gp":"2495000","free_budget_label":"2.5M"
+    }
+  ]
+}
+```
+
+Wolne sloty są wyliczane z aktywnych rezerwacji Ledgera.
+</details>
+
 
 ## 💰 Skarbiec Skippy'ego
 
@@ -360,6 +462,34 @@ Sprzedaż dostaje `undone_at`, wypada z `realized_gp`, a jej sztuki wracają do 
 
 > [!IMPORTANT]
 > Ładownia i Ledger to dwa osobne zeszyty. Zamknięcie cyklu nie aktualizuje automatycznie stanu przedmiotu, a sprzedaż w Ładowni nie zamyka cyklu w Ledgerze.
+
+<details>
+<summary>👀 Podgląd tajnej paczuszki JSON — odczyt Ładowni</summary>
+
+**Żądanie:** `GET /api/inventory`, bez body.
+
+**Odpowiedź 200 (pusta Ładownia):**
+```json
+{
+  "items": [],
+  "catalog": [],
+  "tax_rate": "5",
+  "tax_source": "api_cache",
+  "tax_source_reason": null,
+  "tax_fetched_at": "2026-11-28T09:00:00Z",
+  "net_now_gp": "0",
+  "potential_p75_gp": "0",
+  "patience_gp": "0",
+  "realized_gp": "0",
+  "leader": null,
+  "slots": {"slots_unavailable":false,"accounts":[]},
+  "book_ttl_seconds": 300
+}
+```
+
+Jeśli aktywny item nie ma wiarygodnego P75, potencjał i cierpliwość są `null`.
+</details>
+
 
 ## Ściąga typów i błędów
 
