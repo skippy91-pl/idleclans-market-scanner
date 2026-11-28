@@ -1280,7 +1280,7 @@ test('inventory view exposes mobile navigation, offer history labels and isolate
   assert.match(script, /function inventoryFrozen\(\)[\s\S]*?inventoryRoot\?\.contains\(active\)/);
   assert.match(script, /inventoryEditDrafts\.set\(editKey,[\s\S]*?value:quantityInput\.value/);
   assert.match(script, /api\("\/api\/inventory\/upsert"/);
-  assert.match(html, /\.inventory-edit-summary\{[^}]*min-height:44px/);
+  assert.match(html, /\.inventory-edit>summary\{[^}]*min-height:44px/);
   assert.match(html, /\.inventory-edit-actions\{[^}]*gap:10px/);
   assert.match(script, /const fragment=document\.createDocumentFragment\(\)/);
   assert.match(script, /item\.tradeable\?"":"📦 "/);
