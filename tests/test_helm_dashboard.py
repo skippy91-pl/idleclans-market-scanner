@@ -3947,12 +3947,12 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         )
         with sqlite3.connect(self.cache_db) as connection:
             connection.execute(
-                "UPDATE helm_inventory_books SET bids_json=? WHERE item_id IN (?,?)",
-                (
-                    '[{"price":"10","quantity":"100"}]',
-                    900012,
-                    900013,
-                ),
+                "UPDATE helm_inventory_books SET bids_json=? WHERE item_id=?",
+                ('[{"price":"10","quantity":"100"}]', 900012),
+            )
+            connection.execute(
+                "UPDATE helm_inventory_books SET bids_json=? WHERE item_id=?",
+                ('[{"price":"20","quantity":"100"}]', 900013),
             )
 
         initial = self._inventory_payload()
