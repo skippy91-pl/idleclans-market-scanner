@@ -1124,12 +1124,30 @@ def advance_helm_cycle_to_sell(
         )
         filled_quantity = int(row["filled_quantity"] or 0)
         sell_quantity = _helm_cycle_sell_quantity(row, quantity, filled_quantity)
-        conn.execute(
+        cursor = conn.execute(
             """UPDATE helm_cycles
                SET phase='SELL',phase_changed_at=?,sell_price_gp=?,sell_quantity=?
-               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY'""",
-            (timestamp, str(sell_price), sell_quantity, cycle_id),
+               WHERE cycle_id=? AND status='ACTIVE' AND phase IS ?
+                 AND quantity IS ? AND filled_quantity IS ? AND sold_quantity IS ?
+                 AND sell_quantity IS ? AND phase_changed_at IS ? AND sell_price_gp IS ?
+                 AND ingredients_json IS ?""",
+            (
+                timestamp,
+                str(sell_price),
+                sell_quantity,
+                cycle_id,
+                row["phase"],
+                row["quantity"],
+                row["filled_quantity"],
+                row["sold_quantity"],
+                row["sell_quantity"],
+                row["phase_changed_at"],
+                row["sell_price_gp"],
+                row["ingredients_json"],
+            ),
         )
+        if cursor.rowcount != 1:
+            raise ValueError("Cycle changed while advancing to SELL.")
     return get_helm_cycle(cycle_id, db_path=db_path)
 
 
