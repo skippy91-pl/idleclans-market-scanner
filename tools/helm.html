@@ -2304,7 +2304,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       save.addEventListener("click",async()=>{
         const raw=String(quantityInput.value).trim();
         inventoryEditDrafts.set(editKey,{open:true,value:raw,dirty:true});
-        if(!/^\\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))){
+        if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))){
           showToast("Ilość musi być nieujemną liczbą całkowitą.","warning");
           save.disabled=false;save.textContent="Zapisz stan";
           quantityInput.focus();
