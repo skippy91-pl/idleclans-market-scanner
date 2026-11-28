@@ -1,0 +1,546 @@
+# HELM API — specyfikacja techniczna
+
+> Prywatny kontrakt HTTP panelu HELM, implementowany w `tools/helm_dashboard.py`. To nie jest publiczne API gry IdleClans.  
+> Stan bazowy audytu: `36f40a22b50b762bcaf31009707d62685c705426` (28.11.2026). Zmiany w tej gałęzi: ścisła walidacja całkowitych pól requestów i lokalne grupowanie dni Skarbca w `Europe/Warsaw`.
+
+## 1. Architektura i zasady ogólne
+
+HELM to prywatna aplikacja FastAPI serwowana przez Uvicorn z jednostki `helm-dashboard.service`. Start przebiega przez `tools/helm_dashboard_server.py`. Serwer wiąże socket wyłącznie z adresem tailnetu Tailscale, używa jednego workera i nie jest wystawiany na publicznym interfejsie. Frontend stanowi pojedynczy dokument `tools/helm.html`; komunikacja odbywa się same-origin.
+
+Swagger UI, ReDoc oraz automatyczny endpoint OpenAPI są wyłączone przez `docs_url=None`, `redoc_url=None` i `openapi_url=None`. Ten dokument jest specyfikacją repozytoryjną, a nie publicznym discovery API.
+
+### 1.1. Izolacja baz SQLite
+
+| Zmienna | Odpowiedzialność | Tabele / dane HELM |
+|---|---|---|
+| `HELM_DB_PATH` | Konfiguracja kont, zapisane skany, Ładownia | `helm_accounts`, `helm_scan_runs`, `player_inventory`, `player_inventory_sales` |
+| `HELM_JOURNAL_DB_PATH` | Ręczny Ledger | `helm_cycles`, `helm_buy_tranches` |
+| `IDLECLANS_CACHE_DB` | Cache rynku, katalog, księgi i podatek | `helm_market_settings`, `helm_item_catalog`, `helm_inventory_books` oraz wspólny cache |
+| `MARKET_HISTORY_DB_PATH` | Historia cen i percentyle P25–P85 | `price_history`; HELM czyta read-only |
+
+Bazy są odrębne. Nie należy traktować Ładowni jako części Ledgera ani odwrotnie. Analityka Skarbca i odczyt historii cen używają połączeń SQLite read-only. Inicjalizacja aplikacji tworzy/migruje tabele należące do HELM.
+
+### 1.2. Format danych
+
+- Kwoty GP, ROI, stawki, ceny, koszty, przychody i wyliczenia dziesiętne: **JSON string**, np. `"123456789.25"`. Backend używa `Decimal`; kwoty nie są wysyłane jako JSON number.
+- Brak wartości: `null`. Nie zastępuj go tekstem `"null"`, pustym stringiem ani zerem.
+- Liczba całkowita: JSON integer, np. `3`. Pola oznaczone jako strict odrzucają także `"3"` i `3.0`.
+- Flagi: JSON boolean.
+- Timestamp: ISO-8601 z jawnym offsetem. Ledger normalizuje czas wejściowy do UTC i przechowuje z sufiksem `Z`.
+- Puste kolekcje: `[]`. To prawidłowy pusty wynik.
+- `"0"` oznacza znaną wartość zero; `null` oznacza brak danych. To różne stany.
+
+Każdy model Pydantic ustawia `ConfigDict(extra="forbid")`. Nieznany klucz requestu kończy się HTTP 422.
+
+### 1.3. Pola integer po audycie
+
+| Model / pole | Typ JSON | Walidacja |
+|---|---|---|
+| `AccountUpdate.max_slots` | integer / null | strict, zakres 1–100 |
+| `AccountUpdate.free_slots` | integer / null | strict, `ge=0`; pole legacy/deprecated, nie ustala wolnych slotów |
+| `OpportunityQuote.quantity` | integer | strict, `>0` |
+| `CycleCreate.quantity` | integer | strict, `>0` |
+| `CycleCreate.reserved_slots` | integer | strict, `>0`, domyślnie 1 |
+| `CycleClose.sold_quantity` | integer / null | strict, `ge=0` |
+| `CycleClosedEdit.filled_quantity`, `sold_quantity`, `sell_quantity` | integer / null | strict, `ge=0` |
+| `PartialFill.quantity` | integer | strict, `>0` |
+| `PartialFill.ingredient_item_id` | integer / null | strict, `ge=0` |
+| `PartialSell.quantity` | integer | strict, `>0` |
+| `CycleSell.quantity` | integer | strict, `>0` |
+| `InventoryUpsert.item_id`, `quantity` | integer | strict, `ge=0` |
+| `InventorySale.item_id`, `quantity_sold` | integer | strict, odpowiednio `ge=0` / `>0` |
+| `InventoryUndoSale.sale_id` | integer | strict, `>0` |
+
+Kwoty wejściowe są decimal stringami walidowanymi wzorcem `^\d+(?:\.\d+)?$`; zasady domenowe dodatkowo ograniczają wartości. Dodatkowe pola są zabronione.
+
+## 2. Statusy HTTP i obsługa błędów
+
+| Status | Znaczenie |
+|---:|---|
+| 200 | Odczyt lub zapis zakończony powodzeniem |
+| 202 | Przyjęto asynchroniczne odświeżanie skanerów |
+| 403 | Klient spoza dozwolonej granicy Tailscale |
+| 404 | Brak wskazanego konta, okazji lub rekordu |
+| 409 | Konflikt CAS edycji zamkniętego cyklu albo już działający skan |
+| 422 | Błąd Pydantic, nieznane pole, niepoprawny typ lub stan domenowy |
+| 429 | Cooldown odświeżania; odpowiedź zawiera nagłówek `Retry-After` |
+| 500 | Nieoczekiwany wyjątek aplikacji / frameworka |
+| 503 | Wymagana baza lub usługa lokalna jest niedostępna |
+
+Błędy FastAPI mają zwykle postać `{"detail":"..."}`; walidacja Pydantic zwraca listę szczegółów w `detail`. Frontendowy helper `api()` sprawdza `response.ok`, zachowuje `status` wyjątku i zamienia nie-JSON-owe body na pusty obiekt. Loadery Dashboardu, Ładowni i Skarbca przechwytują własne błędy. Status 500 jest awarią nieoczekiwaną, a nie normalnym wynikiem walidacji. Dla znanych awarii baz używane jest w wybranych trasach 503.
+
+## 3. Katalog endpointów — sześć modułów
+
+## 3.1. 🔭 Radar Okazji i sizing
+
+### `POST /api/opportunities/quote`
+
+Ponownie wycenia wybraną ilość na podstawie ostatniego skanu i aktualnych limitów C-lite. Nie rezerwuje slotu ani nie tworzy cyklu.
+
+**Request — `OpportunityQuote`**
+
+| Pole | Typ | Reguła |
+|---|---|---|
+| `opportunity_id` | string | 1–200 znaków |
+| `account_id` | string | 1–32 znaki |
+| `quantity` | integer | strict, `>0` |
+
+**Przykład requestu**
+
+```json
+{
+  "opportunity_id": "flipper:42:example",
+  "account_id": "main",
+  "quantity": 3
+}
+```
+
+**Response 200 — przykład**
+
+```json
+{
+  "opportunity_id": "flipper:42:example",
+  "account_id": "main",
+  "quantity": 3,
+  "quantity_kind": "units",
+  "output_quantity": 3,
+  "required_capital_gp": "300",
+  "total_input_cost_gp": "300",
+  "net_revenue_gp": "330.75",
+  "net_profit_gp": "30.75",
+  "buy_unit_cost_gp": "100",
+  "sell_unit_price_gp": "115.25",
+  "max_qty": 12
+}
+```
+
+Dla Craftingu `quantity_kind` ma wartość `crafts`; odpowiedź może zawierać `shopping_list`. Pola cenowe mogą być `null`, jeśli nie można ich wyznaczyć.
+
+**Statusy:** 200; 404 — okazja zniknęła lub konto nie istnieje; 422 — brak slotu, budżetu, głębokości albo rentownej wyceny; 503 — niedostępny Ledger slotów; 500 — nieoczekiwany błąd.
+
+**SQLite:** odczyt ostatnich okazji ze `helm_scan_runs` / `HELM_DB_PATH`, konfiguracji `helm_accounts` i aktywnych rezerwacji z `helm_cycles`. Brak zapisu i brak rezerwacji.
+
+Frontend wysyła ilość jako JSON integer. Flipper jest wyceniany po widocznych poziomach BID/ASK z uwzględnieniem podatku; Crafting wycenia wejścia receptury. Wynik nie gwarantuje realizacji zlecenia.
+
+## 3.2. 📒 Ledger cykli
+
+Wspólny kształt odpowiedzi cyklu pochodzi z `_cycle_payload()`.
+
+| Pole | Typ odpowiedzi | Znaczenie |
+|---|---|---|
+| `cycle_id`, `account_id`, `opportunity_id`, `scanner`, `item_name` | string | Tożsamość cyklu |
+| `item_id` | integer / null | ID przedmiotu |
+| `quantity`, `filled_quantity`, `reserved_slots`, `sold_quantity` | integer | Ilości i rezerwacja |
+| `status` | string | ACTIVE, CLOSED_FULL, CLOSED_PARTIAL, SKIPPED |
+| `phase` | string | BUY albo SELL |
+| `started_at`, `phase_changed_at`, `closed_at` | ISO string / null | Timestampy; zapis UTC |
+| `predicted_cost_gp`, `actual_cost_gp`, `actual_received_net_gp`, `realized_profit_gp`, `cogs_gp` | string / null | Kwoty GP |
+| `buy_unit_price_gp`, `sell_unit_price_gp`, `break_even_sell_unit_gp` | string / null | Ceny jednostkowe |
+| `ingredients` | array / null | Postęp zakupów składników Craftingu |
+| `purchases_total_gp`, `cogs_consumed_gp`, `cogs_sold_gp`, `component_inventory_gp`, `finished_goods_inventory_gp`, `inventory_left_gp` | string / null | Rozliczenie COGS i pozostałego zapasu |
+
+### `GET /api/cycles`
+
+Bez parametrów. Zwraca `{"cycles":[...]}`, maksymalnie 200 pozycji. Pusty Ledger to `{"cycles":[]}`.
+
+**Statusy:** 200; 500 — nieoczekiwany błąd odczytu.  
+**SQLite:** odczyt `helm_cycles` i `helm_buy_tranches` z `HELM_JOURNAL_DB_PATH`; bez mutacji.
+
+### `POST /api/cycles`
+
+Tworzy aktywny cykl z okazji ostatniego skanu. Serwer ponownie sprawdza C-lite i wylicza prognozę.
+
+**Request — `CycleCreate`**
+
+| Pole | Typ | Reguła |
+|---|---|---|
+| `opportunity_id` | string | 1–200 znaków |
+| `account_id` | string | 1–32 znaki |
+| `quantity` | integer | strict, `>0` |
+| `reserved_slots` | integer | strict, `>0`, domyślnie 1 |
+
+**Request example**
+
+```json
+{"opportunity_id":"crafting:recipe:42","account_id":"main","quantity":2,"reserved_slots":1}
+```
+
+**Response 200:** obiekt cyklu opisany wyżej, z `status="ACTIVE"`, `phase="BUY"` i `filled_quantity=0`.
+
+**Statusy:** 200; 404 — nieznana okazja lub konto; 422 — aktualna wycena, sloty, budżet, głębokość lub rentowność nie pozwalają na utworzenie; 500 — nieoczekiwany błąd.
+
+**SQLite:** INSERT do `helm_cycles` i zapis definicji składników dla Craftingu. Nie wykonuje zakupu i nie zapisuje nic do Ładowni.
+
+### `POST /api/cycles/{cycle_id}/partial-fill`
+
+Księguje faktyczny BUY. Flipper aktualizuje napełnienie i koszt cyklu; Crafting zapisuje transzę konkretnego składnika.
+
+**Request — `PartialFill`**
+
+```json
+{"quantity":2,"total_cost_gp":"175.50","ingredient_item_id":123}
+```
+
+`quantity` to strict integer `>0`; `total_cost_gp` decimal string; `ingredient_item_id` strict integer `ge=0` lub null. Dla cyklu niekomponentowego pole składnika należy pominąć.
+
+**Response 200:** zaktualizowany obiekt cyklu.  
+**Statusy:** 200; 422 — nieistniejący cykl, niewłaściwy status/faza, przekroczona ilość lub błędna transza; 500 — nieoczekiwany błąd.  
+**SQLite:** UPDATE `helm_cycles`; dla Craftingu INSERT do `helm_buy_tranches`.
+
+### `POST /api/cycles/{cycle_id}/sell`
+
+Przenosi aktywny cykl z fazy BUY do SELL. Zapisuje docelową ilość i cenę SELL; nie zamyka jeszcze cyklu.
+
+**Request — `CycleSell`**
+
+```json
+{"quantity":2,"sell_price_gp":"120.00","allow_partial":false}
+```
+
+`quantity` to strict integer `>0`; cena to decimal string; `allow_partial` to boolean.
+
+**Response 200:** obiekt cyklu z `phase="SELL"`.  
+**Statusy:** 200; 422 — brak BUY fill, ilość poza dostępnym outputem, niewłaściwy stan albo niepotwierdzone niepełne składniki; 500 — nieoczekiwany błąd.  
+**SQLite:** UPDATE `helm_cycles` (`phase`, `phase_changed_at`, `sell_price_gp`, `sell_quantity`); bez zapisu do tabel sprzedaży Ładowni.
+
+### `POST /api/cycles/{cycle_id}/partial-sell`
+
+Księguje faktyczny przychód netto części sprzedaży.
+
+**Request — `PartialSell`**
+
+```json
+{"quantity":1,"total_revenue_gp":"118.75"}
+```
+
+`quantity` to strict integer `>0`; `total_revenue_gp` decimal string.
+
+**Response 200:** zaktualizowany obiekt cyklu.  
+**Statusy:** 200; 422 — błędna ilość, przychód, cykl lub faza; 500 — nieoczekiwany błąd.  
+**SQLite:** zapis faktycznego partial SELL w Ledgerze; bez mutacji `player_inventory_sales`.
+
+### `POST /api/cycles/{cycle_id}/close`
+
+Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego (albo kosztu wynikającego z domenowego fallbacku). Wejściowe `status` przyjmuje `FULL` lub `PARTIAL`; odpowiedź zawiera `CLOSED_FULL` lub `CLOSED_PARTIAL`.
+
+**Request — `CycleClose`**
+
+```json
+{"actual_received_net_gp":"245.50","actual_cost_gp":"200.00","status":"FULL","sold_quantity":2}
+```
+
+`actual_received_net_gp` to wymagany decimal string; `actual_cost_gp` jest decimal string lub null; `sold_quantity` strict integer `ge=0` lub null.
+
+**Response 200:** zamknięty obiekt cyklu z metrykami zrealizowanymi.
+
+**Statusy:** 200; 422 — cykl nie jest ACTIVE, koszt Craftingu różni się od sumy transz albo ilość/status/przychód są niespójne; 500 — nieoczekiwany błąd.
+
+**SQLite:** atomowy UPDATE `helm_cycles` z zamknięciem, kosztem, przychodem, COGS i metrykami. Dla Craftingu koszt jest zakotwiczony w zapisanych transzach BUY.
+
+### `POST /api/cycles/{cycle_id}/edit-closed`
+
+Koryguje cykl zamknięty lub SKIPPED. Obsługiwane klucze: `filled_quantity`, `actual_cost_gp`, `sold_quantity`, `sell_quantity`, `actual_received_net_gp`, `sell_price_gp`, `closed_at`, `status`. Co najmniej jeden klucz musi być obecny.
+
+**Request — przykład**
+
+```json
+{
+  "actual_cost_gp":"205.00",
+  "actual_received_net_gp":"252.50",
+  "closed_at":"2026-11-28T00:30:00+01:00",
+  "status":"CLOSED_FULL"
+}
+```
+
+Kwoty są decimal string/null; ilości są strict integer/null. `closed_at` musi być ISO-8601 z offsetem. `status` to CLOSED_FULL, CLOSED_PARTIAL, SKIPPED lub null.
+
+**Response 200:** skorygowany obiekt cyklu.
+
+**Statusy:** 200; **409** — cykl nadal ACTIVE albo zmienił się pomiędzy odczytem i zapisem (CAS); **422** — błędna data, ilość, kwota, status lub niedozwolone pole; 500 — nieoczekiwany błąd.
+
+**SQLite:** atomowa korekta `helm_cycles`. W Craftingu koszty `helm_buy_tranches` są proporcjonalnie przeskalowane, aby suma odpowiadała skorygowanemu `actual_cost_gp`. Przy `SKIPPED` metryki realizacji i odchylenia prognozy są czyszczone. `reserved_slots` nie jest zmieniane. Ładownia pozostaje bez zmian.
+
+**Semantyka kosztu:** pominięcie `actual_cost_gp` zachowuje bieżącą wartość; jawne `null` czyści koszt rzeczywisty w zwykłym cyklu. Koszt Craftingu wynika z zapisanych transz BUY i nie może zostać wyczyszczony pustą wartością.
+
+## 3.3. 🩺 Zdrowie statku i odświeżanie
+
+### `GET /`
+
+Zwraca dokument HTML dashboardu.
+
+**Statusy:** 200; 503 — brak pliku UI; 403 — żądanie spoza Tailscale.  
+**SQLite:** brak bezpośredniego zapisu.
+
+### `GET /api/dashboard`
+
+Snapshot dla Okazji, Ledgera, Statusu i Kont. Odpowiedź zawiera `accounts`, `opportunities`, `cycles` (do 50), `scan_runs`, `last_scan_at`, `cache`, `market_history`, `services`, `refresh`, `process_rss_mb` i `process_rss_target_mb`. Kolekcje są tablicami, a niedostępne pomiary mogą być null.
+
+**Przykład kształtu**
+
+```json
+{
+  "accounts":[],
+  "opportunities":[],
+  "cycles":[],
+  "scan_runs":[],
+  "last_scan_at":null,
+  "cache":{},
+  "market_history":{},
+  "services":[],
+  "refresh":{},
+  "process_rss_mb":null,
+  "process_rss_target_mb":60
+}
+```
+
+**Statusy:** 200; 503 — niedostępny Ledger rezerwacji slotów; 500 — nieoczekiwany błąd.
+
+**SQLite i side effect:** przed odczytem endpoint uruchamia `mark_stale_helm_cycles`. Aktywne cykle starsze od `HELM_SKIP_AFTER_HOURS` (domyślnie 48 h) mogą zostać oznaczone jako `SKIPPED` w `helm_cycles`. Pozostałe źródła są odczytywane z HELM, Ledgera, cache i historii.
+
+### `GET /api/status`
+
+Telemetria: `cache`, `market_history`, `services`, `scan_runs`, `refresh`, `process_rss_mb` i docelowy limit pamięci. Niedostępne metryki mogą być null.
+
+**Statusy:** 200; 500 — nieoczekiwany błąd.  
+**SQLite:** odczyt `helm_scan_runs`, cache limitera i metadanych historii cen. Bez zapisu cykli.
+
+### `GET /api/refresh`
+
+Zwraca stan procesu odświeżania: `state`, `job_id`, `started_at` i `finished_at` (Unix epoch), `message`, `scanners`, `completed_scanners`, `cooldown_until` i `retry_after_seconds`. Przed uruchomieniem część pól jest null.
+
+**Statusy:** 200; 500 — nieoczekiwany błąd.  
+**SQLite:** brak bezpośredniej mutacji.
+
+### `POST /api/refresh`
+
+Uruchamia asynchronicznie Crafting i/lub Flipper.
+
+**Request — `RefreshRequest`**
+
+```json
+{"scanners":["crafting","flipper"]}
+```
+
+`scanners` to tablica nazw; dozwolone wartości to `crafting` i `flipper`. Brak pola ustawia obie. Pusta lista lub nieznana nazwa zwraca 422. Dodatkowe klucze są zabronione.
+
+**Response 202**
+
+```json
+{"job_id":"<uuid>","state":"running"}
+```
+
+**Statusy:** 202 — zadanie przyjęte; 409 — skan już działa; 422 — zła lista; 429 — cooldown i `Retry-After`; 500 — nieoczekiwany błąd.
+
+**SQLite:** worker uruchamia istniejące skanery; zapisane wyniki są persystowane w `helm_scan_runs` w `HELM_DB_PATH`. Endpoint nie tworzy cykli.
+
+## 3.4. 🏦 Konta i budżety
+
+### `GET /api/accounts`
+
+Zwraca `{"accounts":[...]}`. Konto zawiera `account_id`, `label`, `max_slots`, `budget_gp`, `occupied_slots`, `available_slots`, `free_slots` i `free_budget_gp`. Sloty są integerami, kwoty stringami.
+
+**Statusy:** 200; 503 — Ledger rezerwacji niedostępny; 500 — nieoczekiwany błąd.  
+**SQLite:** read `helm_accounts` z `HELM_DB_PATH` i aktywnych rezerwacji `helm_cycles` z Ledgera.
+
+### `PUT /api/accounts/{account_id}`
+
+Aktualizuje budżet oraz opcjonalny limit maksymalnej liczby slotów.
+
+**Request — `AccountUpdate`**
+
+```json
+{"budget_gp":"2500000.00","max_slots":6}
+```
+
+`budget_gp` to wymagany decimal string. `max_slots` to strict integer 1–100 albo null/brak (zachowuje obecny limit). `free_slots` jest polem legacy/deprecated, strict integer `ge=0`, ale nie steruje wyliczaniem wolnej dostępności. Inne pola są zabronione.
+
+**Response 200:** zaktualizowany obiekt konta z obliczonymi slotami i `free_budget_gp`.
+
+**Statusy:** 200; 404 — konto nie istnieje; 422 — zły budżet lub limit; 503 — brak Ledgera rezerwacji; 500 — nieoczekiwany błąd.
+
+**SQLite:** UPDATE `helm_accounts`. Wolne sloty są obliczane jako limit minus aktywne rezerwacje `reserved_slots` z Ledgera; nie są osobnym źródłem prawdy.
+
+## 3.5. 💰 Skarbiec Skippy'ego
+
+### `GET /api/analytics?period=30d&account_id=all`
+
+Parametry query:
+
+| Parametr | Typ | Wartości | Domyślnie |
+|---|---|---|---|
+| `period` | string | 7d, 30d, 90d, all | 30d |
+| `account_id` | string | all, main, alt1, alt2 i rozpoznawane aliasy kont | all |
+
+**Response 200 — shape**
+
+```json
+{
+  "period":"30d",
+  "account_id":"all",
+  "kpi":{
+    "total_net_profit_gp":"125.50",
+    "total_cost_gp":"500",
+    "total_revenue_gp":"625.50",
+    "weighted_roi_pct":"25.10",
+    "avg_gp_per_slot_hour":"12.55",
+    "avg_cycle_hours":"3.25",
+    "closed_count":4,
+    "win_rate_pct":"75.00",
+    "forecast_accuracy_pct":"101.20"
+  },
+  "operational_counts":{"open_count":1,"skipped_count":0},
+  "daily_series":[
+    {"date":"2026-11-28","daily_net_gp":"25.50","cumulative_net_gp":"125.50","cumulative_expected_gp":"124","cycles_count":1}
+  ],
+  "by_source":{"CRAFTING":{},"FLIPPER":{}},
+  "by_account":[],
+  "top_items":[]
+}
+```
+
+Kwoty i wskaźniki dziesiętne to stringi; `avg_cycle_hours` może być null, jeśli nie ma cykli; liczniki są integerami; kolekcje mogą być puste. `daily_series[].date` to kalendarzowa data Europe/Warsaw. Czas trwania cyklu nadal liczony jest na timestampach UTC.
+
+Do zrealizowanych KPI wchodzą `CLOSED_FULL` i `CLOSED_PARTIAL` z zapisanym przychodem. `ACTIVE` i `SKIPPED` występują wyłącznie w licznikach operacyjnych.
+
+**Statusy:** 200; 422 — nieznany okres/konto; 503 — Ledger niedostępny; 500 — nieoczekiwany błąd.  
+**SQLite:** read-only SELECT z `helm_cycles` w `HELM_JOURNAL_DB_PATH`; bez zapisów.
+
+## 3.6. 📦 Ładownia
+
+### `GET /api/inventory`
+
+Zwraca `items`, `catalog`, podatek, sumy GP, lidera i wolne sloty. Pojedynczy item zawiera m.in. `item_id`, `item_name`, `quantity`, `tradeable`, `catalog_known`, `signal_state`, `data_quality`, `samples`, `window_days`, `percentiles`, `q_max`, `q_sellable`, `net_now_gp`, `net_average_gp`, `target_p75_net_gp`, `potential_p75_gp`, `bids`, `book_status`, `book_captured_at`, `book_age_seconds` i `last_alert_at`.
+
+**Przykładowy kształt**
+
+```json
+{
+  "items":[{
+    "item_id":42,
+    "item_name":"Iron ore",
+    "quantity":5,
+    "tradeable":true,
+    "catalog_known":true,
+    "signal_state":"HOLD",
+    "data_quality":"OK",
+    "samples":20,
+    "window_days":7,
+    "percentiles":{"p25":"10","p50":"12","p60":"13","p75":"15","p85":"17"},
+    "q_max":5,
+    "q_sellable":5,
+    "net_now_gp":"50",
+    "net_average_gp":"12",
+    "target_p75_net_gp":"14.25",
+    "potential_p75_gp":"71.25",
+    "bids":[],
+    "book_status":"fresh",
+    "book_captured_at":"2026-11-28T09:00:00Z",
+    "book_age_seconds":60,
+    "last_alert_at":null
+  }],
+  "catalog":[],
+  "tax_rate":"5",
+  "tax_source":"api_cache",
+  "tax_source_reason":null,
+  "tax_fetched_at":"2026-11-28T09:00:00Z",
+  "net_now_gp":"50",
+  "potential_p75_gp":"71.25",
+  "patience_gp":"21.25",
+  "realized_gp":"0",
+  "leader":null,
+  "slots":{"slots_unavailable":false,"accounts":[]},
+  "book_ttl_seconds":300
+}
+```
+
+Nullable są percentyle, wartości P75/średniej i czasy cache. `items=[]` jest poprawną pustą Ładownią; sumy wynoszą wtedy `"0"`. Jeśli choć jeden aktywny item nie ma wiarygodnego P75, agregaty `potential_p75_gp` i `patience_gp` są null (fail-closed); `net_now_gp` pozostaje policzalne.
+
+**Statusy:** 200; 503 — baza HELM lub cache niedostępne; 500 — nieoczekiwany błąd.  
+**SQLite:** read-only `player_inventory`, `player_inventory_sales`, `helm_item_catalog`, `helm_inventory_books`, rezerwacje Ledgera i historia `price_history`.
+
+### `POST /api/inventory/upsert`
+
+Dodaje przedmiot albo ustawia dokładny stan.
+
+**Request — `InventoryUpsert`**
+
+```json
+{"item_id":42,"item_name":"Iron ore","quantity":5}
+```
+
+`item_id` i `quantity` to strict integer `ge=0`; `item_name` ma 1–200 znaków.
+
+**Response 200:** `{"ok":true,"item_id":42}`.  
+**Statusy:** 200; 422 — walidacja, błąd SQLite lub ilość niedozwolona; 500 — nieoczekiwany błąd.  
+**SQLite:** UPSERT `player_inventory`. **`quantity=0` usuwa wiersz** z `player_inventory`; nie tworzy rekordu sprzedaży i nie zmienia `realized_gp`.
+
+### `POST /api/inventory/sell`
+
+Zapisuje rzeczywistą sprzedaż.
+
+**Request — `InventorySale`**
+
+```json
+{"item_id":42,"quantity_sold":2,"net_total_gp":"23.75"}
+```
+
+`item_id` i `quantity_sold` są strict integerami; ilość sprzedana musi być dodatnia. `net_total_gp` to decimal string `ge=0`.
+
+**Response 200:** `{"ok":true,"sale_id":123}`.  
+**Statusy:** 200; 422 — brak itemu, zbyt mały stan lub błąd danych/SQLite; 500 — nieoczekiwany błąd.  
+**SQLite:** transakcja `BEGIN IMMEDIATE` zmniejsza `player_inventory.quantity` (wiersz pozostaje, także przy wartości 0), a następnie dodaje rekord do `player_inventory_sales` z kwotą netto, podatkiem i UTC timestampem. Sprzedaż zwiększa `realized_gp`.
+
+### `POST /api/inventory/undo-sale`
+
+Cofa konkretną sprzedaż.
+
+**Request — `InventoryUndoSale`**
+
+```json
+{"sale_id":123}
+```
+
+`sale_id` to strict integer `>0`.
+
+**Response 200**
+
+```json
+{"ok":true,"sale_id":123,"undone":true}
+```
+
+Powtórne Undo daje `undone=false`; nieznany identyfikator to 404.
+
+**Statusy:** 200; 404 — sprzedaż nie istnieje; 503 — baza Ładowni niedostępna; 500 — nieoczekiwany błąd.
+
+**SQLite:** transakcja ustawia `player_inventory_sales.undone_at` i dodaje sprzedaną ilość do aktualnego stanu albo odtwarza brakujący wiersz `player_inventory`. Sprzedaż z `undone_at IS NOT NULL` wypada z sumy `realized_gp`. Undo nie odtwarza historycznej migawki całej Ładowni i nie cofa ręcznego upsertu.
+
+## 4. Synchronizacja stref czasowych
+
+1. Warstwa Ledgera waliduje ISO-8601 z offsetem i normalizuje zapis do UTC/`Z`. Timestamp bez offsetu jest odrzucany przez formularz edycji zamkniętego cyklu.
+2. `started_at`, `phase_changed_at` i `closed_at` są przechowywane jako UTC. Obliczanie elapsed hours i wieku pozycji opiera się na czasie bezwzględnym i nie dodaje godzin przy zmianie DST.
+3. Formularz zamkniętego cyklu konwertuje UTC do lokalnego `datetime-local` przeglądarki; zapis dodaje bieżący offset przeglądarki. Backend normalizuje timestamp ponownie do UTC.
+4. Skarbiec wyznacza granice okresów i klucze dzienne w kalendarzu `Europe/Warsaw`. `daily_series[].date` jest datą lokalną, nie datą UTC.
+5. Alarm wieku aktywnej pozycji `>24h` jest wyznaczany z różnicy epoch milliseconds i jest niezależny od renderowania czasu ściennego.
+
+## 5. Wyniki audytu stanów brzegowych
+
+| Przypadek | Zachowanie UI / API | Dowód |
+|---|---|---|
+| `null` | Formatery pokazują `n/d`; nullable P75 nie dostaje sufiksu GP; brak wartości pozostaje nullable | `fmt`, `fmt2`, `renderInventoryStats`, DOM Vault |
+| `"0"` | Zero pozostaje poprawną kwotą i nie jest utożsamiane z null | test pustej Ładowni; formatery |
+| Kwoty >100M GP | Kwoty pozostają decimal string; formatery pieniężne korzystają z BigInt; 100M jest bezpieczne dla Number używanego do geometrii SVG | `fmt2`, `compactGpAmount`, kod osi wykresu |
+| `[]` | Puste listy renderują puste stany i nie przerywają renderera | renderery Dashboardu, Ledgera, Skarbca i Ładowni |
+| HTTP 409 | Konflikt CAS i zajęty refresh są przechwytywane; Ledger pokazuje komunikat operatora | `cycleEditErrorMessage` i test DOM 409 |
+| HTTP 422 | Zachowany status i komunikat; formularze nie usuwają draftu przy błędzie | wspólny `api()`, testy Ledger/Ładowni |
+| HTTP 500 | Helper odrzuca non-OK; loadery Dashboardu, Ładowni i Skarbca przechwytują wyjątek | `load()`, `loadInventory()`, `loadVault()` |
+| Polling 15 s | Każdy loader jest oddzielny; focus i drafty formularzy mają osłony przed rerenderem | `setInterval`, DOM Ledger i Vault |
+
+**Granica dowodu:** repozytorium ma testy 409/422 i regresje pollingu, ale nie ma osobnego testu integracyjnego 500 dla każdej kombinacji endpoint × zakładka. Potwierdzono wspólny helper i lokalne `try/catch`; nie opisujemy tego jako pełnej macierzy 6×500.
+
+## 6. Granice odpowiedzialności
+
+- HELM wycenia i zapisuje lokalne dane operatora. Nie wykonuje automatycznych zakupów ani sprzedaży.
+- Ledger zapisuje ręczne fakty BUY/SELL. Nie aktualizuje automatycznie Ładowni.
+- Ładownia i Ledger są osobnymi domenami i tabelami. Undo sprzedaży z Ładowni nie cofa transakcji Ledgera.
+- `GET /api/dashboard` może oznaczyć przeterminowane cykle jako SKIPPED. Nie każdy GET jest więc bezwarunkowo read-only.
+- W aktywnej aplikacji istnieje 20 tras. Nie ma tras HTTP PATCH ani DELETE.

@@ -15,12 +15,13 @@ import tempfile
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import requests
 from fastapi import FastAPI, HTTPException, Request
@@ -90,6 +91,7 @@ DEFAULT_CACHE_PATH = str(DEFAULT_CACHE_DB_PATH)
 DEFAULT_HELM_PATH = str(DEFAULT_HELM_DB_PATH)
 DEFAULT_JOURNAL_PATH = str(DEFAULT_JOURNAL_DB_PATH)
 DEFAULT_HISTORY_PATH = str(DEFAULT_MARKET_HISTORY_DB_PATH)
+ANALYTICS_TIMEZONE = ZoneInfo("Europe/Warsaw")
 INVENTORY_BOOK_TTL_SECONDS = 300
 INVENTORY_REFRESH_INTERVAL_SECONDS = 60
 TAILSCALE_IPV4 = ipaddress.ip_network("100.64.0.0/10")
@@ -742,10 +744,11 @@ def calculate_c_lite(
 class AccountUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     budget_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
-    max_slots: int | None = Field(default=None, ge=1, le=100)
+    max_slots: int | None = Field(default=None, ge=1, le=100, strict=True)
     free_slots: int | None = Field(
         default=None,
         ge=0,
+        strict=True,
         deprecated=True,
         description="Legacy compatibility field; ignored because free slots are derived from active cycles.",
     )
@@ -755,15 +758,15 @@ class OpportunityQuote(BaseModel):
     model_config = ConfigDict(extra="forbid")
     opportunity_id: str = Field(min_length=1, max_length=200)
     account_id: str = Field(min_length=1, max_length=32)
-    quantity: int = Field(gt=0)
+    quantity: int = Field(gt=0, strict=True)
 
 
 class CycleCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     opportunity_id: str = Field(min_length=1, max_length=200)
     account_id: str = Field(min_length=1, max_length=32)
-    quantity: int = Field(gt=0)
-    reserved_slots: int = Field(default=1, gt=0)
+    quantity: int = Field(gt=0, strict=True)
+    reserved_slots: int = Field(default=1, gt=0, strict=True)
 
 
 class CycleClose(BaseModel):
@@ -814,7 +817,7 @@ class PartialSell(BaseModel):
 
 class CycleSell(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    quantity: int = Field(gt=0)
+    quantity: int = Field(gt=0, strict=True)
     sell_price_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
     allow_partial: bool = False
 
@@ -935,6 +938,11 @@ def _analytics_datetime(value: object) -> datetime:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC)
+
+
+def _analytics_local_date(value: object) -> date:
+    """Return the Europe/Warsaw calendar date for a UTC ledger timestamp."""
+    return _analytics_datetime(value).astimezone(ANALYTICS_TIMEZONE).date()
 
 
 def _analytics_elapsed_hours(started_at: object, closed_at: object) -> Decimal:
@@ -1059,12 +1067,12 @@ def _build_analytics(
     period: str,
     account_id: str,
 ) -> dict[str, Any]:
-    now = datetime.now(UTC)
+    now = datetime.now(UTC).astimezone(ANALYTICS_TIMEZONE)
     today = now.date()
     period_days = {"7d": 7, "30d": 30, "90d": 90}
     if period == "all":
         event_dates = [
-            _analytics_datetime(row["closed_at"]).date()
+            _analytics_local_date(row["closed_at"])
             for row in rows
             if row["status"] in {"CLOSED_FULL", "CLOSED_PARTIAL"}
             and row["closed_at"]
@@ -1075,7 +1083,7 @@ def _build_analytics(
         start_date = today - timedelta(days=period_days[period] - 1)
 
     def in_window(value: object) -> bool:
-        day = _analytics_datetime(value).date()
+        day = _analytics_local_date(value)
         return (period == "all" or start_date is None or day >= start_date) and day <= today
 
     totals = _analytics_empty_group()
@@ -1106,9 +1114,10 @@ def _build_analytics(
         if status not in {"CLOSED_FULL", "CLOSED_PARTIAL"} or not row["closed_at"]:
             continue
         closed_at = _analytics_datetime(row["closed_at"])
-        if start_date is not None and closed_at.date() < start_date:
+        closed_date = closed_at.astimezone(ANALYTICS_TIMEZONE).date()
+        if start_date is not None and closed_date < start_date:
             continue
-        if closed_at.date() > today or (period != "all" and not in_window(row["closed_at"])):
+        if closed_date > today or (period != "all" and not in_window(row["closed_at"])):
             continue
         if row["actual_received_net_gp"] is None:
             continue
@@ -1187,7 +1196,7 @@ def _build_analytics(
             quantity=quantity,
         )
 
-        day_key = closed_at.date().isoformat()
+        day_key = closed_date.isoformat()
         day_values = daily.setdefault(
             day_key,
             {
