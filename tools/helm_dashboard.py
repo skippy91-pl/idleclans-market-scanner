@@ -1320,29 +1320,41 @@ async def initialize_helm_databases() -> None:
     init_market_cache(cache_db)
     init_helm_ledger(journal_db)
     inventory_seed_recipe_catalog(cache_db, ROOT / "data" / "crafting_recipes.json")
-    asyncio.create_task(asyncio.to_thread(_refresh_inventory_catalog))
+    app.state.inventory_catalog_refresh_task = asyncio.create_task(
+        asyncio.to_thread(_refresh_inventory_catalog)
+    )
     app.state.inventory_market_refresh_task = asyncio.create_task(
         _inventory_market_refresh_loop()
     )
 
 
 @app.on_event("shutdown")
-async def stop_inventory_market_refresh_loop() -> None:
-    task = getattr(app.state, "inventory_market_refresh_task", None)
-    if task is not None:
+async def stop_inventory_refresh_tasks() -> None:
+    for task_name in (
+        "inventory_catalog_refresh_task",
+        "inventory_market_refresh_task",
+    ):
+        task = getattr(app.state, task_name, None)
+        if task is None:
+            continue
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+        setattr(app.state, task_name, None)
 
 
 def _refresh_inventory_catalog() -> int:
     """Fetch catalog once in the background; dashboard GET handlers stay offline."""
     _, _, cache_db, _ = _paths()
-    session = requests.Session()
     try:
-        metadata = get_json(session, base_url=DEFAULT_BASE_URL, path="/api/Items/metadata",
-                            request_limiter=SQLiteMarketCache(cache_db))
-        return inventory_replace_item_catalog(cache_db, metadata)
+        with requests.Session() as session:
+            metadata = get_json(
+                session,
+                base_url=DEFAULT_BASE_URL,
+                path="/api/Items/metadata",
+                request_limiter=SQLiteMarketCache(cache_db),
+            )
+            return inventory_replace_item_catalog(cache_db, metadata)
     except (MarketApiError, OSError, sqlite3.Error, ValueError):
         return 0
 
