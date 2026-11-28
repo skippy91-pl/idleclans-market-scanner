@@ -1798,7 +1798,11 @@ test('dashboard, inventory and vault loaders coalesce overlapping polling reques
 
 test('collapsing a Ledger accordion clears only that form draft', async () => {
   const closeCycle = { ...cycle, phase: 'SELL', filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
-  vm.runInContext('cycleAccordionState.set("active-cycle-42", "close")', run);
+  vm.runInContext(
+    'cycleAccordionState.set("active-cycle-42", "close");' +
+      'cycleCloseDrafts.set("active-cycle-42", {partial_quantity:"3"})',
+    run,
+  );
   document.activeElement = null;
   render([closeCycle]);
   const toggle = inputs().find(
@@ -1819,10 +1823,10 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
   );
 
   await toggle.dispatchEvent('click');
-  assert.equal(
-    vm.runInContext('cycleCloseDrafts.has("active-cycle-42")', run),
-    false,
-    'closing the form accordion must discard its draft',
+  assert.deepEqual(
+    vm.runInContext('cycleCloseDrafts.get("active-cycle-42")', run),
+    { partial_quantity: '3' },
+    'closing the form accordion must discard only its fields and preserve another form draft',
   );
   render([closeCycle]);
   const refreshedControls = inputs();
