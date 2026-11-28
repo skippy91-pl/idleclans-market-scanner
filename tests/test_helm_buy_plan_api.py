@@ -9,7 +9,10 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from idleclans_market_flipper.journal import add_helm_cycle_partial_fill, create_helm_cycle
+from idleclans_market_flipper.journal import (
+    add_helm_cycle_partial_fill,
+    create_helm_cycle,
+)
 from tools import helm_dashboard
 
 
