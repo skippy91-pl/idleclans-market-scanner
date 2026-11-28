@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 import idleclans_market_flipper.journal as journal_module
 import tools.helm_dashboard as helm_dashboard_module
+import tools.helm_dashboard_storage as helm_storage_module
 from idleclans_market_flipper.core import analyze_order_book, parse_depth_payload
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
@@ -96,6 +97,25 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         tax = cached_tax(self.cache_db)
         self.assertEqual(tax["rate"], Decimal("0.01"))
         self.assertEqual(tax["source"], "api_cache")
+
+    def test_helm_storage_closes_connections_after_success_and_error(self) -> None:
+        connections: list[sqlite3.Connection] = []
+        original_connect = helm_storage_module._connect
+
+        def tracked_connect(path: str | Path) -> sqlite3.Connection:
+            connection = original_connect(path)
+            connections.append(connection)
+            return connection
+
+        with patch.object(helm_storage_module, "_connect", side_effect=tracked_connect):
+            save_scan_run("flipper", metrics={}, opportunities=[], db_path=self.helm_db)
+            with self.assertRaises(ValueError):
+                update_account("missing", budget_gp="1", max_slots=1, db_path=self.helm_db)
+
+        self.assertEqual(len(connections), 3)
+        for connection in connections:
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connection.execute("SELECT 1")
 
     def test_fleet_slots_derive_from_limit_and_active_ledger_reservations(self) -> None:
         update_account("main", budget_gp="1000", max_slots=6, db_path=self.helm_db)

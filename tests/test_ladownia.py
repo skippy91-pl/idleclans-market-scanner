@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import tools.helm_dashboard as helm_dashboard_module
+import tools.helm_inventory as inventory_module
 from tools.helm_dashboard_storage import connect_read_only, market_history_status
 from tools.helm_inventory import (
     cached_tax,
@@ -57,6 +58,25 @@ class InventoryLedgerTests(unittest.TestCase):
         self.assertEqual(stale["source"], "stale_cache")
         self.assertEqual(stale["rate"], Decimal("0.075"))
         self.assertEqual(stale["fallback_reason"], "cache_expired")
+
+    def test_inventory_closes_connections_after_success_and_error(self) -> None:
+        connections: list[sqlite3.Connection] = []
+        original_connect = inventory_module._connect
+
+        def tracked_connect(path: str | Path) -> sqlite3.Connection:
+            connection = original_connect(path)
+            connections.append(connection)
+            return connection
+
+        with patch.object(inventory_module, "_connect", side_effect=tracked_connect):
+            upsert_inventory(self.helm_db, 17, "Pine plank", 10)
+            with self.assertRaises(ValueError):
+                sell_inventory(self.helm_db, 999, 1, "1", Decimal("0.05"))
+
+        self.assertEqual(len(connections), 2)
+        for connection in connections:
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connection.execute("SELECT 1")
 
     def test_flipper_tax_is_synchronized_to_helm_cache_without_inventory(self) -> None:
         report = {"settings": {"sell_tax_percentage": 1.0}}

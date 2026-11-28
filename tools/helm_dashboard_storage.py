@@ -9,7 +9,8 @@ import sqlite3
 import stat
 import subprocess
 import time
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -43,6 +44,17 @@ def _connect(path: str | Path) -> sqlite3.Connection:
     connection.execute("PRAGMA busy_timeout=5000")
     connection.execute("PRAGMA foreign_keys=ON")
     return connection
+
+
+@contextmanager
+def _connection(path: str | Path) -> Iterator[sqlite3.Connection]:
+    """Commit or roll back the operation, then always release its connection."""
+    connection = _connect(path)
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def connect_read_only(path: str | Path) -> sqlite3.Connection:
@@ -85,7 +97,7 @@ def _decimal(value: object, field: str) -> Decimal:
 
 def init_helm_storage(db_path: str | Path = DEFAULT_HELM_DB_PATH) -> None:
     """Create the dashboard's own tables without migrating scanner databases."""
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS helm_accounts (
@@ -117,7 +129,7 @@ def init_helm_storage(db_path: str | Path = DEFAULT_HELM_DB_PATH) -> None:
 
 def list_accounts(db_path: str | Path = DEFAULT_HELM_DB_PATH) -> list[dict[str, Any]]:
     init_helm_storage(db_path)
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         rows = connection.execute(
             "SELECT account_id,label,max_slots,free_slots,budget_gp FROM helm_accounts "
             "ORDER BY CASE account_id WHEN 'main' THEN 0 WHEN 'alt1' THEN 1 "
@@ -152,7 +164,7 @@ def update_account(
     if isinstance(slot_limit, bool) or not isinstance(slot_limit, int) or slot_limit < 1:
         raise ValueError("max_slots musi być dodatnią liczbą całkowitą.")
     init_helm_storage(db_path)
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         row = connection.execute(
             "SELECT account_id FROM helm_accounts WHERE account_id=?",
             (account_id,),
@@ -180,7 +192,7 @@ def save_scan_run(
         raise ValueError("scanner must be crafting or flipper")
     timestamp = captured_at or datetime.now(UTC).isoformat()
     run_id = uuid4().hex
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         connection.execute(
             """CREATE TABLE IF NOT EXISTS helm_scan_runs (
                 run_id TEXT PRIMARY KEY,
@@ -209,7 +221,7 @@ def latest_opportunities(
     db_path: str | Path = DEFAULT_HELM_DB_PATH,
 ) -> list[dict[str, Any]]:
     init_helm_storage(db_path)
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         rows = connection.execute(
             """SELECT r.run_id,r.scanner,r.captured_at,r.metrics_json,r.opportunities_json
                FROM helm_scan_runs AS r
@@ -249,7 +261,7 @@ def recent_scan_runs(
     limit: int = 10,
 ) -> list[dict[str, Any]]:
     init_helm_storage(db_path)
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         rows = connection.execute(
             """SELECT run_id,scanner,captured_at,metrics_json
                FROM helm_scan_runs ORDER BY captured_at DESC LIMIT ?""",
@@ -294,7 +306,7 @@ def update_scan_run_metrics(
     if not run_id or not isinstance(updates, dict):
         raise ValueError("run_id and metrics updates are required")
     init_helm_storage(db_path)
-    with _connect(db_path) as connection:
+    with _connection(db_path) as connection:
         row = connection.execute(
             "SELECT metrics_json FROM helm_scan_runs WHERE run_id=?",
             (run_id,),
