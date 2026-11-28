@@ -424,7 +424,7 @@ def market_history_status(
 
 def _systemd_properties(unit: str, properties: tuple[str, ...]) -> dict[str, str]:
     """Read a bounded set of systemd properties without changing unit state."""
-    unknown = {property_name: "unknown" for property_name in properties}
+    unknown = dict.fromkeys(properties, "unknown")
     systemctl_path = shutil.which("systemctl")
     if systemctl_path is None:
         return unknown
