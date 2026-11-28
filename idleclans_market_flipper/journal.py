@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,7 @@ EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLE
 
 
 class CycleConflictError(ValueError):
-    """Raised when a closed-cycle edit conflicts with the current cycle state."""
+    """Raised when a cycle edit conflicts with the current cycle state."""
 
 
 def utc_timestamp(value: str | None = None) -> str:
@@ -826,6 +826,112 @@ def create_helm_cycle(
                 else None,
             ),
         )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def edit_active_helm_cycle_buy_plan(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    expected_quantity: int,
+    quantity: int,
+) -> dict[str, Any]:
+    """Correct an ACTIVE BUY target and its Crafting requirements atomically."""
+    for value, field in ((expected_quantity, "expected_quantity"), (quantity, "quantity")):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{field} must be a positive integer.")
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] != "ACTIVE" or str(row["phase"] or "BUY") != "BUY":
+            raise CycleConflictError("Only an ACTIVE cycle in BUY can be corrected.")
+        previous_quantity = int(row["quantity"])
+        if previous_quantity != expected_quantity:
+            raise CycleConflictError("Cycle quantity changed; reload and retry.")
+        previous_filled = int(row["filled_quantity"] or 0)
+        if quantity < previous_filled:
+            raise ValueError("quantity cannot be lower than the already filled BUY quantity.")
+
+        normalized_ingredients: list[dict[str, Any]] | None = None
+        new_filled = previous_filled
+        if row["ingredients_json"] is not None:
+            ingredients = _parse_cycle_ingredients(row)
+            if ingredients is None:
+                raise ValueError("Crafting ingredient metadata is unavailable.")
+            progress = _component_buy_progress(conn, cycle_id)
+            normalized_ingredients = []
+            new_filled = quantity
+            for ingredient in ingredients:
+                item_id = int(ingredient["item_id"])
+                stored_ratio = _decimal(
+                    ingredient.get("qty_per_craft"),
+                    field="ingredient qty_per_craft",
+                    positive=True,
+                )
+                previous_required = int(ingredient["required_qty"])
+                ratio = Decimal(previous_required) / Decimal(previous_quantity)
+                if stored_ratio != ratio:
+                    raise ValueError("Crafting ingredient ratio does not match its current plan.")
+                required_qty = int(
+                    (
+                        Decimal(previous_required)
+                        * Decimal(quantity)
+                        / Decimal(previous_quantity)
+                    ).to_integral_value(rounding=ROUND_CEILING)
+                )
+                bought_qty, _ = progress.get(item_id, (0, Decimal("0")))
+                if bought_qty > required_qty:
+                    raise ValueError(
+                        "New ingredient requirements cannot be lower than quantities already bought."
+                    )
+                possible_crafts = (bought_qty * quantity) // required_qty
+                new_filled = min(new_filled, possible_crafts)
+                normalized = dict(ingredient)
+                normalized["required_qty"] = required_qty
+                normalized["qty_per_craft"] = str(
+                    Decimal(required_qty) / Decimal(quantity)
+                )
+                normalized_ingredients.append(normalized)
+            if new_filled < previous_filled:
+                raise ValueError(
+                    "New ingredient requirements cannot reduce already filled Crafting quantity."
+                )
+
+        ratio = Decimal(quantity) / Decimal(previous_quantity)
+        predicted_cost = Decimal(str(row["predicted_cost_gp"])) * ratio
+        predicted_profit = Decimal(str(row["predicted_profit_gp"])) * ratio
+        ingredients_json = (
+            json.dumps(normalized_ingredients, ensure_ascii=False, separators=(",", ":"))
+            if normalized_ingredients is not None
+            else None
+        )
+        cursor = conn.execute(
+            """UPDATE helm_cycles
+               SET quantity=?,filled_quantity=?,predicted_cost_gp=?,predicted_profit_gp=?,ingredients_json=?
+               WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY'
+                 AND quantity=? AND filled_quantity=? AND ingredients_json IS ?
+                 AND actual_cost_gp IS ? AND predicted_cost_gp=? AND predicted_profit_gp=?""",
+            (
+                quantity,
+                new_filled,
+                str(predicted_cost),
+                str(predicted_profit),
+                ingredients_json,
+                cycle_id,
+                previous_quantity,
+                previous_filled,
+                row["ingredients_json"],
+                row["actual_cost_gp"],
+                row["predicted_cost_gp"],
+                row["predicted_profit_gp"],
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise CycleConflictError("Cycle changed while correcting the BUY plan; reload and retry.")
     return get_helm_cycle(cycle_id, db_path=db_path)
 
 

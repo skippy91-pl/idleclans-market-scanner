@@ -1475,6 +1475,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   const cycleCloseDrafts = new Map();
   const cycleEditDrafts = new Map();
+  const cycleBuyPlanDrafts = new Map();
   const cycleDetailsState = new Map();
   let closedCyclesExpanded = false;
   const cycleActionsInFlight = new Set();
@@ -1546,6 +1547,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         else if(key==="sell")clearCycleDraftFields(cycleId,["sell_quantity","sell_price_gp"]);
         else if(key==="close")clearCycleDraftFields(cycleId,["actual_cost_gp","actual_received_net_gp","sold_quantity","status"]);
         else if(key==="edit-closed")cycleEditDrafts.delete(cycleId);
+        else if(key==="edit-buy-plan")cycleBuyPlanDrafts.delete(cycleId);
       }
       cycleAccordionState.set(cycleId,expanded?null:key);renderCycles(latestCyclesData,{force:true});
     });
@@ -1646,6 +1648,52 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             cycle.available_output_qty);
         }
         if((cycle.phase||"BUY")==="BUY"){
+          const planForm=cycleAccordion(card,cycle.cycle_id,"edit-buy-plan","Korekta planu BUY");
+          const planGrid=add(planForm,"div","cycle-inline-grid");
+          const planLabel=add(planGrid,"label","","Docelowa liczba craftów / sztuk");
+          const planQuantity=add(planLabel,"input");
+          planQuantity.type="number";planQuantity.id="buy-plan-qty-"+cycle.cycle_id;
+          planQuantity.min=String(Math.max(1,Number(cycle.filled_quantity||0)));planQuantity.step="1";
+          planQuantity.value=cycleBuyPlanDrafts.get(cycle.cycle_id)?.quantity??String(cycle.quantity);
+          planLabel.htmlFor=planQuantity.id;
+          add(planForm,"div","small",componentCycle
+            ?"Wymagane składniki zostaną przeliczone z qty_per_craft jako Decimal. Korekta nie może obniżyć ilości już kupionych składników."
+            :"Nie można obniżyć celu poniżej ilości już kupionej.");
+          planQuantity.addEventListener("input",()=>{
+            cycleBuyPlanDrafts.set(cycle.cycle_id,{quantity:planQuantity.value});
+          });
+          const planActions=add(planForm,"div","cycle-edit-actions");
+          const savePlan=add(planActions,"button","primary","Zapisz plan BUY");
+          savePlan.type="button";savePlan.disabled=cycleActionsInFlight.has(cycle.cycle_id);
+          const cancelPlan=add(planActions,"button","ghost","Anuluj");cancelPlan.type="button";
+          cancelPlan.addEventListener("click",()=>{
+            cycleBuyPlanDrafts.delete(cycle.cycle_id);
+            cycleAccordionState.set(cycle.cycle_id,null);
+            renderCycles(latestCyclesData,{force:true});
+          });
+          savePlan.addEventListener("click",async()=>{
+            if(cycleActionsInFlight.has(cycle.cycle_id))return;
+            const quantity=Number(planQuantity.value);
+            if(!Number.isSafeInteger(quantity)||quantity<Math.max(1,Number(cycle.filled_quantity||0))){
+              showToast("Nowy cel musi być dodatnią liczbą całkowitą i nie może być mniejszy od zrealizowanego BUY.","warning");return;
+            }
+            cycleActionsInFlight.add(cycle.cycle_id);savePlan.disabled=true;
+            try{
+              await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/edit-buy-plan",{
+                method:"POST",body:JSON.stringify({expected_quantity:Number(cycle.quantity),quantity})
+              });
+              cycleBuyPlanDrafts.delete(cycle.cycle_id);
+              cycleAccordionState.set(cycle.cycle_id,null);
+            }catch(error){
+              showToast(Number(error?.status)===409
+                ?"Cykl został zmieniony lub nie jest już w fazie BUY. Odśwież Ledger i ponów korektę."
+                :Number(error?.status)===422
+                  ?"Nie można zastosować planu: sprawdź ilość oraz już kupione składniki."
+                  :"Nie udało się zapisać planu BUY. Szczegóły zapisano w konsoli.","error");
+              console.error("HELM BUY plan correction failed",error);savePlan.disabled=false;return;
+            }finally{cycleActionsInFlight.delete(cycle.cycle_id);}
+            await load();
+          });
           const fillForm=cycleAccordion(card,cycle.cycle_id,"partial","+ Partial buy");
           const fillGrid=add(fillForm,"div","cycle-inline-grid");
           let fillIngredient=null;

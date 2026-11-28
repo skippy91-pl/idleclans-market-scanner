@@ -235,7 +235,7 @@ test('active cycle close form preserves edited values across background polling 
     for (const child of node.children) collectAccordions(child);
   };
   collectAccordions(root);
-  assert.equal(accordions.length, 3, 'filled BUY cycle has Partial fill, quick SELL and close accordions');
+  assert.equal(accordions.length, 4, 'filled BUY cycle has plan edit, partial fill, quick SELL and close accordions');
   assert.ok(accordions.every(node => node.children[1].hidden), 'ledger accordions start collapsed');
   let controls = inputs();
   const cost = controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42');
@@ -488,7 +488,7 @@ test('single ingredient BUY uses a static label, keeps accordion open and autofi
   assert.equal(controls.some(node => node.tagName === 'SELECT' && node.id === 'partial-ingredient-single-component-cycle'), false);
   assert.equal(controls.find(node => node.id === 'partial-qty-single-component-cycle').value, '4');
   const partialAccordion = root.children.flatMap(node => node.children || [])
-    .find(node => node.className === 'cycle-accordion');
+    .find(node => node.className === 'cycle-accordion' && node.children[0]?.textContent === '+ Partial buy');
   assert.ok(partialAccordion);
   assert.equal(partialAccordion.children[1].hidden, false);
 
@@ -866,6 +866,67 @@ test('partial BUY and quick SELL forms preserve drafts during polling rerenders'
   assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('126,50 GP / szt.'));
   assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
+});
+
+test('active BUY plan editor preserves its draft and submits a compare-and-swap quantity', async () => {
+  const craftingCycle = {
+    ...cycle,
+    quantity: 10,
+    filled_quantity: 2,
+    actual_cost_gp: '12.00',
+    phase: 'BUY',
+    ingredients: [
+      { item_id: 11, item_name: 'Oak', required_qty: 20, remaining_qty: 16, bought_qty: 4 },
+    ],
+  };
+  vm.runInContext('cycleAccordionState.set("active-cycle-42", "edit-buy-plan")', run);
+  render([craftingCycle]);
+  let controls = inputs();
+  const quantity = controls.find(node => node.id === 'buy-plan-qty-active-cycle-42');
+  assert.ok(quantity);
+  assert.equal(quantity.value, '10');
+  const renderedText = [];
+  const collectText = node => {
+    if (node.textContent) renderedText.push(node.textContent);
+    for (const child of node.children) collectText(child);
+  };
+  collectText(root);
+  assert.ok(renderedText.some(value => value.includes('qty_per_craft')));
+
+  quantity.value = '6';
+  quantity.dispatchEvent('input');
+  render([craftingCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'buy-plan-qty-active-cycle-42').value, '6');
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz plan BUY');
+  const requestCount = requests.length;
+  await save.dispatchEvent('click');
+  assert.equal(requests.length, requestCount + 1);
+  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/edit-buy-plan');
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { expected_quantity: 10, quantity: 6 });
+  assert.equal(vm.runInContext('cycleBuyPlanDrafts.has("active-cycle-42")', run), false);
+});
+
+test('active BUY plan editor does not appear after the cycle enters SELL', () => {
+  const sellCycle = { ...cycle, phase: 'SELL', phase_changed_at: '2026-11-21T10:00:00Z' };
+  render([sellCycle]);
+  assert.equal(inputs().some(node => node.id === 'buy-plan-qty-active-cycle-42'), false);
+});
+
+test('canceling the active BUY plan correction clears its per-cycle draft', () => {
+  vm.runInContext('cycleAccordionState.set("active-cycle-42", "edit-buy-plan")', run);
+  const activeCycle = { ...cycle, quantity: 10, phase: 'BUY' };
+  render([activeCycle]);
+  let controls = inputs();
+  const quantity = controls.find(node => node.id === 'buy-plan-qty-active-cycle-42');
+  quantity.value = '8';
+  quantity.dispatchEvent('input');
+  render([activeCycle]);
+  controls = inputs();
+  controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Anuluj').dispatchEvent('click');
+  render([activeCycle]);
+  assert.equal(inputs().find(node => node.id === 'buy-plan-qty-active-cycle-42').value, '10');
+  assert.equal(vm.runInContext('cycleBuyPlanDrafts.has("active-cycle-42")', run), false);
 });
 
 
