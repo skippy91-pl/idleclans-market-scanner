@@ -45,6 +45,7 @@ from idleclans_market_flipper.journal import (
     advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
+    edit_active_helm_cycle_buy_plan,
     edit_closed_helm_cycle,
     init_helm_ledger,
     list_helm_cycles,
@@ -801,6 +802,12 @@ class CycleClosedEdit(BaseModel):
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             raise ValueError("closed_at must include a timezone offset.")
         return value
+
+
+class CycleBuyPlanEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_quantity: int = Field(gt=0, strict=True)
+    quantity: int = Field(gt=0, strict=True)
 
 
 class PartialFill(BaseModel):
@@ -2141,6 +2148,23 @@ async def edit_closed_cycle(cycle_id: str, payload: CycleClosedEdit) -> dict[str
             db_path=journal_db,
             cycle_id=cycle_id,
             changes=payload.model_dump(exclude_unset=True),
+        )
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/edit-buy-plan")
+async def edit_buy_plan(cycle_id: str, payload: CycleBuyPlanEdit) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = edit_active_helm_cycle_buy_plan(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            expected_quantity=payload.expected_quantity,
+            quantity=payload.quantity,
         )
     except CycleConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
