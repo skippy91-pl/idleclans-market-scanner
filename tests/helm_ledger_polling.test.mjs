@@ -1442,6 +1442,7 @@ test('inventory card quantity editor preserves drafts across polling and handles
 
   summary.dispatchEvent('click');
   editor.open = true;
+  editor.dispatchEvent('toggle');
   quantity.value = '7';
   document.activeElement = quantity;
   quantity.dispatchEvent('input');
@@ -1472,8 +1473,8 @@ test('inventory card quantity editor preserves drafts across polling and handles
   document.activeElement = save;
   await save.dispatchEvent('click');
   const writes = requests.filter(request => request.path === '/api/inventory/upsert');
-  assert.equal(writes.length, 1);
-  assert.deepEqual(JSON.parse(writes[0].options.body), {
+  assert.equal(writes.length, 2, 'the failed request and retry must both be recorded');
+  assert.deepEqual(JSON.parse(writes[1].options.body), {
     item_id: 77,
     item_name: 'Iron ore',
     quantity: 7,
