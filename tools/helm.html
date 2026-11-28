@@ -860,6 +860,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     card.append(svg);
   }
   let lastVaultDataSignature=null;
+  let vaultLoadInFlight=false;
+  let vaultLoadQueued=false;
   function renderVault(data) {
     const dataSignature=JSON.stringify({data,period:vaultPeriod,account:vaultAccount});
     if(dataSignature===lastVaultDataSignature)return;
@@ -977,13 +979,21 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   async function loadVault() {
     const root=$("#vaultContent");if(!root)return;
+    if(vaultLoadInFlight){vaultLoadQueued=true;return;}
+    vaultLoadInFlight=true;
+    const requestedPeriod=vaultPeriod,requestedAccount=vaultAccount;
     try{
-      const query=new URLSearchParams({period:vaultPeriod,account_id:vaultAccount});
+      const query=new URLSearchParams({period:requestedPeriod,account_id:requestedAccount});
       const data=await api("/api/analytics?"+query.toString());
-      renderVault(data);
+      if(requestedPeriod===vaultPeriod&&requestedAccount===vaultAccount)renderVault(data);
     }catch(error){
-      lastVaultDataSignature=null;
-      root.replaceChildren();add(root,"div","empty","Nie udało się pobrać analityki: "+error.message);
+      if(requestedPeriod===vaultPeriod&&requestedAccount===vaultAccount){
+        lastVaultDataSignature=null;
+        root.replaceChildren();add(root,"div","empty","Nie udało się pobrać analityki: "+error.message);
+      }
+    }finally{
+      vaultLoadInFlight=false;
+      if(vaultLoadQueued){vaultLoadQueued=false;void loadVault();}
     }
   }
 
@@ -1522,7 +1532,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     root.hidden=false;
     const labels=ACCOUNT_LABELS;
     const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedLedgerAccount]||accountDisplayName(selectedLedgerAccount))+" ✕");
-    button.type="button";button.addEventListener("click",()=>{selectedLedgerAccount=null;renderCycles(latestCyclesData);});
+    button.type="button";button.addEventListener("click",()=>{selectedLedgerAccount=null;renderCycles(latestCyclesData,{force:true});});
   }
   function cycleAccordion(card,cycleId,key,label) {
     const wrapper=add(card,"div","cycle-accordion");
@@ -1531,7 +1541,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     toggle.type="button";toggle.setAttribute("aria-expanded",String(expanded));
     const content=add(wrapper,"div","cycle-accordion-content");content.hidden=!expanded;
     toggle.addEventListener("click",()=>{
-      cycleAccordionState.set(cycleId,expanded?null:key);renderCycles(latestCyclesData);
+      if(expanded){
+        if(key==="partial")clearCycleDraftFields(cycleId,["partial_quantity","partial_total_cost_gp"]);
+        else if(key==="sell")clearCycleDraftFields(cycleId,["sell_quantity","sell_price_gp"]);
+        else if(key==="close")clearCycleDraftFields(cycleId,["actual_cost_gp","actual_received_net_gp","sold_quantity","status"]);
+        else if(key==="edit-closed")cycleEditDrafts.delete(cycleId);
+      }
+      cycleAccordionState.set(cycleId,expanded?null:key);renderCycles(latestCyclesData,{force:true});
     });
     return content;
   }
@@ -1540,10 +1556,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const valueCell=add(line,"span","copy-value");add(valueCell,"strong","",value);
     addTapCopy(valueCell,raw,"Kopiuj "+key.toLowerCase());
   }
-  function renderCycles(cycles) {
+  function renderCycles(cycles, { force = false } = {}) {
     latestCyclesData=cycles;
     const root=$("#cycleList"),editing=document.activeElement;
-    if(editing&&root.contains(editing)&&["INPUT","SELECT","TEXTAREA"].includes(editing.tagName)){
+    if(!force&&editing&&root.contains(editing)&&["INPUT","SELECT","TEXTAREA","BUTTON"].includes(editing.tagName)){
       root.title=skippyModeEnabled?"Małpa edytuje pole — wstrzymuję sweep.":"Auto-odświeżanie wstrzymane podczas edycji formularza";
       return;
     }
@@ -1919,10 +1935,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         phaseButton.type="button";phaseButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         phaseButton.addEventListener("click",async()=>{
           if((cycle.phase||"BUY")==="SELL"){
-            cycleAccordionState.set(cycle.cycle_id,"close");renderCycles(latestCyclesData);return;
+            cycleAccordionState.set(cycle.cycle_id,"close");renderCycles(latestCyclesData,{force:true});return;
           }
           if(!sellQuantity||!sellPrice||!sellPrice.value.trim()){
-            cycleAccordionState.set(cycle.cycle_id,"sell");renderCycles(latestCyclesData);
+            cycleAccordionState.set(cycle.cycle_id,"sell");renderCycles(latestCyclesData,{force:true});
             document.getElementById("sell-price-"+cycle.cycle_id)?.focus();
             showToast("Uzupełnij cenę SELL w rozwiniętej sekcji.","warning");return;
           }
@@ -2042,7 +2058,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           cycleEditDrafts.delete(cycle.cycle_id);
           cycleAccordionState.delete(cycle.cycle_id);
           cycleDetailsState.set(cycle.cycle_id,true);
-          renderCycles(latestCyclesData);
+          renderCycles(latestCyclesData,{force:true});
         });
         saveEdit.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
@@ -2124,9 +2140,15 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function showLedgerForAccount(accountId) {
     selectedLedgerAccount=accountId;
-    document.querySelector('[data-tab="ledger"]').click();renderCycles(latestCyclesData);
+    document.querySelector('[data-tab="ledger"]').click();renderCycles(latestCyclesData,{force:true});
   }
   let lastAccountsDataSignature=null;
+  const accountDrafts=new Map();
+  function rememberAccountDraft(accountId,field,value) {
+    const draft=accountDrafts.get(accountId)||{};
+    draft[field]=value;
+    accountDrafts.set(accountId,draft);
+  }
   function renderAccounts(accounts) {
     const root=$("#accountList");
     if(!root)return;
@@ -2145,14 +2167,17 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         "Zajęte: "+fmt(occupied)+"/"+fmt(maxSlots)+" · Wolne: "+fmt(available)
       );
       slotStatus.type="button";slotStatus.addEventListener("click",()=>showLedgerForAccount(account.account_id));
+      const accountDraft=accountDrafts.get(account.account_id)||{};
       const budgetLabel=add(card,"label","","Budżet GP"),budget=add(budgetLabel,"input");
-      budget.type="text";budget.inputMode="decimal";budget.value=account.budget_gp;
+      budget.type="text";budget.inputMode="decimal";budget.value=accountDraft.budget_gp??account.budget_gp;
       bindGroupedNumericInput(budget);
+      budget.addEventListener("input",()=>rememberAccountDraft(account.account_id,"budget_gp",budget.value));
       budgetLabel.htmlFor="budget-"+account.account_id;budget.id="budget-"+account.account_id;
       const limitLabel=add(card,"label","account-limit-field","Limit slotów"),slots=add(limitLabel,"input");
       slots.type="number";slots.min="1";slots.max="100";slots.step="1";
-      slots.value=String(account.max_slots);limitLabel.htmlFor="slots-"+account.account_id;
-      slots.id="slots-"+account.account_id;
+      slots.value=accountDraft.max_slots??String(account.max_slots);
+      slots.addEventListener("input",()=>rememberAccountDraft(account.account_id,"max_slots",slots.value));
+      limitLabel.htmlFor="slots-"+account.account_id;slots.id="slots-"+account.account_id;
       const save=add(card,"button","primary","Zapisz konto");save.style.marginTop="12px";
       save.addEventListener("click",async()=>{
         save.disabled=true;
@@ -2160,7 +2185,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           await api("/api/accounts/"+account.account_id,{
             method:"PUT",body:JSON.stringify({budget_gp:normalizeNumericInput(budget.value),max_slots:Number(slots.value)})
           });
+          accountDrafts.delete(account.account_id);
           await load();
+          save.disabled=false;
         }catch(error){showToast(error.message,"error");save.disabled=false;}
       });
     }
@@ -2217,6 +2244,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   let latestInventoryData=null;
   let inventoryDirty=false;
   let inventorySelected=null;
+  let inventoryLoadInFlight=false;
+  let inventoryLoadQueued=false;
   const inventoryEditDrafts = new Map();
   function inventoryFrozen(){
     const active=document.activeElement;
@@ -2280,10 +2309,14 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       editor.open=Boolean(savedDraft?.open);
       const summary=add(editor,"summary","inventory-edit-summary","✎ Edytuj stan");
       summary.addEventListener("click",()=>{
-        const current=inventoryEditDrafts.get(editKey)||{value:String(item.quantity),dirty:false};
-        inventoryEditDrafts.set(editKey,{...current,open:!editor.open});
+        if(editor.open)inventoryEditDrafts.delete(editKey);
+        else{
+          const current=inventoryEditDrafts.get(editKey)||{value:String(item.quantity),dirty:false};
+          inventoryEditDrafts.set(editKey,{...current,open:true});
+        }
       });
       editor.addEventListener("toggle",()=>{
+        if(!editor.open&&!inventoryEditDrafts.has(editKey))return;
         const current=inventoryEditDrafts.get(editKey)||{value:String(item.quantity),dirty:false};
         inventoryEditDrafts.set(editKey,{...current,open:editor.open});
       });
@@ -2333,8 +2366,21 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     root.replaceChildren(fragment);
   }
   async function loadInventory(){
-    try{const data=await api("/api/inventory");latestInventoryData=data;renderInventoryStats(data);if(!inventoryFrozen())renderInventoryCards(data);}
-    catch(error){$("#inventoryList").textContent="Nie udało się odczytać ładowni: "+error.message;}
+    if(inventoryLoadInFlight){inventoryLoadQueued=true;return;}
+    inventoryLoadInFlight=true;
+    try{
+      const data=await api("/api/inventory");
+      latestInventoryData=data;renderInventoryStats(data);
+      if(!inventoryFrozen())renderInventoryCards(data);
+    }catch(error){
+      if(!inventoryFrozen()){
+        const root=$("#inventoryList");
+        if(root)root.textContent="Nie udało się odczytać ładowni: "+error.message;
+      }
+    }finally{
+      inventoryLoadInFlight=false;
+      if(inventoryLoadQueued){inventoryLoadQueued=false;void loadInventory();}
+    }
   }
   function openInventorySale(item){
     const dialog=document.createElement("dialog");dialog.className="card";
@@ -2370,7 +2416,19 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   $("#inventoryPlus")?.addEventListener("click",()=>{$("#inventoryQuantity").value=String((parseInt($("#inventoryQuantity").value.replace(/\s/g,""),10)||0)+1);inventoryDirty=true;});
   $("#inventoryForm")?.addEventListener("submit",async event=>{event.preventDefault();if(!inventorySelected)return showToast("Wybierz przedmiot z katalogu","warning");try{await api("/api/inventory/upsert",{method:"POST",body:JSON.stringify({item_id:inventorySelected.item_id,item_name:inventorySelected.item_name,quantity:Number($("#inventoryQuantity").value.replace(/\s/g,""))})});inventoryDirty=false;inventorySelected=null;$("#inventoryForm").reset();$("#inventorySubmit").textContent="+ Dodaj do ładowni";await loadInventory();}catch(error){showToast(error.message,"error");}});
 
+  let dashboardLoadInFlight=false;
+  let dashboardLoadQueued=false;
+  let dashboardQueuedOptions={backgroundPolling:true,forceOpportunities:false};
   async function load({backgroundPolling=false,forceOpportunities=false}={}) {
+    if(dashboardLoadInFlight){
+      dashboardLoadQueued=true;
+      dashboardQueuedOptions={
+        backgroundPolling:dashboardQueuedOptions.backgroundPolling&&backgroundPolling,
+        forceOpportunities:dashboardQueuedOptions.forceOpportunities||forceOpportunities
+      };
+      return;
+    }
+    dashboardLoadInFlight=true;
     try {
       const data=await api("/api/dashboard");
       renderFleetHeader(data.accounts||[],{backgroundPolling,opportunities:data.opportunities||[]});
@@ -2379,6 +2437,15 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       renderOpportunities(data,{backgroundPolling,force:forceOpportunities});renderCycles(data.cycles||[]);renderAccounts(data.accounts||[]);renderStatus(data);
       setState("Połączono");
     } catch(error) {lastAccountsDataSignature=null;setState("Brak dostępu",false);}
+    finally{
+      dashboardLoadInFlight=false;
+      if(dashboardLoadQueued){
+        const queuedOptions=dashboardQueuedOptions;
+        dashboardLoadQueued=false;
+        dashboardQueuedOptions={backgroundPolling:true,forceOpportunities:false};
+        void load(queuedOptions);
+      }
+    }
   }
 
   async function waitForRefreshCompletion() {
@@ -2408,7 +2475,14 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }catch(error){
       if(error.status===429)showToast(error.message,"warning");
       else showToast(error.message,"error");
-    }finally{await load({forceOpportunities:true});}
+    }finally{
+      try{await load({forceOpportunities:true});}
+      finally{
+        if(button.disabled&&button.textContent==="Skan w toku…"){
+          button.disabled=false;button.textContent="Odśwież dane";
+        }
+      }
+    }
   }
   $("#refreshBtn").addEventListener("click",triggerRefresh);
   const freshnessChip=$("#dataFreshness");
