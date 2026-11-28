@@ -1667,7 +1667,7 @@ test('account budget drafts and focus survive changed 15-second polling payloads
   assert.notStrictEqual(findInput(accountRoot), budget, 'polling may rebuild the account card after blur');
   assert.equal(findInput(accountRoot).value, '1234', 'blurred budget draft must survive changed server data');
   assert.equal(
-    accountRoot.children[0].children.find(node => node.className === 'account-limit-field').children[1].value,
+    accountRoot.children[0].children.find(node => node.className === 'account-limit-field').children[0].value,
     '8',
     'blurred max_slots draft must survive changed server data',
   );
@@ -1797,16 +1797,15 @@ test('dashboard, inventory and vault loaders coalesce overlapping polling reques
 });
 
 test('collapsing a Ledger accordion clears only that form draft', async () => {
-  const closeCycle = { ...cycle, filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
-  vm.runInContext('cycleAccordionState.set("active-cycle-42", null)', run);
+  const closeCycle = { ...cycle, phase: 'SELL', filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
+  vm.runInContext('cycleAccordionState.set("active-cycle-42", "close")', run);
   document.activeElement = null;
   render([closeCycle]);
-  let toggle = inputs().find(
+  const toggle = inputs().find(
     node => node.tagName === 'BUTTON' && node.textContent === 'ⓘ Zamknięcie cyklu / nota',
   );
   assert.ok(toggle);
-  await toggle.dispatchEvent('click');
-  let controls = inputs();
+  const controls = inputs();
   const cost = controls.find(node => node.id === 'cost-active-cycle-42');
   const received = controls.find(node => node.id === 'actual-active-cycle-42');
   assert.ok(cost && received);
@@ -1819,9 +1818,6 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
     '9876,50',
   );
 
-  toggle = inputs().find(
-    node => node.tagName === 'BUTTON' && node.textContent === 'ⓘ Zamknięcie cyklu / nota',
-  );
   await toggle.dispatchEvent('click');
   assert.equal(
     vm.runInContext('cycleCloseDrafts.has("active-cycle-42")', run),
@@ -1829,7 +1825,7 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
     'closing the form accordion must discard its draft',
   );
   render([closeCycle]);
-  controls = inputs();
-  assert.equal(controls.find(node => node.id === 'cost-active-cycle-42').value, '1234');
-  assert.equal(controls.find(node => node.id === 'actual-active-cycle-42').value, '');
+  const refreshedControls = inputs();
+  assert.equal(refreshedControls.find(node => node.id === 'cost-active-cycle-42').value, '1234');
+  assert.equal(refreshedControls.find(node => node.id === 'actual-active-cycle-42').value, '');
 });
