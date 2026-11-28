@@ -1276,7 +1276,12 @@ test('inventory view exposes mobile navigation, offer history labels and isolate
   assert.match(html, /\.active\{[^}]*border-color:var\(--action\)/);
   assert.match(script, /button\.scrollIntoView\(\{behavior:"smooth",block:"nearest",inline:"center"\}\)/);
   assert.match(html, /Obserwowane ceny ofertowe 7d\/14d/);
-  assert.match(script, /function inventoryFrozen\(\)[\s\S]*?return inventoryDirty\|\|\["#inventoryItem","#inventoryQuantity"\]/);
+  assert.match(script, /const inventoryEditDrafts = new Map\(\)/);
+  assert.match(script, /function inventoryFrozen\(\)[\s\S]*?inventoryRoot\?\.contains\(active\)/);
+  assert.match(script, /inventoryEditDrafts\.set\(editKey,[\s\S]*?value:quantityInput\.value/);
+  assert.match(script, /api\("\/api\/inventory\/upsert"/);
+  assert.match(html, /\.inventory-edit-summary\{[^}]*min-height:44px/);
+  assert.match(html, /\.inventory-edit-actions\{[^}]*gap:10px/);
   assert.match(script, /const fragment=document\.createDocumentFragment\(\)/);
   assert.match(script, /item\.tradeable\?"":"📦 "/);
   assert.match(script, /showUndoToast\(saleId\)[\s\S]*?"COFNIJ"[\s\S]*?"X"[\s\S]*?setTimeout\(dismiss,5000\)/);
@@ -1292,6 +1297,209 @@ test('inventory view exposes mobile navigation, offer history labels and isolate
   assert.match(html, /\.inventory-card\{grid-template-columns:minmax\(0,1fr\)/);
   assert.ok(html.includes('.inventory-actions{grid-template-columns:repeat(3,minmax(0,1fr))'));
 });
+test('inventory card quantity editor preserves drafts across polling and handles save, cancel and API errors', async () => {
+  class InventoryElement {
+    constructor(tag, ownerDocument) {
+      this.tagName = tag.toUpperCase();
+      this.ownerDocument = ownerDocument;
+      this.children = [];
+      this.listeners = new Map();
+      this.className = '';
+      this.textContent = '';
+      this.value = '';
+      this.disabled = false;
+      this.open = false;
+    }
+    append(...nodes) { this.children.push(...nodes); }
+    contains(target) {
+      return this === target || this.children.some(child => child.contains(target));
+    }
+    replaceChildren(...nodes) {
+      this.children = nodes.flatMap(node => node.tagName === 'FRAGMENT' ? node.children : [node]);
+    }
+    addEventListener(type, callback) {
+      const callbacks = this.listeners.get(type) || [];
+      callbacks.push(callback);
+      this.listeners.set(type, callbacks);
+    }
+    setAttribute(name, value) { this[name] = String(value); }
+    dispatchEvent(type) {
+      let result;
+      for (const callback of this.listeners.get(type) || []) result = callback({ target: this });
+      return result;
+    }
+    focus() { this.ownerDocument.activeElement = this; }
+    blur() {
+      if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = null;
+    }
+  }
+
+  const document = {
+    activeElement: null,
+    createElement: tag => new InventoryElement(tag, document),
+    createDocumentFragment: () => new InventoryElement('fragment', document),
+  };
+  const inventoryRoot = new InventoryElement('div', document);
+  const statsRoot = new InventoryElement('div', document);
+  const taxRoot = new InventoryElement('div', document);
+  const slotsRoot = new InventoryElement('div', document);
+  const roots = new Map([
+    ['#inventoryList', inventoryRoot],
+    ['#inventoryStats', statsRoot],
+    ['#inventoryTax', taxRoot],
+    ['#inventorySlots', slotsRoot],
+  ]);
+  let latestItems = [{
+    item_id: 77,
+    item_name: 'Iron ore',
+    quantity: 10,
+    tradeable: true,
+    catalog_known: true,
+    data_quality: 'OK',
+    samples: 36,
+    window_days: 7,
+    net_now_gp: '100',
+    q_max: 10,
+    q_sellable: 10,
+    signal_state: 'HOLD',
+    net_average_gp: '10',
+    book_status: 'fresh',
+    book_age_seconds: 30,
+  }];
+  let failWrite = false;
+  const requests = [];
+  const toasts = [];
+  const findAll = (node, predicate) => {
+    const found = [];
+    const visit = current => {
+      if (predicate(current)) found.push(current);
+      for (const child of current.children) visit(child);
+    };
+    visit(node);
+    return found;
+  };
+  const findClass = (node, className) =>
+    findAll(node, candidate => candidate.className.split(/\s+/).includes(className))[0] || null;
+  const findButton = (node, label) =>
+    findAll(node, candidate => candidate.tagName === 'BUTTON' && candidate.textContent === label)[0] || null;
+  const response = () => ({
+    items: latestItems,
+    net_now_gp: '100',
+    potential_p75_gp: '0',
+    patience_gp: '0',
+    realized_gp: '0',
+    tax_rate: '0',
+    tax_source: 'api_cache',
+    slots: { slots_unavailable: false, accounts: [] },
+  });
+  const inventoryContext = vm.createContext({
+    document,
+    $: selector => roots.get(selector),
+    add: (parent, tag, className, value) => {
+      const element = document.createElement(tag);
+      element.className = className || '';
+      if (value !== undefined) element.textContent = String(value);
+      parent.append(element);
+      return element;
+    },
+    fmt: value => String(value ?? 'n/d'),
+    showToast: (message, type) => toasts.push({ message, type }),
+    copyText: () => {},
+    openInventorySale: () => {},
+    api: async (path, options = {}) => {
+      requests.push({ path, options });
+      if (path === '/api/inventory') return response();
+      if (path === '/api/inventory/upsert') {
+        if (failWrite) {
+          const error = new Error('Nieprawidłowa ilość');
+          error.status = 422;
+          throw error;
+        }
+        const body = JSON.parse(options.body);
+        latestItems = body.quantity === 0
+          ? latestItems.filter(item => item.item_id !== body.item_id)
+          : latestItems.map(item => item.item_id === body.item_id
+            ? { ...item, item_name: body.item_name, quantity: body.quantity }
+            : item);
+        return { ok: true, item_id: body.item_id };
+      }
+      throw new Error('Unexpected API route: ' + path);
+    },
+  });
+  const inventoryStart = script.indexOf('  let latestInventoryData=null;');
+  const inventoryEnd = script.indexOf('  function openInventorySale(item)', inventoryStart);
+  assert.notEqual(inventoryStart, -1, 'inventory renderer state must exist');
+  assert.notEqual(inventoryEnd, -1, 'inventory card renderer block must be complete');
+  vm.runInContext(script.slice(inventoryStart, inventoryEnd), inventoryContext);
+
+  await vm.runInContext('loadInventory()', inventoryContext);
+  let editor = findClass(inventoryRoot, 'inventory-edit');
+  let summary = findClass(inventoryRoot, 'inventory-edit-summary');
+  let quantity = findClass(inventoryRoot, 'inventory-edit-input');
+  assert.ok(editor && summary && quantity);
+  assert.equal(editor.open, false);
+  assert.equal(quantity.value, '10');
+
+  summary.dispatchEvent('click');
+  editor.open = true;
+  quantity.value = '7';
+  document.activeElement = quantity;
+  quantity.dispatchEvent('input');
+
+  latestItems = [{ ...latestItems[0], quantity: 12 }];
+  await vm.runInContext('loadInventory()', inventoryContext);
+  assert.equal(document.activeElement, quantity, 'polling must not replace the focused input');
+  assert.equal(quantity.value, '7', 'polling must not overwrite the typed draft');
+
+  document.activeElement = null;
+  await vm.runInContext('loadInventory()', inventoryContext);
+  editor = findClass(inventoryRoot, 'inventory-edit');
+  quantity = findClass(inventoryRoot, 'inventory-edit-input');
+  assert.equal(editor.open, true, 'the expanded editor must survive a background rerender');
+  assert.equal(quantity.value, '7', 'the draft must survive a background rerender');
+
+  failWrite = true;
+  let save = findButton(inventoryRoot, 'Zapisz stan');
+  document.activeElement = save;
+  await save.dispatchEvent('click');
+  assert.equal(save.disabled, false, 'failed writes must re-enable save');
+  assert.equal(quantity.value, '7', 'failed writes must leave the field untouched');
+  assert.equal(vm.runInContext('inventoryEditDrafts.get("77").value', inventoryContext), '7');
+  assert.equal(toasts.at(-1).message, 'Nieprawidłowa ilość');
+
+  failWrite = false;
+  save = findButton(inventoryRoot, 'Zapisz stan');
+  document.activeElement = save;
+  await save.dispatchEvent('click');
+  const writes = requests.filter(request => request.path === '/api/inventory/upsert');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(JSON.parse(writes[0].options.body), {
+    item_id: 77,
+    item_name: 'Iron ore',
+    quantity: 7,
+  });
+  assert.equal(vm.runInContext('inventoryEditDrafts.has("77")', inventoryContext), false);
+  assert.equal(latestItems[0].quantity, 7);
+  assert.equal(findClass(inventoryRoot, 'inventory-edit-input').value, '7');
+
+  editor = findClass(inventoryRoot, 'inventory-edit');
+  summary = findClass(inventoryRoot, 'inventory-edit-summary');
+  summary.dispatchEvent('click');
+  editor.open = true;
+  quantity = findClass(inventoryRoot, 'inventory-edit-input');
+  quantity.value = '5';
+  document.activeElement = quantity;
+  quantity.dispatchEvent('input');
+  const writesBeforeCancel = writes.length;
+  const cancel = findButton(inventoryRoot, 'Anuluj');
+  document.activeElement = cancel;
+  await cancel.dispatchEvent('click');
+  assert.equal(vm.runInContext('inventoryEditDrafts.has("77")', inventoryContext), false);
+  assert.equal(requests.filter(request => request.path === '/api/inventory/upsert').length, writesBeforeCancel);
+  assert.equal(findClass(inventoryRoot, 'inventory-edit').open, false);
+  assert.equal(findClass(inventoryRoot, 'inventory-edit-input').value, '7');
+});
+
 test('inventory P75 and patience aggregates render null as n/d without a GP suffix', () => {
   const formatterStart = script.indexOf('  const fmt = value => {');
   const formatterEnd = script.indexOf('  const ACCOUNT_LABELS', formatterStart);
