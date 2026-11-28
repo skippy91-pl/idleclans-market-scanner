@@ -370,7 +370,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
   const source = [
     extractBetween('  const esc = value =>', '  const setState ='),
     extractBetween('  let toastTimer=null;', '  let vaultPeriod="30d";'),
-    extractBetween('  let opportunityStrategy="all";', '\n  function renderCycles(cycles)'),
+    extractBetween('  let opportunityStrategy="all";', '\n  function renderCycles(cycles, { force = false } = {})'),
     'renderOpportunityFilters(); renderOpportunities(payload);',
   ].join('\n\n');
 

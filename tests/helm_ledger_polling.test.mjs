@@ -1833,3 +1833,49 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
   assert.equal(refreshedControls.find(node => node.id === 'cost-active-cycle-42').value, '1234');
   assert.equal(refreshedControls.find(node => node.id === 'actual-active-cycle-42').value, '');
 });
+
+test('Ledger accordion click rerenders immediately while Chrome focuses the toggle button', () => {
+  const closeCycle = { ...cycle, phase: 'SELL', filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
+  vm.runInContext('cycleAccordionState.set("active-cycle-42", "close")', run);
+  document.activeElement = null;
+  render([closeCycle]);
+
+  const findCloseAccordion = () => {
+    const visit = node => {
+      if (
+        node.className.split(' ').includes('cycle-accordion') &&
+        node.children[0]?.tagName === 'BUTTON' &&
+        node.children[0].textContent === 'ⓘ Zamknięcie cyklu / nota'
+      ) return node;
+      for (const child of node.children) {
+        const found = visit(child);
+        if (found) return found;
+      }
+      return null;
+    };
+    return visit(root);
+  };
+  const expandedAccordion = findCloseAccordion();
+  assert.ok(expandedAccordion, 'expanded close accordion must exist');
+  const expandedToggle = expandedAccordion.children[0];
+  assert.equal(expandedToggle['aria-expanded'], 'true');
+  assert.equal(expandedAccordion.children[1].hidden, false);
+
+  // Chrome focuses a clicked button on mousedown before dispatching click.
+  document.activeElement = expandedToggle;
+  expandedToggle.dispatchEvent('click');
+
+  const collapsedAccordion = findCloseAccordion();
+  assert.ok(collapsedAccordion, 'the accordion must rerender during the click handler');
+  const collapsedToggle = collapsedAccordion.children[0];
+  assert.notStrictEqual(collapsedToggle, expandedToggle, 'the focused button must be replaced immediately');
+  assert.equal(collapsedToggle['aria-expanded'], 'false', 'aria-expanded must update in the same click');
+  assert.equal(collapsedAccordion.children[1].hidden, true, 'the accordion panel must hide in the same click');
+
+  // Background polling remains blocked when a Ledger button is still focused.
+  document.activeElement = collapsedToggle;
+  const renderedCard = root.children[0];
+  render([closeCycle], { force: false });
+  assert.strictEqual(root.children[0], renderedCard, 'non-forced rendering must preserve DOM under button focus');
+  assert.strictEqual(document.activeElement, collapsedToggle);
+});

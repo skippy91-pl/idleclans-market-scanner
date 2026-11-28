@@ -1532,7 +1532,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     root.hidden=false;
     const labels=ACCOUNT_LABELS;
     const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedLedgerAccount]||accountDisplayName(selectedLedgerAccount))+" ✕");
-    button.type="button";button.addEventListener("click",()=>{selectedLedgerAccount=null;renderCycles(latestCyclesData);});
+    button.type="button";button.addEventListener("click",()=>{selectedLedgerAccount=null;renderCycles(latestCyclesData,{force:true});});
   }
   function cycleAccordion(card,cycleId,key,label) {
     const wrapper=add(card,"div","cycle-accordion");
@@ -1547,7 +1547,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         else if(key==="close")clearCycleDraftFields(cycleId,["actual_cost_gp","actual_received_net_gp","sold_quantity","status"]);
         else if(key==="edit-closed")cycleEditDrafts.delete(cycleId);
       }
-      cycleAccordionState.set(cycleId,expanded?null:key);renderCycles(latestCyclesData);
+      cycleAccordionState.set(cycleId,expanded?null:key);renderCycles(latestCyclesData,{force:true});
     });
     return content;
   }
@@ -1556,10 +1556,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const valueCell=add(line,"span","copy-value");add(valueCell,"strong","",value);
     addTapCopy(valueCell,raw,"Kopiuj "+key.toLowerCase());
   }
-  function renderCycles(cycles) {
+  function renderCycles(cycles, { force = false } = {}) {
     latestCyclesData=cycles;
     const root=$("#cycleList"),editing=document.activeElement;
-    if(editing&&root.contains(editing)&&["INPUT","SELECT","TEXTAREA","BUTTON"].includes(editing.tagName)){
+    if(!force&&editing&&root.contains(editing)&&["INPUT","SELECT","TEXTAREA","BUTTON"].includes(editing.tagName)){
       root.title=skippyModeEnabled?"Małpa edytuje pole — wstrzymuję sweep.":"Auto-odświeżanie wstrzymane podczas edycji formularza";
       return;
     }
@@ -1935,10 +1935,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         phaseButton.type="button";phaseButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         phaseButton.addEventListener("click",async()=>{
           if((cycle.phase||"BUY")==="SELL"){
-            cycleAccordionState.set(cycle.cycle_id,"close");renderCycles(latestCyclesData);return;
+            cycleAccordionState.set(cycle.cycle_id,"close");renderCycles(latestCyclesData,{force:true});return;
           }
           if(!sellQuantity||!sellPrice||!sellPrice.value.trim()){
-            cycleAccordionState.set(cycle.cycle_id,"sell");renderCycles(latestCyclesData);
+            cycleAccordionState.set(cycle.cycle_id,"sell");renderCycles(latestCyclesData,{force:true});
             document.getElementById("sell-price-"+cycle.cycle_id)?.focus();
             showToast("Uzupełnij cenę SELL w rozwiniętej sekcji.","warning");return;
           }
@@ -2058,7 +2058,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           cycleEditDrafts.delete(cycle.cycle_id);
           cycleAccordionState.delete(cycle.cycle_id);
           cycleDetailsState.set(cycle.cycle_id,true);
-          renderCycles(latestCyclesData);
+          renderCycles(latestCyclesData,{force:true});
         });
         saveEdit.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
@@ -2140,7 +2140,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function showLedgerForAccount(accountId) {
     selectedLedgerAccount=accountId;
-    document.querySelector('[data-tab="ledger"]').click();renderCycles(latestCyclesData);
+    document.querySelector('[data-tab="ledger"]').click();renderCycles(latestCyclesData,{force:true});
   }
   let lastAccountsDataSignature=null;
   const accountDrafts=new Map();
