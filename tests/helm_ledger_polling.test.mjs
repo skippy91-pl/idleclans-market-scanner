@@ -1367,6 +1367,7 @@ test('inventory card quantity editor preserves drafts across polling and handles
     book_age_seconds: 30,
   }];
   let failWrite = false;
+  let writeFailureStatus = 422;
   const requests = [];
   const toasts = [];
   const findAll = (node, predicate) => {
@@ -1412,7 +1413,7 @@ test('inventory card quantity editor preserves drafts across polling and handles
       if (path === '/api/inventory/upsert') {
         if (failWrite) {
           const error = new Error('Nieprawidłowa ilość');
-          error.status = 422;
+          error.status = writeFailureStatus;
           throw error;
         }
         const body = JSON.parse(options.body);
@@ -1462,18 +1463,21 @@ test('inventory card quantity editor preserves drafts across polling and handles
   failWrite = true;
   let save = findButton(inventoryRoot, 'Zapisz stan');
   document.activeElement = save;
-  await save.dispatchEvent('click');
-  assert.equal(save.disabled, false, 'failed writes must re-enable save');
-  assert.equal(quantity.value, '7', 'failed writes must leave the field untouched');
-  assert.equal(vm.runInContext('inventoryEditDrafts.get("77").value', inventoryContext), '7');
-  assert.equal(toasts.at(-1).message, 'Nieprawidłowa ilość');
+  for (const status of [409, 422]) {
+    writeFailureStatus = status;
+    await save.dispatchEvent('click');
+    assert.equal(save.disabled, false, 'failed writes must re-enable save');
+    assert.equal(quantity.value, '7', 'failed writes must leave the field untouched');
+    assert.equal(vm.runInContext('inventoryEditDrafts.get("77").value', inventoryContext), '7');
+    assert.equal(toasts.at(-1).message, 'Nieprawidłowa ilość');
+  }
 
   failWrite = false;
   save = findButton(inventoryRoot, 'Zapisz stan');
   document.activeElement = save;
   await save.dispatchEvent('click');
   const writes = requests.filter(request => request.path === '/api/inventory/upsert');
-  assert.equal(writes.length, 2, 'the failed request and retry must both be recorded');
+  assert.equal(writes.length, 3, 'both failed requests and the successful retry must be recorded');
   assert.deepEqual(JSON.parse(writes[1].options.body), {
     item_id: 77,
     item_name: 'Iron ore',
@@ -1499,6 +1503,25 @@ test('inventory card quantity editor preserves drafts across polling and handles
   assert.equal(requests.filter(request => request.path === '/api/inventory/upsert').length, writesBeforeCancel);
   assert.equal(findClass(inventoryRoot, 'inventory-edit').open, false);
   assert.equal(findClass(inventoryRoot, 'inventory-edit-input').value, '7');
+
+  editor = findClass(inventoryRoot, 'inventory-edit');
+  summary = findClass(inventoryRoot, 'inventory-edit-summary');
+  summary.dispatchEvent('click');
+  editor.open = true;
+  editor.dispatchEvent('toggle');
+  quantity = findClass(inventoryRoot, 'inventory-edit-input');
+  quantity.value = '6';
+  document.activeElement = quantity;
+  quantity.dispatchEvent('input');
+  summary.dispatchEvent('click');
+  editor.open = false;
+  editor.dispatchEvent('toggle');
+  assert.equal(
+    vm.runInContext('inventoryEditDrafts.get("77").dirty', inventoryContext),
+    false,
+    'collapsing the editor must discard the uncommitted draft',
+  );
+  assert.equal(vm.runInContext('inventoryEditDrafts.get("77").value', inventoryContext), '7');
 });
 
 test('inventory P75 and patience aggregates render null as n/d without a GP suffix', () => {
@@ -1611,6 +1634,10 @@ test('account budget drafts and focus survive changed 15-second polling payloads
   const budget = findInput(accountRoot);
   assert.ok(budget, 'account budget input must render');
   budget.value = '1234';
+  budget.dispatchEvent('input');
+  const slots = accountCard.children.find(node => node.className === 'account-limit-field').children[1];
+  slots.value = '8';
+  slots.dispatchEvent('input');
   document.activeElement = budget;
 
   const changed = [{
@@ -1638,6 +1665,170 @@ test('account budget drafts and focus survive changed 15-second polling payloads
 
   document.activeElement = null;
   renderAccounts(changed);
-  assert.notStrictEqual(findInput(accountRoot), budget, 'latest account data should render after blur');
-  assert.equal(findInput(accountRoot).value, '2000');
+  assert.notStrictEqual(findInput(accountRoot), budget, 'polling may rebuild the account card after blur');
+  assert.equal(findInput(accountRoot).value, '1234', 'blurred budget draft must survive changed server data');
+  assert.equal(
+    accountRoot.children[0].children.find(node => node.className === 'account-limit-field').children[1].value,
+    '8',
+    'blurred max_slots draft must survive changed server data',
+  );
+});
+
+
+test('dashboard, inventory and vault loaders coalesce overlapping polling requests', async () => {
+  const makeDeferredApi = () => {
+    const pending = [];
+    let active = 0;
+    let maximumActive = 0;
+    const api = path => {
+      active += 1;
+      maximumActive = Math.max(maximumActive, active);
+      let resolve;
+      let reject;
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+      pending.push({
+        path,
+        resolve: value => resolve(value),
+        reject: error => reject(error),
+      });
+      return promise.finally(() => { active -= 1; });
+    };
+    return { api, pending, maximumActive: () => maximumActive };
+  };
+
+  const dashboardApi = makeDeferredApi();
+  const dashboardStates = [];
+  const opportunityRenders = [];
+  const dashboardStart = script.indexOf('  let dashboardLoadInFlight=false;');
+  const dashboardEnd = script.indexOf('\n\n  async function waitForRefreshCompletion()', dashboardStart);
+  assert.notEqual(dashboardStart, -1, 'dashboard in-flight state must exist');
+  assert.notEqual(dashboardEnd, -1, 'dashboard loader boundary must exist');
+  const dashboardContext = vm.createContext({
+    api: dashboardApi.api,
+    renderFleetHeader: () => {},
+    renderFreshness: () => {},
+    renderRefreshButton: () => {},
+    renderOpportunities: (...args) => opportunityRenders.push(args),
+    renderCycles: () => {},
+    renderAccounts: () => {},
+    renderStatus: () => {},
+    setState: (...args) => dashboardStates.push(args),
+  });
+  vm.runInContext(script.slice(dashboardStart, dashboardEnd), dashboardContext);
+  const dashboardFirst = vm.runInContext('load({backgroundPolling:true})', dashboardContext);
+  await Promise.resolve();
+  vm.runInContext('load({forceOpportunities:true})', dashboardContext);
+  assert.equal(dashboardApi.pending.length, 1, 'dashboard polling must not start a second request in flight');
+  dashboardApi.pending[0].reject(Object.assign(new Error('HTTP 503'), { status: 503 }));
+  await dashboardFirst;
+  assert.equal(dashboardApi.pending.length, 2, 'a queued dashboard refresh must run after a failed request');
+  dashboardApi.pending[1].resolve({
+    accounts: [], opportunities: [], cycles: [], scan_runs: [], cache: {},
+    market_history: {}, services: [], refresh: {}, process_rss_mb: null,
+    process_rss_target_mb: 60,
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(dashboardApi.maximumActive(), 1, 'dashboard requests must remain single-flight');
+  assert.equal(dashboardStates.some(state => state[0] === 'Brak dostępu'), true);
+  assert.equal(dashboardStates.some(state => state[0] === 'Połączono'), true);
+  assert.equal(opportunityRenders.at(-1)[1].force, true, 'queued manual refresh options must be retained');
+
+  const inventoryApi = makeDeferredApi();
+  const inventoryRoot = { textContent: 'existing focused editor' };
+  const inventoryStart = script.indexOf('  async function loadInventory(){');
+  const inventoryEnd = script.indexOf('\n  function openInventorySale(item)', inventoryStart);
+  assert.notEqual(inventoryStart, -1, 'inventory loader must exist');
+  assert.notEqual(inventoryEnd, -1, 'inventory loader boundary must exist');
+  const inventoryContext = vm.createContext({
+    $: () => inventoryRoot,
+    api: inventoryApi.api,
+    inventoryFrozen: () => true,
+    renderInventoryStats: () => {},
+  });
+  vm.runInContext(
+    'let inventoryLoadInFlight=false;let inventoryLoadQueued=false;let latestInventoryData=null;\n' +
+    script.slice(inventoryStart, inventoryEnd),
+    inventoryContext,
+  );
+  const inventoryFirst = vm.runInContext('loadInventory()', inventoryContext);
+  await Promise.resolve();
+  vm.runInContext('loadInventory()', inventoryContext);
+  assert.equal(inventoryApi.pending.length, 1, 'inventory polling must not overlap');
+  inventoryApi.pending[0].reject(new Error('temporary network failure'));
+  await inventoryFirst;
+  assert.equal(inventoryRoot.textContent, 'existing focused editor', 'a failed poll must not destroy focused draft DOM');
+  assert.equal(inventoryApi.pending.length, 2, 'inventory polling must retry a queued refresh after failure');
+  inventoryApi.pending[1].resolve({ items: [] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(inventoryApi.maximumActive(), 1, 'inventory requests must remain single-flight');
+
+  const vaultApi = makeDeferredApi();
+  const vaultRoot = { replaceChildren() {} };
+  const vaultRenders = [];
+  const vaultStart = script.indexOf('  async function loadVault() {');
+  const vaultEnd = script.indexOf('\n\n  let opportunityStrategy', vaultStart);
+  assert.notEqual(vaultStart, -1, 'vault loader must exist');
+  assert.notEqual(vaultEnd, -1, 'vault loader boundary must exist');
+  const vaultContext = vm.createContext({
+    $: () => vaultRoot,
+    api: vaultApi.api,
+    URLSearchParams,
+    renderVault: data => vaultRenders.push(data),
+    add: () => {},
+  });
+  vm.runInContext(
+    'let vaultPeriod="7d";let vaultAccount="all";let lastVaultDataSignature=null;\n' +
+    'let vaultLoadInFlight=false;let vaultLoadQueued=false;\n' +
+    script.slice(vaultStart, vaultEnd),
+    vaultContext,
+  );
+  const vaultFirst = vm.runInContext('loadVault()', vaultContext);
+  await Promise.resolve();
+  vm.runInContext('vaultPeriod="30d";loadVault()', vaultContext);
+  assert.equal(vaultApi.pending.length, 1, 'vault filter changes must queue behind the current request');
+  vaultApi.pending[0].resolve({ period: '7d' });
+  await vaultFirst;
+  assert.equal(vaultRenders.length, 0, 'a response for an obsolete filter must not render');
+  assert.equal(vaultApi.pending.length, 2);
+  assert.match(vaultApi.pending[1].path, /period=30d/);
+  vaultApi.pending[1].resolve({ period: '30d' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(vaultRenders, [{ period: '30d' }]);
+  assert.equal(vaultApi.maximumActive(), 1, 'vault requests must remain single-flight');
+});
+
+test('collapsing a Ledger accordion clears only that form draft', async () => {
+  const closeCycle = { ...cycle, filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
+  render([closeCycle]);
+  let toggle = inputs().find(
+    node => node.tagName === 'BUTTON' && node.textContent === 'ⓘ Zamknięcie cyklu / nota',
+  );
+  assert.ok(toggle);
+  await toggle.dispatchEvent('click');
+  let controls = inputs();
+  const cost = controls.find(node => node.id === 'cost-active-cycle-42');
+  const received = controls.find(node => node.id === 'actual-active-cycle-42');
+  assert.ok(cost && received);
+  cost.value = '9876,50';
+  cost.dispatchEvent('input');
+  received.value = '11223,75';
+  received.dispatchEvent('input');
+  assert.equal(
+    vm.runInContext('cycleCloseDrafts.get("active-cycle-42").actual_cost_gp', run),
+    '9876,50',
+  );
+
+  toggle = inputs().find(
+    node => node.tagName === 'BUTTON' && node.textContent === 'ⓘ Zamknięcie cyklu / nota',
+  );
+  await toggle.dispatchEvent('click');
+  assert.equal(
+    vm.runInContext('cycleCloseDrafts.has("active-cycle-42")', run),
+    false,
+    'closing the form accordion must discard its draft',
+  );
+  render([closeCycle]);
+  controls = inputs();
+  assert.equal(controls.find(node => node.id === 'cost-active-cycle-42').value, '1234');
+  assert.equal(controls.find(node => node.id === 'actual-active-cycle-42').value, '');
 });
