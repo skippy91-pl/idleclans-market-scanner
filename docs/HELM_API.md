@@ -447,7 +447,7 @@ Zwraca `items`, `catalog`, podatek, sumy GP, lidera i wolne sloty. Pojedynczy it
   "potential_p75_gp":"71.25",
   "patience_gp":"21.25",
   "realized_gp":"0",
-  "leader":null,
+  "leader":{"item_id":42,"item_name":"Iron ore","net_now_gp":"50"},
   "slots":{"slots_unavailable":false,"accounts":[]},
   "book_ttl_seconds":300
 }

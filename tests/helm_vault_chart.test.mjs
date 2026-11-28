@@ -142,6 +142,18 @@ test('GP amount suffix is visually separated and n/d remains distinct from zero'
   assert.match(result.missing.className, /value-na/);
 });
 
+test('large GP amounts above 100M preserve exact decimal precision', () => {
+  const source = extractBetween('  const fmt2 = value => {', '  const add = (parent, tag, cls, value) => {');
+  const result = vm.runInNewContext(
+    source + '\n[fmt2("100000000.25"), fmt2("9007199254740993.99")];',
+    {},
+  );
+  assert.deepEqual(Array.from(result), [
+    '100\u00a0000\u00a0000,25',
+    '9\u00a0007\u00a0199\u00a0254\u00a0740\u00a0993,99'
+  ]);
+});
+
 test('compact SVG labels use Polish decimal comma and compact units', () => {
   const source = extractBetween('  function formatCompactPl(value) {', '  function attachVaultTooltip(');
   const result = vm.runInNewContext(source + '\nformatCompactPl(4500000) + "|" + formatCompactPl(850000)', {});
