@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import AsyncIterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -846,11 +847,21 @@ class InventoryUndoSale(BaseModel):
     sale_id: int = Field(gt=0, strict=True)
 
 
+@contextlib.asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    try:
+        await initialize_helm_databases()
+        yield
+    finally:
+        await stop_inventory_refresh_tasks()
+
+
 app = FastAPI(
     title="HELM",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
+    lifespan=_lifespan,
 )
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="helm-scan")
 _refresh_lock = threading.Lock()
@@ -1311,7 +1322,6 @@ def _build_analytics(
 
 
 
-@app.on_event("startup")
 async def initialize_helm_databases() -> None:
     """Create dashboard storage and apply additive ledger migrations before serving."""
     helm_db, journal_db, cache_db, _ = _paths()
@@ -1320,29 +1330,40 @@ async def initialize_helm_databases() -> None:
     init_market_cache(cache_db)
     init_helm_ledger(journal_db)
     inventory_seed_recipe_catalog(cache_db, ROOT / "data" / "crafting_recipes.json")
-    asyncio.create_task(asyncio.to_thread(_refresh_inventory_catalog))
+    app.state.inventory_catalog_refresh_task = asyncio.create_task(
+        asyncio.to_thread(_refresh_inventory_catalog)
+    )
     app.state.inventory_market_refresh_task = asyncio.create_task(
         _inventory_market_refresh_loop()
     )
 
 
-@app.on_event("shutdown")
-async def stop_inventory_market_refresh_loop() -> None:
-    task = getattr(app.state, "inventory_market_refresh_task", None)
-    if task is not None:
+async def stop_inventory_refresh_tasks() -> None:
+    for task_name in (
+        "inventory_catalog_refresh_task",
+        "inventory_market_refresh_task",
+    ):
+        task = getattr(app.state, task_name, None)
+        if task is None:
+            continue
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+        setattr(app.state, task_name, None)
 
 
 def _refresh_inventory_catalog() -> int:
     """Fetch catalog once in the background; dashboard GET handlers stay offline."""
     _, _, cache_db, _ = _paths()
-    session = requests.Session()
     try:
-        metadata = get_json(session, base_url=DEFAULT_BASE_URL, path="/api/Items/metadata",
-                            request_limiter=SQLiteMarketCache(cache_db))
-        return inventory_replace_item_catalog(cache_db, metadata)
+        with requests.Session() as session:
+            metadata = get_json(
+                session,
+                base_url=DEFAULT_BASE_URL,
+                path="/api/Items/metadata",
+                request_limiter=SQLiteMarketCache(cache_db),
+            )
+            return inventory_replace_item_catalog(cache_db, metadata)
     except (MarketApiError, OSError, sqlite3.Error, ValueError):
         return 0
 

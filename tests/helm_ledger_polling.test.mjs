@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
 
-const html = await readFile(new URL('../tools/helm.html', import.meta.url), 'utf8');
+const html = (await readFile(new URL('../tools/helm.html', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 const scriptStart = html.indexOf('<script>');
 const scriptEnd = html.indexOf('</script>', scriptStart);
 assert.notEqual(scriptStart, -1);

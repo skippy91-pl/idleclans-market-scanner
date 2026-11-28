@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import sqlite3
@@ -16,7 +17,7 @@ from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -2473,6 +2474,49 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.client.close()
         self.environment.stop()
         self.temporary.cleanup()
+
+    def test_inventory_catalog_refresh_closes_http_session_on_success_and_failure(self) -> None:
+        for api_error, expected in (
+            (None, 7),
+            (helm_dashboard_module.MarketApiError("temporary API failure"), 0),
+        ):
+            with self.subTest(api_error=api_error):
+                session = MagicMock()
+                session.__enter__.return_value = session
+                with (
+                    patch.object(
+                        helm_dashboard_module.requests,
+                        "Session",
+                        return_value=session,
+                    ),
+                    patch.object(
+                        helm_dashboard_module,
+                        "get_json",
+                        side_effect=api_error,
+                        return_value=[],
+                    ),
+                    patch.object(
+                        helm_dashboard_module,
+                        "inventory_replace_item_catalog",
+                        return_value=7,
+                    ),
+                ):
+                    self.assertEqual(
+                        helm_dashboard_module._refresh_inventory_catalog(), expected
+                    )
+                session.__exit__.assert_called_once()
+
+    def test_shutdown_tracks_and_cancels_both_inventory_refresh_tasks(self) -> None:
+        async def exercise_lifecycle() -> tuple[asyncio.Task[Any], asyncio.Task[Any]]:
+            await helm_dashboard_module.initialize_helm_databases()
+            catalog_task = app.state.inventory_catalog_refresh_task
+            market_task = app.state.inventory_market_refresh_task
+            await helm_dashboard_module.stop_inventory_refresh_tasks()
+            return catalog_task, market_task
+
+        catalog_task, market_task = asyncio.run(exercise_lifecycle())
+        self.assertTrue(catalog_task.cancelled())
+        self.assertTrue(market_task.cancelled())
 
     def test_dashboard_read_does_not_issue_game_http_requests(self) -> None:
         with patch("requests.Session.request", side_effect=AssertionError("unexpected game HTTP")):
