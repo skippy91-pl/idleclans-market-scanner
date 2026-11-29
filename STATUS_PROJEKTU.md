@@ -12,7 +12,7 @@
 
 **HELM / VPS:** aktualny stan procesu `helm-dashboard.service`, dostępność dashboardu, stan danych telemetrycznych i konfiguracja runtime pozostają niezweryfikowane. Nie wykonywano w tej sesji bezpośredniego dostępu SSH, odczytu VPS ani operacji na produkcyjnych bazach.
 
-**Pull Requesty:** 0 otwartych. Ostatni scalony PR: #145. PR #143 został zamknięty bez merge; nie jest częścią `main`.
+**Pull Requesty (bazowy `main` przed tą synchronizacją):** 0 otwartych; niniejsza aktualizacja jest przedmiotem PR #146. Ostatni scalony PR: #145. PR #143 został zamknięty bez merge; nie jest częścią `main`.
 
 **Otwarte Issues:** 7 — #112, #113, #115, #130, #131, #134 i #135. PR #145 zawiera implementację korekty ilości aktywnego cyklu BUY powiązaną z #112, a PR #144 implementację telemetrii oneshot/timer powiązaną z #115; oba Issues nadal mają stan OPEN i wymagają formalnego domknięcia po weryfikacji. #113 pozostaje otwarte do potwierdzenia migracji/konfiguracji historii i telemetrii na środowisku produkcyjnym.
 
@@ -25,7 +25,7 @@
 | Gałąź główna | `main` |
 | Bazowy HEAD `main` | `1c90622e34836743993b948f60ea87a7b30a4f07` |
 | Ostatni commit | `fix(helm): safely correct active BUY cycle quantity (#145)` |
-| Otwarte Pull Requesty | 0 |
+| Otwarte Pull Requesty na bazowym `main` | 0; aktualizacja statusu w PR #146 |
 | Ostatni scalony PR | #145 — bezpieczna korekta ilości aktywnego cyklu BUY |
 | Ostatni potwierdzony deploy job | workflow #913 dla SHA `1c90622e...`; post-deploy audyty pominięte |
 | Otwarte Issues | 7 — #112, #113, #115, #130, #131, #134, #135 |
