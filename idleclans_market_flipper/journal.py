@@ -1528,18 +1528,27 @@ def _manual_close_effective_status(
 
 def _validate_manual_close_proceeds(
     *,
-    status: str,
-    effective_status: str,
     sold_quantity: int,
     actual_received: Decimal,
 ) -> None:
     """Reject proceeds that cannot be attributed to a positive sold quantity."""
-    if (
-        (effective_status == "PARTIAL" or status == "PARTIAL")
-        and sold_quantity == 0
-        and actual_received > 0
-    ):
+    if sold_quantity == 0 and actual_received > 0:
         raise ValueError("sold_quantity must be positive when proceeds were received.")
+
+
+def _validate_manual_close_full_quantities(
+    *,
+    status: str,
+    filled_quantity: int | None,
+    sold_quantity: int,
+) -> None:
+    """Require recorded positive BUY and SELL quantities for a full close."""
+    if status == "FULL" and (
+        filled_quantity is None or filled_quantity <= 0 or sold_quantity <= 0
+    ):
+        raise ValueError(
+            "FULL close requires positive, recorded BUY and SELL quantities."
+        )
 
 
 def _manual_close_quantity_state(
@@ -1550,7 +1559,8 @@ def _manual_close_quantity_state(
     actual_received: Decimal,
 ) -> tuple[int, str, int]:
     """Resolve the operator's sold quantity and prevent a false full close."""
-    filled_quantity = int(row["filled_quantity"] or 0)
+    recorded_filled_quantity = row["filled_quantity"]
+    filled_quantity = int(recorded_filled_quantity or 0)
     max_output_quantity = filled_quantity * int(row["sell_units_per_cycle"] or 1)
     sell_target = (
         int(row["sell_quantity"])
@@ -1572,10 +1582,13 @@ def _manual_close_quantity_state(
     if final_sold_quantity > max_output_quantity:
         raise ValueError("sold_quantity cannot exceed the actual BUY output quantity.")
     _validate_manual_close_proceeds(
-        status=status,
-        effective_status=effective_status,
         sold_quantity=final_sold_quantity,
         actual_received=actual_received,
+    )
+    _validate_manual_close_full_quantities(
+        status=status,
+        filled_quantity=recorded_filled_quantity,
+        sold_quantity=final_sold_quantity,
     )
     return final_sold_quantity, effective_status, max_output_quantity
 
