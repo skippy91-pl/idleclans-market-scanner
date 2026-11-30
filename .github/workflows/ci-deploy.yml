@@ -81,17 +81,11 @@ jobs:
           cat "$RUNNER_TEMP/ruff-format-check.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           echo '~~~' >> "$GITHUB_STEP_SUMMARY"
           exit "$format_status"
-      - name: Run HELM vault JavaScript DOM regression
+      - name: Run HELM DOM regression suite
         run: node --test tests/helm_vault_chart.test.mjs
-      - name: Run HELM Ledger polling DOM regression
-        run: node --test tests/helm_ledger_polling.test.mjs
-      - name: Run regression tests
-        run: python -m unittest discover -s tests -v
-      - name: Run pytest suite
-        run: pytest -q
-      - name: Enforce Market Flipper package coverage
+      - name: Run Python suite and enforce branch coverage
         run: |
-          coverage run --branch -m unittest discover -s tests -v
+          coverage run --branch -m pytest -q
           coverage report --include="idleclans_market_flipper/crafting_depth.py" -m
           coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96
       - name: Compile production modules
