@@ -593,14 +593,21 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(legacy["sell_units_per_cycle"], 1)
         self.assertIsNone(legacy["sell_quantity"])
         self.assertEqual(legacy["sold_quantity"], 0)
-        closed_legacy_active = close_helm_cycle(
-            db_path=self.database,
-            cycle_id="legacy-cycle",
-            actual_received_net_gp="0",
-            status="FULL",
+        with self.assertRaisesRegex(
+            ValueError, "FULL close requires positive, recorded BUY and SELL quantities"
+        ):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="legacy-cycle",
+                actual_received_net_gp="0",
+                status="FULL",
+            )
+        legacy_active_after_rejection = get_helm_cycle(
+            "legacy-cycle", db_path=self.database
         )
-        self.assertEqual(closed_legacy_active["status"], "CLOSED_FULL")
-        self.assertIsNone(closed_legacy_active["filled_quantity"])
+        self.assertEqual(legacy_active_after_rejection["status"], "ACTIVE")
+        self.assertIsNone(legacy_active_after_rejection["filled_quantity"])
+        self.assertIsNone(legacy_active_after_rejection["closed_at"])
         legacy_closed = get_helm_cycle("legacy-closed-cycle", db_path=self.database)
         self.assertEqual(legacy_closed["status"], "CLOSED_FULL")
         self.assertEqual(legacy_closed["closed_at"], "2026-11-19T12:00:00Z")
@@ -623,6 +630,12 @@ class HelmLedgerTests(unittest.TestCase):
             sell_tax_percentage="5",
             reserved_slots=2,
             started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="cycle-1",
+            quantity=10,
+            total_cost_gp="1000.00",
         )
         closed = close_helm_cycle(
             db_path=self.database,
@@ -658,6 +671,12 @@ class HelmLedgerTests(unittest.TestCase):
             sell_tax_percentage="5",
             reserved_slots=2,
             started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="edit-closed-cycle",
+            quantity=5,
+            total_cost_gp="1000",
         )
         close_helm_cycle(
             db_path=self.database,
@@ -739,6 +758,12 @@ class HelmLedgerTests(unittest.TestCase):
             predicted_profit_gp="20",
             sell_tax_percentage="5",
             started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="edit-invalid-cycle",
+            quantity=5,
+            total_cost_gp="100",
         )
         close_helm_cycle(
             db_path=self.database,
@@ -1299,6 +1324,12 @@ class HelmLedgerTests(unittest.TestCase):
             sell_tax_percentage="5",
             started_at="2026-11-18T10:00:00+00:00",
         )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="skip-edit-cycle",
+            quantity=1,
+            total_cost_gp="100",
+        )
         close_helm_cycle(
             db_path=self.database,
             cycle_id="skip-edit-cycle",
@@ -1363,6 +1394,12 @@ class HelmLedgerTests(unittest.TestCase):
             sell_tax_percentage="0",
             started_at="2026-11-18T10:00:00+00:00",
         )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="unsupported-edit-cycle",
+            quantity=1,
+            total_cost_gp="10",
+        )
         close_helm_cycle(
             db_path=self.database,
             cycle_id="unsupported-edit-cycle",
@@ -1405,6 +1442,12 @@ class HelmLedgerTests(unittest.TestCase):
             predicted_profit_gp="2",
             sell_tax_percentage="0",
             started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="cas-edit-cycle",
+            quantity=1,
+            total_cost_gp="10",
         )
         close_helm_cycle(
             db_path=self.database,
@@ -1676,6 +1719,96 @@ class HelmLedgerTests(unittest.TestCase):
                         status="FULL",
                     )
                 self.assertEqual(get_helm_cycle(cycle_id, db_path=self.database)["status"], "ACTIVE")
+
+    def test_full_close_rejects_proceeds_without_recorded_buy_or_sell(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="full-zero-buy-and-sell",
+            account_id="main",
+            opportunity_id="flipper:full-zero-buy-and-sell",
+            scanner="flipper",
+            item_id=80,
+            item_name="Full close without fills",
+            quantity=2,
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+        )
+
+        with self.assertRaisesRegex(
+            ValueError, "sold_quantity must be positive when proceeds were received"
+        ):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="full-zero-buy-and-sell",
+                actual_received_net_gp="150",
+                status="FULL",
+            )
+
+        with self.assertRaisesRegex(
+            ValueError, "FULL close requires positive, recorded BUY and SELL quantities"
+        ):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="full-zero-buy-and-sell",
+                actual_received_net_gp="0",
+                status="FULL",
+            )
+
+        unchanged = get_helm_cycle(
+            "full-zero-buy-and-sell", db_path=self.database
+        )
+        self.assertEqual(unchanged["status"], "ACTIVE")
+        self.assertEqual(unchanged["filled_quantity"], 0)
+        self.assertEqual(unchanged["sold_quantity"], 0)
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+        self.assertIsNone(unchanged["actual_cost_gp"])
+        self.assertIsNone(unchanged["closed_at"])
+
+    def test_full_close_rejects_zero_sell_quantity_after_recorded_buy(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="full-buy-without-sell",
+            account_id="main",
+            opportunity_id="flipper:full-buy-without-sell",
+            scanner="flipper",
+            item_id=81,
+            item_name="Full close without sale",
+            quantity=2,
+            predicted_cost_gp="200",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="full-buy-without-sell",
+            quantity=2,
+            total_cost_gp="200",
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="full-buy-without-sell",
+            sell_price_gp="125",
+            quantity=2,
+        )
+
+        with self.assertRaisesRegex(ValueError, "full-close target"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="full-buy-without-sell",
+                actual_received_net_gp="150",
+                status="FULL",
+                sold_quantity=0,
+            )
+
+        unchanged = get_helm_cycle(
+            "full-buy-without-sell", db_path=self.database
+        )
+        self.assertEqual(unchanged["status"], "ACTIVE")
+        self.assertEqual(unchanged["filled_quantity"], 2)
+        self.assertEqual(unchanged["sold_quantity"], 0)
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+        self.assertIsNone(unchanged["closed_at"])
 
     def test_partial_manual_close_quantity_contract(self) -> None:
         def make_cycle(cycle_id: str, sell_target: int) -> None:
@@ -2249,6 +2382,12 @@ class HelmLedgerTests(unittest.TestCase):
             reserved_slots=2,
             started_at="2026-11-18T10:00:00+00:00",
         )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="actual-cost-cycle",
+            quantity=10,
+            total_cost_gp="1100",
+        )
         closed = close_helm_cycle(
             db_path=self.database,
             cycle_id="actual-cost-cycle",
@@ -2281,6 +2420,12 @@ class HelmLedgerTests(unittest.TestCase):
             predicted_profit_gp="5.00",
             sell_tax_percentage="0",
             started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="legacy-cycle",
+            quantity=1,
+            total_cost_gp="10",
         )
         close_helm_cycle(
             db_path=self.database,
@@ -2405,6 +2550,12 @@ class HelmLedgerTests(unittest.TestCase):
             predicted_profit_gp="1",
             sell_tax_percentage="0",
             started_at="2026-11-20T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="close-once",
+            quantity=1,
+            total_cost_gp="1",
         )
         with self.assertRaisesRegex(ValueError, "cannot precede"):
             close_helm_cycle(
@@ -2930,6 +3081,11 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(created.status_code, 200, created.text)
         cycle_id = created.json()["cycle_id"]
+        filled = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 5, "total_cost_gp": "60.00"},
+        )
+        self.assertEqual(filled.status_code, 200, filled.text)
         closed = self.client.post(
             f"/api/cycles/{cycle_id}/close",
             json={"actual_received_net_gp": "80.00", "actual_cost_gp": "60.00", "status": "FULL"},
@@ -2958,6 +3114,12 @@ class HelmApiIntegrationTests(unittest.TestCase):
             sell_tax_percentage="5",
             reserved_slots=2,
             started_at="2026-11-20T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="api-edit-closed",
+            quantity=3,
+            total_cost_gp="300",
         )
         close_helm_cycle(
             db_path=self.journal_db,
@@ -3018,6 +3180,12 @@ class HelmApiIntegrationTests(unittest.TestCase):
             sell_tax_percentage="5",
             started_at="2026-11-20T10:00:00+00:00",
         )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="api-edit-invalid-date",
+            quantity=1,
+            total_cost_gp="10",
+        )
         close_helm_cycle(
             db_path=self.journal_db,
             cycle_id="api-edit-invalid-date",
@@ -3046,6 +3214,12 @@ class HelmApiIntegrationTests(unittest.TestCase):
             predicted_profit_gp="2",
             sell_tax_percentage="5",
             started_at="2026-11-20T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="api-edit-cas-conflict",
+            quantity=1,
+            total_cost_gp="10",
         )
         close_helm_cycle(
             db_path=self.journal_db,
@@ -3582,6 +3756,12 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             reserved_slots=reserved_slots,
             started_at=started_at.isoformat(),
         )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id=cycle_id,
+            quantity=quantity,
+            total_cost_gp=actual_cost,
+        )
         close_helm_cycle(
             db_path=self.journal_db,
             cycle_id=cycle_id,
@@ -3782,6 +3962,12 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             predicted_profit_gp="2",
             sell_tax_percentage="0",
             started_at="2026-11-27T22:30:00Z",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="warsaw-midnight",
+            quantity=1,
+            total_cost_gp="10",
         )
         close_helm_cycle(
             db_path=self.journal_db,
