@@ -660,12 +660,24 @@ class ComponentBuyLedgerTests(unittest.TestCase):
                 quantity=3,
                 total_cost_gp="15",
             )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="legacy-guards",
+            quantity=2,
+            total_cost_gp="20",
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="legacy-guards",
+            sell_price_gp="10",
+            quantity=2,
+        )
         close_helm_cycle(
             db_path=self.database,
             cycle_id="legacy-guards",
             actual_received_net_gp="0",
             status="FULL",
-            sold_quantity=0,
+            sold_quantity=2,
         )
         with self.assertRaisesRegex(ValueError, "ACTIVE cycles"):
             add_helm_cycle_partial_fill(
