@@ -2281,6 +2281,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const lastRun=String(service.last_run_at??"unknown");
       const finishedAt=String(service.last_run_finished_at??"unknown");
       const nextElapse=String(service.timer_next_elapse??"unknown");
+      const lastTrigger=String(service.timer_last_trigger??"unknown");
       const result=String(service.result??"unknown").toLowerCase();
       const exitStatus=String(service.exec_main_status??"unknown");
       const hasLastRun=lastRun!=="unknown"&&lastRun!==""&&lastRun!=="-"&&lastRun!=="n/a";
@@ -2302,10 +2303,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const label=state==="success"?"SUCCESS":state.toUpperCase();
       add(line,"strong","service-state service-state--"+state,label);
       const details=[type];
-      if(hasLastRun)details.push("ostatni wynik: "+(lastRunFailed?"FAILED":successful?"SUCCESS":"UNKNOWN")+" · ExecMainStatus "+exitStatus, "start: "+lastRun);
-      else details.push("brak danych o poprzednim uruchomieniu");
-      if(finishedAt!=="unknown"&&finishedAt!==""&&finishedAt!=="-")details.push("koniec: "+finishedAt);
-      if(type==="oneshot")details.push("timer: "+timerActive+" / "+timerSub, "następny: "+nextElapse);
+      if(hasLastRun){
+        if(type==="oneshot"||activeState!=="active")details.push("ostatni wynik: "+(lastRunFailed?"FAILED":successful?"SUCCESS":"UNKNOWN")+" · ExecMainStatus "+exitStatus);
+        details.push("start: "+lastRun);
+      }else details.push("brak danych o poprzednim uruchomieniu");
+      if(finishedAt!=="unknown"&&finishedAt!==""&&finishedAt!=="-"&&finishedAt!=="n/a")details.push("koniec: "+finishedAt);
+      if(type==="oneshot")details.push("timer: "+timerActive+" / "+timerSub, "ostatnie wyzwolenie: "+lastTrigger, "następny: "+nextElapse);
       add(serviceCard,"div","small",details.join(" · "));
     }
     const runs=$("#runList");runs.replaceChildren();
