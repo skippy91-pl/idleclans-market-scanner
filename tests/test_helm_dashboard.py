@@ -3116,7 +3116,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             started_at="2026-11-20T10:00:00+00:00",
         )
         add_helm_cycle_partial_fill(
-            db_path=self.database,
+            db_path=self.journal_db,
             cycle_id="api-edit-closed",
             quantity=3,
             total_cost_gp="300",
@@ -3181,7 +3181,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             started_at="2026-11-20T10:00:00+00:00",
         )
         add_helm_cycle_partial_fill(
-            db_path=self.database,
+            db_path=self.journal_db,
             cycle_id="api-edit-invalid-date",
             quantity=1,
             total_cost_gp="10",
@@ -3216,7 +3216,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             started_at="2026-11-20T10:00:00+00:00",
         )
         add_helm_cycle_partial_fill(
-            db_path=self.database,
+            db_path=self.journal_db,
             cycle_id="api-edit-cas-conflict",
             quantity=1,
             total_cost_gp="10",
@@ -3964,7 +3964,7 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             started_at="2026-11-27T22:30:00Z",
         )
         add_helm_cycle_partial_fill(
-            db_path=self.database,
+            db_path=self.journal_db,
             cycle_id="warsaw-midnight",
             quantity=1,
             total_cost_gp="10",
@@ -4083,6 +4083,12 @@ def test_analytics_normalizes_legacy_account_aliases_without_duplicate_buckets(
             predicted_profit_gp="20",
             sell_tax_percentage="5",
             started_at=(now - timedelta(hours=1)).isoformat(),
+        )
+        add_helm_cycle_partial_fill(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            quantity=1,
+            total_cost_gp=cost,
         )
         close_helm_cycle(
             db_path=journal_db,
