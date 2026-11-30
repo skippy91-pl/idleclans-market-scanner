@@ -75,6 +75,7 @@ test('running simple service takes precedence over a stale failed result', () =>
     result: 'exit-code', exec_main_status: '1', last_run_at: 'Sat 2026-11-28 14:00:00 CET',
   });
   assert.match(details, /RUNNING/);
+  assert.doesNotMatch(details, /ostatni wynik: FAILED/);
 });
 
 test('first oneshot execution with an active waiting timer is not an error', () => {
