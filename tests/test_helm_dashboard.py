@@ -1785,20 +1785,30 @@ class HelmLedgerTests(unittest.TestCase):
             quantity=2,
             total_cost_gp="200",
         )
-        advance_helm_cycle_to_sell(
-            db_path=self.database,
-            cycle_id="full-buy-without-sell",
-            sell_price_gp="125",
-            quantity=2,
-        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET sell_quantity=0 WHERE cycle_id=?",
+                ("full-buy-without-sell",),
+            )
 
-        with self.assertRaisesRegex(ValueError, "full-close target"):
+        with self.assertRaisesRegex(
+            ValueError, "sold_quantity must be positive when proceeds were received"
+        ):
             close_helm_cycle(
                 db_path=self.database,
                 cycle_id="full-buy-without-sell",
                 actual_received_net_gp="150",
                 status="FULL",
-                sold_quantity=0,
+            )
+
+        with self.assertRaisesRegex(
+            ValueError, "FULL close requires positive, recorded BUY and SELL quantities"
+        ):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="full-buy-without-sell",
+                actual_received_net_gp="0",
+                status="FULL",
             )
 
         unchanged = get_helm_cycle(
@@ -1806,6 +1816,7 @@ class HelmLedgerTests(unittest.TestCase):
         )
         self.assertEqual(unchanged["status"], "ACTIVE")
         self.assertEqual(unchanged["filled_quantity"], 2)
+        self.assertEqual(unchanged["sell_quantity"], 0)
         self.assertEqual(unchanged["sold_quantity"], 0)
         self.assertIsNone(unchanged["actual_received_net_gp"])
         self.assertIsNone(unchanged["closed_at"])
