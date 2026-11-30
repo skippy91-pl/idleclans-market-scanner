@@ -61,6 +61,8 @@ class SystemdUnitStatusTests(unittest.TestCase):
         )
         self.assertEqual(run.call_count, 2)
         self.assertTrue(all(call.kwargs["timeout"] == 2.0 for call in run.call_args_list))
+        self.assertNotIn("--value", run.call_args_list[0].args[0])
+        self.assertIn("--no-pager", run.call_args_list[0].args[0])
         self.assertIn("idleclans-market-scanner.timer", run.call_args_list[1].args[0])
 
     def test_failed_oneshot_preserves_failed_result_and_nonzero_exit(self) -> None:
@@ -96,7 +98,6 @@ class SystemdUnitStatusTests(unittest.TestCase):
         self.assertEqual(result["last_run_finished_at"], "Sat 2026-11-28 14:00:01 CET")
         self.assertEqual(result["timer_active_state"], "inactive")
         self.assertEqual(result["timer_last_trigger"], "Sat 2026-11-28 13:00:00 CET")
-
 
     def test_properties_are_mapped_by_name_even_when_systemd_reorders_them(self) -> None:
         completed = self.completed(
