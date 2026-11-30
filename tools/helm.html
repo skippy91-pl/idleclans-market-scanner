@@ -135,7 +135,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 .category-badge--crafting{color:var(--crafting);border-color:var(--crafting);background:rgba(183,140,255,.12)}.category-badge--flipper{color:var(--flipper);border-color:var(--flipper);background:rgba(91,157,255,.12)}
 .positive,.vault-rate{color:var(--positive)!important}.negative{color:var(--negative)!important}.warning,.account-lock-reason{color:var(--warning)!important}
 .freshness.fresh{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}.freshness.aging,.freshness.warning,.cycle-age.warning{color:var(--warning);border-color:var(--warning);background:rgba(255,176,32,.12)}.freshness.stale{color:var(--negative);border-color:var(--negative);background:rgba(255,107,129,.12)}
-.status-dot.ok{background:var(--positive)}.status-dot.bad{background:var(--negative)}.service-state--active,.service-state--running,.service-state--success,.service-state--waiting{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}.service-state--idle{color:var(--dim);border-color:var(--border);background:rgba(110,135,160,.10)}.service-state--failed,.service-state--unavailable{color:var(--negative);border-color:var(--negative);background:rgba(255,107,129,.12)}
+.status-dot.ok{background:var(--positive)}.status-dot.bad{background:var(--negative)}.service-state--active,.service-state--running,.service-state--success,.service-state--waiting{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}.service-state--idle,.service-state--unknown{color:var(--dim);border-color:var(--border);background:rgba(110,135,160,.10)}.service-state--failed,.service-state--unavailable{color:var(--negative);border-color:var(--negative);background:rgba(255,107,129,.12)}
 .status-state--ok{color:var(--positive);border-color:var(--positive)}.status-state--error{color:var(--negative);border-color:var(--negative)}
 .primary{background:linear-gradient(115deg,#59D1FF,#3BA8E8);color:var(--ink);border:1px solid transparent;border-radius:10px;padding:10px 13px;font-weight:850}.gold{background:var(--capital);color:var(--ink);border:1px solid var(--capital);border-radius:10px;padding:10px 13px;font-weight:850}
 .secondary{background:var(--surface-elevated);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 11px;font-weight:700}.ghost{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:9px;padding:8px 10px}
@@ -2273,24 +2273,39 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     if(!(data.services||[]).length)add(serviceCard,"div","small","Brak jednostek skonfigurowanych przez HELM_SYSTEMD_UNITS.");
     for(const service of data.services||[]){
       const line=add(serviceCard,"div","kv");add(line,"span","",service.unit);
+      const type=String(service.type??"unknown").toLowerCase();
       const activeState=String(service.active_state??"unknown").toLowerCase();
+      const subState=String(service.sub_state??"unknown").toLowerCase();
       const timerActive=String(service.timer_active_state??"unknown").toLowerCase();
       const timerSub=String(service.timer_sub_state??"unknown").toLowerCase();
       const lastRun=String(service.last_run_at??"unknown");
+      const finishedAt=String(service.last_run_finished_at??"unknown");
+      const nextElapse=String(service.timer_next_elapse??"unknown");
       const result=String(service.result??"unknown").toLowerCase();
       const exitStatus=String(service.exec_main_status??"unknown");
-      const hasLastRun=lastRun!=="unknown"&&lastRun!=="-"&&lastRun!=="n/a";
+      const hasLastRun=lastRun!=="unknown"&&lastRun!==""&&lastRun!=="-"&&lastRun!=="n/a";
+      const hasNextElapse=nextElapse!=="unknown"&&nextElapse!==""&&nextElapse!=="-"&&nextElapse!=="n/a";
       const successful=hasLastRun&&result==="success"&&exitStatus==="0";
-      const failed=hasLastRun&&(result!=="success"||exitStatus!=="0");
-      const running=activeState==="active"&&String(service.sub_state??"").toLowerCase()==="running";
-      const waiting=timerActive==="active"&&timerSub==="waiting";
-      const state=failed?"failed":running?"running":waiting?"waiting":successful?"success":["active","idle"].includes(activeState)?activeState:"unavailable";
+      const lastRunFailed=hasLastRun&&(result!=="success"||exitStatus!=="0");
+      const running=activeState==="activating"||(activeState==="active"&&(type!=="oneshot"||subState==="running"));
+      let state="unknown";
+      if(running)state="running";
+      else if(activeState==="failed")state="failed";
+      else if(type==="oneshot"){
+        if(lastRunFailed)state="failed";
+        else if(timerActive==="unknown"||timerSub==="unknown")state="unknown";
+        else if(timerActive!=="active")state="failed";
+        else if(timerSub==="waiting"&&hasNextElapse)state="waiting";
+        else if(successful)state="success";
+      }else if(activeState==="active")state="active";
+      else if(activeState==="inactive")state="idle";
       const label=state==="success"?"SUCCESS":state.toUpperCase();
       add(line,"strong","service-state service-state--"+state,label);
-      const details=[String(service.type??"unknown")];
-      if(hasLastRun)details.push("ostatni wynik: "+(failed?"FAILED":successful?"SUCCESS":"UNKNOWN")+" · ExecMainStatus "+exitStatus, "start: "+lastRun);
+      const details=[type];
+      if(hasLastRun)details.push("ostatni wynik: "+(lastRunFailed?"FAILED":successful?"SUCCESS":"UNKNOWN")+" · ExecMainStatus "+exitStatus, "start: "+lastRun);
       else details.push("brak danych o poprzednim uruchomieniu");
-      if(service.type==="oneshot")details.push("timer: "+timerActive+" / "+timerSub, "następny: "+String(service.timer_next_elapse??"unknown"));
+      if(finishedAt!=="unknown"&&finishedAt!==""&&finishedAt!=="-")details.push("koniec: "+finishedAt);
+      if(type==="oneshot")details.push("timer: "+timerActive+" / "+timerSub, "następny: "+nextElapse);
       add(serviceCard,"div","small",details.join(" · "));
     }
     const runs=$("#runList");runs.replaceChildren();
