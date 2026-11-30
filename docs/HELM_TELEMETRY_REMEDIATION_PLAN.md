@@ -49,9 +49,15 @@ Bezpieczny kierunek: przenieść wspólną bazę pod zapisywalny `StateDirectory
 
 ### Stan kodu
 
-`tools/helm_dashboard_storage.py::systemd_unit_status()` odpytuje dla każdej nazwy z `HELM_SYSTEMD_UNITS` wyłącznie `ActiveState`. `tools/helm.html::renderStatus()` pokazuje bezpośrednio ten stan, a klasy wizualne wyróżniają `active` i `idle`; pozostałe stany są prezentowane jako niedostępne/negatywne. Kod nie sprawdza `Type`, sparowanego `.timer`, czasu następnego/ostatniego wyzwolenia ani wyniku ostatniego przebiegu.
+PR #144 rozszerzył `systemd_unit_status()` o `Type`, bieżący stan usługi, wynik/kod procesu, czas startu oraz sparowany stan i kolejny termin timera. Wprowadził też renderowanie `RUNNING`, `WAITING`, `SUCCESS`, `FAILED` i stanu niedostępności.
 
-Repozytorium zawiera jednostkę `helm-dashboard.service`, ale nie zawiera jednostek `.timer` ani usług Market Scanner, Trend Analyzer, Market Flipper i Crafting Alert. Nazwy i mapowanie timerów muszą zostać potwierdzone na hoście/konfiguracji operatora; nie należy ich zgadywać ani zmieniać w ramach implementacji HELM.
+Przegląd kodu po odczycie produkcyjnego zrzutu wykazał dwa błędy implementacyjne:
+- `_systemd_properties()` używało `systemctl show --value` i przypisywało wiersze do właściwości przez `zip()`. Taki parser opierał się na kolejności wyjścia i kompletności wszystkich pozycji; puste lub pominięte pole mogło przesunąć kolejne wartości do niewłaściwych kluczy.
+- `renderStatus()` sprawdzało historyczne `FAILED` przed bieżącym `RUNNING`. Zachowany wynik poprzedniego uruchomienia mógł więc przykryć aktywny proces `Type=simple`.
+
+Follow-up na gałęzi `fix/helm-systemd-telemetry-parser` odczytuje jawne pary `Nazwa=Wartość`, zachowuje brakujące pola jako `unknown`, dodaje czas zakończenia usługi i ostatnie wyzwolenie timera oraz rozdziela bieżący stan procesu od wyniku ostatniego przebiegu. Dla `oneshot` stan `WAITING` wymaga aktywnego timera w podstanie `waiting` i znanego następnego terminu; nieudany ostatni przebieg pozostaje `FAILED`. Brak danych otrzymuje neutralny `UNKNOWN`.
+
+Repozytorium zawiera wersjonowaną jednostkę `helm-dashboard.service`, ale nie zawiera definicji jednostek `.timer` ani usług Market Scanner, Trend Analyzer, Market Flipper i Crafting Alert. Nazwy i mapowanie timerów pochodzą z konfiguracji hosta i nie są zmieniane przez ten follow-up.
 
 ### Docelowy kontrakt odczytu
 
@@ -64,7 +70,7 @@ Repozytorium zawiera jednostkę `helm-dashboard.service`, ale nie zawiera jednos
 
 Timerowe właściwości `NextElapseUSecRealtime` i `LastTriggerUSec` są opisane w [interfejsie D-Bus systemd](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html); `systemd.timer` opisuje związanie timerów z jednostkami usług i wyzwalanie okresowe ([manual `systemd.timer`](https://freedesktop.org/software/systemd/man/latest/systemd.timer.html)).
 
-### Testy akceptacyjne przyszłego `fix/*`
+### Testy akceptacyjne korekty telemetryki
 
 - Oneshoot nie jest oznaczony jako awaria, gdy jest nieaktywny po udanym runie i ma aktywny timer z następnym terminem.
 - Nieudany ostatni run, nieaktywny wymagany timer i przekroczony limit świeżości dają `FAILED`.

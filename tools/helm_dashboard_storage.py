@@ -445,8 +445,8 @@ def _systemd_properties(unit: str, properties: tuple[str, ...]) -> dict[str, str
             [
                 systemctl_path,
                 "show",
+                "--no-pager",
                 "--property=" + ",".join(properties),
-                "--value",
                 unit,
             ],
             check=False,
@@ -456,12 +456,19 @@ def _systemd_properties(unit: str, properties: tuple[str, ...]) -> dict[str, str
         )
     except (OSError, subprocess.SubprocessError):
         return unknown
-    values = completed.stdout.splitlines()
-    if completed.returncode != 0 or len(values) != len(properties):
+    if completed.returncode != 0:
         return unknown
+    parsed: dict[str, str] = {}
+    for line in completed.stdout.splitlines():
+        property_name, separator, value = line.partition("=")
+        if not separator or property_name not in unknown:
+            continue
+        if property_name in parsed:
+            return unknown
+        parsed[property_name] = value.strip() or "unknown"
     return {
-        property_name: value.strip() or "unknown"
-        for property_name, value in zip(properties, values, strict=True)
+        property_name: parsed.get(property_name, "unknown")
+        for property_name in properties
     }
 
 
@@ -485,8 +492,10 @@ def systemd_unit_status(units: tuple[str, ...] | None = None) -> list[dict[str, 
                 "ActiveState",
                 "SubState",
                 "Result",
+                "ExecMainCode",
                 "ExecMainStatus",
                 "ExecMainStartTimestamp",
+                "ExecMainExitTimestamp",
             ),
         )
         result = {
@@ -495,23 +504,27 @@ def systemd_unit_status(units: tuple[str, ...] | None = None) -> list[dict[str, 
             "active_state": service["ActiveState"],
             "sub_state": service["SubState"],
             "result": service["Result"],
+            "exec_main_code": service["ExecMainCode"],
             "exec_main_status": service["ExecMainStatus"],
             "last_run_at": service["ExecMainStartTimestamp"],
+            "last_run_finished_at": service["ExecMainExitTimestamp"],
             "timer_active_state": "unknown",
             "timer_sub_state": "unknown",
             "timer_next_elapse": "unknown",
+            "timer_last_trigger": "unknown",
         }
         if service["Type"] == "oneshot" and unit.endswith(".service"):
             timer_unit = unit.removesuffix(".service") + ".timer"
             timer = _systemd_properties(
                 timer_unit,
-                ("ActiveState", "SubState", "NextElapseUSecRealtime"),
+                ("ActiveState", "SubState", "NextElapseUSecRealtime", "LastTriggerUSec"),
             )
             result.update(
                 {
                     "timer_active_state": timer["ActiveState"],
                     "timer_sub_state": timer["SubState"],
                     "timer_next_elapse": timer["NextElapseUSecRealtime"],
+                    "timer_last_trigger": timer["LastTriggerUSec"],
                 }
             )
         results.append(result)

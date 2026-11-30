@@ -69,3 +69,30 @@ test('unknown units do not display a fabricated prior success', () => {
   assert.match(details, /brak danych o poprzednim uruchomieniu/);
   assert.doesNotMatch(details, /SUCCESS/);
 });
+test('running simple service takes precedence over a stale failed result', () => {
+  const details = renderService({
+    unit: 'helm-dashboard.service', type: 'simple', active_state: 'active', sub_state: 'running',
+    result: 'exit-code', exec_main_status: '1', last_run_at: 'Sat 2026-11-28 14:00:00 CET',
+  });
+  assert.match(details, /RUNNING/);
+  assert.doesNotMatch(details, /ostatni wynik: FAILED/);
+});
+
+test('first oneshot execution with an active waiting timer is not an error', () => {
+  const details = renderService({
+    unit: 'idleclans-market-scanner.service', type: 'oneshot', active_state: 'inactive', sub_state: 'dead',
+    result: 'success', exec_main_status: '0', last_run_at: 'n/a',
+    timer_active_state: 'active', timer_sub_state: 'waiting', timer_next_elapse: 'Mon 2026-11-30 18:30:00 CET',
+  });
+  assert.match(details, /WAITING/);
+  assert.doesNotMatch(details, /FAILED/);
+});
+
+test('oneshot with unavailable timer data is UNKNOWN rather than SUCCESS', () => {
+  const details = renderService({
+    unit: 'idleclans-market-scanner.service', type: 'oneshot', active_state: 'inactive', sub_state: 'dead',
+    result: 'success', exec_main_status: '0', last_run_at: 'Sat 2026-11-28 14:00:00 CET',
+    timer_active_state: 'unknown', timer_sub_state: 'unknown', timer_next_elapse: 'unknown',
+  });
+  assert.match(details, /UNKNOWN/);
+});

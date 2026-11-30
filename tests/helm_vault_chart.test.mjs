@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
 import './helm_ledger_polling.test.mjs';
+import './helm_systemd_status.test.mjs';
 
 const html = await readFile(new URL('../tools/helm.html', import.meta.url), 'utf8');
 const scriptStart = html.indexOf('<script>');
