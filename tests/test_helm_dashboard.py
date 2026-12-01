@@ -3310,17 +3310,19 @@ class HelmApiIntegrationTests(unittest.TestCase):
                 predicted_profit_gp="0",
                 sell_tax_percentage="0",
             )
-            add_helm_cycle_partial_fill(
-                db_path=self.journal_db,
-                cycle_id=cycle_id,
-                quantity=1,
-                total_cost_gp=cost,
-            )
+            if Decimal(cost) > 0:
+                add_helm_cycle_partial_fill(
+                    db_path=self.journal_db,
+                    cycle_id=cycle_id,
+                    quantity=1,
+                    total_cost_gp=cost,
+                )
             close_helm_cycle(
                 db_path=self.journal_db,
                 cycle_id=cycle_id,
+                actual_cost_gp=cost,
                 actual_received_net_gp=proceeds,
-                status="FULL",
+                status="PARTIAL" if Decimal(cost) == 0 else "FULL",
             )
 
         make_cycle(
