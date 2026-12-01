@@ -2099,11 +2099,28 @@ test('BUY phase quick SELL action verifies POST contract and preserves drafts af
     filled_quantity: 1,
     available_output_qty: 1,
   };
+  const findQuickSellAccordion = () => {
+    let found = null;
+    const visit = node => {
+      if (
+        node.className === 'cycle-accordion' &&
+        node.children[0]?.textContent === 'Szybkie przejście do SELL'
+      ) found = node;
+      for (const child of node.children) visit(child);
+    };
+    visit(root);
+    return found;
+  };
 
   document.activeElement = null;
   context.selectedLedgerAccount = null;
   context.cycleAccordionState.clear();
   render([filledCycle], { force: true });
+  const initialSellAccordion = findQuickSellAccordion();
+  assert.ok(initialSellAccordion);
+  assert.equal(initialSellAccordion.children[1].hidden, true);
+  await initialSellAccordion.children[0].dispatchEvent('click');
+  assert.equal(findQuickSellAccordion().children[1].hidden, false);
   let successControls = inputs();
   const successQuantity = successControls.find(node => node.id === 'sell-qty-active-cycle-42');
   const successPrice = successControls.find(node => node.id === 'sell-price-active-cycle-42');
@@ -2129,7 +2146,12 @@ test('BUY phase quick SELL action verifies POST contract and preserves drafts af
   for (const status of [409, 422, 500]) {
     document.activeElement = null;
     context.selectedLedgerAccount = null;
+    context.cycleAccordionState.clear();
     render([filledCycle], { force: true });
+    const sellAccordion = findQuickSellAccordion();
+    assert.ok(sellAccordion);
+    await sellAccordion.children[0].dispatchEvent('click');
+    assert.equal(findQuickSellAccordion().children[1].hidden, false);
     let controls = inputs();
     const quantity = controls.find(node => node.id === 'sell-qty-active-cycle-42');
     const price = controls.find(node => node.id === 'sell-price-active-cycle-42');
