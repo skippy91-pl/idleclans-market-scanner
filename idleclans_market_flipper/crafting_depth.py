@@ -73,6 +73,8 @@ def _book_levels(
         if not isinstance(row, Mapping):
             raise ValueError(f"{side}[{index}] for {item} must be an object")
         price = _as_decimal(row.get("price"), f"{item}.{side}.price")
+        if price <= 0:
+            raise ValueError(f"{item}.{side}.price must be greater than zero")
         quantity = _as_decimal(row.get("quantity"), f"{item}.{side}.quantity")
         if quantity != quantity.to_integral_value():
             raise ValueError(f"{item}.{side}.quantity must be an integer")

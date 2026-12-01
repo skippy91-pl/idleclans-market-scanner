@@ -121,6 +121,44 @@ class CraftingArbitrageTests(unittest.TestCase):
         self.assertIsNone(missing.net_profit)
         self.assertIsNone(zero.net_profit)
 
+    def test_zero_price_levels_are_ignored_on_both_book_sides(self):
+        recipe = make_recipe()
+        scenarios = (
+            (
+                "zero_ask",
+                {
+                    "Raw item": make_book([(0, 10)], []),
+                    "Finished item": make_book([], [(100, 10)]),
+                },
+            ),
+            (
+                "zero_bid",
+                {
+                    "Raw item": make_book([(1, 10)], []),
+                    "Finished item": make_book([], [(0, 10)]),
+                },
+            ),
+        )
+
+        for name, books in scenarios:
+            with self.subTest(side=name):
+                result = evaluate_recipe("sample", {"sample": recipe}, books, 1)
+                self.assertFalse(result.feasible)
+                self.assertFalse(result.instant.feasible)
+                self.assertEqual(result.max_producible_crafts, 0)
+                self.assertIsNone(result.net_profit)
+
+        positive_books = {
+            "Raw item": make_book([(1, 10)], []),
+            "Finished item": make_book([], [(100, 10)]),
+        }
+        positive = evaluate_recipe(
+            "sample", {"sample": recipe}, positive_books, 1
+        )
+        self.assertTrue(positive.feasible)
+        self.assertEqual(positive.instant.ingredient_cost, 1.0)
+        self.assertEqual(positive.instant.gross_revenue, 100.0)
+
     def test_passive_plus_minus_one_is_profitable_for_wide_spreads(self):
         recipe = make_recipe(crafting_fee=1)
         books = {

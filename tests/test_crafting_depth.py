@@ -334,6 +334,24 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
                 _as_decimal(value, "test")
 
         self.assertEqual(_book_levels("Missing", {}, "sell_levels"), ())
+        for side in ("sell_levels", "buy_levels"):
+            for price in (
+                Decimal("0"),
+                Decimal("-1"),
+                True,
+                "not-a-number",
+                Decimal("NaN"),
+                Decimal("Infinity"),
+            ):
+                with self.subTest(side=side, price=price), self.assertRaises(
+                    ValueError
+                ):
+                    _book_levels(
+                        "Raw",
+                        {"Raw": {side: [{"price": price, "quantity": 1}]}},
+                        side,
+                    )
+
         with self.assertRaises(ValueError):
             _book_levels("Raw", {"Raw": {"sell_levels": "invalid"}}, "sell_levels")
         with self.assertRaises(ValueError):
@@ -375,6 +393,14 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
             ),
             "no_book:Raw",
         )
+        for side in ("sell_levels", "buy_levels"):
+            self.assertEqual(
+                _well_defined(
+                    ("Raw",),
+                    {"Raw": {side: [{"price": 0, "quantity": 1}]}},
+                ),
+                "invalid_book:Raw",
+            )
         self.assertEqual(
             _well_defined(
                 ("Raw",),
