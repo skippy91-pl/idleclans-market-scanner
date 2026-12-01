@@ -1066,6 +1066,7 @@ def _analytics_group_result(
         result["weighted_roi_pct"] = _analytics_percent(group["profit"], group["cost"])
     return result
 
+
 def _normalize_analytics_account_id(value: object) -> str | None:
     """Map legacy account identifiers and display labels to the three HELM accounts."""
     token = "".join(character for character in str(value).casefold() if character.isalnum())
@@ -1328,7 +1329,7 @@ def _build_analytics(
                 "daily_costed_net_proceeds_gp": str(daily_costed_proceeds),
                 "cumulative_costed_net_proceeds_gp": str(cumulative_costed_net_proceeds),
                 "daily_uncosted_net_proceeds_gp": str(daily_uncosted_proceeds),
-                "cumulative_uncosted_net_proceeds_gp": str(cumulative_uncosted_proceeds),
+                "cumulative_uncosted_net_proceeds_gp": str(cumulative_uncosted_net_proceeds),
                 "total_closed_count": values.get("total_closed_count", 0),
                 "costed_cycles_count": values.get("costed_cycles_count", 0),
                 "uncosted_cycles_count": values.get("uncosted_cycles_count", 0),
@@ -1412,6 +1413,7 @@ def _build_analytics(
         "by_account": by_account,
         "top_items": top_items,
     }
+
 
 async def initialize_helm_databases() -> None:
     """Create dashboard storage and apply additive ledger migrations before serving."""
