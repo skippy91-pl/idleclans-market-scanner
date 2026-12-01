@@ -293,7 +293,7 @@ Kwoty są decimal string/null; ilości są strict integer/null. `closed_at` musi
 
 **SQLite:** atomowa korekta `helm_cycles`. W Craftingu koszty `helm_buy_tranches` są proporcjonalnie przeskalowane, aby suma odpowiadała skorygowanemu `actual_cost_gp`. Przy `SKIPPED` metryki realizacji i odchylenia prognozy są czyszczone. `reserved_slots` nie jest zmieniane. Ładownia pozostaje bez zmian.
 
-**Semantyka kosztu:** pominięcie `actual_cost_gp` zachowuje bieżącą wartość; jawne `null` czyści koszt rzeczywisty w zwykłym cyklu. Koszt Craftingu wynika z zapisanych transz BUY i nie może zostać wyczyszczony pustą wartością.
+**Semantyka kosztu:** pominięcie `actual_cost_gp` zachowuje bieżącą wartość; jawne `null` czyści koszt rzeczywisty w zwykłym cyklu. Dla statusów realizowanych brak potwierdzonego kosztu (również po jawnym `null`) powoduje HTTP 422; `predicted_cost_gp` nie jest używany do przeliczenia wyniku. Status `SKIPPED` może mieć pusty koszt i czyści metryki realizacji. Koszt Craftingu wynika z zapisanych transz BUY i nie może zostać wyczyszczony pustą wartością.
 
 ## 3.3. 🩺 Zdrowie statku i odświeżanie
 
