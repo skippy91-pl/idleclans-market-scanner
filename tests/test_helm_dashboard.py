@@ -746,7 +746,7 @@ class HelmLedgerTests(unittest.TestCase):
                 ("edit-forecast-only-cycle",),
             )
 
-        with self.assertRaisesRegex(ValueError, "confirmed actual_cost_gp is required"):
+        with self.assertRaisesRegex(ValueError, "actual_cost_gp is required for a realized closed cycle"):
             edit_closed_helm_cycle(
                 db_path=self.database,
                 cycle_id="edit-forecast-only-cycle",
