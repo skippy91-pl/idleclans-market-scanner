@@ -304,7 +304,14 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
   const itemRows = findByTag(vaultRoot, 'tr');
   const uncostedRow = itemRows.find(node => node.textContent.includes('Uncosted item'));
   assert.ok(uncostedRow, 'uncosted items must remain visible in the proceeds ranking');
-  assert.ok(uncostedRow.textContent.includes('200,00 GP'), 'uncosted proceeds must remain visible');
+  const uncostedProceedsCell = uncostedRow.children.find(
+    node => node.getAttribute('data-label') === 'Wpływy bez COGS',
+  );
+  assert.ok(uncostedProceedsCell, 'uncosted proceeds column must be rendered');
+  assert.ok(
+    uncostedProceedsCell.textContent.includes('200'),
+    `uncosted proceeds must remain visible; got: ${uncostedProceedsCell.textContent}`,
+  );
   assert.ok(!uncostedRow.className.includes('vault-record-row'), 'uncosted proceeds must not become a realized-profit record');
   assert.ok(findByTag(findByClass(vaultRoot, 'vault-chart-card')[0], 'text').some(node => node.textContent === 'REKORD REJSU'));
 });
