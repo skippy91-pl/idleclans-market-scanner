@@ -2039,7 +2039,25 @@ test('partial BUY action verifies POST contract and keeps drafts after HTTP 409,
   for (const status of [409, 422, 500]) {
     document.activeElement = null;
     context.selectedLedgerAccount = null;
+    context.cycleAccordionState.clear();
     render([partialCycle], { force: true });
+    const findPartialAccordion = () => {
+      let found = null;
+      const visit = node => {
+        if (
+          node.className === 'cycle-accordion' &&
+          node.children[0]?.textContent === '+ Partial buy'
+        ) found = node;
+        for (const child of node.children) visit(child);
+      };
+      visit(root);
+      return found;
+    };
+    const partialAccordion = findPartialAccordion();
+    assert.ok(partialAccordion);
+    assert.equal(partialAccordion.children[1].hidden, true);
+    await partialAccordion.children[0].dispatchEvent('click');
+    assert.equal(findPartialAccordion().children[1].hidden, false, 'the + Partial buy action must open its form');
     let controls = inputs();
     const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
     const cost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
@@ -2081,6 +2099,33 @@ test('BUY phase quick SELL action verifies POST contract and preserves drafts af
     filled_quantity: 1,
     available_output_qty: 1,
   };
+
+  document.activeElement = null;
+  context.selectedLedgerAccount = null;
+  context.cycleAccordionState.clear();
+  render([filledCycle], { force: true });
+  let successControls = inputs();
+  const successQuantity = successControls.find(node => node.id === 'sell-qty-active-cycle-42');
+  const successPrice = successControls.find(node => node.id === 'sell-price-active-cycle-42');
+  const successPhaseButton = byClass(root, 'phase-action');
+  assert.ok(successQuantity && successPrice && successPhaseButton);
+  successQuantity.value = '1';
+  successQuantity.dispatchEvent('input');
+  successPrice.value = '155,75';
+  successPrice.dispatchEvent('input');
+  const successRequestCount = requests.length;
+  const previousLoadCount = loadCalls;
+  await successPhaseButton.dispatchEvent('click');
+  assert.equal(requests.length, successRequestCount + 1);
+  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/sell');
+  assert.equal(requests.at(-1).options.method, 'POST');
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
+    quantity: 1,
+    sell_price_gp: '155.75',
+    allow_partial: false,
+  });
+  assert.equal(loadCalls, previousLoadCount + 1, 'a successful quick SELL must refresh the Ledger');
+
   for (const status of [409, 422, 500]) {
     document.activeElement = null;
     context.selectedLedgerAccount = null;
