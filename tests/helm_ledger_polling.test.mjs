@@ -283,7 +283,12 @@ test('active cycle close form preserves edited values across background polling 
   assert.equal(JSON.parse(requests.at(-1).options.body).sold_quantity, 1);
   render([closeCycle]);
   controls = inputs();
-  assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '1234');
+  assert.equal(
+    controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value,
+    '',
+    'clearing a successful close draft must not repopulate the cost from the forecast',
+  );
+  assert.ok(byClass(root, 'cycle-close-forecast-hint'));
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42').value, '');
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'FULL');
 });
