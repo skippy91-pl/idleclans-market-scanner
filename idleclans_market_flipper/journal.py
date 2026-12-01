@@ -1659,8 +1659,13 @@ def close_helm_cycle(
             )
         )
         if row["ingredients_json"] is not None:
+            if row["actual_cost_gp"] is None:
+                raise ValueError(
+                    "Cannot close Crafting cycle: actual component BUY cost is missing. "
+                    "Record ingredient BUY tranches before closing."
+                )
             cost = _decimal(
-                row["actual_cost_gp"] if row["actual_cost_gp"] is not None else "0",
+                row["actual_cost_gp"],
                 field="actual component COGS",
                 nonnegative=True,
             )
