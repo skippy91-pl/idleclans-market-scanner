@@ -869,7 +869,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const kpi=data.kpi||{},operational=data.operational_counts||{};
     const metrics=[
       ["Netto zysk",fmt2(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
-      ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Koszt faktyczny; historycznie prognozowany"],
+      ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Wyłącznie koszt rzeczywisty (COGS / BUY)"],
       ["Przychód",fmt2(kpi.total_revenue_gp)+" GP","Faktyczny wpływ GP netto"],
       ["ROI ważone",fmt2(kpi.weighted_roi_pct)+"%","Zysk / łączny koszt"],
       ["GP / godz. slotu",fmt2(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
@@ -921,8 +921,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const operations=add(root,"div","vault-ops");
     add(operations,"span","pill","Otwarte / aktywne: "+fmt(operational.open_count));
     add(operations,"span","pill","Pominięte (SKIPPED): "+fmt(operational.skipped_count));
+    add(operations,"span","pill","Tylko prognoza (poza PnL): "+fmt(operational.forecast_only_count));
     if(Number(kpi.closed_count||0)===0){
-      add(root,"div","empty","Skarbiec jest jeszcze pusty. Wykresy i ranking wypełnią się po zamknięciu pierwszego cyklu w Ledger cykli.");
+      const forecastOnly=Number(operational.forecast_only_count||0);
+      add(root,"div","empty",forecastOnly>0
+        ?"Brak cykli z kompletnym kosztem BUY. "+fmt(forecastOnly)+" cykli opartych wyłącznie na prognozie wyłączono z rzeczywistego PnL."
+        :"Skarbiec jest jeszcze pusty. Wykresy i ranking wypełnią się po zamknięciu pierwszego cyklu w Ledger cykli.");
       lastVaultDataSignature=dataSignature;
       return;
     }
@@ -1912,8 +1916,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         const closeForm=cycleAccordion(card,cycle.cycle_id,"close","ⓘ Zamknięcie cyklu / nota");
         const costLabel=add(closeForm,"label","","Faktyczny koszt zakupu GP"),actualCost=add(costLabel,"input");
         actualCost.type="text";actualCost.inputMode="decimal";
-        actualCost.value=draft.actual_cost_gp??String(cycle.actual_cost_gp??cycle.predicted_cost_gp??"");
-        actualCost.placeholder="Domyślnie faktyczny koszt fillu";
+        actualCost.value=draft.actual_cost_gp??String(cycle.actual_cost_gp??"");
+        actualCost.placeholder="Wpisz potwierdzony koszt BUY";
+        if(!componentCycle&&cycle.actual_cost_gp==null&&cycle.predicted_cost_gp!=null){
+          add(closeForm,"div","cycle-edit-skipped-hint cycle-close-forecast-hint",
+            "Koszt prognozowany: "+fmt2(cycle.predicted_cost_gp)+" GP · podpowiedź, nie koszt rzeczywisty.");
+        }
         bindGroupedNumericInput(actualCost);
         costLabel.htmlFor="cost-"+cycle.cycle_id;actualCost.id="cost-"+cycle.cycle_id;
         actualCost.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"actual_cost_gp",actualCost.value));
@@ -1948,6 +1956,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         close.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         close.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
+          if(!componentCycle&&!String(actualCost.value??"").trim()&&cycle.actual_cost_gp==null){
+            showToast("Wpisz potwierdzony koszt BUY; prognoza nie jest kosztem rzeczywistym.","warning");return;
+          }
           const soldQuantity=Number(soldQuantityInput.value);
           const maxSoldQuantity=cycle.sell_quantity===null||cycle.sell_quantity===undefined
             ?Number(cycle.filled_quantity||0):Number(cycle.sell_quantity);
