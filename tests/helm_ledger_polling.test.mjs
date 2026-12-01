@@ -245,7 +245,7 @@ test('active cycle close form preserves edited values across background polling 
   assert.ok(cost && received && status && soldQuantity);
   assert.equal(cost.value, '', 'forecast cost must not prefill the actual BUY field');
   const forecastHint = byClass(root, 'cycle-close-forecast-hint');
-  assert.match(forecastHint.textContent, /Koszt prognozowany: 1 234,00 GP/);
+  assert.match(forecastHint.textContent, /Koszt prognozowany: 1\s234,00 GP/);
   assert.match(forecastHint.textContent, /podpowiedź, nie koszt rzeczywisty/);
   assert.equal(soldQuantity.disabled, true, 'FULL close disables sold quantity');
   cost.value = '9876,50';
@@ -1913,7 +1913,12 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
   );
   render([closeCycle]);
   const refreshedControls = inputs();
-  assert.equal(refreshedControls.find(node => node.id === 'cost-active-cycle-42').value, '1234');
+  assert.equal(
+    refreshedControls.find(node => node.id === 'cost-active-cycle-42').value,
+    '',
+    'clearing the close-form draft must not repopulate the field from the forecast',
+  );
+  assert.ok(byClass(root, 'cycle-close-forecast-hint')); 
   assert.equal(refreshedControls.find(node => node.id === 'actual-active-cycle-42').value, '');
 });
 
