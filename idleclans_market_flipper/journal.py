@@ -1707,21 +1707,34 @@ def close_helm_cycle(
                         "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
                     )
         else:
-            cost_source = (
-                actual_cost_gp
-                if actual_cost_gp is not None
-                else row["actual_cost_gp"]
-            )
-            if cost_source is None:
-                raise ValueError(
-                    "Cannot close cycle: actual BUY cost is missing. "
-                    "Record actual BUY fills or provide confirmed actual_cost_gp."
+            if row["actual_cost_gp"] is not None:
+                recorded_cost = _decimal(
+                    row["actual_cost_gp"],
+                    field="recorded actual BUY cost",
+                    nonnegative=True,
                 )
-            cost = _decimal(
-                cost_source,
-                field="actual_cost_gp",
-                nonnegative=True,
-            )
+                if actual_cost_gp is not None:
+                    supplied_cost = _decimal(
+                        actual_cost_gp,
+                        field="actual_cost_gp",
+                        nonnegative=True,
+                    )
+                    if supplied_cost != recorded_cost:
+                        raise ValueError(
+                            "actual_cost_gp must match the cost recorded from BUY fills."
+                        )
+                cost = recorded_cost
+            else:
+                if actual_cost_gp is None:
+                    raise ValueError(
+                        "Cannot close cycle: actual BUY cost is missing. "
+                        "Record actual BUY fills or provide confirmed actual_cost_gp."
+                    )
+                cost = _decimal(
+                    actual_cost_gp,
+                    field="actual_cost_gp",
+                    nonnegative=True,
+                )
         component_progress = (
             _component_buy_progress(conn, cycle_id)
             if row["ingredients_json"] is not None

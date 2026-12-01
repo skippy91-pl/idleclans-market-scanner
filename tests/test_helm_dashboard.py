@@ -2166,6 +2166,39 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(unchanged["phase"], "BUY")
         self.assertEqual(unchanged["sell_quantity"], None)
 
+    def test_partial_buy_cogs_uses_actual_filled_quantity_not_planned_quantity(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="a2-partial-buy-quantity",
+            account_id="main",
+            opportunity_id="flipper:a2-partial-buy-quantity",
+            scanner="flipper",
+            item_id=910,
+            item_name="Partial BUY allocation",
+            quantity=100,
+            predicted_cost_gp="10000",
+            predicted_profit_gp="0",
+            sell_tax_percentage="0",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="a2-partial-buy-quantity",
+            quantity=60,
+            total_cost_gp="6000",
+        )
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="a2-partial-buy-quantity",
+            actual_received_net_gp="3300",
+            status="PARTIAL",
+            sold_quantity=30,
+        )
+        self.assertEqual(closed["filled_quantity"], 60)
+        self.assertEqual(closed["sold_quantity"], 30)
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("6000"))
+        self.assertEqual(Decimal(closed["cogs_gp"]), Decimal("3000"))
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("300"))
+
     def test_flipper_manual_close_allocates_cogs_in_buy_and_sell_phases(self) -> None:
         def make_cycle(cycle_id: str, *, advance_to_sell: bool) -> dict[str, Any]:
             create_helm_cycle(
@@ -3527,6 +3560,160 @@ class HelmApiIntegrationTests(unittest.TestCase):
 
 
 
+
+    def test_flipper_close_rejects_request_cost_different_from_recorded_buy_fills(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="a2-cost-override",
+            account_id="main",
+            opportunity_id="flipper:a2-cost-override",
+            scanner="flipper",
+            item_id=911,
+            item_name="BUY cost override guard",
+            quantity=10,
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="0",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="a2-cost-override",
+            quantity=10,
+            total_cost_gp="100",
+        )
+        rejected = self.client.post(
+            "/api/cycles/a2-cost-override/close",
+            json={
+                "actual_received_net_gp": "150",
+                "actual_cost_gp": "120",
+                "status": "FULL",
+            },
+        )
+        self.assertEqual(rejected.status_code, 422, rejected.text)
+        self.assertIn("must match the cost recorded from BUY fills", rejected.json()["detail"])
+        unchanged = get_helm_cycle("a2-cost-override", db_path=self.journal_db)
+        self.assertEqual(unchanged["status"], "ACTIVE")
+        self.assertEqual(Decimal(unchanged["actual_cost_gp"]), Decimal("100"))
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+        accepted = self.client.post(
+            "/api/cycles/a2-cost-override/close",
+            json={
+                "actual_received_net_gp": "150",
+                "actual_cost_gp": "100",
+                "status": "FULL",
+            },
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(Decimal(accepted.json()["actual_cost_gp"]), Decimal("100"))
+        self.assertEqual(Decimal(accepted.json()["cogs_gp"]), Decimal("100"))
+
+    def test_analytics_legacy_actual_cost_without_cogs_remains_uncosted(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="a2-legacy-actual-cost-no-cogs",
+            account_id="main",
+            opportunity_id="flipper:a2-legacy-actual-cost-no-cogs",
+            scanner="flipper",
+            item_id=912,
+            item_name="Legacy actual cost without COGS",
+            quantity=1,
+            predicted_cost_gp="1000",
+            predicted_profit_gp="500",
+            sell_tax_percentage="0",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="a2-legacy-actual-cost-no-cogs",
+            quantity=1,
+            total_cost_gp="1000",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="a2-legacy-actual-cost-no-cogs",
+            actual_received_net_gp="1500",
+            status="FULL",
+        )
+        with closing(sqlite3.connect(self.journal_db)) as connection, connection:
+            connection.execute(
+                "UPDATE helm_cycles SET cogs_gp=NULL WHERE cycle_id=?",
+                ("a2-legacy-actual-cost-no-cogs",),
+            )
+        response = self.client.get("/api/analytics?period=all")
+        self.assertEqual(response.status_code, 200, response.text)
+        kpi = response.json()["kpi"]
+        self.assertEqual(kpi["total_closed_count"], 1)
+        self.assertEqual(kpi["costed_cycles_count"], 0)
+        self.assertEqual(kpi["uncosted_cycles_count"], 1)
+        self.assertEqual(Decimal(kpi["total_net_proceeds_gp"]), Decimal("1500"))
+        self.assertEqual(Decimal(kpi["uncosted_net_proceeds_gp"]), Decimal("1500"))
+        self.assertEqual(Decimal(kpi["total_net_profit_gp"]), Decimal("0"))
+        self.assertEqual(response.json()["operational_counts"]["forecast_only_count"], 1)
+
+    def test_analytics_weighted_roi_excludes_zero_cogs_profit_but_keeps_realized_pnl(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="a2-positive-cogs",
+            account_id="main",
+            opportunity_id="flipper:a2-positive-cogs",
+            scanner="flipper",
+            item_id=913,
+            item_name="Positive COGS ROI cycle",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="0",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="a2-positive-cogs",
+            quantity=1,
+            total_cost_gp="100",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="a2-positive-cogs",
+            actual_received_net_gp="150",
+            status="FULL",
+        )
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="a2-zero-cogs",
+            account_id="main",
+            opportunity_id="flipper:a2-zero-cogs",
+            scanner="flipper",
+            item_id=914,
+            item_name="Zero COGS ROI exclusion",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="0",
+            sell_tax_percentage="0",
+        )
+        with closing(sqlite3.connect(self.journal_db)) as connection, connection:
+            connection.execute(
+                "UPDATE helm_cycles SET filled_quantity=1,actual_cost_gp='0' WHERE cycle_id=?",
+                ("a2-zero-cogs",),
+            )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="a2-zero-cogs",
+            actual_cost_gp="0",
+            actual_received_net_gp="1000",
+            status="FULL",
+        )
+        response = self.client.get("/api/analytics?period=all")
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        kpi = data["kpi"]
+        self.assertEqual(Decimal(kpi["total_net_profit_gp"]), Decimal("1050"))
+        self.assertEqual(Decimal(kpi["total_cost_gp"]), Decimal("100"))
+        self.assertEqual(Decimal(kpi["weighted_roi_pct"]), Decimal("50.00"))
+        self.assertEqual(kpi["costed_cycles_count"], 2)
+        self.assertEqual(kpi["roi_eligible_cycles_count"], 1)
+        self.assertEqual(kpi["zero_cogs_cycles_count"], 1)
+        flipper = data["by_source"]["FLIPPER"]
+        self.assertEqual(Decimal(flipper["weighted_roi_pct"]), Decimal("50.00"))
+        self.assertEqual(flipper["roi_eligible_cycles_count"], 1)
+        self.assertEqual(flipper["zero_cogs_cycles_count"], 1)
 
     def test_close_api_rejects_missing_actual_buy_cost(self) -> None:
         create_helm_cycle(
