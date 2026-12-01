@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -1674,7 +1674,7 @@ class HelmLedgerTests(unittest.TestCase):
             quantity=2,
             total_cost_gp="100",
         )
-        with sqlite3.connect(self.database) as connection:
+        with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute(
                 "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
                 ("manual-close-missing-actual-cost",),
@@ -3120,7 +3120,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             actual_cost="120",
             actual_received="150",
         )
-        with sqlite3.connect(self.journal_db) as connection:
+        with closing(sqlite3.connect(self.journal_db)) as connection, connection:
             connection.execute(
                 "UPDATE helm_cycles SET actual_cost_gp=NULL,cogs_gp=NULL "
                 "WHERE cycle_id=?",
@@ -3192,7 +3192,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             quantity=1,
             total_cost_gp="100",
         )
-        with sqlite3.connect(self.journal_db) as connection:
+        with closing(sqlite3.connect(self.journal_db)) as connection, connection:
             connection.execute(
                 "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
                 ("api-close-missing-actual-cost",),
