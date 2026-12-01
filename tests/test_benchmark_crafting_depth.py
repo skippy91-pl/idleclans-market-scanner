@@ -134,12 +134,16 @@ class ExpandedSavingsMetricTests(unittest.TestCase):
         self.assertFalse(row["expanded_feasible"])
         self.assertFalse(row["expanded_win"])
 
-    def test_zero_direct_cost_has_no_savings_percentage(self) -> None:
+    def test_zero_priced_input_books_are_invalid_without_savings(self) -> None:
         self.books["Bar"] = make_book(asks=[("0", 100)])
         self.books["Raw"] = make_book(asks=[("0", 100)])
         row = _comparison_row(
             self.finished, self.graph, self.books, 1, Decimal("0.01")
         )
+        self.assertFalse(row["direct_feasible"])
+        self.assertFalse(row["expanded_feasible"])
+        self.assertIsNone(row["cost_direct"])
+        self.assertIsNone(row["cost_expanded"])
         self.assertIsNone(row["savings_pct"])
         self.assertFalse(row["expanded_win"])
 

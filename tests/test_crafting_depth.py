@@ -377,6 +377,39 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
             (),
         )
 
+    def test_zero_price_ask_and_bid_return_red_without_profit_metrics(self) -> None:
+        recipe = sample_recipe()
+        graph = {recipe.recipe_id: recipe}
+        scenarios = (
+            (
+                "zero_ask",
+                {
+                    "Raw": make_book(asks=[(0, 100)]),
+                    "Finished": make_book(bids=[(200, 100)]),
+                },
+            ),
+            (
+                "zero_bid",
+                {
+                    "Raw": make_book(asks=[(10, 100)]),
+                    "Finished": make_book(bids=[(0, 100)]),
+                },
+            ),
+        )
+
+        for name, books in scenarios:
+            with self.subTest(side=name):
+                quote = evaluate_depth_path(
+                    recipe, graph, books, 1, "direct", Decimal("0.01")
+                )
+                self.assertEqual(quote.flag, "RED")
+                self.assertTrue((quote.reason or "").startswith("invalid_book:"))
+                self.assertIsNone(quote.net_profit)
+                self.assertIsNone(quote.net_profit_instant)
+                self.assertIsNone(quote.cost_depth)
+                self.assertIsNone(quote.cost_top1)
+                self.assertIsNone(quote.gp_per_hour)
+
     def test_missing_nontradeable_empty_and_invalid_books_are_distinct(self) -> None:
         self.assertEqual(_book_reason(("Raw",), {}), "no_book:Raw")
         self.assertEqual(
