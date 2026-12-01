@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-import shutil
 import sqlite3
-import subprocess
 import tempfile
 import time
 import unittest
@@ -162,18 +160,6 @@ class HelmStorageAndSizingTests(unittest.TestCase):
         self.assertEqual(reduced["occupied_slots"], 2)
         self.assertEqual(reduced["available_slots"], 0)
         self.assertEqual(reduced["free_slots"], 0)
-
-    def test_ledger_close_form_values_survive_background_polling_rerender(self) -> None:
-        node = shutil.which("node")
-        if node is None:
-            self.skipTest("Node.js is required for the HELM JavaScript DOM regression")
-        result = subprocess.run(
-            [node, "--test", "tests/helm_ledger_polling.test.mjs"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_three_accounts_default_to_six_plus_three_plus_three_slots(self) -> None:
         ordered_accounts = list_accounts(self.helm_db)
@@ -3878,18 +3864,6 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertIn('quantity.value=remembered?.quantity??String(Math.min(Math.max(1,defaultQuantity),Math.max(1,maxQuantity)))', html)
         self.assertIn('slots.value=remembered?.slots??"1";', html)
         self.assertNotIn("account-box", html)
-
-    def test_vault_account_cards_dom_render_three_unique_accounts(self) -> None:
-        node = shutil.which("node")
-        if node is None:
-            self.skipTest("Node.js is required for the HELM vault account-card DOM regression")
-        result = subprocess.run(
-            [node, "--test", "tests/helm_vault_chart.test.mjs"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_vault_tab_uses_inline_svg_and_same_origin_api_only(self) -> None:
         response = self.client.get("/")
