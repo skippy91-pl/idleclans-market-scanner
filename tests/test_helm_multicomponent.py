@@ -305,7 +305,7 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             sell_price_gp="12",
             quantity=40,
         )
-        with sqlite3.connect(self.database) as connection:
+        with _connection(self.database) as connection:
             connection.execute(
                 "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
                 ("multi-cycle",),
