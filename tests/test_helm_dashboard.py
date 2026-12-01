@@ -1654,6 +1654,49 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(buy_closed["filled_quantity"], 2)
         self.assertEqual(buy_closed["sold_quantity"], 2)
 
+    def test_manual_close_rejects_missing_actual_buy_cost(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="manual-close-missing-actual-cost",
+            account_id="main",
+            opportunity_id="flipper:manual-close-missing-actual-cost",
+            scanner="flipper",
+            item_id=44,
+            item_name="Missing actual cost item",
+            quantity=2,
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="manual-close-missing-actual-cost",
+            quantity=2,
+            total_cost_gp="100",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
+                ("manual-close-missing-actual-cost",),
+            )
+
+        with self.assertRaisesRegex(ValueError, "actual BUY cost is missing"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="manual-close-missing-actual-cost",
+                actual_received_net_gp="150",
+                status="FULL",
+            )
+
+        unchanged = get_helm_cycle(
+            "manual-close-missing-actual-cost", db_path=self.database
+        )
+        self.assertEqual(unchanged["status"], "ACTIVE")
+        self.assertIsNone(unchanged["actual_cost_gp"])
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+        self.assertIsNone(unchanged["closed_at"])
+        self.assertEqual(unchanged["predicted_cost_gp"], "100")
+
     def test_manual_close_rejects_compare_and_swap_conflicts(self) -> None:
         for changed_field in ("filled_quantity", "sold_quantity"):
             with self.subTest(changed_field=changed_field):
@@ -3018,7 +3061,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(unchanged["status"], "ACTIVE")
         self.assertEqual(unchanged["sold_quantity"], 0)
 
-    def test_partial_close_analytics_uses_allocated_cogs_and_legacy_fallback(self) -> None:
+    def test_partial_close_analytics_uses_allocated_actual_cogs(self) -> None:
         create_helm_cycle(
             db_path=self.journal_db,
             cycle_id="analytics-partial-cogs",
@@ -3064,6 +3107,39 @@ class HelmApiIntegrationTests(unittest.TestCase):
             Decimal("66.67"),
         )
 
+    def test_analytics_excludes_forecast_only_legacy_cycles(self) -> None:
+        self._create_cycle(
+            cycle_id="forecast-only-legacy",
+            account_id="main",
+            scanner="flipper",
+            item_id=46,
+            item_name="Forecast-only legacy item",
+            quantity=1,
+            predicted_cost="100",
+            predicted_profit="50",
+            actual_cost="120",
+            actual_received="150",
+        )
+        with sqlite3.connect(self.journal_db) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL,cogs_gp=NULL "
+                "WHERE cycle_id=?",
+                ("forecast-only-legacy",),
+            )
+
+        response = self.client.get("/api/analytics?period=all")
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(data["kpi"]["closed_count"], 0)
+        self.assertEqual(Decimal(data["kpi"]["total_cost_gp"]), Decimal("0"))
+        self.assertEqual(Decimal(data["kpi"]["total_net_profit_gp"]), Decimal("0"))
+        self.assertEqual(
+            data["operational_counts"],
+            {"open_count": 0, "skipped_count": 0, "forecast_only_count": 1},
+        )
+        self.assertEqual(data["by_source"]["FLIPPER"]["cycles_count"], 0)
+        self.assertEqual(data["top_items"], [])
+
     def test_cycle_create_and_close_api_round_trip(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
         opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
@@ -3095,6 +3171,45 @@ class HelmApiIntegrationTests(unittest.TestCase):
 
 
 
+
+    def test_close_api_rejects_missing_actual_buy_cost(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-close-missing-actual-cost",
+            account_id="main",
+            opportunity_id="flipper:api-close-missing-actual-cost",
+            scanner="flipper",
+            item_id=45,
+            item_name="API missing actual cost item",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="api-close-missing-actual-cost",
+            quantity=1,
+            total_cost_gp="100",
+        )
+        with sqlite3.connect(self.journal_db) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
+                ("api-close-missing-actual-cost",),
+            )
+
+        response = self.client.post(
+            "/api/cycles/api-close-missing-actual-cost/close",
+            json={"actual_received_net_gp": "150", "status": "FULL"},
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertIn("actual BUY cost is missing", response.json()["detail"])
+        unchanged = get_helm_cycle(
+            "api-close-missing-actual-cost", db_path=self.journal_db
+        )
+        self.assertEqual(unchanged["status"], "ACTIVE")
+        self.assertIsNone(unchanged["actual_cost_gp"])
+        self.assertIsNone(unchanged["actual_received_net_gp"])
 
     def test_closed_cycle_edit_endpoint_recalculates_and_rejects_active_cycles(self) -> None:
         create_helm_cycle(
@@ -3891,7 +4006,10 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertEqual(Decimal(kpi["avg_cycle_hours"]), Decimal("1.50"))
         self.assertEqual(Decimal(kpi["win_rate_pct"]), Decimal("100.00"))
         self.assertEqual(Decimal(kpi["forecast_accuracy_pct"]), Decimal("150.00"))
-        self.assertEqual(data["operational_counts"], {"open_count": 1, "skipped_count": 1})
+        self.assertEqual(
+            data["operational_counts"],
+            {"open_count": 1, "skipped_count": 1, "forecast_only_count": 0},
+        )
         self.assertEqual(data["by_source"]["CRAFTING"]["cycles_count"], 1)
         self.assertEqual(data["by_source"]["FLIPPER"]["cycles_count"], 1)
         self.assertEqual(
@@ -4018,7 +4136,10 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertEqual(data["kpi"]["closed_count"], 0)
         self.assertEqual(Decimal(data["kpi"]["total_net_profit_gp"]), Decimal("0"))
         self.assertIsNone(data["kpi"]["weighted_roi_pct"])
-        self.assertEqual(data["operational_counts"], {"open_count": 0, "skipped_count": 0})
+        self.assertEqual(
+            data["operational_counts"],
+            {"open_count": 0, "skipped_count": 0, "forecast_only_count": 0},
+        )
         self.assertEqual(len(data["daily_series"]), 30)
 
 
