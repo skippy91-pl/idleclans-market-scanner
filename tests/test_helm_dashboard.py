@@ -3398,6 +3398,18 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(Decimal(daily["cumulative_net_proceeds_gp"]), Decimal("350"))
         self.assertEqual(Decimal(daily["cumulative_costed_net_proceeds_gp"]), Decimal("150"))
         self.assertEqual(Decimal(daily["cumulative_uncosted_net_proceeds_gp"]), Decimal("200"))
+        self.assertEqual(
+            sum(Decimal(group["total_net_proceeds_gp"]) for group in data["by_source"].values()),
+            Decimal(kpi["total_net_proceeds_gp"]),
+        )
+        self.assertEqual(
+            sum(Decimal(group["net_profit_gp"]) for group in data["by_source"].values()),
+            Decimal(kpi["total_net_profit_gp"]),
+        )
+        self.assertEqual(
+            sum(Decimal(item["total_net_proceeds_gp"]) for item in data["top_items"]),
+            Decimal(kpi["total_net_proceeds_gp"]),
+        )
 
 
     def test_analytics_excludes_forecast_only_legacy_cycles(self) -> None:
