@@ -1134,18 +1134,19 @@ class HelmLedgerTests(unittest.TestCase):
                     requested_cost=Decimal("10"),
                 )
 
-            with self.assertRaisesRegex(ValueError, "confirmed actual_cost_gp is required"):
-                journal_module._closed_edit_cost_state(
-                    connection,
-                    {
-                        "ingredients_json": None,
-                        "actual_cost_gp": None,
-                        "predicted_cost_gp": "75",
-                    },
-                    "flipper-forecast-only",
-                    {},
-                    status="CLOSED_FULL",
-                )
+            flipper_state = journal_module._closed_edit_cost_state(
+                connection,
+                {
+                    "ingredients_json": None,
+                    "actual_cost_gp": None,
+                    "predicted_cost_gp": "75",
+                },
+                "flipper-forecast-only",
+                {},
+                status="CLOSED_FULL",
+            )
+            self.assertIsNone(flipper_state["actual_cost"])
+            self.assertIsNone(flipper_state["stored_actual_cost"])
             skipped_flipper = journal_module._closed_edit_cost_state(
                 connection,
                 {
@@ -3172,17 +3173,30 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
 
     def test_analytics_excludes_forecast_only_legacy_cycles(self) -> None:
-        self._create_cycle(
+        create_helm_cycle(
+            db_path=self.journal_db,
             cycle_id="forecast-only-legacy",
             account_id="main",
+            opportunity_id="flipper:forecast-only-legacy",
             scanner="flipper",
             item_id=46,
             item_name="Forecast-only legacy item",
             quantity=1,
-            predicted_cost="100",
-            predicted_profit="50",
-            actual_cost="120",
-            actual_received="150",
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="forecast-only-legacy",
+            quantity=1,
+            total_cost_gp="120",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="forecast-only-legacy",
+            actual_received_net_gp="150",
+            status="FULL",
         )
         with closing(sqlite3.connect(self.journal_db)) as connection, connection:
             connection.execute(
