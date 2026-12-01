@@ -869,7 +869,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const kpi=data.kpi||{},operational=data.operational_counts||{};
     const metrics=[
       ["Netto zysk",fmt2(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
-      ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Wyłącznie koszt rzeczywisty (COGS / BUY)"],
+      ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Suma COGS cykli kosztowanych"],
       ["Wpływy netto",fmt2(kpi.total_net_proceeds_gp??kpi.total_revenue_gp)+" GP","Wszystkie znane faktyczne wpływy GP netto"],
       ["Wpływy bez COGS",fmt2(kpi.uncosted_net_proceeds_gp)+" GP","Faktyczne wpływy z cykli bez potwierdzonego COGS"],
       ["Pokrycie kosztów",fmt2(kpi.cost_coverage_by_count_pct)+"%","Udział zamkniętych cykli z COGS i znanym wpływem"],
@@ -939,7 +939,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const values=(data.by_source||{})[name]||{};
       const category=name.toLowerCase();
       const card=add(sourceGrid,"article","card source-card source-card--"+category);
-      const header=add(card,"div","row");add(header,"strong","category-badge category-badge--"+category,name);add(header,"span","pill",fmt(values.cycles_count)+" cykli");
+      const header=add(card,"div","row");add(header,"strong","category-badge category-badge--"+category,name);add(header,"span","pill",fmt(values.costed_cycles_count??values.cycles_count)+" kosztowanych / "+fmt(values.uncosted_cycles_count)+" bez COGS");
       kv(card,"Wpływy netto",fmt2(values.total_net_proceeds_gp)+" GP");
       kv(card,"Wpływy bez COGS",fmt2(values.uncosted_net_proceeds_gp)+" GP");
       kv(card,"Zysk netto",fmt2(values.net_profit_gp)+" GP");kv(card,"ROI ważone",fmt2(values.weighted_roi_pct)+"%");
@@ -959,24 +959,32 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       kv(card,"Wpływy bez COGS",fmt2(account.uncosted_net_proceeds_gp)+" GP");
       kv(card,"Zysk netto",fmt2(account.net_profit_gp)+" GP");
       kv(card,"Cykle kosztowane",fmt(account.costed_cycles_count??account.cycles_count));
+      kv(card,"Cykle bez COGS",fmt(account.uncosted_cycles_count));
+      kv(card,"Brak wpływu netto",fmt(account.missing_proceeds_count));
       add(card,"div","small","GP / godz. slotu");add(card,"div","vault-rate",fmt2(account.avg_gp_per_slot_hour));
     }
     const itemsTitle=add(root,"h2","section-heading","Ranking TOP przedmiotów");
     const itemsCard=add(root,"article","card"),tableWrap=add(itemsCard,"div","vault-table-wrap");
     const table=add(tableWrap,"table","vault-table"),thead=add(table,"thead"),header=add(thead,"tr");
-    for(const label of ["Przedmiot","Cykle","Ilość","Zysk netto","ROI","GP / godz. slotu"])add(header,"th","",label);
+    for(const label of ["Przedmiot","Cykle kosztowane","Cykle bez COGS","Ilość kosztowana","Wpływy netto","Wpływy bez COGS","Zysk netto","ROI","GP / godz. slotu"])add(header,"th","",label);
     const tbody=add(table,"tbody");
     const topItems=data.top_items||[];
-    const bestItemIndex=topItems.reduce((best,item,index)=>Number(item.net_profit_gp)>Number(topItems[best]?.net_profit_gp)?index:best,0);
+    const bestItemIndex=topItems.reduce((best,item,index)=>{
+      if(Number(item.cycles_count||0)<=0)return best;
+      return best<0||Number(item.net_profit_gp)>Number(topItems[best].net_profit_gp)?index:best;
+    },-1);
     for(const [index,item] of topItems.entries()){
       const row=add(tbody,"tr");
-      if(topItems.length&&index===bestItemIndex)row.className="vault-record-row";
+      if(index===bestItemIndex)row.className="vault-record-row";
       const nameCell=add(row,"td","");
       nameCell.setAttribute("data-label","Przedmiot");
-      if(topItems.length&&index===bestItemIndex)add(nameCell,"span","loot-record","★ REKORD REJSU");
+      if(index===bestItemIndex)add(nameCell,"span","loot-record","★ REKORD REJSU");
       add(nameCell,"span","",item.item_name+" · #"+(item.item_id===null?"n/d":item.item_id));
-      const cycleCell=add(row,"td","",fmt(item.cycles_count));cycleCell.setAttribute("data-label","Cykle");
-      const quantityCell=add(row,"td","",fmt(item.total_qty));quantityCell.setAttribute("data-label","Ilość");
+      const cycleCell=add(row,"td","",fmt(item.cycles_count));cycleCell.setAttribute("data-label","Cykle kosztowane");
+      const uncostedCell=add(row,"td","",fmt(item.uncosted_cycles_count));uncostedCell.setAttribute("data-label","Cykle bez COGS");
+      const quantityCell=add(row,"td","",fmt(item.total_qty));quantityCell.setAttribute("data-label","Ilość kosztowana");
+      const proceedsCell=add(row,"td","",fmt2(item.total_net_proceeds_gp)+" GP");proceedsCell.setAttribute("data-label","Wpływy netto");
+      const uncostedProceedsCell=add(row,"td","",fmt2(item.uncosted_net_proceeds_gp)+" GP");uncostedProceedsCell.setAttribute("data-label","Wpływy bez COGS");
       const profitCell=add(row,"td","",fmt2(item.net_profit_gp)+" GP");profitCell.setAttribute("data-label","Zysk netto");
       const roiCell=add(row,"td","",fmt2(item.weighted_roi_pct)+"%");roiCell.setAttribute("data-label","ROI");
       const rateCell=add(row,"td","vault-rate",fmt2(item.avg_gp_per_slot_hour));rateCell.setAttribute("data-label","GP / godz. slotu");

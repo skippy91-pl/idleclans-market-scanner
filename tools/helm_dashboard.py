@@ -1220,7 +1220,6 @@ def _build_analytics(
             else:
                 day_values["daily_uncosted_net_proceeds_gp"] += revenue
                 day_values["uncosted_cycles_count"] += 1
-                operational_counts["forecast_only_count"] += 1
 
         if not costed:
             continue

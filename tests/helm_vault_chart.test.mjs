@@ -275,8 +275,9 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
     ...payload,
     kpi: { ...payload.kpi, total_net_profit_gp: '25000000', weighted_roi_pct: '325', avg_gp_per_slot_hour: '85000', win_rate_pct: '100', forecast_accuracy_pct: '99' },
     top_items: [
-      { item_name: 'Best item', item_id: 7, cycles_count: 4, total_qty: 10, net_profit_gp: '500000', weighted_roi_pct: '300', avg_gp_per_slot_hour: '80000' },
-      { item_name: 'Second item', item_id: 8, cycles_count: 2, total_qty: 5, net_profit_gp: '100000', weighted_roi_pct: '100', avg_gp_per_slot_hour: '40000' },
+      { item_name: 'Best item', item_id: 7, cycles_count: 4, costed_cycles_count: 4, uncosted_cycles_count: 0, total_qty: 10, total_net_proceeds_gp: '600000', uncosted_net_proceeds_gp: '0', net_profit_gp: '500000', weighted_roi_pct: '300', avg_gp_per_slot_hour: '80000' },
+      { item_name: 'Second item', item_id: 8, cycles_count: 2, costed_cycles_count: 2, uncosted_cycles_count: 0, total_qty: 5, total_net_proceeds_gp: '150000', uncosted_net_proceeds_gp: '0', net_profit_gp: '100000', weighted_roi_pct: '100', avg_gp_per_slot_hour: '40000' },
+      { item_name: 'Uncosted item', item_id: 9, cycles_count: 0, costed_cycles_count: 0, uncosted_cycles_count: 1, total_qty: 0, total_net_proceeds_gp: '200', uncosted_net_proceeds_gp: '200', net_profit_gp: '0', weighted_roi_pct: null, avg_gp_per_slot_hour: null },
     ],
   };
   const source = [
@@ -300,6 +301,11 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
     '✦ Łup królewski', '✦ Tempo Holendra', '✦ Klątwa zdjęta', "✦ Oko Skippy'ego",
   ]);
   assert.equal(findByClass(vaultRoot, 'vault-record-row').length, 1);
+  const itemRows = findByTag(vaultRoot, 'tr');
+  const uncostedRow = itemRows.find(node => node.textContent.includes('Uncosted item'));
+  assert.ok(uncostedRow, 'uncosted items must remain visible in the proceeds ranking');
+  assert.ok(uncostedRow.textContent.includes('200,00 GP'), 'uncosted proceeds must remain visible');
+  assert.ok(!uncostedRow.className.includes('vault-record-row'), 'uncosted proceeds must not become a realized-profit record');
   assert.ok(findByTag(findByClass(vaultRoot, 'vault-chart-card')[0], 'text').some(node => node.textContent === 'REKORD REJSU'));
 });
 
