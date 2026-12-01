@@ -2037,7 +2037,9 @@ test('fleet filtering, freshness and refresh controls expose their behavioral st
 test('partial BUY action verifies POST contract and keeps drafts after HTTP 409, 422 and 500', async () => {
   const partialCycle = { ...cycle, quantity: 3, filled_quantity: 0 };
   for (const status of [409, 422, 500]) {
-    render([partialCycle]);
+    document.activeElement = null;
+    context.selectedLedgerAccount = null;
+    render([partialCycle], { force: true });
     let controls = inputs();
     const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
     const cost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
@@ -2063,7 +2065,8 @@ test('partial BUY action verifies POST contract and keeps drafts after HTTP 409,
     assert.equal(toasts.at(-1).type, 'error');
 
     failureStatus = 0;
-    render([partialCycle]);
+    document.activeElement = null;
+    render([partialCycle], { force: true });
     controls = inputs();
     assert.equal(controls.find(node => node.id === 'partial-qty-active-cycle-42').value, '2');
     assert.equal(controls.find(node => node.id === 'partial-cost-active-cycle-42').value, '42,50');
@@ -2079,7 +2082,9 @@ test('BUY phase quick SELL action verifies POST contract and preserves drafts af
     available_output_qty: 1,
   };
   for (const status of [409, 422, 500]) {
-    render([filledCycle]);
+    document.activeElement = null;
+    context.selectedLedgerAccount = null;
+    render([filledCycle], { force: true });
     let controls = inputs();
     const quantity = controls.find(node => node.id === 'sell-qty-active-cycle-42');
     const price = controls.find(node => node.id === 'sell-price-active-cycle-42');
@@ -2107,7 +2112,8 @@ test('BUY phase quick SELL action verifies POST contract and preserves drafts af
     assert.equal(toasts.at(-1).type, 'error');
 
     failureStatus = 0;
-    render([filledCycle]);
+    document.activeElement = null;
+    render([filledCycle], { force: true });
     controls = inputs();
     assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
     assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
@@ -2122,7 +2128,9 @@ test('SELL phase quick action opens the close form and close POST preserves draf
     sell_quantity: 2,
     sold_quantity: 0,
   };
-  render([sellingCycle]);
+  document.activeElement = null;
+  context.selectedLedgerAccount = null;
+  render([sellingCycle], { force: true });
   const phaseButton = byClass(root, 'phase-action');
   assert.ok(phaseButton);
   assert.equal(phaseButton.textContent, 'Otwórz formularz zamknięcia');
@@ -2147,12 +2155,16 @@ test('SELL phase quick action opens the close form and close POST preserves draf
   assert.equal(closeAccordion.children[1].hidden, false, 'the close form must open after the click');
 
   for (const status of [409, 422, 500]) {
-    render([sellingCycle]);
+    document.activeElement = null;
+    render([sellingCycle], { force: true });
     let controls = inputs();
     const cost = controls.find(node => node.id === 'cost-active-cycle-42');
     const received = controls.find(node => node.id === 'actual-active-cycle-42');
     const close = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
-    assert.ok(cost && received && close);
+    const closeStatus = controls.find(node => node.tagName === 'SELECT');
+    assert.ok(cost && received && close && closeStatus);
+    closeStatus.value = 'FULL';
+    closeStatus.dispatchEvent('change');
     cost.value = '9876,50';
     cost.dispatchEvent('input');
     received.value = '11223,75';
@@ -2175,7 +2187,8 @@ test('SELL phase quick action opens the close form and close POST preserves draf
     assert.equal(toasts.at(-1).type, 'error');
 
     failureStatus = 0;
-    render([sellingCycle]);
+    document.activeElement = null;
+    render([sellingCycle], { force: true });
     controls = inputs();
     assert.equal(controls.find(node => node.id === 'cost-active-cycle-42').value, '9876,50');
     assert.equal(controls.find(node => node.id === 'actual-active-cycle-42').value, '11223,75');
