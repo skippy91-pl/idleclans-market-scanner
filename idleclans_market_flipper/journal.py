@@ -1650,6 +1650,14 @@ def close_helm_cycle(
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
             raise ValueError("Only an ACTIVE cycle can be closed.")
+        final_sold_quantity, effective_status, max_output_quantity = (
+            _manual_close_quantity_state(
+                row,
+                status=status,
+                sold_quantity=sold_quantity,
+                actual_received=actual_received,
+            )
+        )
         if row["ingredients_json"] is not None:
             cost = _decimal(
                 row["actual_cost_gp"] if row["actual_cost_gp"] is not None else "0",
@@ -1671,22 +1679,17 @@ def close_helm_cycle(
                 actual_cost_gp
                 if actual_cost_gp is not None
                 else row["actual_cost_gp"]
-                if row["actual_cost_gp"] is not None
-                else row["predicted_cost_gp"]
             )
+            if cost_source is None:
+                raise ValueError(
+                    "Cannot close cycle: actual BUY cost is missing. "
+                    "Record actual BUY fills or provide confirmed actual_cost_gp."
+                )
             cost = _decimal(
                 cost_source,
                 field="actual_cost_gp",
                 nonnegative=True,
             )
-        final_sold_quantity, effective_status, max_output_quantity = (
-            _manual_close_quantity_state(
-                row,
-                status=status,
-                sold_quantity=sold_quantity,
-                actual_received=actual_received,
-            )
-        )
         component_progress = (
             _component_buy_progress(conn, cycle_id)
             if row["ingredients_json"] is not None
