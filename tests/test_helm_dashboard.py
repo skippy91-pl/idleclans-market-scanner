@@ -710,6 +710,55 @@ class HelmLedgerTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(reserved_slots, 2)
 
+    def test_closed_cycle_edit_rejects_forecast_only_cost(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-forecast-only-cycle",
+            account_id="main",
+            opportunity_id="flipper:edit-forecast-only",
+            scanner="flipper",
+            item_id=47,
+            item_name="Forecast-only closed item",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="edit-forecast-only-cycle",
+            quantity=1,
+            total_cost_gp="100",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-forecast-only-cycle",
+            actual_received_net_gp="120",
+            actual_cost_gp="100",
+            status="FULL",
+            closed_at="2026-11-18T11:00:00+00:00",
+        )
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL,cogs_gp=NULL "
+                "WHERE cycle_id=?",
+                ("edit-forecast-only-cycle",),
+            )
+
+        with self.assertRaisesRegex(ValueError, "confirmed actual_cost_gp is required"):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="edit-forecast-only-cycle",
+                changes={"actual_received_net_gp": "125"},
+            )
+
+        unchanged = get_helm_cycle("edit-forecast-only-cycle", db_path=self.database)
+        self.assertEqual(unchanged["status"], "CLOSED_FULL")
+        self.assertIsNone(unchanged["actual_cost_gp"])
+        self.assertIsNone(unchanged["cogs_gp"])
+        self.assertEqual(unchanged["realized_profit_gp"], "20")
+
     def test_closed_cycle_edit_rejects_active_cycles_and_invalid_values(self) -> None:
         create_helm_cycle(
             db_path=self.database,
@@ -4010,6 +4059,13 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             'cycle.actual_cost_gp??cycle.predicted_cost_gp',
             html,
         )
+        self.assertNotIn(
+            'cycle.status==="SKIPPED"?"":cycle.predicted_cost_gp',
+            html,
+        )
+        self.assertIn("brak potwierdzonego kosztu BUY", html)
+        self.assertIn("Historyczny wynik (poza rzeczywistym PnL)", html)
+        self.assertIn("wyłącznie odniesienie; wpisz potwierdzony koszt BUY", html)
 
     def test_analytics_aggregates_realized_values_and_operational_counts(self) -> None:
         self._seed_analytics()
