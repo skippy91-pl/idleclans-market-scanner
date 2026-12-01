@@ -1272,7 +1272,7 @@ test('background opportunity polling preserves active sizing input and focus', (
 
 test('manual refresh waits for Crafting and Flipper before reloading dashboard data', async () => {
   const refreshStart = script.indexOf('  async function waitForRefreshCompletion() {');
-  const refreshEnd = script.indexOf('\n  $("#refreshBtn").addEventListener', refreshStart);
+  const refreshEnd = script.indexOf('\n  initSkippyMode();', refreshStart);
   assert.notEqual(refreshStart, -1, 'manual refresh completion polling must exist');
   assert.notEqual(refreshEnd, -1, 'manual refresh handler boundary must exist');
   const refreshSource = script.slice(refreshStart, refreshEnd);
@@ -1281,10 +1281,14 @@ test('manual refresh waits for Crafting and Flipper before reloading dashboard d
     constructor() {
       this.disabled = false;
       this.textContent = 'Odśwież dane';
+      this.listeners = new Map();
     }
+    addEventListener(type, callback) { this.listeners.set(type, callback); }
+    dispatchEvent(type) { return this.listeners.get(type)?.({ target: this }); }
   }
 
   const button = new RefreshButton();
+  const freshnessChip = new RefreshButton();
   const requests = [];
   const refreshStates = [
     { state: 'running', retry_after_seconds: 0 },
@@ -1294,7 +1298,7 @@ test('manual refresh waits for Crafting and Flipper before reloading dashboard d
   const statusUpdates = [];
   const toasts = [];
   const context = vm.createContext({
-    $: selector => selector === '#refreshBtn' ? button : null,
+    $: selector => selector === '#refreshBtn' ? button : selector === '#dataFreshness' ? freshnessChip : null,
     api: async (path, options = {}) => {
       requests.push({ path, options });
       if (path === '/api/refresh' && options.method === 'POST') {
@@ -1316,13 +1320,14 @@ test('manual refresh waits for Crafting and Flipper before reloading dashboard d
     },
   });
   vm.runInContext(refreshSource, context, { filename: 'tools/helm.html' });
-  await vm.runInContext('triggerRefresh()', context);
+  await button.dispatchEvent('click');
 
   assert.deepEqual(requests.map(request => request.path), [
     '/api/refresh',
     '/api/refresh',
     '/api/refresh',
   ]);
+  assert.equal(requests[0].options.method, 'POST');
   assert.deepEqual(JSON.parse(requests[0].options.body), {
     scanners: ['crafting', 'flipper'],
   });
@@ -1939,4 +1944,320 @@ test('Ledger accordion click rerenders immediately while Chrome focuses the togg
   render([closeCycle], { force: false });
   assert.strictEqual(root.children[0], renderedCard, 'non-forced rendering must preserve DOM under button focus');
   assert.strictEqual(document.activeElement, collapsedToggle);
+});
+
+
+test('fleet filtering, freshness and refresh controls expose their behavioral states', async () => {
+  const fleetStart = script.indexOf('  let opportunityStrategy="all";');
+  const fleetEnd = script.indexOf('\n  function renderOpportunityFilters()', fleetStart);
+  assert.notEqual(fleetStart, -1, 'fleet UI state must exist');
+  assert.notEqual(fleetEnd, -1, 'fleet renderer boundaries must exist');
+
+  const fleetRoot = new Element('div');
+  const accountFilterRoot = new Element('div');
+  const freshnessRoot = new Element('span');
+  const refreshRoot = new Element('button');
+  let currentTime = Date.parse('2026-12-01T10:00:00Z');
+  class ClockDate extends Date {
+    static now() { return currentTime; }
+  }
+  const roots = new Map([
+    ['#fleetBar', fleetRoot],
+    ['#opportunityAccountFilter', accountFilterRoot],
+    ['#dataFreshness', freshnessRoot],
+    ['#refreshBtn', refreshRoot],
+  ]);
+  const uiContext = vm.createContext({
+    $: selector => roots.get(selector) || null,
+    document: { createElement: tag => new Element(tag) },
+    Date: ClockDate,
+    accountDisplayName: accountId => accountId === 'main' ? 'Konto 1 · główne' : String(accountId),
+    fmt: value => String(value ?? 'n/d'),
+    add: (parent, tag, className, value) => {
+      const element = new Element(tag);
+      element.className = className || '';
+      if (value !== undefined) element.textContent = String(value);
+      parent.append(element);
+      return element;
+    },
+  });
+  vm.runInContext(
+    script.slice(formattingStart, formattingEnd) + '\n' + script.slice(fleetStart, fleetEnd),
+    uiContext,
+    { filename: 'tools/helm.html' },
+  );
+  uiContext.accounts = [{
+    account_id: 'main',
+    label: 'Konto 1 — Premium',
+    occupied_slots: 1,
+    max_slots: 3,
+    budget_gp: '1000',
+    free_budget_gp: '750',
+    free_budget_label: '750 GP',
+  }];
+
+  vm.runInContext('renderFleetHeader(accounts)', uiContext);
+  assert.equal(fleetRoot.children.length, 1, 'the fleet account must render as an interactive pill');
+  const fleetPill = fleetRoot.children[0];
+  assert.equal(fleetPill['aria-pressed'], 'false');
+  await fleetPill.dispatchEvent('click');
+  assert.equal(vm.runInContext('selectedFleetAccount', uiContext), 'main');
+  assert.equal(fleetRoot.children[0]['aria-pressed'], 'true');
+  assert.equal(accountFilterRoot.hidden, false);
+  assert.equal(accountFilterRoot.children[0].textContent, 'Filtr: Konto 1 · główne ✕');
+
+  await accountFilterRoot.children[0].dispatchEvent('click');
+  assert.equal(vm.runInContext('selectedFleetAccount', uiContext), null);
+  assert.equal(accountFilterRoot.hidden, true, 'clearing the chip must remove the account filter');
+
+  vm.runInContext('renderFreshness("2026-12-01T09:45:00Z")', uiContext);
+  assert.equal(freshnessRoot.textContent, 'Dane sprzed 15 min');
+  assert.equal(freshnessRoot.className, 'pill freshness fresh');
+  currentTime = Date.parse('2026-12-01T10:00:00Z');
+  vm.runInContext('renderFreshness("2026-12-01T09:00:00Z")', uiContext);
+  assert.equal(freshnessRoot.className, 'pill freshness aging');
+  vm.runInContext('renderFreshness("2026-12-01T07:00:00Z")', uiContext);
+  assert.equal(freshnessRoot.className, 'pill freshness stale');
+  vm.runInContext('renderFreshness("not-a-date")', uiContext);
+  assert.equal(freshnessRoot.textContent, 'Dane: n/d');
+  vm.runInContext('renderFreshness(null)', uiContext);
+  assert.equal(freshnessRoot.className, 'pill freshness');
+
+  vm.runInContext('renderRefreshButton({state:"running"})', uiContext);
+  assert.equal(refreshRoot.disabled, true);
+  assert.equal(refreshRoot.textContent, 'Skan w toku…');
+  vm.runInContext('renderRefreshButton({state:"idle",retry_after_seconds:3})', uiContext);
+  assert.equal(refreshRoot.disabled, true);
+  assert.equal(refreshRoot.textContent, 'Odśwież dane · 3 s');
+  vm.runInContext('renderRefreshButton({state:"completed",retry_after_seconds:0})', uiContext);
+  assert.equal(refreshRoot.disabled, false);
+  assert.equal(refreshRoot.textContent, 'Odśwież dane');
+});
+
+test('partial BUY action verifies POST contract and keeps drafts after HTTP 409, 422 and 500', async () => {
+  const partialCycle = { ...cycle, quantity: 3, filled_quantity: 0 };
+  for (const status of [409, 422, 500]) {
+    document.activeElement = null;
+    context.selectedLedgerAccount = null;
+    context.cycleAccordionState.clear();
+    render([partialCycle], { force: true });
+    const findPartialAccordion = () => {
+      let found = null;
+      const visit = node => {
+        if (
+          node.className === 'cycle-accordion' &&
+          node.children[0]?.textContent === '+ Partial buy'
+        ) found = node;
+        for (const child of node.children) visit(child);
+      };
+      visit(root);
+      return found;
+    };
+    const partialAccordion = findPartialAccordion();
+    assert.ok(partialAccordion);
+    assert.equal(partialAccordion.children[1].hidden, true);
+    await partialAccordion.children[0].dispatchEvent('click');
+    assert.equal(findPartialAccordion().children[1].hidden, false, 'the + Partial buy action must open its form');
+    let controls = inputs();
+    const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
+    const cost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
+    const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
+    assert.ok(quantity && cost && save);
+    quantity.value = '2';
+    quantity.dispatchEvent('input');
+    cost.value = '42,50';
+    cost.dispatchEvent('input');
+
+    const requestCount = requests.length;
+    failureStatus = status;
+    await save.dispatchEvent('click');
+    assert.equal(requests.length, requestCount + 1);
+    const request = requests.at(-1);
+    assert.equal(request.path, '/api/cycles/active-cycle-42/partial-fill');
+    assert.equal(request.options.method, 'POST');
+    assert.deepEqual(JSON.parse(request.options.body), {
+      quantity: 2,
+      total_cost_gp: '42.50',
+    });
+    assert.equal(toasts.at(-1).message, 'backend detail for status ' + status);
+    assert.equal(toasts.at(-1).type, 'error');
+
+    failureStatus = 0;
+    document.activeElement = null;
+    render([partialCycle], { force: true });
+    controls = inputs();
+    assert.equal(controls.find(node => node.id === 'partial-qty-active-cycle-42').value, '2');
+    assert.equal(controls.find(node => node.id === 'partial-cost-active-cycle-42').value, '42,50');
+  }
+});
+
+test('BUY phase quick SELL action verifies POST contract and preserves drafts after HTTP errors', async () => {
+  const filledCycle = {
+    ...cycle,
+    phase: 'BUY',
+    quantity: 2,
+    filled_quantity: 1,
+    available_output_qty: 1,
+  };
+  const findQuickSellAccordion = () => {
+    let found = null;
+    const visit = node => {
+      if (
+        node.className === 'cycle-accordion' &&
+        node.children[0]?.textContent === 'Szybkie przejście do SELL'
+      ) found = node;
+      for (const child of node.children) visit(child);
+    };
+    visit(root);
+    return found;
+  };
+
+  document.activeElement = null;
+  context.selectedLedgerAccount = null;
+  context.cycleAccordionState.clear();
+  render([filledCycle], { force: true });
+  const initialSellAccordion = findQuickSellAccordion();
+  assert.ok(initialSellAccordion);
+  assert.equal(initialSellAccordion.children[1].hidden, true);
+  await initialSellAccordion.children[0].dispatchEvent('click');
+  assert.equal(findQuickSellAccordion().children[1].hidden, false);
+  let successControls = inputs();
+  const successQuantity = successControls.find(node => node.id === 'sell-qty-active-cycle-42');
+  const successPrice = successControls.find(node => node.id === 'sell-price-active-cycle-42');
+  const successPhaseButton = byClass(root, 'phase-action');
+  assert.ok(successQuantity && successPrice && successPhaseButton);
+  successQuantity.value = '1';
+  successQuantity.dispatchEvent('input');
+  successPrice.value = '155,75';
+  successPrice.dispatchEvent('input');
+  const successRequestCount = requests.length;
+  const previousLoadCount = loadCalls;
+  await successPhaseButton.dispatchEvent('click');
+  assert.equal(requests.length, successRequestCount + 1);
+  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/sell');
+  assert.equal(requests.at(-1).options.method, 'POST');
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
+    quantity: 1,
+    sell_price_gp: '155.75',
+    allow_partial: false,
+  });
+  assert.equal(loadCalls, previousLoadCount + 1, 'a successful quick SELL must refresh the Ledger');
+
+  for (const status of [409, 422, 500]) {
+    document.activeElement = null;
+    context.selectedLedgerAccount = null;
+    context.cycleAccordionState.clear();
+    render([filledCycle], { force: true });
+    const sellAccordion = findQuickSellAccordion();
+    assert.ok(sellAccordion);
+    await sellAccordion.children[0].dispatchEvent('click');
+    assert.equal(findQuickSellAccordion().children[1].hidden, false);
+    let controls = inputs();
+    const quantity = controls.find(node => node.id === 'sell-qty-active-cycle-42');
+    const price = controls.find(node => node.id === 'sell-price-active-cycle-42');
+    const phaseButton = byClass(root, 'phase-action');
+    assert.ok(quantity && price && phaseButton);
+    assert.equal(phaseButton.textContent, 'Przejdź do SELL');
+    quantity.value = '1';
+    quantity.dispatchEvent('input');
+    price.value = '155,75';
+    price.dispatchEvent('input');
+
+    const requestCount = requests.length;
+    failureStatus = status;
+    await phaseButton.dispatchEvent('click');
+    assert.equal(requests.length, requestCount + 1);
+    const request = requests.at(-1);
+    assert.equal(request.path, '/api/cycles/active-cycle-42/sell');
+    assert.equal(request.options.method, 'POST');
+    assert.deepEqual(JSON.parse(request.options.body), {
+      quantity: 1,
+      sell_price_gp: '155.75',
+      allow_partial: false,
+    });
+    assert.equal(toasts.at(-1).message, 'backend detail for status ' + status);
+    assert.equal(toasts.at(-1).type, 'error');
+
+    failureStatus = 0;
+    document.activeElement = null;
+    render([filledCycle], { force: true });
+    controls = inputs();
+    assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
+    assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
+  }
+});
+
+test('SELL phase quick action opens the close form and close POST preserves drafts after HTTP errors', async () => {
+  const sellingCycle = {
+    ...cycle,
+    phase: 'SELL',
+    filled_quantity: 2,
+    sell_quantity: 2,
+    sold_quantity: 0,
+  };
+  document.activeElement = null;
+  context.selectedLedgerAccount = null;
+  render([sellingCycle], { force: true });
+  const phaseButton = byClass(root, 'phase-action');
+  assert.ok(phaseButton);
+  assert.equal(phaseButton.textContent, 'Otwórz formularz zamknięcia');
+  const initialRequestCount = requests.length;
+  await phaseButton.dispatchEvent('click');
+  assert.equal(requests.length, initialRequestCount, 'opening the close form is a local UI action');
+
+  const findCloseAccordion = () => {
+    let found = null;
+    const visit = node => {
+      if (
+        node.className === 'cycle-accordion' &&
+        node.children[0]?.textContent === 'ⓘ Zamknięcie cyklu / nota'
+      ) found = node;
+      for (const child of node.children) visit(child);
+    };
+    visit(root);
+    return found;
+  };
+  let closeAccordion = findCloseAccordion();
+  assert.ok(closeAccordion);
+  assert.equal(closeAccordion.children[1].hidden, false, 'the close form must open after the click');
+
+  for (const status of [409, 422, 500]) {
+    document.activeElement = null;
+    render([sellingCycle], { force: true });
+    let controls = inputs();
+    const cost = controls.find(node => node.id === 'cost-active-cycle-42');
+    const received = controls.find(node => node.id === 'actual-active-cycle-42');
+    const close = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
+    const closeStatus = controls.find(node => node.tagName === 'SELECT');
+    assert.ok(cost && received && close && closeStatus);
+    closeStatus.value = 'FULL';
+    closeStatus.dispatchEvent('change');
+    cost.value = '9876,50';
+    cost.dispatchEvent('input');
+    received.value = '11223,75';
+    received.dispatchEvent('input');
+
+    const requestCount = requests.length;
+    failureStatus = status;
+    await close.dispatchEvent('click');
+    assert.equal(requests.length, requestCount + 1);
+    const request = requests.at(-1);
+    assert.equal(request.path, '/api/cycles/active-cycle-42/close');
+    assert.equal(request.options.method, 'POST');
+    assert.deepEqual(JSON.parse(request.options.body), {
+      actual_received_net_gp: '11223.75',
+      actual_cost_gp: '9876.50',
+      status: 'FULL',
+      sold_quantity: null,
+    });
+    assert.equal(toasts.at(-1).message, 'backend detail for status ' + status);
+    assert.equal(toasts.at(-1).type, 'error');
+
+    failureStatus = 0;
+    document.activeElement = null;
+    render([sellingCycle], { force: true });
+    controls = inputs();
+    assert.equal(controls.find(node => node.id === 'cost-active-cycle-42').value, '9876,50');
+    assert.equal(controls.find(node => node.id === 'actual-active-cycle-42').value, '11223,75');
+  }
 });
