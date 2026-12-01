@@ -481,7 +481,7 @@ Parametry query:
   "kpi":{
     "total_net_profit_gp":"125.50",
     "total_cost_gp":"500",
-    "total_revenue_gp":"625.50",
+    "total_revenue_gp":"580",
     "total_net_proceeds_gp":"625.50",
     "costed_net_proceeds_gp":"580",
     "uncosted_net_proceeds_gp":"45.50",
@@ -528,7 +528,7 @@ Kwoty i wskaźniki dziesiętne to stringi; pola coverage i ROI mogą być null, 
 
 Do rzeczywistych metryk finansowych wchodzą wyłącznie zamknięte cykle (`CLOSED_FULL` i `CLOSED_PARTIAL`) z nie-null `actual_received_net_gp` oraz nie-null `cogs_gp`. Wartość `cogs_gp="0"` jest znanym kosztem zerowym. **`actual_cost_gp` nie jest fallbackiem dla COGS**, a `predicted_cost_gp` nigdy nie jest podstawą PnL ani ROI. Zrealizowany PnL jest liczony jako `actual_received_net_gp - cogs_gp`.
 
-Znane `actual_received_net_gp` jest raportowane jako wpływy netto niezależnie od kompletności COGS. `total_net_proceeds_gp` jest kanoniczną sumą wszystkich znanych wpływów, a istniejące `total_revenue_gp` pozostaje kompatybilnym aliasem tej sumy. `costed_net_proceeds_gp` obejmuje wpływy z cykli kosztowanych; `uncosted_net_proceeds_gp` obejmuje wpływy z cykli bez COGS. Rekordy z nieznanym wpływem trafiają do `missing_proceeds_count` i nie wnoszą wpływów ani PnL.
+Znane `actual_received_net_gp` jest raportowane jako wpływy netto niezależnie od kompletności COGS. `total_net_proceeds_gp` jest nową, kanoniczną sumą wszystkich znanych wpływów. Istniejące `total_revenue_gp` zachowuje dotychczasową semantykę costed-only i jest równoważne `costed_net_proceeds_gp`; nie zmieniać jej po cichu. `uncosted_net_proceeds_gp` obejmuje wpływy z cykli bez COGS. Suma `costed_net_proceeds_gp + uncosted_net_proceeds_gp` uzgadnia się z `total_net_proceeds_gp`. Rekordy z nieznanym wpływem trafiają do `missing_proceeds_count` i nie wnoszą wpływów ani PnL.
 
 `closed_count` oraz grupowe `cycles_count` zachowują dotychczasową semantykę liczby cykli kosztowanych. `costed_cycles_count` jest jawnym aliasem; `uncosted_cycles_count` liczy cykle ze znanym wpływem, ale bez COGS; `total_closed_count` liczy wszystkie zamknięte cykle w zakresie; `missing_proceeds_count` liczy zamknięte cykle bez znanego wpływu. `operational_counts.forecast_only_count` pozostaje kompatybilnym, przestarzałym aliasem `uncosted_cycles_count`.
 

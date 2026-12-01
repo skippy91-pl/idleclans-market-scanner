@@ -1372,7 +1372,7 @@ def _build_analytics(
         "kpi": {
             "total_net_profit_gp": str(totals["profit"]),
             "total_cost_gp": str(totals["cost"]),
-            "total_revenue_gp": str(totals["total_net_proceeds"]),
+            "total_revenue_gp": str(totals["revenue"]),
             "total_net_proceeds_gp": str(totals["total_net_proceeds"]),
             "costed_net_proceeds_gp": str(totals["costed_net_proceeds"]),
             "uncosted_net_proceeds_gp": str(totals["uncosted_net_proceeds"]),

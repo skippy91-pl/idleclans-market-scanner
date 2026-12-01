@@ -3354,7 +3354,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(kpi["total_closed_count"], 4)
         self.assertEqual(Decimal(kpi["total_net_profit_gp"]), Decimal("50"))
         self.assertEqual(Decimal(kpi["total_cost_gp"]), Decimal("100"))
-        self.assertEqual(Decimal(kpi["total_revenue_gp"]), Decimal("350"))
+        self.assertEqual(Decimal(kpi["total_revenue_gp"]), Decimal("150"))
         self.assertEqual(Decimal(kpi["total_net_proceeds_gp"]), Decimal("350"))
         self.assertEqual(Decimal(kpi["costed_net_proceeds_gp"]), Decimal("150"))
         self.assertEqual(Decimal(kpi["uncosted_net_proceeds_gp"]), Decimal("200"))
@@ -3454,7 +3454,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(data["kpi"]["total_closed_count"], 1)
         self.assertEqual(Decimal(data["kpi"]["total_cost_gp"]), Decimal("0"))
         self.assertEqual(Decimal(data["kpi"]["total_net_profit_gp"]), Decimal("0"))
-        self.assertEqual(Decimal(data["kpi"]["total_revenue_gp"]), Decimal("150"))
+        self.assertEqual(Decimal(data["kpi"]["total_revenue_gp"]), Decimal("0"))
+        self.assertEqual(Decimal(data["kpi"]["total_net_proceeds_gp"]), Decimal("150"))
         self.assertEqual(Decimal(data["kpi"]["uncosted_net_proceeds_gp"]), Decimal("150"))
         self.assertEqual(
             data["operational_counts"],
