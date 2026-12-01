@@ -95,13 +95,17 @@ const document = {
 const payload = {
   kpi: {
     total_net_profit_gp: '50', total_cost_gp: '100', total_revenue_gp: '150',
+    total_net_proceeds_gp: '150', costed_net_proceeds_gp: '150', uncosted_net_proceeds_gp: '0',
     weighted_roi_pct: '50', avg_gp_per_slot_hour: '25', avg_cycle_hours: '2',
-    closed_count: 2, win_rate_pct: '100', forecast_accuracy_pct: '125',
+    closed_count: 2, costed_cycles_count: 2, uncosted_cycles_count: 0,
+    missing_proceeds_count: 0, total_closed_count: 2,
+    cost_coverage_by_count_pct: '100.00', cost_coverage_by_proceeds_pct: '100.00',
+    win_rate_pct: '100', forecast_accuracy_pct: '125',
   },
   operational_counts: { open_count: 1, skipped_count: 0, forecast_only_count: 0 },
   daily_series: [
-    { date: '2026-11-20', daily_net_gp: '20', cumulative_net_gp: '20', cumulative_expected_gp: '16' },
-    { date: '2026-11-21', daily_net_gp: '30', cumulative_net_gp: '50', cumulative_expected_gp: '40' },
+    { date: '2026-11-20', daily_net_gp: '20', cumulative_net_gp: '20', cumulative_expected_gp: '16', daily_net_proceeds_gp: '60', cumulative_net_proceeds_gp: '60', daily_costed_net_proceeds_gp: '60', cumulative_costed_net_proceeds_gp: '60', daily_uncosted_net_proceeds_gp: '0', cumulative_uncosted_net_proceeds_gp: '0' },
+    { date: '2026-11-21', daily_net_gp: '30', cumulative_net_gp: '50', cumulative_expected_gp: '40', daily_net_proceeds_gp: '90', cumulative_net_proceeds_gp: '150', daily_costed_net_proceeds_gp: '90', cumulative_costed_net_proceeds_gp: '150', daily_uncosted_net_proceeds_gp: '0', cumulative_uncosted_net_proceeds_gp: '0' },
   ],
   by_source: {
     CRAFTING: { cycles_count: 1, net_profit_gp: '30', weighted_roi_pct: '30', avg_gp_per_slot_hour: '15' },
@@ -233,9 +237,14 @@ test('renderVault renders charts and exactly three unique account cards from dup
     'each account card must retain its own API GP / slot-hour value; the final alt2 row is authoritative',
   );
   const forecastOnlyPill = findByClass(root, 'pill').find(node =>
-    node.textContent.startsWith('Tylko prognoza (poza PnL):'),
+    node.textContent.startsWith('Bez COGS (poza PnL):'),
   );
-  assert.equal(forecastOnlyPill?.textContent, 'Tylko prognoza (poza PnL): 0');
+  assert.equal(forecastOnlyPill?.textContent, 'Bez COGS (poza PnL): 0');
+  const missingProceedsPill = findByClass(root, 'pill').find(node =>
+    node.textContent.startsWith('Brak wpływu netto:'),
+  );
+  assert.equal(missingProceedsPill?.textContent, 'Brak wpływu netto: 0');
+  assert.ok(findByClass(root, 'vault-kpi').some(node => node.textContent.includes('Wpływy bez COGS')));
 });
 
 
@@ -266,8 +275,9 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
     ...payload,
     kpi: { ...payload.kpi, total_net_profit_gp: '25000000', weighted_roi_pct: '325', avg_gp_per_slot_hour: '85000', win_rate_pct: '100', forecast_accuracy_pct: '99' },
     top_items: [
-      { item_name: 'Best item', item_id: 7, cycles_count: 4, total_qty: 10, net_profit_gp: '500000', weighted_roi_pct: '300', avg_gp_per_slot_hour: '80000' },
-      { item_name: 'Second item', item_id: 8, cycles_count: 2, total_qty: 5, net_profit_gp: '100000', weighted_roi_pct: '100', avg_gp_per_slot_hour: '40000' },
+      { item_name: 'Best item', item_id: 7, cycles_count: 4, costed_cycles_count: 4, uncosted_cycles_count: 0, total_qty: 10, total_net_proceeds_gp: '600000', uncosted_net_proceeds_gp: '0', net_profit_gp: '500000', weighted_roi_pct: '300', avg_gp_per_slot_hour: '80000' },
+      { item_name: 'Second item', item_id: 8, cycles_count: 2, costed_cycles_count: 2, uncosted_cycles_count: 0, total_qty: 5, total_net_proceeds_gp: '150000', uncosted_net_proceeds_gp: '0', net_profit_gp: '100000', weighted_roi_pct: '100', avg_gp_per_slot_hour: '40000' },
+      { item_name: 'Uncosted item', item_id: 9, cycles_count: 0, costed_cycles_count: 0, uncosted_cycles_count: 1, total_qty: 0, total_net_proceeds_gp: '200', uncosted_net_proceeds_gp: '200', net_profit_gp: '0', weighted_roi_pct: null, avg_gp_per_slot_hour: null },
     ],
   };
   const source = [
@@ -291,6 +301,18 @@ test('vault renders loot rank, efficiency badges and cruise record markers', () 
     '✦ Łup królewski', '✦ Tempo Holendra', '✦ Klątwa zdjęta', "✦ Oko Skippy'ego",
   ]);
   assert.equal(findByClass(vaultRoot, 'vault-record-row').length, 1);
+  const itemRows = findByTag(vaultRoot, 'tr');
+  const uncostedRow = itemRows.find(node => node.textContent.includes('Uncosted item'));
+  assert.ok(uncostedRow, 'uncosted items must remain visible in the proceeds ranking');
+  const uncostedProceedsCell = uncostedRow.children.find(
+    node => node.getAttribute('data-label') === 'Wpływy bez COGS',
+  );
+  assert.ok(uncostedProceedsCell, 'uncosted proceeds column must be rendered');
+  assert.ok(
+    uncostedProceedsCell.textContent.includes('200'),
+    `uncosted proceeds must remain visible; got: ${uncostedProceedsCell.textContent}`,
+  );
+  assert.ok(!uncostedRow.className.includes('vault-record-row'), 'uncosted proceeds must not become a realized-profit record');
   assert.ok(findByTag(findByClass(vaultRoot, 'vault-chart-card')[0], 'text').some(node => node.textContent === 'REKORD REJSU'));
 });
 

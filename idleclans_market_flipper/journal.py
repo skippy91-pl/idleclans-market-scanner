@@ -1276,14 +1276,14 @@ def _close_helm_cycle_in_transaction(
     *,
     actual_received: Decimal,
     actual_cost: Decimal,
-    cogs: Decimal | None,
+    cogs: Decimal,
     timestamp: str,
     status: str,
     sold_quantity: int,
     expected_sold_quantity: int | None,
 ) -> None:
     """Persist final accounting fields with a compare-and-swap guard."""
-    accounting_cost = cogs if cogs is not None else actual_cost
+    accounting_cost = cogs
     realized_profit = actual_received - accounting_cost
     roi = realized_profit / accounting_cost * Decimal("100") if accounting_cost > 0 else None
     slot_hours = _elapsed_hours(str(row["started_at"]), timestamp) * int(
@@ -1309,7 +1309,7 @@ def _close_helm_cycle_in_transaction(
             timestamp,
             str(actual_received),
             str(actual_cost),
-            str(cogs) if cogs is not None else None,
+            str(cogs),
             str(realized_profit),
             str(roi) if roi is not None else None,
             str(slot_hours),
@@ -1601,7 +1601,10 @@ def _allocate_helm_close_cost(
     max_output_quantity: int,
     component_progress: dict[int, tuple[int, Decimal]] | None = None,
 ) -> Decimal:
-    """Allocate purchased inputs to consumed crafts, then only to sold output."""
+    """Allocate purchased input cost only to the output quantity actually sold."""
+    if sold_quantity < 0:
+        raise ValueError("sold_quantity must be a non-negative integer.")
+
     if row["ingredients_json"] is not None:
         if component_progress is None:
             raise ValueError("Component BUY progress is required for Crafting COGS allocation.")
@@ -1610,16 +1613,17 @@ def _allocate_helm_close_cost(
             if sold_quantity > 0:
                 raise ValueError("Sold quantity cannot exceed zero available Crafting output.")
             return Decimal("0")
-        if sold_quantity < 0 or sold_quantity > max_output_quantity:
+        if sold_quantity > max_output_quantity:
             raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
         return consumed_cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
-    if (
-        str(row["phase"] or "BUY") == "SELL"
-        and max_output_quantity > 0
-        and sold_quantity < max_output_quantity
-    ):
-        return cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
-    return cost
+
+    if max_output_quantity <= 0:
+        if sold_quantity > 0:
+            raise ValueError("Sold quantity cannot exceed zero available BUY output.")
+        return Decimal("0")
+    if sold_quantity > max_output_quantity:
+        raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
+    return cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
 
 
 def close_helm_cycle(

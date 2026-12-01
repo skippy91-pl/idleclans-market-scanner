@@ -985,7 +985,31 @@ def _analytics_empty_group() -> dict[str, Any]:
         "cycles_count": 0,
         "wins": 0,
         "total_qty": 0,
+        "total_closed_count": 0,
+        "total_net_proceeds": Decimal("0"),
+        "costed_net_proceeds": Decimal("0"),
+        "uncosted_net_proceeds": Decimal("0"),
+        "uncosted_cycles_count": 0,
+        "missing_proceeds_count": 0,
     }
+
+
+def _analytics_add_closed_cycle(
+    group: dict[str, Any],
+    *,
+    revenue: Decimal | None,
+    costed: bool,
+) -> None:
+    group["total_closed_count"] += 1
+    if revenue is None:
+        group["missing_proceeds_count"] += 1
+        return
+    group["total_net_proceeds"] += revenue
+    if costed:
+        group["costed_net_proceeds"] += revenue
+    else:
+        group["uncosted_net_proceeds"] += revenue
+        group["uncosted_cycles_count"] += 1
 
 
 def _analytics_add_cycle(
@@ -1029,6 +1053,13 @@ def _analytics_group_result(
     result = {
         "net_profit_gp": str(group["profit"]),
         "cycles_count": group["cycles_count"],
+        "costed_cycles_count": group["cycles_count"],
+        "uncosted_cycles_count": group["uncosted_cycles_count"],
+        "missing_proceeds_count": group["missing_proceeds_count"],
+        "total_closed_count": group["total_closed_count"],
+        "total_net_proceeds_gp": str(group["total_net_proceeds"]),
+        "costed_net_proceeds_gp": str(group["costed_net_proceeds"]),
+        "uncosted_net_proceeds_gp": str(group["uncosted_net_proceeds"]),
         "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(group),
     }
     if include_roi:
@@ -1141,26 +1172,60 @@ def _build_analytics(
             continue
         if closed_date > today or (period != "all" and not in_window(row["closed_at"])):
             continue
-        if row["actual_received_net_gp"] is None:
-            continue
 
         row_keys = row.keys()
         cogs_value = row["cogs_gp"] if "cogs_gp" in row_keys else None
-        cost_value = (
-            cogs_value
-            if cogs_value is not None
-            else row["actual_cost_gp"]
+        revenue_value = row["actual_received_net_gp"]
+        revenue = (
+            _decimal(revenue_value, "ledger actual proceeds")
+            if revenue_value is not None
+            else None
         )
-        if cost_value is None:
-            operational_counts["forecast_only_count"] += 1
+        costed = cogs_value is not None and revenue is not None
+
+        item_id = int(row["item_id"]) if row["item_id"] is not None else None
+        item_name = str(row["item_name"])
+        item_group = item_groups.setdefault(
+            (item_id, item_name),
+            _analytics_empty_group(),
+        )
+        source_group = source_groups.get(str(row["scanner"]).upper())
+        account_group = account_groups.get(account_key) if account_key is not None else None
+        for group in (totals, source_group, account_group, item_group):
+            if group is not None:
+                _analytics_add_closed_cycle(group, revenue=revenue, costed=costed)
+
+        day_key = closed_date.isoformat()
+        day_values = daily.setdefault(
+            day_key,
+            {
+                "daily_net_gp": Decimal("0"),
+                "daily_expected_gp": Decimal("0"),
+                "cycles_count": 0,
+                "daily_net_proceeds_gp": Decimal("0"),
+                "daily_costed_net_proceeds_gp": Decimal("0"),
+                "daily_uncosted_net_proceeds_gp": Decimal("0"),
+                "total_closed_count": 0,
+                "costed_cycles_count": 0,
+                "uncosted_cycles_count": 0,
+                "missing_proceeds_count": 0,
+            },
+        )
+        day_values["total_closed_count"] += 1
+        if revenue is None:
+            day_values["missing_proceeds_count"] += 1
+        else:
+            day_values["daily_net_proceeds_gp"] += revenue
+            if costed:
+                day_values["daily_costed_net_proceeds_gp"] += revenue
+            else:
+                day_values["daily_uncosted_net_proceeds_gp"] += revenue
+                day_values["uncosted_cycles_count"] += 1
+
+        if cogs_value is None or revenue is None:
             continue
-        cost = _decimal(cost_value, "ledger actual cost")
-        revenue = _decimal(row["actual_received_net_gp"], "ledger actual revenue")
-        profit = (
-            _decimal(row["realized_profit_gp"], "ledger realized profit")
-            if row["realized_profit_gp"] is not None
-            else revenue - cost
-        )
+        cost = _decimal(cogs_value, "ledger actual COGS")
+        profit = revenue - cost
         forecast = _decimal(row["predicted_profit_gp"], "ledger predicted profit")
         slot_hours = (
             _decimal(row["slot_hours"], "ledger slot hours")
@@ -1169,9 +1234,6 @@ def _build_analytics(
         )
         cycle_hours = _analytics_elapsed_hours(row["started_at"], row["closed_at"])
         quantity = int(row["quantity"])
-        source = str(row["scanner"]).upper()
-        item_id = int(row["item_id"]) if row["item_id"] is not None else None
-        item_name = str(row["item_name"])
         _analytics_add_cycle(
             totals,
             cost=cost,
@@ -1182,7 +1244,6 @@ def _build_analytics(
             cycle_hours=cycle_hours,
             quantity=quantity,
         )
-        source_group = source_groups.get(source)
         if source_group is not None:
             _analytics_add_cycle(
                 source_group,
@@ -1194,7 +1255,6 @@ def _build_analytics(
                 cycle_hours=cycle_hours,
                 quantity=quantity,
             )
-        account_group = account_groups.get(account_key) if account_key is not None else None
         if account_group is not None:
             _analytics_add_cycle(
                 account_group,
@@ -1206,8 +1266,6 @@ def _build_analytics(
                 cycle_hours=cycle_hours,
                 quantity=quantity,
             )
-        item_key = (item_id, item_name)
-        item_group = item_groups.setdefault(item_key, _analytics_empty_group())
         _analytics_add_cycle(
             item_group,
             cost=cost,
@@ -1218,19 +1276,10 @@ def _build_analytics(
             cycle_hours=cycle_hours,
             quantity=quantity,
         )
-
-        day_key = closed_date.isoformat()
-        day_values = daily.setdefault(
-            day_key,
-            {
-                "daily_net_gp": Decimal("0"),
-                "daily_expected_gp": Decimal("0"),
-                "cycles_count": 0,
-            },
-        )
         day_values["daily_net_gp"] += profit
         day_values["daily_expected_gp"] += forecast
         day_values["cycles_count"] += 1
+        day_values["costed_cycles_count"] += 1
 
     if period == "all":
         series_dates = (
@@ -1238,7 +1287,7 @@ def _build_analytics(
                 start_date + timedelta(days=offset)
                 for offset in range((today - start_date).days + 1)
             ]
-            if start_date is not None and totals["cycles_count"] > 0
+            if start_date is not None and totals["total_closed_count"] > 0
             else []
         )
     elif start_date is None:
@@ -1252,12 +1301,21 @@ def _build_analytics(
     daily_series: list[dict[str, Any]] = []
     cumulative_net = Decimal("0")
     cumulative_expected = Decimal("0")
+    cumulative_net_proceeds = Decimal("0")
+    cumulative_costed_net_proceeds = Decimal("0")
+    cumulative_uncosted_net_proceeds = Decimal("0")
     for day in series_dates:
         values = daily.get(day.isoformat(), {})
         daily_net = values.get("daily_net_gp", Decimal("0"))
         daily_expected = values.get("daily_expected_gp", Decimal("0"))
+        daily_proceeds = values.get("daily_net_proceeds_gp", Decimal("0"))
+        daily_costed_proceeds = values.get("daily_costed_net_proceeds_gp", Decimal("0"))
+        daily_uncosted_proceeds = values.get("daily_uncosted_net_proceeds_gp", Decimal("0"))
         cumulative_net += daily_net
         cumulative_expected += daily_expected
+        cumulative_net_proceeds += daily_proceeds
+        cumulative_costed_net_proceeds += daily_costed_proceeds
+        cumulative_uncosted_net_proceeds += daily_uncosted_proceeds
         daily_series.append(
             {
                 "date": day.isoformat(),
@@ -1265,6 +1323,16 @@ def _build_analytics(
                 "cumulative_net_gp": str(cumulative_net),
                 "cumulative_expected_gp": str(cumulative_expected),
                 "cycles_count": values.get("cycles_count", 0),
+                "daily_net_proceeds_gp": str(daily_proceeds),
+                "cumulative_net_proceeds_gp": str(cumulative_net_proceeds),
+                "daily_costed_net_proceeds_gp": str(daily_costed_proceeds),
+                "cumulative_costed_net_proceeds_gp": str(cumulative_costed_net_proceeds),
+                "daily_uncosted_net_proceeds_gp": str(daily_uncosted_proceeds),
+                "cumulative_uncosted_net_proceeds_gp": str(cumulative_uncosted_net_proceeds),
+                "total_closed_count": values.get("total_closed_count", 0),
+                "costed_cycles_count": values.get("costed_cycles_count", 0),
+                "uncosted_cycles_count": values.get("uncosted_cycles_count", 0),
+                "missing_proceeds_count": values.get("missing_proceeds_count", 0),
             }
         )
 
@@ -1285,11 +1353,8 @@ def _build_analytics(
             {
                 "item_id": item_id,
                 "item_name": item_name,
-                "cycles_count": group["cycles_count"],
                 "total_qty": group["total_qty"],
-                "net_profit_gp": str(group["profit"]),
-                "weighted_roi_pct": _analytics_percent(group["profit"], group["cost"]),
-                "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(group),
+                **_analytics_group_result(group),
             }
         )
     top_items.sort(
@@ -1300,6 +1365,7 @@ def _build_analytics(
         )
     )
 
+    operational_counts["forecast_only_count"] = totals["uncosted_cycles_count"]
     return {
         "period": period,
         "account_id": account_id,
@@ -1307,6 +1373,9 @@ def _build_analytics(
             "total_net_profit_gp": str(totals["profit"]),
             "total_cost_gp": str(totals["cost"]),
             "total_revenue_gp": str(totals["revenue"]),
+            "total_net_proceeds_gp": str(totals["total_net_proceeds"]),
+            "costed_net_proceeds_gp": str(totals["costed_net_proceeds"]),
+            "uncosted_net_proceeds_gp": str(totals["uncosted_net_proceeds"]),
             "weighted_roi_pct": _analytics_percent(totals["profit"], totals["cost"]),
             "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(totals),
             "avg_cycle_hours": (
@@ -1315,6 +1384,18 @@ def _build_analytics(
                 else None
             ),
             "closed_count": totals["cycles_count"],
+            "costed_cycles_count": totals["cycles_count"],
+            "uncosted_cycles_count": totals["uncosted_cycles_count"],
+            "missing_proceeds_count": totals["missing_proceeds_count"],
+            "total_closed_count": totals["total_closed_count"],
+            "cost_coverage_by_count_pct": _analytics_percent(
+                Decimal(totals["cycles_count"]),
+                Decimal(totals["total_closed_count"]),
+            ),
+            "cost_coverage_by_proceeds_pct": _analytics_percent(
+                totals["costed_net_proceeds"],
+                totals["total_net_proceeds"],
+            ),
             "win_rate_pct": _analytics_percent(
                 Decimal(totals["wins"]), Decimal(totals["cycles_count"])
             ),
@@ -1331,7 +1412,6 @@ def _build_analytics(
         "by_account": by_account,
         "top_items": top_items,
     }
-
 
 
 async def initialize_helm_databases() -> None:
