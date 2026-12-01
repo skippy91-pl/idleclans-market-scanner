@@ -489,7 +489,7 @@ Parametry query:
     "win_rate_pct":"75.00",
     "forecast_accuracy_pct":"101.20"
   },
-  "operational_counts":{"open_count":1,"skipped_count":0},
+  "operational_counts":{"open_count":1,"skipped_count":0,"forecast_only_count":0},
   "daily_series":[
     {"date":"2026-11-28","daily_net_gp":"25.50","cumulative_net_gp":"125.50","cumulative_expected_gp":"124","cycles_count":1}
   ],
@@ -501,7 +501,7 @@ Parametry query:
 
 Kwoty i wskaźniki dziesiętne to stringi; `avg_cycle_hours` może być null, jeśli nie ma cykli; liczniki są integerami; kolekcje mogą być puste. `daily_series[].date` to kalendarzowa data Europe/Warsaw. Czas trwania cyklu nadal liczony jest na timestampach UTC.
 
-Do zrealizowanych KPI wchodzą `CLOSED_FULL` i `CLOSED_PARTIAL` z zapisanym przychodem. `ACTIVE` i `SKIPPED` występują wyłącznie w licznikach operacyjnych.
+Do zrealizowanych KPI wchodzą `CLOSED_FULL` i `CLOSED_PARTIAL` z zapisanym przychodem oraz rzeczywistą podstawą kosztową: `cogs_gp` albo `actual_cost_gp`. Rekordy bez obu wartości są wyłączane z KPI i zliczane w `operational_counts.forecast_only_count`; `predicted_cost_gp` nie jest używany do obliczeń rzeczywistego PnL ani ROI. `ACTIVE` i `SKIPPED` występują wyłącznie w licznikach operacyjnych.
 
 **Statusy:** 200; 422 — nieznany okres/konto; 503 — Ledger niedostępny; 500 — nieoczekiwany błąd.  
 **SQLite:** read-only SELECT z `helm_cycles` w `HELM_JOURNAL_DB_PATH`; bez zapisów.
