@@ -3306,7 +3306,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
                 item_id=item_id,
                 item_name=item_name,
                 quantity=1,
-                predicted_cost_gp=cost,
+                predicted_cost_gp="1" if Decimal(cost) == 0 else cost,
                 predicted_profit_gp="0",
                 sell_tax_percentage="0",
             )
