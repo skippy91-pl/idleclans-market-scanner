@@ -3991,6 +3991,26 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertNotIn("<script src=", html)
         self.assertNotIn("https://", html)
 
+    def test_helm_ui_separates_predicted_and_actual_close_cost(self) -> None:
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertIn(
+            'actualCost.value=draft.actual_cost_gp??String(cycle.actual_cost_gp??"");',
+            html,
+        )
+        self.assertIn("Koszt prognozowany:", html)
+        self.assertIn("podpowiedź, nie koszt rzeczywisty", html)
+        self.assertIn("Wpisz potwierdzony koszt BUY", html)
+        self.assertIn(
+            "Wpisz potwierdzony koszt BUY; prognoza nie jest kosztem rzeczywistym.",
+            html,
+        )
+        self.assertNotIn(
+            'cycle.actual_cost_gp??cycle.predicted_cost_gp',
+            html,
+        )
+
     def test_analytics_aggregates_realized_values_and_operational_counts(self) -> None:
         self._seed_analytics()
         response = self.client.get("/api/analytics?period=7d")
