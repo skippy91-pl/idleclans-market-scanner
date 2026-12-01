@@ -194,7 +194,7 @@ def _levels(
     valid = [
         (price, quantity)
         for price, quantity in levels
-        if price is not None and quantity is not None
+        if price is not None and price > 0 and quantity is not None
     ]
     result = tuple(
         sorted(valid, key=lambda level: level[0], reverse=side == "buy_levels")

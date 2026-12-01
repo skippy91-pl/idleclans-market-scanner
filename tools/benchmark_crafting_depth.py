@@ -93,7 +93,10 @@ def _direct_feasible(
         ):
             return False
 
-    q_max_buy, _ = q_max_buy_direct(recipe, books)
+    try:
+        q_max_buy, _ = q_max_buy_direct(recipe, books)
+    except ValueError:
+        return False
     return q_max_buy >= batch_size
 
 

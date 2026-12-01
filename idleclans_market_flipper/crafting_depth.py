@@ -73,6 +73,8 @@ def _book_levels(
         if not isinstance(row, Mapping):
             raise ValueError(f"{side}[{index}] for {item} must be an object")
         price = _as_decimal(row.get("price"), f"{item}.{side}.price")
+        if price <= 0:
+            raise ValueError(f"{item}.{side}.price must be greater than zero")
         quantity = _as_decimal(row.get("quantity"), f"{item}.{side}.quantity")
         if quantity != quantity.to_integral_value():
             raise ValueError(f"{item}.{side}.quantity must be an integer")
@@ -372,6 +374,9 @@ def _path_limits_and_flag(
 ]:
     items = tuple(dict.fromkeys((*requirements.keys(), R.output_name)))
     reason = _book_reason(items, books) or _well_defined(items, books)
+    if reason is not None and reason.startswith("invalid_book:"):
+        invalid_item = reason.partition(":")[2]
+        return "RED", reason, 0, 0, 0, invalid_item or None, None
     q_buy, buy_item = (
         q_max_buy_direct(R, books)
         if path == "direct"
@@ -475,6 +480,31 @@ def evaluate_depth_path(
     (
         flag, reason, q_buy, q_sell, q_instant, bottleneck, bottleneck_side
     ) = _path_limits_and_flag(R, G, books, q, path, requirements)
+    if flag == "RED" and reason is not None and reason.startswith("invalid_book:"):
+        fee, duration = _fees_and_time(R, G, q, path)
+        return DepthPathEvaluation(
+            path=path,
+            flag=flag,
+            reason=reason,
+            q_max_buy=q_buy,
+            q_max_sell=q_sell,
+            q_max_instant=q_instant,
+            bottleneck_item=bottleneck,
+            bottleneck_side=bottleneck_side,
+            cost_depth=None,
+            cost_top1=None,
+            delta_pct=None,
+            gross_full=None,
+            gross_instant=Decimal("0"),
+            sold=0,
+            net_profit=None,
+            net_profit_instant=None,
+            roi_pct=None,
+            gp_per_hour=None,
+            gp_per_hour_status=None,
+            fee=fee,
+            total_time=duration,
+        )
     fee, duration = _fees_and_time(R, G, q, path)
     cost_depth, top1, delta, buy_complete = _cost_metrics(requirements, books)
     cost_for_profit = cost_depth if cost_depth is not None else Decimal("0")
