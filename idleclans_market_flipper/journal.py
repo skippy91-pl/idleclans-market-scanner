@@ -1723,7 +1723,7 @@ def close_helm_cycle(
                         raise ValueError(
                             "actual_cost_gp must match the cost recorded from BUY fills."
                         )
-                cost = recorded_cost
+                cost = supplied_cost if actual_cost_gp is not None else recorded_cost
             else:
                 if actual_cost_gp is None:
                     raise ValueError(
