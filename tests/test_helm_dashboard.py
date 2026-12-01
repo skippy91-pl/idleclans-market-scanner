@@ -3285,6 +3285,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
 
     def test_analytics_separates_costed_uncosted_and_missing_proceeds(self) -> None:
+        update_account("alt1", budget_gp="100", free_slots=6, db_path=self.helm_db)
+
         def make_cycle(
             *,
             cycle_id: str,
