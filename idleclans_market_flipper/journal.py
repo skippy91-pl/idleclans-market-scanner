@@ -1933,10 +1933,6 @@ def _closed_edit_cost_state(
                     current_cost=current_cost,
                     requested_cost=requested_cost,
                 )
-        if not tranches and status != "SKIPPED":
-            raise ValueError(
-                "Cannot edit realized Crafting cycle: actual component BUY cost is missing."
-            )
         progress = _component_buy_progress(conn, cycle_id)
         actual_cost = (
             sum(
@@ -1954,11 +1950,6 @@ def _closed_edit_cost_state(
         }
 
     raw_cost = changes.get("actual_cost_gp", row["actual_cost_gp"])
-    if raw_cost is None and status != "SKIPPED":
-        raise ValueError(
-            "Cannot edit realized cycle: confirmed actual_cost_gp is required; "
-            "predicted_cost_gp is not an actual cost."
-        )
     actual_cost = (
         _closed_edit_decimal(raw_cost, "actual_cost_gp")
         if raw_cost is not None
@@ -2009,8 +2000,6 @@ def _closed_edit_metrics(
     closed_at: str,
 ) -> dict[str, Decimal | None]:
     component_cycle = row["ingredients_json"] is not None
-    if component_cycle and component_progress is not None:
-        _component_cogs_consumed(row_values, component_progress)
     if status == "SKIPPED":
         return {
             "cogs": None,
@@ -2025,6 +2014,8 @@ def _closed_edit_metrics(
         raise ValueError("actual_received_net_gp is required for a realized closed cycle.")
     if actual_cost is None:
         raise ValueError("actual_cost_gp is required for a realized closed cycle.")
+    if component_cycle and component_progress is not None:
+        _component_cogs_consumed(row_values, component_progress)
     cogs = _allocate_helm_close_cost(
         row_values,
         actual_cost,
