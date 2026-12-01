@@ -1134,18 +1134,31 @@ class HelmLedgerTests(unittest.TestCase):
                     requested_cost=Decimal("10"),
                 )
 
-            flipper_state = journal_module._closed_edit_cost_state(
+            with self.assertRaisesRegex(ValueError, "confirmed actual_cost_gp is required"):
+                journal_module._closed_edit_cost_state(
+                    connection,
+                    {
+                        "ingredients_json": None,
+                        "actual_cost_gp": None,
+                        "predicted_cost_gp": "75",
+                    },
+                    "flipper-forecast-only",
+                    {},
+                    status="CLOSED_FULL",
+                )
+            skipped_flipper = journal_module._closed_edit_cost_state(
                 connection,
                 {
                     "ingredients_json": None,
                     "actual_cost_gp": None,
                     "predicted_cost_gp": "75",
                 },
-                "flipper-fallback",
+                "flipper-skipped",
                 {},
+                status="SKIPPED",
             )
-            self.assertEqual(flipper_state["actual_cost"], Decimal("75"))
-            self.assertIsNone(flipper_state["stored_actual_cost"])
+            self.assertIsNone(skipped_flipper["actual_cost"])
+            self.assertIsNone(skipped_flipper["stored_actual_cost"])
 
             crafting_row = {"ingredients_json": "[]"}
             unchanged_cost = journal_module._closed_edit_cost_state(
@@ -1153,6 +1166,7 @@ class HelmLedgerTests(unittest.TestCase):
                 crafting_row,
                 "zero-cycle",
                 {"actual_cost_gp": "0"},
+                status="CLOSED_FULL",
             )
             self.assertEqual(unchanged_cost["actual_cost"], Decimal("0"))
             self.assertEqual(unchanged_cost["stored_actual_cost"], "0")
@@ -1162,6 +1176,7 @@ class HelmLedgerTests(unittest.TestCase):
                     crafting_row,
                     "empty-cycle",
                     {"actual_cost_gp": "10"},
+                    status="CLOSED_FULL",
                 )
 
     def test_closed_edit_money_metrics_and_component_cogs_edges(self) -> None:
