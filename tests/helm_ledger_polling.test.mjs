@@ -1918,7 +1918,7 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
     '',
     'clearing the close-form draft must not repopulate the field from the forecast',
   );
-  assert.ok(byClass(root, 'cycle-close-forecast-hint')); 
+  assert.ok(byClass(root, 'cycle-close-forecast-hint'));
   assert.equal(refreshedControls.find(node => node.id === 'actual-active-cycle-42').value, '');
 });
 
