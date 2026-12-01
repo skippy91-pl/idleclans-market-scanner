@@ -1664,34 +1664,41 @@ def close_helm_cycle(
                 (cycle_id,),
             ).fetchall()
             if not tranches:
-                raise ValueError(
-                    "Cannot close Crafting cycle: actual component BUY cost is missing. "
-                    "Record ingredient BUY tranches before closing."
-                )
-            tranche_cost = sum(
-                (
-                    _decimal(
-                        tranche["total_cost_gp"],
-                        field="actual component BUY tranche cost",
-                        nonnegative=True,
+                if row["actual_cost_gp"] is None:
+                    raise ValueError(
+                        "Cannot close Crafting cycle: actual component BUY cost is missing. "
+                        "Record ingredient BUY tranches before closing."
                     )
-                    for tranche in tranches
-                ),
-                Decimal("0"),
-            )
-            cost = (
-                _decimal(
+                cost = _decimal(
                     row["actual_cost_gp"],
                     field="actual component COGS",
                     nonnegative=True,
                 )
-                if row["actual_cost_gp"] is not None
-                else tranche_cost
-            )
-            if cost != tranche_cost:
-                raise ValueError(
-                    "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
+            else:
+                tranche_cost = sum(
+                    (
+                        _decimal(
+                            tranche["total_cost_gp"],
+                            field="actual component BUY tranche cost",
+                            nonnegative=True,
+                        )
+                        for tranche in tranches
+                    ),
+                    Decimal("0"),
                 )
+                cost = (
+                    _decimal(
+                        row["actual_cost_gp"],
+                        field="actual component COGS",
+                        nonnegative=True,
+                    )
+                    if row["actual_cost_gp"] is not None
+                    else tranche_cost
+                )
+                if cost != tranche_cost:
+                    raise ValueError(
+                        "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
+                    )
             if actual_cost_gp is not None:
                 supplied_cost = _decimal(
                     actual_cost_gp,
