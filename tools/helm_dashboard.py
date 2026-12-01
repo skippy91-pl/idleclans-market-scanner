@@ -1114,7 +1114,11 @@ def _build_analytics(
     }
     item_groups: dict[tuple[int | None, str], dict[str, Any]] = {}
     daily: dict[str, dict[str, Any]] = {}
-    operational_counts = {"open_count": 0, "skipped_count": 0}
+    operational_counts = {
+        "open_count": 0,
+        "skipped_count": 0,
+        "forecast_only_count": 0,
+    }
 
     for row in rows:
         account_key = _normalize_analytics_account_id(row["account_id"])
@@ -1146,9 +1150,10 @@ def _build_analytics(
             cogs_value
             if cogs_value is not None
             else row["actual_cost_gp"]
-            if row["actual_cost_gp"] is not None
-            else row["predicted_cost_gp"]
         )
+        if cost_value is None:
+            operational_counts["forecast_only_count"] += 1
+            continue
         cost = _decimal(cost_value, "ledger actual cost")
         revenue = _decimal(row["actual_received_net_gp"], "ledger actual revenue")
         profit = (
