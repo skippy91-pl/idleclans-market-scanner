@@ -3285,53 +3285,77 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
 
     def test_analytics_separates_costed_uncosted_and_missing_proceeds(self) -> None:
-        self._create_cycle(
+        def make_cycle(
+            *,
+            cycle_id: str,
+            account_id: str,
+            scanner: str,
+            item_id: int,
+            item_name: str,
+            cost: str,
+            proceeds: str,
+        ) -> None:
+            create_helm_cycle(
+                db_path=self.journal_db,
+                cycle_id=cycle_id,
+                account_id=account_id,
+                opportunity_id=f"{scanner}:{cycle_id}",
+                scanner=scanner,
+                item_id=item_id,
+                item_name=item_name,
+                quantity=1,
+                predicted_cost_gp=cost,
+                predicted_profit_gp="0",
+                sell_tax_percentage="0",
+            )
+            add_helm_cycle_partial_fill(
+                db_path=self.journal_db,
+                cycle_id=cycle_id,
+                quantity=1,
+                total_cost_gp=cost,
+            )
+            close_helm_cycle(
+                db_path=self.journal_db,
+                cycle_id=cycle_id,
+                actual_received_net_gp=proceeds,
+                status="FULL",
+            )
+
+        make_cycle(
             cycle_id="analytics-costed",
             account_id="main",
             scanner="flipper",
             item_id=101,
             item_name="Costed proceeds item",
-            quantity=1,
-            predicted_cost="100",
-            predicted_profit="50",
-            actual_cost="100",
-            actual_received="150",
+            cost="100",
+            proceeds="150",
         )
-        self._create_cycle(
+        make_cycle(
             cycle_id="analytics-uncosted",
             account_id="alt1",
             scanner="flipper",
             item_id=102,
             item_name="Uncosted proceeds item",
-            quantity=1,
-            predicted_cost="100",
-            predicted_profit="50",
-            actual_cost="120",
-            actual_received="200",
+            cost="120",
+            proceeds="200",
         )
-        self._create_cycle(
+        make_cycle(
             cycle_id="analytics-missing-proceeds",
             account_id="main",
             scanner="crafting",
             item_id=103,
             item_name="Missing proceeds item",
-            quantity=1,
-            predicted_cost="50",
-            predicted_profit="10",
-            actual_cost="50",
-            actual_received="0",
+            cost="50",
+            proceeds="0",
         )
-        self._create_cycle(
+        make_cycle(
             cycle_id="analytics-zero-cogs",
             account_id="main",
             scanner="flipper",
             item_id=104,
             item_name="Known zero COGS item",
-            quantity=1,
-            predicted_cost="0",
-            predicted_profit="0",
-            actual_cost="0",
-            actual_received="0",
+            cost="0",
+            proceeds="0",
         )
         with closing(sqlite3.connect(self.journal_db)) as connection, connection:
             connection.execute(
@@ -3410,7 +3434,6 @@ class HelmApiIntegrationTests(unittest.TestCase):
             sum(Decimal(item["total_net_proceeds_gp"]) for item in data["top_items"]),
             Decimal(kpi["total_net_proceeds_gp"]),
         )
-
 
     def test_analytics_excludes_forecast_only_legacy_cycles(self) -> None:
         create_helm_cycle(
