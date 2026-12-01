@@ -254,7 +254,7 @@ Księguje faktyczny przychód netto części sprzedaży.
 
 ### `POST /api/cycles/{cycle_id}/close`
 
-Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego (albo kosztu wynikającego z domenowego fallbacku). Wejściowe `status` przyjmuje `FULL` lub `PARTIAL`; odpowiedź zawiera `CLOSED_FULL` lub `CLOSED_PARTIAL`.
+Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego. Wejściowe `status` przyjmuje `FULL` lub `PARTIAL`; odpowiedź zawiera `CLOSED_FULL` lub `CLOSED_PARTIAL`. Prognozowany `predicted_cost_gp` nie jest fallbackiem dla kosztu rzeczywistego.
 
 **Request — `CycleClose`**
 
@@ -262,13 +262,13 @@ Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego (
 {"actual_received_net_gp":"245.50","actual_cost_gp":"200.00","status":"FULL","sold_quantity":2}
 ```
 
-`actual_received_net_gp` to wymagany decimal string; `actual_cost_gp` jest decimal string lub null; `sold_quantity` strict integer `ge=0` lub null.
+`actual_received_net_gp` to wymagany decimal string; `actual_cost_gp` jest decimal string lub null; `sold_quantity` strict integer `ge=0` lub null. Dla cyklu niekomponentowego pominięcie lub `null` użyje wyłącznie zapisanego kosztu BUY; jeśli go brak, API zwraca HTTP 422. Dla Craftingu koszt wynika z zapisanych transz BUY.
 
 **Response 200:** zamknięty obiekt cyklu z metrykami zrealizowanymi.
 
-**Statusy:** 200; 422 — cykl nie jest ACTIVE, koszt Craftingu różni się od sumy transz albo ilość/status/przychód są niespójne; 500 — nieoczekiwany błąd.
+**Statusy:** 200; 422 — cykl nie jest ACTIVE, brak rzeczywistego kosztu BUY, koszt Craftingu różni się od sumy transz albo ilość/status/przychód są niespójne; 500 — nieoczekiwany błąd.
 
-**SQLite:** atomowy UPDATE `helm_cycles` z zamknięciem, kosztem, przychodem, COGS i metrykami. Dla Craftingu koszt jest zakotwiczony w zapisanych transzach BUY.
+**SQLite:** atomowy UPDATE `helm_cycles` z zamknięciem, kosztem, przychodem, COGS i metrykami. Dla Craftingu koszt jest zakotwiczony w zapisanych transzach BUY. Prognozowany koszt nie jest zapisywany jako `actual_cost_gp`.
 
 ### `POST /api/cycles/{cycle_id}/edit-closed`
 
