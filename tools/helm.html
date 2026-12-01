@@ -870,11 +870,14 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const metrics=[
       ["Netto zysk",fmt2(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
       ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Wyłącznie koszt rzeczywisty (COGS / BUY)"],
-      ["Przychód",fmt2(kpi.total_revenue_gp)+" GP","Faktyczny wpływ GP netto"],
-      ["ROI ważone",fmt2(kpi.weighted_roi_pct)+"%","Zysk / łączny koszt"],
+      ["Wpływy netto",fmt2(kpi.total_net_proceeds_gp??kpi.total_revenue_gp)+" GP","Wszystkie znane faktyczne wpływy GP netto"],
+      ["Wpływy bez COGS",fmt2(kpi.uncosted_net_proceeds_gp)+" GP","Faktyczne wpływy z cykli bez potwierdzonego COGS"],
+      ["Pokrycie kosztów",fmt2(kpi.cost_coverage_by_count_pct)+"%","Udział zamkniętych cykli z COGS i znanym wpływem"],
+      ["ROI ważone",fmt2(kpi.weighted_roi_pct)+"%","Zysk / łączny COGS"],
       ["GP / godz. slotu",fmt2(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
       ["Śr. czas cyklu",fmt2(kpi.avg_cycle_hours)+" h","Czas zegarowy cyklu"],
-      ["Zamknięte",fmt(kpi.closed_count),"Cykle FULL + PARTIAL"],
+      ["Kosztowane",fmt(kpi.costed_cycles_count??kpi.closed_count),"Cykle z COGS i znanym wpływem"],
+      ["Zamknięte łącznie",fmt(kpi.total_closed_count),"Wszystkie cykle CLOSED_FULL + CLOSED_PARTIAL"],
       ["Skuteczność",fmt2(kpi.win_rate_pct)+"%","Udział cykli z dodatnim zyskiem"],
       ["Trafność prognozy",fmt2(kpi.forecast_accuracy_pct)+"%","Zysk rzeczywisty / prognozowany"]
     ];
@@ -921,12 +924,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const operations=add(root,"div","vault-ops");
     add(operations,"span","pill","Otwarte / aktywne: "+fmt(operational.open_count));
     add(operations,"span","pill","Pominięte (SKIPPED): "+fmt(operational.skipped_count));
-    add(operations,"span","pill","Tylko prognoza (poza PnL): "+fmt(operational.forecast_only_count));
-    if(Number(kpi.closed_count||0)===0){
-      const forecastOnly=Number(operational.forecast_only_count||0);
-      add(root,"div","empty",forecastOnly>0
-        ?"Brak cykli z kompletnym kosztem BUY. "+fmt(forecastOnly)+" cykli opartych wyłącznie na prognozie wyłączono z rzeczywistego PnL."
-        :"Skarbiec jest jeszcze pusty. Wykresy i ranking wypełnią się po zamknięciu pierwszego cyklu w Ledger cykli.");
+    add(operations,"span","pill","Bez COGS (poza PnL): "+fmt(kpi.uncosted_cycles_count??operational.forecast_only_count));
+    add(operations,"span","pill","Brak wpływu netto: "+fmt(kpi.missing_proceeds_count));
+    if(Number(kpi.total_closed_count||0)===0){
+      add(root,"div","empty","Skarbiec jest jeszcze pusty. Wykresy i ranking wypełnią się po zamknięciu pierwszego cyklu w Ledger cykli.");
       lastVaultDataSignature=dataSignature;
       return;
     }
@@ -939,6 +940,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const category=name.toLowerCase();
       const card=add(sourceGrid,"article","card source-card source-card--"+category);
       const header=add(card,"div","row");add(header,"strong","category-badge category-badge--"+category,name);add(header,"span","pill",fmt(values.cycles_count)+" cykli");
+      kv(card,"Wpływy netto",fmt2(values.total_net_proceeds_gp)+" GP");
+      kv(card,"Wpływy bez COGS",fmt2(values.uncosted_net_proceeds_gp)+" GP");
       kv(card,"Zysk netto",fmt2(values.net_profit_gp)+" GP");kv(card,"ROI ważone",fmt2(values.weighted_roi_pct)+"%");
       add(card,"div","small","GP / godz. slotu");add(card,"div","vault-rate",fmt2(values.avg_gp_per_slot_hour));
     }
@@ -952,7 +955,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     for(const account of uniqueAccounts.values()){
       const card=add(accountGrid,"article","card");
       add(card,"strong","",accountDisplayName(account.account_id,account.label||account.account_id));
-      kv(card,"Zysk netto",fmt2(account.net_profit_gp)+" GP");kv(card,"Cykle",fmt(account.cycles_count));
+      kv(card,"Wpływy netto",fmt2(account.total_net_proceeds_gp)+" GP");
+      kv(card,"Wpływy bez COGS",fmt2(account.uncosted_net_proceeds_gp)+" GP");
+      kv(card,"Zysk netto",fmt2(account.net_profit_gp)+" GP");
+      kv(card,"Cykle kosztowane",fmt(account.costed_cycles_count??account.cycles_count));
       add(card,"div","small","GP / godz. slotu");add(card,"div","vault-rate",fmt2(account.avg_gp_per_slot_hour));
     }
     const itemsTitle=add(root,"h2","section-heading","Ranking TOP przedmiotów");

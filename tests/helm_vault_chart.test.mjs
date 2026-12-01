@@ -95,13 +95,17 @@ const document = {
 const payload = {
   kpi: {
     total_net_profit_gp: '50', total_cost_gp: '100', total_revenue_gp: '150',
+    total_net_proceeds_gp: '150', costed_net_proceeds_gp: '150', uncosted_net_proceeds_gp: '0',
     weighted_roi_pct: '50', avg_gp_per_slot_hour: '25', avg_cycle_hours: '2',
-    closed_count: 2, win_rate_pct: '100', forecast_accuracy_pct: '125',
+    closed_count: 2, costed_cycles_count: 2, uncosted_cycles_count: 0,
+    missing_proceeds_count: 0, total_closed_count: 2,
+    cost_coverage_by_count_pct: '100.00', cost_coverage_by_proceeds_pct: '100.00',
+    win_rate_pct: '100', forecast_accuracy_pct: '125',
   },
   operational_counts: { open_count: 1, skipped_count: 0, forecast_only_count: 0 },
   daily_series: [
-    { date: '2026-11-20', daily_net_gp: '20', cumulative_net_gp: '20', cumulative_expected_gp: '16' },
-    { date: '2026-11-21', daily_net_gp: '30', cumulative_net_gp: '50', cumulative_expected_gp: '40' },
+    { date: '2026-11-20', daily_net_gp: '20', cumulative_net_gp: '20', cumulative_expected_gp: '16', daily_net_proceeds_gp: '60', cumulative_net_proceeds_gp: '60', daily_costed_net_proceeds_gp: '60', cumulative_costed_net_proceeds_gp: '60', daily_uncosted_net_proceeds_gp: '0', cumulative_uncosted_net_proceeds_gp: '0' },
+    { date: '2026-11-21', daily_net_gp: '30', cumulative_net_gp: '50', cumulative_expected_gp: '40', daily_net_proceeds_gp: '90', cumulative_net_proceeds_gp: '150', daily_costed_net_proceeds_gp: '90', cumulative_costed_net_proceeds_gp: '150', daily_uncosted_net_proceeds_gp: '0', cumulative_uncosted_net_proceeds_gp: '0' },
   ],
   by_source: {
     CRAFTING: { cycles_count: 1, net_profit_gp: '30', weighted_roi_pct: '30', avg_gp_per_slot_hour: '15' },
@@ -235,7 +239,12 @@ test('renderVault renders charts and exactly three unique account cards from dup
   const forecastOnlyPill = findByClass(root, 'pill').find(node =>
     node.textContent.startsWith('Tylko prognoza (poza PnL):'),
   );
-  assert.equal(forecastOnlyPill?.textContent, 'Tylko prognoza (poza PnL): 0');
+  assert.equal(forecastOnlyPill?.textContent, 'Bez COGS (poza PnL): 0');
+  const missingProceedsPill = findByClass(root, 'pill').find(node =>
+    node.textContent.startsWith('Brak wpływu netto:'),
+  );
+  assert.equal(missingProceedsPill?.textContent, 'Brak wpływu netto: 0');
+  assert.ok(findByClass(root, 'vault-kpi').some(node => node.textContent.includes('Wpływy bez COGS')));
 });
 
 
