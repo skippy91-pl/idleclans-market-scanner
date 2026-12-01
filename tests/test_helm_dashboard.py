@@ -757,7 +757,7 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(unchanged["status"], "CLOSED_FULL")
         self.assertIsNone(unchanged["actual_cost_gp"])
         self.assertIsNone(unchanged["cogs_gp"])
-        self.assertEqual(unchanged["realized_profit_gp"], "20")
+        self.assertEqual(Decimal(unchanged["realized_profit_gp"]), Decimal("20"))
 
     def test_closed_cycle_edit_rejects_active_cycles_and_invalid_values(self) -> None:
         create_helm_cycle(
