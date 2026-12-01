@@ -1222,9 +1222,8 @@ def _build_analytics(
                 day_values["daily_uncosted_net_proceeds_gp"] += revenue
                 day_values["uncosted_cycles_count"] += 1
 
-        if not costed:
+        if cogs_value is None or revenue is None:
             continue
-        assert cogs_value is not None and revenue is not None
         cost = _decimal(cogs_value, "ledger actual COGS")
         profit = revenue - cost
         forecast = _decimal(row["predicted_profit_gp"], "ledger predicted profit")
