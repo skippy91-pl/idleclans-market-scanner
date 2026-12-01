@@ -167,5 +167,87 @@ class SQLiteConnectionPolicyTests(unittest.TestCase):
         connection.execute.assert_called_once_with("PRAGMA incremental_vacuum(5000)")
 
 
+    def test_connection_closes_when_initialization_fails(self):
+        connection = MagicMock()
+        connection.execute.side_effect = sqlite3.OperationalError(
+            "initialization failed"
+        )
+
+        with patch(
+            "idleclans_market_flipper.sqlite_utils.sqlite3.connect",
+            return_value=connection,
+        ) as connect:
+            with self.assertRaisesRegex(
+                sqlite3.OperationalError,
+                "initialization failed",
+            ):
+                connect_sqlite(self.database)
+
+        connect.assert_called_once()
+        connection.close.assert_called_once()
+
+    def test_migration_lock_without_fcntl_logs_limitation(self):
+        with (
+            patch.object(sqlite_utils, "fcntl", None),
+            patch.object(sqlite_utils.LOGGER, "warning") as warning,
+        ):
+            connection = connect_sqlite(self.database)
+            connection.close()
+
+        warning.assert_any_call(
+            "fcntl is unavailable; SQLite migration lock is not "
+            "inter-process on this platform: %s",
+            self.database,
+        )
+
+    def test_migration_lock_does_not_unlock_when_acquisition_fails(self):
+        lock = MagicMock()
+        lock.flock.side_effect = OSError("lock acquisition failed")
+
+        with patch.object(sqlite_utils, "fcntl", lock):
+            with self.assertRaisesRegex(OSError, "lock acquisition failed"):
+                with sqlite_utils._migration_lock(self.database):
+                    self.fail("Lock body must not run when acquisition fails")
+
+        lock.flock.assert_called_once()
+        self.assertEqual(lock.flock.call_args.args[1], lock.LOCK_EX)
+
+    def test_migration_lock_releases_after_body_raises(self):
+        lock = MagicMock()
+
+        with patch.object(sqlite_utils, "fcntl", lock):
+            with self.assertRaisesRegex(RuntimeError, "migration body failed"):
+                with sqlite_utils._migration_lock(self.database):
+                    raise RuntimeError("migration body failed")
+
+        self.assertEqual(lock.flock.call_count, 2)
+        self.assertEqual(lock.flock.call_args_list[0].args[1], lock.LOCK_EX)
+        self.assertEqual(lock.flock.call_args_list[1].args[1], lock.LOCK_UN)
+
+    def test_wal_checkpoint_operational_error_returns_false(self):
+        connection = MagicMock()
+        connection.execute.side_effect = [
+            MagicMock(),
+            sqlite3.OperationalError("checkpoint failed"),
+        ]
+
+        self.assertFalse(reclaim_incremental_space(connection))
+        self.assertEqual(connection.execute.call_count, 2)
+        self.assertEqual(
+            connection.execute.call_args_list[1].args[0],
+            "PRAGMA wal_checkpoint(TRUNCATE)",
+        )
+
+    def test_wal_checkpoint_without_status_row_returns_false(self):
+        checkpoint_cursor = MagicMock()
+        checkpoint_cursor.fetchone.return_value = None
+        connection = MagicMock()
+        connection.execute.side_effect = [MagicMock(), checkpoint_cursor]
+
+        self.assertFalse(reclaim_incremental_space(connection))
+        self.assertEqual(connection.execute.call_count, 2)
+        checkpoint_cursor.fetchone.assert_called_once_with()
+
+
 if __name__ == "__main__":
     unittest.main()
