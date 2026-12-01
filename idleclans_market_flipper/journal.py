@@ -1659,16 +1659,39 @@ def close_helm_cycle(
             )
         )
         if row["ingredients_json"] is not None:
-            if row["actual_cost_gp"] is None:
+            tranches = conn.execute(
+                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=?",
+                (cycle_id,),
+            ).fetchall()
+            if not tranches:
                 raise ValueError(
                     "Cannot close Crafting cycle: actual component BUY cost is missing. "
                     "Record ingredient BUY tranches before closing."
                 )
-            cost = _decimal(
-                row["actual_cost_gp"],
-                field="actual component COGS",
-                nonnegative=True,
+            tranche_cost = sum(
+                (
+                    _decimal(
+                        tranche["total_cost_gp"],
+                        field="actual component BUY tranche cost",
+                        nonnegative=True,
+                    )
+                    for tranche in tranches
+                ),
+                Decimal("0"),
             )
+            cost = (
+                _decimal(
+                    row["actual_cost_gp"],
+                    field="actual component COGS",
+                    nonnegative=True,
+                )
+                if row["actual_cost_gp"] is not None
+                else tranche_cost
+            )
+            if cost != tranche_cost:
+                raise ValueError(
+                    "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
+                )
             if actual_cost_gp is not None:
                 supplied_cost = _decimal(
                     actual_cost_gp,
