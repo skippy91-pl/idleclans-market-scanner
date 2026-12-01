@@ -98,7 +98,7 @@ const payload = {
     weighted_roi_pct: '50', avg_gp_per_slot_hour: '25', avg_cycle_hours: '2',
     closed_count: 2, win_rate_pct: '100', forecast_accuracy_pct: '125',
   },
-  operational_counts: { open_count: 1, skipped_count: 0 },
+  operational_counts: { open_count: 1, skipped_count: 0, forecast_only_count: 0 },
   daily_series: [
     { date: '2026-11-20', daily_net_gp: '20', cumulative_net_gp: '20', cumulative_expected_gp: '16' },
     { date: '2026-11-21', daily_net_gp: '30', cumulative_net_gp: '50', cumulative_expected_gp: '40' },
@@ -232,6 +232,10 @@ test('renderVault renders charts and exactly three unique account cards from dup
     ['25,00', '15,00', '9,00'],
     'each account card must retain its own API GP / slot-hour value; the final alt2 row is authoritative',
   );
+  const forecastOnlyPill = findByClass(root, 'pill').find(node =>
+    node.textContent.startsWith('Tylko prognoza (poza PnL):'),
+  );
+  assert.equal(forecastOnlyPill?.textContent, 'Tylko prognoza (poza PnL): 0');
 });
 
 
