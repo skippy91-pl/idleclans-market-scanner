@@ -1604,19 +1604,25 @@ def _allocate_helm_close_cost(
     """Allocate purchased input cost only to the output quantity actually sold."""
     if sold_quantity < 0:
         raise ValueError("sold_quantity must be a non-negative integer.")
+
+    if row["ingredients_json"] is not None:
+        if component_progress is None:
+            raise ValueError("Component BUY progress is required for Crafting COGS allocation.")
+        consumed_cost = _component_cogs_consumed(row, component_progress)
+        if max_output_quantity <= 0:
+            if sold_quantity > 0:
+                raise ValueError("Sold quantity cannot exceed zero available Crafting output.")
+            return Decimal("0")
+        if sold_quantity > max_output_quantity:
+            raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
+        return consumed_cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
+
     if max_output_quantity <= 0:
         if sold_quantity > 0:
             raise ValueError("Sold quantity cannot exceed zero available BUY output.")
         return Decimal("0")
     if sold_quantity > max_output_quantity:
         raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
-
-    if row["ingredients_json"] is not None:
-        if component_progress is None:
-            raise ValueError("Component BUY progress is required for Crafting COGS allocation.")
-        consumed_cost = _component_cogs_consumed(row, component_progress)
-        return consumed_cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
-
     return cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
 
 

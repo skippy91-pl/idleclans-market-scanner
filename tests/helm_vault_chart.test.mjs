@@ -237,7 +237,7 @@ test('renderVault renders charts and exactly three unique account cards from dup
     'each account card must retain its own API GP / slot-hour value; the final alt2 row is authoritative',
   );
   const forecastOnlyPill = findByClass(root, 'pill').find(node =>
-    node.textContent.startsWith('Tylko prognoza (poza PnL):'),
+    node.textContent.startsWith('Bez COGS (poza PnL):'),
   );
   assert.equal(forecastOnlyPill?.textContent, 'Bez COGS (poza PnL): 0');
   const missingProceedsPill = findByClass(root, 'pill').find(node =>

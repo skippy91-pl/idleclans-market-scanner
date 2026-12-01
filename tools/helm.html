@@ -926,7 +926,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     add(operations,"span","pill","Pominięte (SKIPPED): "+fmt(operational.skipped_count));
     add(operations,"span","pill","Bez COGS (poza PnL): "+fmt(kpi.uncosted_cycles_count??operational.forecast_only_count));
     add(operations,"span","pill","Brak wpływu netto: "+fmt(kpi.missing_proceeds_count));
-    if(Number(kpi.total_closed_count||0)===0){
+    if(Number(kpi.total_closed_count??kpi.closed_count??0)===0){
       add(root,"div","empty","Skarbiec jest jeszcze pusty. Wykresy i ranking wypełnią się po zamknięciu pierwszego cyklu w Ledger cykli.");
       lastVaultDataSignature=dataSignature;
       return;
