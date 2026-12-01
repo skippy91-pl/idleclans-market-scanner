@@ -173,15 +173,17 @@ class SQLiteConnectionPolicyTests(unittest.TestCase):
             "initialization failed"
         )
 
-        with patch(
-            "idleclans_market_flipper.sqlite_utils.sqlite3.connect",
-            return_value=connection,
-        ) as connect:
-            with self.assertRaisesRegex(
+        with (
+            patch(
+                "idleclans_market_flipper.sqlite_utils.sqlite3.connect",
+                return_value=connection,
+            ) as connect,
+            self.assertRaisesRegex(
                 sqlite3.OperationalError,
                 "initialization failed",
-            ):
-                connect_sqlite(self.database)
+            ),
+        ):
+            connect_sqlite(self.database)
 
         connect.assert_called_once()
         connection.close.assert_called_once()
@@ -204,10 +206,12 @@ class SQLiteConnectionPolicyTests(unittest.TestCase):
         lock = MagicMock()
         lock.flock.side_effect = OSError("lock acquisition failed")
 
-        with patch.object(sqlite_utils, "fcntl", lock):
-            with self.assertRaisesRegex(OSError, "lock acquisition failed"):
-                with sqlite_utils._migration_lock(self.database):
-                    self.fail("Lock body must not run when acquisition fails")
+        with (
+            patch.object(sqlite_utils, "fcntl", lock),
+            self.assertRaisesRegex(OSError, "lock acquisition failed"),
+            sqlite_utils._migration_lock(self.database),
+        ):
+            self.fail("Lock body must not run when acquisition fails")
 
         lock.flock.assert_called_once()
         self.assertEqual(lock.flock.call_args.args[1], lock.LOCK_EX)
@@ -215,10 +219,12 @@ class SQLiteConnectionPolicyTests(unittest.TestCase):
     def test_migration_lock_releases_after_body_raises(self):
         lock = MagicMock()
 
-        with patch.object(sqlite_utils, "fcntl", lock):
-            with self.assertRaisesRegex(RuntimeError, "migration body failed"):
-                with sqlite_utils._migration_lock(self.database):
-                    raise RuntimeError("migration body failed")
+        with (
+            patch.object(sqlite_utils, "fcntl", lock),
+            self.assertRaisesRegex(RuntimeError, "migration body failed"),
+            sqlite_utils._migration_lock(self.database),
+        ):
+            raise RuntimeError("migration body failed")
 
         self.assertEqual(lock.flock.call_count, 2)
         self.assertEqual(lock.flock.call_args_list[0].args[1], lock.LOCK_EX)
