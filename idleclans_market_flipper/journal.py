@@ -1886,6 +1886,8 @@ def _closed_edit_cost_state(
     row: sqlite3.Row,
     cycle_id: str,
     changes: dict[str, Any],
+    *,
+    status: str,
 ) -> dict[str, Any]:
     component_cycle = row["ingredients_json"] is not None
     if component_cycle:
@@ -1898,7 +1900,7 @@ def _closed_edit_cost_state(
             (Decimal(str(tranche["total_cost_gp"])) for tranche in tranches),
             Decimal("0"),
         )
-        if "actual_cost_gp" in changes:
+        if "actual_cost_gp" in changes and changes["actual_cost_gp"] is not None:
             requested_cost = _closed_edit_decimal(changes["actual_cost_gp"], "actual_cost_gp")
             if requested_cost != current_cost:
                 _rescale_closed_crafting_tranches(
@@ -1908,25 +1910,38 @@ def _closed_edit_cost_state(
                     current_cost=current_cost,
                     requested_cost=requested_cost,
                 )
+        if not tranches and status != "SKIPPED":
+            raise ValueError(
+                "Cannot edit realized Crafting cycle: actual component BUY cost is missing."
+            )
         progress = _component_buy_progress(conn, cycle_id)
-        actual_cost = sum(
-            (component_cost for _, component_cost in progress.values()),
-            Decimal("0"),
+        actual_cost = (
+            sum(
+                (component_cost for _, component_cost in progress.values()),
+                Decimal("0"),
+            )
+            if tranches
+            else None
         )
         return {
             "component_cycle": True,
             "actual_cost": actual_cost,
-            "stored_actual_cost": str(actual_cost),
+            "stored_actual_cost": str(actual_cost) if actual_cost is not None else None,
             "component_progress": progress,
         }
 
     raw_cost = changes.get("actual_cost_gp", row["actual_cost_gp"])
-    if raw_cost is None:
-        actual_cost = _closed_edit_decimal(row["predicted_cost_gp"], "predicted_cost_gp")
-        stored_cost = None
-    else:
-        actual_cost = _closed_edit_decimal(raw_cost, "actual_cost_gp")
-        stored_cost = str(actual_cost)
+    if raw_cost is None and status != "SKIPPED":
+        raise ValueError(
+            "Cannot edit realized cycle: confirmed actual_cost_gp is required; "
+            "predicted_cost_gp is not an actual cost."
+        )
+    actual_cost = (
+        _closed_edit_decimal(raw_cost, "actual_cost_gp")
+        if raw_cost is not None
+        else None
+    )
+    stored_cost = str(actual_cost) if actual_cost is not None else None
     return {
         "component_cycle": False,
         "actual_cost": actual_cost,
@@ -1963,7 +1978,7 @@ def _closed_edit_metrics(
     row_values: dict[str, Any],
     *,
     status: str,
-    actual_cost: Decimal,
+    actual_cost: Decimal | None,
     actual_received: Decimal | None,
     sold_quantity: int,
     max_output_quantity: int,
@@ -1985,6 +2000,8 @@ def _closed_edit_metrics(
         }
     if actual_received is None:
         raise ValueError("actual_received_net_gp is required for a realized closed cycle.")
+    if actual_cost is None:
+        raise ValueError("actual_cost_gp is required for a realized closed cycle.")
     cogs = _allocate_helm_close_cost(
         row_values,
         actual_cost,
@@ -2100,7 +2117,13 @@ def edit_closed_helm_cycle(
 
         closed_at = _closed_edit_timestamp(row, changes)
         quantity_state = _closed_edit_quantities(row, changes)
-        cost_state = _closed_edit_cost_state(conn, row, cycle_id, changes)
+        cost_state = _closed_edit_cost_state(
+            conn,
+            row,
+            cycle_id,
+            changes,
+            status=quantity_state["status"],
+        )
         money_state = _closed_edit_money_state(
             row,
             changes,
