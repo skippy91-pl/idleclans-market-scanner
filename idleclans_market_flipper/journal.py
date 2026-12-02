@@ -1874,6 +1874,7 @@ def _closed_edit_quantities(
         row,
         changes,
         status=status,
+        filled_quantity=filled_quantity,
         sold_quantity=sold_quantity,
         sell_target=sell_target,
         max_output_quantity=max_output_quantity,
