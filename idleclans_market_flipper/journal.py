@@ -1920,8 +1920,6 @@ def _closed_edit_cost_state(
     row: sqlite3.Row,
     cycle_id: str,
     changes: dict[str, Any],
-    *,
-    status: str,
 ) -> dict[str, Any]:
     component_cycle = row["ingredients_json"] is not None
     if component_cycle:
@@ -2147,7 +2145,6 @@ def edit_closed_helm_cycle(
             row,
             cycle_id,
             changes,
-            status=quantity_state["status"],
         )
         money_state = _closed_edit_money_state(
             row,
