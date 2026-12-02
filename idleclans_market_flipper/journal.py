@@ -1570,7 +1570,6 @@ def _manual_close_quantity_state(
     final_sold_quantity = _manual_close_final_sold_quantity(
         row,
         status=status,
-        filled_quantity=filled_quantity,
         sold_quantity=sold_quantity,
         sell_target=sell_target,
     )
