@@ -761,7 +761,7 @@ class HelmLedgerTests(unittest.TestCase):
             "edit-legacy-zero-sale", db_path=self.database
         )
         self.assertEqual(legacy_after_rejection["status"], "CLOSED_FULL")
-        self.assertIsNone(legacy_after_rejection["filled_quantity"])
+        self.assertEqual(legacy_after_rejection["filled_quantity"], 0)
         self.assertIsNone(legacy_after_rejection["sell_quantity"])
         self.assertEqual(legacy_after_rejection["sold_quantity"], 0)
         self.assertIsNone(legacy_after_rejection["actual_cost_gp"])
