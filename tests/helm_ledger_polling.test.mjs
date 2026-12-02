@@ -338,6 +338,7 @@ test('partial close success toast uses backend realized PnL instead of total BUY
   assert.equal(toasts.at(-1).type, 'success');
   assert.equal(JSON.parse(requests.at(-1).options.body).actual_cost_gp, '100');
   assert.equal(JSON.parse(requests.at(-1).options.body).actual_received_net_gp, '60');
+  apiResponse = {};
 });
 
 test('close form rejects malformed GP amounts before sending a request', async () => {
