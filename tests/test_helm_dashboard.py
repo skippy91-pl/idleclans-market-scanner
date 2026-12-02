@@ -742,8 +742,8 @@ class HelmLedgerTests(unittest.TestCase):
         )
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute(
-                "UPDATE helm_cycles SET filled_quantity=NULL,sell_quantity=NULL,"
-                "sold_quantity=NULL,actual_cost_gp=NULL,cogs_gp=NULL,"
+                "UPDATE helm_cycles SET filled_quantity=0,sell_quantity=NULL,"
+                "sold_quantity=0,actual_cost_gp=NULL,cogs_gp=NULL,"
                 "realized_profit_gp='150' WHERE cycle_id=?",
                 ("edit-legacy-zero-sale",),
             )
