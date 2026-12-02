@@ -710,6 +710,113 @@ class HelmLedgerTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(reserved_slots, 2)
 
+    def test_closed_cycle_edit_rejects_zero_sale_and_rolls_back_legacy_financial_state(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-legacy-zero-sale",
+            account_id="main",
+            opportunity_id="flipper:edit-legacy-zero-sale",
+            scanner="flipper",
+            item_id=48,
+            item_name="Legacy zero-sale item",
+            quantity=2,
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="0",
+            started_at="2026-11-18T10:00:00Z",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="edit-legacy-zero-sale",
+            quantity=2,
+            total_cost_gp="100",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-legacy-zero-sale",
+            actual_received_net_gp="150",
+            actual_cost_gp="100",
+            status="FULL",
+            sold_quantity=2,
+            closed_at="2026-11-18T11:00:00Z",
+        )
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE helm_cycles SET filled_quantity=NULL,sell_quantity=NULL,"
+                "sold_quantity=NULL,actual_cost_gp=NULL,cogs_gp=NULL,"
+                "realized_profit_gp='150' WHERE cycle_id=?",
+                ("edit-legacy-zero-sale",),
+            )
+
+        with self.assertRaisesRegex(
+            ValueError, "positive, recorded BUY and SELL quantities"
+        ):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="edit-legacy-zero-sale",
+                changes={"actual_cost_gp": "100"},
+            )
+
+        legacy_after_rejection = get_helm_cycle(
+            "edit-legacy-zero-sale", db_path=self.database
+        )
+        self.assertEqual(legacy_after_rejection["status"], "CLOSED_FULL")
+        self.assertIsNone(legacy_after_rejection["filled_quantity"])
+        self.assertIsNone(legacy_after_rejection["sell_quantity"])
+        self.assertEqual(legacy_after_rejection["sold_quantity"], 0)
+        self.assertIsNone(legacy_after_rejection["actual_cost_gp"])
+        self.assertIsNone(legacy_after_rejection["cogs_gp"])
+        self.assertEqual(
+            Decimal(legacy_after_rejection["realized_profit_gp"]), Decimal("150")
+        )
+
+    def test_closed_cycle_edit_rejects_positive_proceeds_without_sales_for_partial(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-partial-zero-sale",
+            account_id="main",
+            opportunity_id="flipper:edit-partial-zero-sale",
+            scanner="flipper",
+            item_id=49,
+            item_name="Partial zero-sale item",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="0",
+            started_at="2026-11-18T10:00:00Z",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="edit-partial-zero-sale",
+            quantity=1,
+            total_cost_gp="100",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="edit-partial-zero-sale",
+            actual_received_net_gp="0",
+            actual_cost_gp="100",
+            status="PARTIAL",
+            sold_quantity=0,
+            closed_at="2026-11-18T11:00:00Z",
+        )
+
+        with self.assertRaisesRegex(
+            ValueError, "sold_quantity must be positive when proceeds were received"
+        ):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="edit-partial-zero-sale",
+                changes={"actual_received_net_gp": "25"},
+            )
+
+        unchanged = get_helm_cycle("edit-partial-zero-sale", db_path=self.database)
+        self.assertEqual(unchanged["status"], "CLOSED_PARTIAL")
+        self.assertEqual(unchanged["sold_quantity"], 0)
+        self.assertEqual(unchanged["actual_received_net_gp"], "0")
+        self.assertEqual(unchanged["actual_cost_gp"], "100")
+        self.assertEqual(unchanged["cogs_gp"], "0")
+
     def test_closed_cycle_edit_rejects_forecast_only_cost(self) -> None:
         create_helm_cycle(
             db_path=self.database,
