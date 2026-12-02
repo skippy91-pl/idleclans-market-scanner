@@ -979,6 +979,10 @@ def _analytics_empty_group() -> dict[str, Any]:
         "cost": Decimal("0"),
         "revenue": Decimal("0"),
         "profit": Decimal("0"),
+        "roi_cost": Decimal("0"),
+        "roi_profit": Decimal("0"),
+        "roi_eligible_cycles_count": 0,
+        "zero_cogs_cycles_count": 0,
         "forecast": Decimal("0"),
         "slot_hours": Decimal("0"),
         "cycle_hours": Decimal("0"),
@@ -1034,6 +1038,21 @@ def _analytics_add_cycle(
     group["total_qty"] += quantity
 
 
+def _analytics_add_roi_cycle(
+    group: dict[str, Any],
+    *,
+    cost: Decimal,
+    profit: Decimal,
+) -> None:
+    """Track ROI only where a positive realized COGS denominator exists."""
+    if cost > 0:
+        group["roi_cost"] += cost
+        group["roi_profit"] += profit
+        group["roi_eligible_cycles_count"] += 1
+    else:
+        group["zero_cogs_cycles_count"] += 1
+
+
 def _analytics_percent(numerator: Decimal, denominator: Decimal) -> str | None:
     if denominator == 0:
         return None
@@ -1054,6 +1073,8 @@ def _analytics_group_result(
         "net_profit_gp": str(group["profit"]),
         "cycles_count": group["cycles_count"],
         "costed_cycles_count": group["cycles_count"],
+        "roi_eligible_cycles_count": group["roi_eligible_cycles_count"],
+        "zero_cogs_cycles_count": group["zero_cogs_cycles_count"],
         "uncosted_cycles_count": group["uncosted_cycles_count"],
         "missing_proceeds_count": group["missing_proceeds_count"],
         "total_closed_count": group["total_closed_count"],
@@ -1063,7 +1084,9 @@ def _analytics_group_result(
         "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(group),
     }
     if include_roi:
-        result["weighted_roi_pct"] = _analytics_percent(group["profit"], group["cost"])
+        result["weighted_roi_pct"] = _analytics_percent(
+            group["roi_profit"], group["roi_cost"]
+        )
     return result
 
 
@@ -1181,7 +1204,14 @@ def _build_analytics(
             if revenue_value is not None
             else None
         )
-        costed = cogs_value is not None and revenue is not None
+        cost = (
+            _decimal(cogs_value, "ledger actual COGS")
+            if cogs_value is not None
+            else None
+        )
+        if cost is not None and cost < 0:
+            raise ValueError("ledger actual COGS cannot be negative")
+        costed = cost is not None and revenue is not None
 
         item_id = int(row["item_id"]) if row["item_id"] is not None else None
         item_name = str(row["item_name"])
@@ -1222,9 +1252,8 @@ def _build_analytics(
                 day_values["daily_uncosted_net_proceeds_gp"] += revenue
                 day_values["uncosted_cycles_count"] += 1
 
-        if cogs_value is None or revenue is None:
+        if cost is None or revenue is None:
             continue
-        cost = _decimal(cogs_value, "ledger actual COGS")
         profit = revenue - cost
         forecast = _decimal(row["predicted_profit_gp"], "ledger predicted profit")
         slot_hours = (
@@ -1276,6 +1305,9 @@ def _build_analytics(
             cycle_hours=cycle_hours,
             quantity=quantity,
         )
+        for group in (totals, source_group, account_group, item_group):
+            if group is not None:
+                _analytics_add_roi_cycle(group, cost=cost, profit=profit)
         day_values["daily_net_gp"] += profit
         day_values["daily_expected_gp"] += forecast
         day_values["cycles_count"] += 1
@@ -1376,7 +1408,11 @@ def _build_analytics(
             "total_net_proceeds_gp": str(totals["total_net_proceeds"]),
             "costed_net_proceeds_gp": str(totals["costed_net_proceeds"]),
             "uncosted_net_proceeds_gp": str(totals["uncosted_net_proceeds"]),
-            "weighted_roi_pct": _analytics_percent(totals["profit"], totals["cost"]),
+            "weighted_roi_pct": _analytics_percent(
+                totals["roi_profit"], totals["roi_cost"]
+            ),
+            "roi_eligible_cycles_count": totals["roi_eligible_cycles_count"],
+            "zero_cogs_cycles_count": totals["zero_cogs_cycles_count"],
             "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(totals),
             "avg_cycle_hours": (
                 str((totals["cycle_hours"] / Decimal(totals["cycles_count"])).quantize(Decimal("0.01")))

@@ -486,6 +486,8 @@ Parametry query:
     "costed_net_proceeds_gp":"580",
     "uncosted_net_proceeds_gp":"45.50",
     "weighted_roi_pct":"25.10",
+    "roi_eligible_cycles_count":3,
+    "zero_cogs_cycles_count":1,
     "avg_gp_per_slot_hour":"12.55",
     "avg_cycle_hours":"3.25",
     "closed_count":4,
@@ -524,7 +526,7 @@ Parametry query:
 }
 ```
 
-Kwoty i wskaźniki dziesiętne to stringi; pola coverage i ROI mogą być null, gdy ich mianownik wynosi zero; liczniki są integerami; kolekcje mogą być puste. `daily_series[].date` to kalendarzowa data Europe/Warsaw. Czas trwania cyklu nadal liczony jest na timestampach UTC.
+Kwoty i wskaźniki dziesiętne to stringi; pola coverage i ROI mogą być null, gdy ich mianownik wynosi zero; liczniki są integerami; kolekcje mogą być puste. `roi_eligible_cycles_count` liczy cykle z dodatnim COGS uwzględniane w ważonym ROI, a `zero_cogs_cycles_count` liczy cykle z potwierdzonym COGS równym zero. Zerowy COGS pozostaje znanym kosztem dla coverage i PnL, ale nie wnosi zysku do licznika ROI ani kosztu do jego mianownika. `daily_series[].date` to kalendarzowa data Europe/Warsaw. Czas trwania cyklu nadal liczony jest na timestampach UTC.
 
 Do rzeczywistych metryk finansowych wchodzą wyłącznie zamknięte cykle (`CLOSED_FULL` i `CLOSED_PARTIAL`) z nie-null `actual_received_net_gp` oraz nie-null `cogs_gp`. Wartość `cogs_gp="0"` jest znanym kosztem zerowym. **`actual_cost_gp` nie jest fallbackiem dla COGS**, a `predicted_cost_gp` nigdy nie jest podstawą PnL ani ROI. Zrealizowany PnL jest liczony jako `actual_received_net_gp - cogs_gp`.
 

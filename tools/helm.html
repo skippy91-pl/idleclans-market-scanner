@@ -1970,8 +1970,17 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         close.disabled=cycleActionsInFlight.has(cycle.cycle_id);
         close.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
-          if(!componentCycle&&!String(actualCost.value??"").trim()&&cycle.actual_cost_gp==null){
+          const actualCostValue=normalizeNumericInput(actualCost.value);
+          const actualReceivedValue=normalizeNumericInput(received.value);
+          const decimalAmountPattern=/^\d+(?:\.\d+)?$/;
+          if(!componentCycle&&!actualCostValue&&cycle.actual_cost_gp==null){
             showToast("Wpisz potwierdzony koszt BUY; prognoza nie jest kosztem rzeczywistym.","warning");return;
+          }
+          if(actualCostValue&&!decimalAmountPattern.test(actualCostValue)){
+            showToast("Faktyczny koszt BUY musi być nieujemną kwotą dziesiętną.","warning");return;
+          }
+          if(!decimalAmountPattern.test(actualReceivedValue)){
+            showToast("Faktyczny wpływ netto musi być nieujemną kwotą dziesiętną.","warning");return;
           }
           const soldQuantity=Number(soldQuantityInput.value);
           const maxSoldQuantity=cycle.sell_quantity===null||cycle.sell_quantity===undefined
@@ -1979,26 +1988,32 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           if(status.value==="PARTIAL"&&(!Number.isSafeInteger(soldQuantity)||soldQuantity<0||soldQuantity>maxSoldQuantity)){
             showToast("Ilość sprzedana musi mieścić się w docelowej puli.","warning");return;
           }
-          const actualReceived=Number(String(received.value??"").trim().replace(/\s/g,"").replace(",","."));
+          const actualReceived=Number(actualReceivedValue);
           if(status.value==="PARTIAL"&&soldQuantity===0&&Number.isFinite(actualReceived)&&actualReceived>0){
             showToast("sold_quantity must be positive when proceeds were received.","warning");return;
           }
           cycleActionsInFlight.add(cycle.cycle_id);close.disabled=true;
+          let closeResult;
           try{
-            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{
+            closeResult=await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/close",{
               method:"POST",body:JSON.stringify({
-                actual_received_net_gp:normalizeNumericInput(received.value),actual_cost_gp:normalizeNumericInput(actualCost.value),status:status.value,
+                actual_received_net_gp:actualReceivedValue,actual_cost_gp:actualCostValue||null,status:status.value,
                 sold_quantity:status.value==="PARTIAL"?soldQuantity:null
               })
             });
             cycleCloseDrafts.delete(cycle.cycle_id);cycleAccordionState.delete(cycle.cycle_id);
           }catch(error){showToast(error.message,"error");close.disabled=false;return;}
           finally{cycleActionsInFlight.delete(cycle.cycle_id);}
-          const parseGp=value=>Number(String(value??"").trim().replace(/\s/g,"").replace(",","."));
-          const receivedGp=parseGp(received.value),costGp=parseGp(actualCost.value);
-          if(Number.isFinite(receivedGp)&&Number.isFinite(costGp)){
-            const net=receivedGp-costGp;
-            showToast("Cykl zamknięty · zysk netto: "+fmt2(net)+" GP",net>=0?"success":"error",net>=0?"Łup zaksięgowany":"Łup poszedł z dnem");
+          const realizedProfit=closeResult?.realized_profit_gp;
+          if(realizedProfit===null||realizedProfit===undefined){
+            showToast("Cykl zamknięty · zysk netto: n/d","warning");
+          }else{
+            const negativeProfit=/^-(?!0+(?:\.0+)?$)/.test(String(realizedProfit).trim());
+            showToast(
+              "Cykl zamknięty · zysk netto: "+fmt2(realizedProfit)+" GP",
+              negativeProfit?"error":"success",
+              negativeProfit?"Łup poszedł z dnem":"Łup zaksięgowany",
+            );
           }
           await load();
         });
