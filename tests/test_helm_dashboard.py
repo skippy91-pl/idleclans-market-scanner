@@ -908,6 +908,89 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(repeated["actual_cost_gp"]), Decimal("120"))
 
 
+
+    def test_closed_crafting_cost_edit_rolls_back_rescaled_tranches_on_later_failure(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="rollback-crafting-cost",
+            account_id="main",
+            opportunity_id="crafting:rollback-cost",
+            scanner="crafting",
+            item_id=None,
+            item_name="Rollback Crafting output",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="0",
+            started_at="2026-11-18T10:00:00+00:00",
+            ingredients=[
+                {
+                    "item_id": 101,
+                    "item_name": "Oak plank",
+                    "required_qty": 2,
+                    "qty_per_craft": "2",
+                    "est_unit_buy_price_gp": "50",
+                }
+            ],
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="rollback-crafting-cost",
+            quantity=1,
+            total_cost_gp="40",
+            ingredient_item_id=101,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="rollback-crafting-cost",
+            quantity=1,
+            total_cost_gp="60",
+            ingredient_item_id=101,
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="rollback-crafting-cost",
+            sell_price_gp="150",
+            quantity=1,
+        )
+        original = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="rollback-crafting-cost",
+            actual_received_net_gp="150",
+            actual_cost_gp="100",
+            status="FULL",
+            closed_at="2026-11-18T11:00:00+00:00",
+        )
+
+        with (
+            patch.object(
+                journal_module,
+                "_closed_edit_metrics",
+                side_effect=ValueError("injected post-rescale failure"),
+            ),
+            self.assertRaisesRegex(ValueError, "injected post-rescale failure"),
+        ):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="rollback-crafting-cost",
+                changes={"actual_cost_gp": "120"},
+            )
+
+        unchanged = get_helm_cycle("rollback-crafting-cost", db_path=self.database)
+        self.assertEqual(unchanged["actual_cost_gp"], original["actual_cost_gp"])
+        self.assertEqual(unchanged["cogs_gp"], original["cogs_gp"])
+        self.assertEqual(unchanged["realized_profit_gp"], original["realized_profit_gp"])
+        with sqlite3.connect(self.database) as connection:
+            tranche_values = connection.execute(
+                "SELECT total_cost_gp FROM helm_buy_tranches "
+                "WHERE cycle_id=? ORDER BY tranche_id",
+                ("rollback-crafting-cost",),
+            ).fetchall()
+        self.assertEqual(
+            [Decimal(value[0]) for value in tranche_values],
+            [Decimal("40"), Decimal("60")],
+        )
+
     def test_closed_edit_request_decimal_and_timestamp_validation_edges(self) -> None:
         self.assertIsNone(journal_module._validate_closed_edit_request({"status": "SKIPPED"}))
         for invalid_changes in ({}, [], {"unexpected_field": "value"}):
@@ -3714,6 +3797,44 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(Decimal(flipper["weighted_roi_pct"]), Decimal("50.00"))
         self.assertEqual(flipper["roi_eligible_cycles_count"], 1)
         self.assertEqual(flipper["zero_cogs_cycles_count"], 1)
+
+
+    def test_analytics_rejects_negative_persisted_cogs(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="a2-negative-persisted-cogs",
+            account_id="main",
+            opportunity_id="flipper:a2-negative-persisted-cogs",
+            scanner="flipper",
+            item_id=915,
+            item_name="Negative persisted COGS",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="0",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="a2-negative-persisted-cogs",
+            quantity=1,
+            total_cost_gp="100",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="a2-negative-persisted-cogs",
+            actual_received_net_gp="150",
+            status="FULL",
+        )
+        with closing(sqlite3.connect(self.journal_db)) as connection, connection:
+            connection.execute(
+                "UPDATE helm_cycles SET cogs_gp=? WHERE cycle_id=?",
+                ("-1", "a2-negative-persisted-cogs"),
+            )
+
+        with self.assertRaisesRegex(
+            ValueError, "ledger actual COGS cannot be negative"
+        ):
+            self.client.get("/api/analytics?period=all")
 
     def test_close_api_rejects_missing_actual_buy_cost(self) -> None:
         create_helm_cycle(

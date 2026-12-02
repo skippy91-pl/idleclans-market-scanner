@@ -66,6 +66,7 @@ const toasts = [];
 let loadCalls = 0;
 let shouldFailClose = false;
 let failureStatus = 0;
+let apiResponse = {};
 const consoleErrors = [];
 const context = {
   skippyModeEnabled: true,
@@ -125,7 +126,7 @@ const context = {
     requests.push({ path, options });
     if (shouldFailClose) throw new Error('simulated close failure');
     if (failureStatus) { const error=new Error('backend detail for status '+failureStatus);error.status=failureStatus;throw error; }
-    return {};
+    return apiResponse;
   },
   load: async () => { loadCalls += 1; },
   alert: () => {},
@@ -303,6 +304,63 @@ test('close form blocks forecast-only cost instead of submitting it as actual BU
   await close.dispatchEvent('click');
   assert.equal(requests.length, before);
   assert.match(toasts.at(-1).message, /prognoza nie jest kosztem rzeczywistym/);
+});
+
+
+test('partial close success toast uses backend realized PnL instead of total BUY cost', async () => {
+  const closeCycle = {
+    ...cycle,
+    filled_quantity: 4,
+    sell_quantity: 4,
+    sold_quantity: 0,
+    actual_cost_gp: '100',
+  };
+  render([closeCycle]);
+  const controls = inputs();
+  const cost = controls.find(node => node.id === 'cost-active-cycle-42');
+  const received = controls.find(node => node.id === 'actual-active-cycle-42');
+  const status = controls.find(node => node.tagName === 'SELECT');
+  const sold = controls.find(node => node.id === 'sold-quantity-active-cycle-42');
+  assert.ok(cost && received && status && sold);
+  cost.value = '100';
+  received.value = '60';
+  status.value = 'PARTIAL';
+  status.dispatchEvent('change');
+  sold.value = '2';
+  sold.dispatchEvent('input');
+  apiResponse = { realized_profit_gp: '10' };
+  toasts.length = 0;
+
+  await controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl')
+    .dispatchEvent('click');
+
+  assert.equal(toasts.at(-1).message, 'Cykl zamknięty · zysk netto: 10,00 GP');
+  assert.equal(toasts.at(-1).type, 'success');
+  assert.equal(JSON.parse(requests.at(-1).options.body).actual_cost_gp, '100');
+  assert.equal(JSON.parse(requests.at(-1).options.body).actual_received_net_gp, '60');
+});
+
+test('close form rejects malformed GP amounts before sending a request', async () => {
+  render([cycle]);
+  const controls = inputs();
+  const cost = controls.find(node => node.id === 'cost-active-cycle-42');
+  const received = controls.find(node => node.id === 'actual-active-cycle-42');
+  const close = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
+  assert.ok(cost && received && close);
+
+  cost.value = '1e5';
+  received.value = '150';
+  let requestCount = requests.length;
+  await close.dispatchEvent('click');
+  assert.equal(requests.length, requestCount);
+  assert.match(toasts.at(-1).message, /Faktyczny koszt BUY musi być nieujemną kwotą dziesiętną/);
+
+  cost.value = '100';
+  received.value = '1e5';
+  requestCount = requests.length;
+  await close.dispatchEvent('click');
+  assert.equal(requests.length, requestCount);
+  assert.match(toasts.at(-1).message, /Faktyczny wpływ netto musi być nieujemną kwotą dziesiętną/);
 });
 
 test('FULL close sends null sold quantity and PARTIAL blocks zero proceeds and pool overflow', async () => {

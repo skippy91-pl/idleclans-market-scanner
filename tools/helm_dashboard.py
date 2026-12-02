@@ -1204,7 +1204,14 @@ def _build_analytics(
             if revenue_value is not None
             else None
         )
-        costed = cogs_value is not None and revenue is not None
+        cost = (
+            _decimal(cogs_value, "ledger actual COGS")
+            if cogs_value is not None
+            else None
+        )
+        if cost is not None and cost < 0:
+            raise ValueError("ledger actual COGS cannot be negative")
+        costed = cost is not None and revenue is not None
 
         item_id = int(row["item_id"]) if row["item_id"] is not None else None
         item_name = str(row["item_name"])
@@ -1245,9 +1252,8 @@ def _build_analytics(
                 day_values["daily_uncosted_net_proceeds_gp"] += revenue
                 day_values["uncosted_cycles_count"] += 1
 
-        if cogs_value is None or revenue is None:
+        if cost is None or revenue is None:
             continue
-        cost = _decimal(cogs_value, "ledger actual COGS")
         profit = revenue - cost
         forecast = _decimal(row["predicted_profit_gp"], "ledger predicted profit")
         slot_hours = (
