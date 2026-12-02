@@ -1570,6 +1570,7 @@ def _manual_close_quantity_state(
     final_sold_quantity = _manual_close_final_sold_quantity(
         row,
         status=status,
+        filled_quantity=filled_quantity,
         sold_quantity=sold_quantity,
         sell_target=sell_target,
     )
@@ -1799,6 +1800,7 @@ def _closed_edit_status(
     changes: dict[str, Any],
     *,
     status: str,
+    filled_quantity: int,
     sold_quantity: int,
     sell_target: int,
     max_output_quantity: int,
@@ -1808,6 +1810,10 @@ def _closed_edit_status(
     if status not in {"CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED"}:
         raise ValueError("status must be CLOSED_FULL, CLOSED_PARTIAL or SKIPPED.")
     if status == "CLOSED_FULL":
+        if filled_quantity <= 0 or sold_quantity <= 0:
+            raise ValueError(
+                "CLOSED_FULL requires positive, recorded BUY and SELL quantities."
+            )
         if sold_quantity != sell_target:
             raise ValueError("CLOSED_FULL requires sold_quantity to match the SELL target.")
         if str(row["phase"] or "BUY") == "SELL" and (
@@ -1820,7 +1826,7 @@ def _closed_edit_status(
             raise ValueError("Use CLOSED_PARTIAL when the SELL target is below the planned output.")
     raw_received = changes.get("actual_received_net_gp", row["actual_received_net_gp"])
     if (
-        status == "CLOSED_PARTIAL"
+        status in {"CLOSED_FULL", "CLOSED_PARTIAL"}
         and sold_quantity == 0
         and raw_received is not None
         and _closed_edit_decimal(raw_received, "actual_received_net_gp") > 0
