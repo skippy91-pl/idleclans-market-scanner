@@ -254,7 +254,7 @@ Księguje faktyczny przychód netto części sprzedaży.
 
 ### `POST /api/cycles/{cycle_id}/close`
 
-Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego (albo kosztu wynikającego z domenowego fallbacku). Wejściowe `status` przyjmuje `FULL` lub `PARTIAL`; odpowiedź zawiera `CLOSED_FULL` lub `CLOSED_PARTIAL`.
+Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego. Wejściowe `status` przyjmuje `FULL` lub `PARTIAL`; odpowiedź zawiera `CLOSED_FULL` lub `CLOSED_PARTIAL`. Prognozowany `predicted_cost_gp` nie jest fallbackiem dla kosztu rzeczywistego.
 
 **Request — `CycleClose`**
 
@@ -262,13 +262,13 @@ Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego (
 {"actual_received_net_gp":"245.50","actual_cost_gp":"200.00","status":"FULL","sold_quantity":2}
 ```
 
-`actual_received_net_gp` to wymagany decimal string; `actual_cost_gp` jest decimal string lub null; `sold_quantity` strict integer `ge=0` lub null.
+`actual_received_net_gp` to wymagany decimal string; `actual_cost_gp` jest decimal string lub null; `sold_quantity` strict integer `ge=0` lub null. Dla cyklu niekomponentowego pominięcie lub `null` użyje wyłącznie zapisanego kosztu BUY; jeśli go brak, API zwraca HTTP 422. Dla Craftingu koszt wynika z zapisanych transz BUY.
 
 **Response 200:** zamknięty obiekt cyklu z metrykami zrealizowanymi.
 
-**Statusy:** 200; 422 — cykl nie jest ACTIVE, koszt Craftingu różni się od sumy transz albo ilość/status/przychód są niespójne; 500 — nieoczekiwany błąd.
+**Statusy:** 200; 422 — cykl nie jest ACTIVE, brak rzeczywistego kosztu BUY, koszt Craftingu różni się od sumy transz albo ilość/status/przychód są niespójne; 500 — nieoczekiwany błąd.
 
-**SQLite:** atomowy UPDATE `helm_cycles` z zamknięciem, kosztem, przychodem, COGS i metrykami. Dla Craftingu koszt jest zakotwiczony w zapisanych transzach BUY.
+**SQLite:** atomowy UPDATE `helm_cycles` z zamknięciem, kosztem, przychodem, COGS i metrykami. Dla Craftingu koszt jest zakotwiczony w zapisanych transzach BUY. Prognozowany koszt nie jest zapisywany jako `actual_cost_gp`.
 
 ### `POST /api/cycles/{cycle_id}/edit-closed`
 
@@ -293,7 +293,7 @@ Kwoty są decimal string/null; ilości są strict integer/null. `closed_at` musi
 
 **SQLite:** atomowa korekta `helm_cycles`. W Craftingu koszty `helm_buy_tranches` są proporcjonalnie przeskalowane, aby suma odpowiadała skorygowanemu `actual_cost_gp`. Przy `SKIPPED` metryki realizacji i odchylenia prognozy są czyszczone. `reserved_slots` nie jest zmieniane. Ładownia pozostaje bez zmian.
 
-**Semantyka kosztu:** pominięcie `actual_cost_gp` zachowuje bieżącą wartość; jawne `null` czyści koszt rzeczywisty w zwykłym cyklu. Koszt Craftingu wynika z zapisanych transz BUY i nie może zostać wyczyszczony pustą wartością.
+**Semantyka kosztu:** pominięcie `actual_cost_gp` zachowuje bieżącą wartość; jawne `null` czyści koszt rzeczywisty w zwykłym cyklu. Dla statusów realizowanych brak potwierdzonego kosztu (również po jawnym `null`) powoduje HTTP 422; `predicted_cost_gp` nie jest używany do przeliczenia wyniku. Status `SKIPPED` może mieć pusty koszt i czyści metryki realizacji. Koszt Craftingu wynika z zapisanych transz BUY i nie może zostać wyczyszczony pustą wartością.
 
 ## 3.3. 🩺 Zdrowie statku i odświeżanie
 
@@ -481,17 +481,42 @@ Parametry query:
   "kpi":{
     "total_net_profit_gp":"125.50",
     "total_cost_gp":"500",
-    "total_revenue_gp":"625.50",
+    "total_revenue_gp":"580",
+    "total_net_proceeds_gp":"625.50",
+    "costed_net_proceeds_gp":"580",
+    "uncosted_net_proceeds_gp":"45.50",
     "weighted_roi_pct":"25.10",
     "avg_gp_per_slot_hour":"12.55",
     "avg_cycle_hours":"3.25",
     "closed_count":4,
+    "costed_cycles_count":4,
+    "uncosted_cycles_count":1,
+    "missing_proceeds_count":2,
+    "total_closed_count":7,
+    "cost_coverage_by_count_pct":"57.14",
+    "cost_coverage_by_proceeds_pct":"92.73",
     "win_rate_pct":"75.00",
     "forecast_accuracy_pct":"101.20"
   },
-  "operational_counts":{"open_count":1,"skipped_count":0},
+  "operational_counts":{"open_count":1,"skipped_count":0,"forecast_only_count":1},
   "daily_series":[
-    {"date":"2026-11-28","daily_net_gp":"25.50","cumulative_net_gp":"125.50","cumulative_expected_gp":"124","cycles_count":1}
+    {
+      "date":"2026-11-28",
+      "daily_net_gp":"25.50",
+      "cumulative_net_gp":"125.50",
+      "cumulative_expected_gp":"124",
+      "cycles_count":1,
+      "daily_net_proceeds_gp":"80",
+      "cumulative_net_proceeds_gp":"625.50",
+      "daily_costed_net_proceeds_gp":"60",
+      "cumulative_costed_net_proceeds_gp":"580",
+      "daily_uncosted_net_proceeds_gp":"20",
+      "cumulative_uncosted_net_proceeds_gp":"45.50",
+      "total_closed_count":2,
+      "costed_cycles_count":1,
+      "uncosted_cycles_count":1,
+      "missing_proceeds_count":0
+    }
   ],
   "by_source":{"CRAFTING":{},"FLIPPER":{}},
   "by_account":[],
@@ -499,9 +524,17 @@ Parametry query:
 }
 ```
 
-Kwoty i wskaźniki dziesiętne to stringi; `avg_cycle_hours` może być null, jeśli nie ma cykli; liczniki są integerami; kolekcje mogą być puste. `daily_series[].date` to kalendarzowa data Europe/Warsaw. Czas trwania cyklu nadal liczony jest na timestampach UTC.
+Kwoty i wskaźniki dziesiętne to stringi; pola coverage i ROI mogą być null, gdy ich mianownik wynosi zero; liczniki są integerami; kolekcje mogą być puste. `daily_series[].date` to kalendarzowa data Europe/Warsaw. Czas trwania cyklu nadal liczony jest na timestampach UTC.
 
-Do zrealizowanych KPI wchodzą `CLOSED_FULL` i `CLOSED_PARTIAL` z zapisanym przychodem. `ACTIVE` i `SKIPPED` występują wyłącznie w licznikach operacyjnych.
+Do rzeczywistych metryk finansowych wchodzą wyłącznie zamknięte cykle (`CLOSED_FULL` i `CLOSED_PARTIAL`) z nie-null `actual_received_net_gp` oraz nie-null `cogs_gp`. Wartość `cogs_gp="0"` jest znanym kosztem zerowym. **`actual_cost_gp` nie jest fallbackiem dla COGS**, a `predicted_cost_gp` nigdy nie jest podstawą PnL ani ROI. Zrealizowany PnL jest liczony jako `actual_received_net_gp - cogs_gp`.
+
+Znane `actual_received_net_gp` jest raportowane jako wpływy netto niezależnie od kompletności COGS. `total_net_proceeds_gp` jest nową, kanoniczną sumą wszystkich znanych wpływów. Istniejące `total_revenue_gp` zachowuje dotychczasową semantykę costed-only i jest równoważne `costed_net_proceeds_gp`; nie zmieniać jej po cichu. `uncosted_net_proceeds_gp` obejmuje wpływy z cykli bez COGS. Suma `costed_net_proceeds_gp + uncosted_net_proceeds_gp` uzgadnia się z `total_net_proceeds_gp`. Rekordy z nieznanym wpływem trafiają do `missing_proceeds_count` i nie wnoszą wpływów ani PnL.
+
+`closed_count` oraz grupowe `cycles_count` zachowują dotychczasową semantykę liczby cykli kosztowanych. `costed_cycles_count` jest jawnym aliasem; `uncosted_cycles_count` liczy cykle ze znanym wpływem, ale bez COGS; `total_closed_count` liczy wszystkie zamknięte cykle w zakresie; `missing_proceeds_count` liczy zamknięte cykle bez znanego wpływu. `operational_counts.forecast_only_count` pozostaje kompatybilnym, przestarzałym aliasem `uncosted_cycles_count`.
+
+`cost_coverage_by_count_pct` = kosztowane cykle / wszystkie zamknięte cykle × 100. `cost_coverage_by_proceeds_pct` = wpływy z cykli kosztowanych / wszystkie znane wpływy netto × 100. Oba pola są null przy zerowym mianowniku. PnL, koszt, ROI, win rate, GP/slot-hour, średni czas cyklu i forecast accuracy są liczone wyłącznie na populacji kosztowanej. W `daily_series`, `by_source`, `by_account` i `top_items` pola wpływów oraz liczniki kompletności obejmują całą populację zamkniętych cykli, a PnL i ROI pozostają costed-only.
+
+`actual_received_net_gp` oznacza faktyczny wpływ netto/proceeds w HELM, a nie deklarację księgowego przychodu zgodnego z IFRS. `ACTIVE` i `SKIPPED` pozostają poza populacją zrealizowanych cykli.
 
 **Statusy:** 200; 422 — nieznany okres/konto; 503 — Ledger niedostępny; 500 — nieoczekiwany błąd.  
 **SQLite:** read-only SELECT z `helm_cycles` w `HELM_JOURNAL_DB_PATH`; bez zapisów.

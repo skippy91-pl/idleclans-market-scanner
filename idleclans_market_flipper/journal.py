@@ -1276,14 +1276,14 @@ def _close_helm_cycle_in_transaction(
     *,
     actual_received: Decimal,
     actual_cost: Decimal,
-    cogs: Decimal | None,
+    cogs: Decimal,
     timestamp: str,
     status: str,
     sold_quantity: int,
     expected_sold_quantity: int | None,
 ) -> None:
     """Persist final accounting fields with a compare-and-swap guard."""
-    accounting_cost = cogs if cogs is not None else actual_cost
+    accounting_cost = cogs
     realized_profit = actual_received - accounting_cost
     roi = realized_profit / accounting_cost * Decimal("100") if accounting_cost > 0 else None
     slot_hours = _elapsed_hours(str(row["started_at"]), timestamp) * int(
@@ -1309,7 +1309,7 @@ def _close_helm_cycle_in_transaction(
             timestamp,
             str(actual_received),
             str(actual_cost),
-            str(cogs) if cogs is not None else None,
+            str(cogs),
             str(realized_profit),
             str(roi) if roi is not None else None,
             str(slot_hours),
@@ -1601,7 +1601,10 @@ def _allocate_helm_close_cost(
     max_output_quantity: int,
     component_progress: dict[int, tuple[int, Decimal]] | None = None,
 ) -> Decimal:
-    """Allocate purchased inputs to consumed crafts, then only to sold output."""
+    """Allocate purchased input cost only to the output quantity actually sold."""
+    if sold_quantity < 0:
+        raise ValueError("sold_quantity must be a non-negative integer.")
+
     if row["ingredients_json"] is not None:
         if component_progress is None:
             raise ValueError("Component BUY progress is required for Crafting COGS allocation.")
@@ -1610,16 +1613,17 @@ def _allocate_helm_close_cost(
             if sold_quantity > 0:
                 raise ValueError("Sold quantity cannot exceed zero available Crafting output.")
             return Decimal("0")
-        if sold_quantity < 0 or sold_quantity > max_output_quantity:
+        if sold_quantity > max_output_quantity:
             raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
         return consumed_cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
-    if (
-        str(row["phase"] or "BUY") == "SELL"
-        and max_output_quantity > 0
-        and sold_quantity < max_output_quantity
-    ):
-        return cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
-    return cost
+
+    if max_output_quantity <= 0:
+        if sold_quantity > 0:
+            raise ValueError("Sold quantity cannot exceed zero available BUY output.")
+        return Decimal("0")
+    if sold_quantity > max_output_quantity:
+        raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
+    return cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
 
 
 def close_helm_cycle(
@@ -1650,12 +1654,48 @@ def close_helm_cycle(
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
         if row["status"] != "ACTIVE":
             raise ValueError("Only an ACTIVE cycle can be closed.")
-        if row["ingredients_json"] is not None:
-            cost = _decimal(
-                row["actual_cost_gp"] if row["actual_cost_gp"] is not None else "0",
-                field="actual component COGS",
-                nonnegative=True,
+        final_sold_quantity, effective_status, max_output_quantity = (
+            _manual_close_quantity_state(
+                row,
+                status=status,
+                sold_quantity=sold_quantity,
+                actual_received=actual_received,
             )
+        )
+        if row["ingredients_json"] is not None:
+            tranches = conn.execute(
+                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=?",
+                (cycle_id,),
+            ).fetchall()
+            if not tranches:
+                raise ValueError(
+                    "Cannot close Crafting cycle: actual component BUY cost is missing. "
+                    "Record ingredient BUY tranches before closing."
+                )
+            tranche_cost = sum(
+                (
+                    _decimal(
+                        tranche["total_cost_gp"],
+                        field="actual component BUY tranche cost",
+                        nonnegative=True,
+                    )
+                    for tranche in tranches
+                ),
+                Decimal("0"),
+            )
+            cost = (
+                _decimal(
+                    row["actual_cost_gp"],
+                    field="actual component COGS",
+                    nonnegative=True,
+                )
+                if row["actual_cost_gp"] is not None
+                else tranche_cost
+            )
+            if cost != tranche_cost:
+                raise ValueError(
+                    "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
+                )
             if actual_cost_gp is not None:
                 supplied_cost = _decimal(
                     actual_cost_gp,
@@ -1671,22 +1711,17 @@ def close_helm_cycle(
                 actual_cost_gp
                 if actual_cost_gp is not None
                 else row["actual_cost_gp"]
-                if row["actual_cost_gp"] is not None
-                else row["predicted_cost_gp"]
             )
+            if cost_source is None:
+                raise ValueError(
+                    "Cannot close cycle: actual BUY cost is missing. "
+                    "Record actual BUY fills or provide confirmed actual_cost_gp."
+                )
             cost = _decimal(
                 cost_source,
                 field="actual_cost_gp",
                 nonnegative=True,
             )
-        final_sold_quantity, effective_status, max_output_quantity = (
-            _manual_close_quantity_state(
-                row,
-                status=status,
-                sold_quantity=sold_quantity,
-                actual_received=actual_received,
-            )
-        )
         component_progress = (
             _component_buy_progress(conn, cycle_id)
             if row["ingredients_json"] is not None
@@ -1764,6 +1799,7 @@ def _closed_edit_status(
     changes: dict[str, Any],
     *,
     status: str,
+    filled_quantity: int,
     sold_quantity: int,
     sell_target: int,
     max_output_quantity: int,
@@ -1773,6 +1809,10 @@ def _closed_edit_status(
     if status not in {"CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED"}:
         raise ValueError("status must be CLOSED_FULL, CLOSED_PARTIAL or SKIPPED.")
     if status == "CLOSED_FULL":
+        if filled_quantity <= 0 or sold_quantity <= 0:
+            raise ValueError(
+                "CLOSED_FULL requires positive, recorded BUY and SELL quantities."
+            )
         if sold_quantity != sell_target:
             raise ValueError("CLOSED_FULL requires sold_quantity to match the SELL target.")
         if str(row["phase"] or "BUY") == "SELL" and (
@@ -1785,7 +1825,7 @@ def _closed_edit_status(
             raise ValueError("Use CLOSED_PARTIAL when the SELL target is below the planned output.")
     raw_received = changes.get("actual_received_net_gp", row["actual_received_net_gp"])
     if (
-        status == "CLOSED_PARTIAL"
+        status in {"CLOSED_FULL", "CLOSED_PARTIAL"}
         and sold_quantity == 0
         and raw_received is not None
         and _closed_edit_decimal(raw_received, "actual_received_net_gp") > 0
@@ -1833,6 +1873,7 @@ def _closed_edit_quantities(
         row,
         changes,
         status=status,
+        filled_quantity=filled_quantity,
         sold_quantity=sold_quantity,
         sell_target=sell_target,
         max_output_quantity=max_output_quantity,
@@ -1890,7 +1931,7 @@ def _closed_edit_cost_state(
             (Decimal(str(tranche["total_cost_gp"])) for tranche in tranches),
             Decimal("0"),
         )
-        if "actual_cost_gp" in changes:
+        if "actual_cost_gp" in changes and changes["actual_cost_gp"] is not None:
             requested_cost = _closed_edit_decimal(changes["actual_cost_gp"], "actual_cost_gp")
             if requested_cost != current_cost:
                 _rescale_closed_crafting_tranches(
@@ -1901,24 +1942,28 @@ def _closed_edit_cost_state(
                     requested_cost=requested_cost,
                 )
         progress = _component_buy_progress(conn, cycle_id)
-        actual_cost = sum(
-            (component_cost for _, component_cost in progress.values()),
-            Decimal("0"),
+        actual_cost = (
+            sum(
+                (component_cost for _, component_cost in progress.values()),
+                Decimal("0"),
+            )
+            if tranches
+            else None
         )
         return {
             "component_cycle": True,
             "actual_cost": actual_cost,
-            "stored_actual_cost": str(actual_cost),
+            "stored_actual_cost": str(actual_cost) if actual_cost is not None else None,
             "component_progress": progress,
         }
 
     raw_cost = changes.get("actual_cost_gp", row["actual_cost_gp"])
-    if raw_cost is None:
-        actual_cost = _closed_edit_decimal(row["predicted_cost_gp"], "predicted_cost_gp")
-        stored_cost = None
-    else:
-        actual_cost = _closed_edit_decimal(raw_cost, "actual_cost_gp")
-        stored_cost = str(actual_cost)
+    actual_cost = (
+        _closed_edit_decimal(raw_cost, "actual_cost_gp")
+        if raw_cost is not None
+        else None
+    )
+    stored_cost = str(actual_cost) if actual_cost is not None else None
     return {
         "component_cycle": False,
         "actual_cost": actual_cost,
@@ -1955,7 +2000,7 @@ def _closed_edit_metrics(
     row_values: dict[str, Any],
     *,
     status: str,
-    actual_cost: Decimal,
+    actual_cost: Decimal | None,
     actual_received: Decimal | None,
     sold_quantity: int,
     max_output_quantity: int,
@@ -1963,8 +2008,6 @@ def _closed_edit_metrics(
     closed_at: str,
 ) -> dict[str, Decimal | None]:
     component_cycle = row["ingredients_json"] is not None
-    if component_cycle and component_progress is not None:
-        _component_cogs_consumed(row_values, component_progress)
     if status == "SKIPPED":
         return {
             "cogs": None,
@@ -1977,6 +2020,10 @@ def _closed_edit_metrics(
         }
     if actual_received is None:
         raise ValueError("actual_received_net_gp is required for a realized closed cycle.")
+    if actual_cost is None:
+        raise ValueError("actual_cost_gp is required for a realized closed cycle.")
+    if component_cycle and component_progress is not None:
+        _component_cogs_consumed(row_values, component_progress)
     cogs = _allocate_helm_close_cost(
         row_values,
         actual_cost,
@@ -2092,7 +2139,12 @@ def edit_closed_helm_cycle(
 
         closed_at = _closed_edit_timestamp(row, changes)
         quantity_state = _closed_edit_quantities(row, changes)
-        cost_state = _closed_edit_cost_state(conn, row, cycle_id, changes)
+        cost_state = _closed_edit_cost_state(
+            conn,
+            row,
+            cycle_id,
+            changes,
+        )
         money_state = _closed_edit_money_state(
             row,
             changes,

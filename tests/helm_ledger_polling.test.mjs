@@ -243,6 +243,10 @@ test('active cycle close form preserves edited values across background polling 
   const status = controls.find(node => node.tagName === 'SELECT');
   const soldQuantity = controls.find(node => node.id === 'sold-quantity-active-cycle-42');
   assert.ok(cost && received && status && soldQuantity);
+  assert.equal(cost.value, '', 'forecast cost must not prefill the actual BUY field');
+  const forecastHint = byClass(root, 'cycle-close-forecast-hint');
+  assert.match(forecastHint.textContent, /Koszt prognozowany: 1\s234,00 GP/);
+  assert.match(forecastHint.textContent, /podpowiedź, nie koszt rzeczywisty/);
   assert.equal(soldQuantity.disabled, true, 'FULL close disables sold quantity');
   cost.value = '9876,50';
   cost.dispatchEvent('input');
@@ -279,9 +283,26 @@ test('active cycle close form preserves edited values across background polling 
   assert.equal(JSON.parse(requests.at(-1).options.body).sold_quantity, 1);
   render([closeCycle]);
   controls = inputs();
-  assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '1234');
+  assert.equal(
+    controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value,
+    '',
+    'clearing a successful close draft must not repopulate the cost from the forecast',
+  );
+  assert.ok(byClass(root, 'cycle-close-forecast-hint'));
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42').value, '');
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'FULL');
+});
+
+test('close form blocks forecast-only cost instead of submitting it as actual BUY', async () => {
+  render([cycle]);
+  const controls = inputs();
+  const cost = controls.find(node => node.id === 'cost-active-cycle-42');
+  const close = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
+  assert.equal(cost.value, '');
+  const before = requests.length;
+  await close.dispatchEvent('click');
+  assert.equal(requests.length, before);
+  assert.match(toasts.at(-1).message, /prognoza nie jest kosztem rzeczywistym/);
 });
 
 test('FULL close sends null sold quantity and PARTIAL blocks zero proceeds and pool overflow', async () => {
@@ -291,6 +312,7 @@ test('FULL close sends null sold quantity and PARTIAL blocks zero proceeds and p
     filled_quantity: 2,
     sell_quantity: 2,
     actual_received_net_gp: '50',
+    actual_cost_gp: '1234',
   };
   render([closeCycle]);
   let controls = inputs();
@@ -1896,7 +1918,12 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
   );
   render([closeCycle]);
   const refreshedControls = inputs();
-  assert.equal(refreshedControls.find(node => node.id === 'cost-active-cycle-42').value, '1234');
+  assert.equal(
+    refreshedControls.find(node => node.id === 'cost-active-cycle-42').value,
+    '',
+    'clearing the close-form draft must not repopulate the field from the forecast',
+  );
+  assert.ok(byClass(root, 'cycle-close-forecast-hint'));
   assert.equal(refreshedControls.find(node => node.id === 'actual-active-cycle-42').value, '');
 });
 

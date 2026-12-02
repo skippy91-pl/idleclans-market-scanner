@@ -283,6 +283,97 @@ class ComponentBuyLedgerTests(unittest.TestCase):
         self.assertEqual(Decimal(closed_payload["finished_goods_inventory_gp"]), Decimal("26"))
         self.assertEqual(Decimal(closed_payload["inventory_left_gp"]), Decimal("57"))
 
+    def test_component_close_uses_recorded_tranches_when_cost_cache_is_missing(self) -> None:
+        self.create_component_cycle()
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=8,
+            total_cost_gp="88",
+            ingredient_item_id=8,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=12,
+            total_cost_gp="240",
+            ingredient_item_id=36,
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            sell_price_gp="12",
+            quantity=40,
+        )
+        with _connection(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
+                ("multi-cycle",),
+            )
+
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            actual_received_net_gp="450",
+            status="FULL",
+            sold_quantity=40,
+        )
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("328"))
+        self.assertEqual(Decimal(closed["cogs_gp"]), Decimal("328"))
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("122"))
+
+    def test_component_close_rejects_missing_actual_buy_cost(self) -> None:
+        self.create_component_cycle()
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=8,
+            total_cost_gp="88",
+            ingredient_item_id=8,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=12,
+            total_cost_gp="240",
+            ingredient_item_id=36,
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            sell_price_gp="12",
+            quantity=40,
+        )
+        with _connection(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
+                ("multi-cycle",),
+            )
+            connection.execute(
+                "DELETE FROM helm_buy_tranches WHERE cycle_id=?",
+                ("multi-cycle",),
+            )
+
+        with self.assertRaisesRegex(ValueError, "actual component BUY cost is missing"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                actual_received_net_gp="450",
+                status="FULL",
+                sold_quantity=40,
+            )
+
+        with _connection(self.database) as connection:
+            row = connection.execute(
+                "SELECT status,actual_cost_gp,actual_received_net_gp,closed_at "
+                "FROM helm_cycles WHERE cycle_id=?",
+                ("multi-cycle",),
+            ).fetchone()
+        self.assertEqual(row["status"], "ACTIVE")
+        self.assertIsNone(row["actual_cost_gp"])
+        self.assertIsNone(row["actual_received_net_gp"])
+        self.assertIsNone(row["closed_at"])
+
     def test_component_buy_optimistic_conflict_rolls_back_inserted_tranche(self) -> None:
         self.create_component_cycle()
         with _connection(self.database) as conn:
