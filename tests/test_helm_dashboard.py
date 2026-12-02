@@ -1250,7 +1250,6 @@ class HelmLedgerTests(unittest.TestCase):
                 },
                 "flipper-forecast-only",
                 {},
-                status="CLOSED_FULL",
             )
             self.assertIsNone(flipper_state["actual_cost"])
             self.assertIsNone(flipper_state["stored_actual_cost"])
@@ -1263,7 +1262,6 @@ class HelmLedgerTests(unittest.TestCase):
                 },
                 "flipper-skipped",
                 {},
-                status="SKIPPED",
             )
             self.assertIsNone(skipped_flipper["actual_cost"])
             self.assertIsNone(skipped_flipper["stored_actual_cost"])
@@ -1274,7 +1272,6 @@ class HelmLedgerTests(unittest.TestCase):
                 crafting_row,
                 "zero-cycle",
                 {"actual_cost_gp": "0"},
-                status="CLOSED_FULL",
             )
             self.assertEqual(unchanged_cost["actual_cost"], Decimal("0"))
             self.assertEqual(unchanged_cost["stored_actual_cost"], "0")
@@ -1284,7 +1281,6 @@ class HelmLedgerTests(unittest.TestCase):
                     crafting_row,
                     "empty-cycle",
                     {"actual_cost_gp": "10"},
-                    status="CLOSED_FULL",
                 )
 
     def test_closed_edit_money_metrics_and_component_cogs_edges(self) -> None:
