@@ -55,10 +55,10 @@ Zachowuj kontrakt `get_comprehensive_depth_and_capital()` w `analyze_market_tren
 - Globalny zestaw reguł Ruff obejmuje kategorie `E/F/I/B/UP`; aktywny kod `idleclans_market_flipper/` i `tools/` podlega dodatkowo `S/SIM/C4`, a `tests/` `SIM/C4` (bez `S101`). Nie zmieniaj konfiguracji reguł bez uzasadnienia i testów.
 - CI statycznie sprawdza aktywne moduły poleceniem `mypy --ignore-missing-imports idleclans_market_flipper tools` oraz wykrywa martwy kod przez `vulture idleclans_market_flipper tools --min-confidence 80`. Świadome punkty wejścia i dynamiczne użycia należy obsługiwać przez precyzyjną whitelistę, a nie usuwać używany kod.
 - CI instaluje `hypothesis`, `xenon` i `pip-audit` poza `requirements.txt`: `pip-audit -r requirements.txt` kontroluje zależności produkcyjne, a `xenon --max-absolute C --max-modules B --max-average B idleclans_market_flipper tools/market_flipper.py` egzekwuje limity złożoności wyłącznie pakietu `idleclans_market_flipper/` oraz aktywnego CLI `tools/market_flipper.py`; pozostałe skrypty w `tools/` są archiwalne/audytowe i pozostają poza zakresem Xenon. `hypothesis` wspiera testy własnościowe silnika.
-- Ostatni potwierdzony pełny przebieg CI dla `main` (run #647, SHA `044301072ff4bfc6c05b706c306755631bd93aaf`) wykonał 565 testów `unittest`, zakończył pytest sukcesem i osiągnął 97% coverage pakietu `idleclans_market_flipper/*`. Liczba testów jest metryką konkretnego przebiegu, nie stałą kontraktu; bieżący wynik i SHA należy odczytywać z `STATUS_PROJEKTU.md`. Testy w `tests/test_market_flipper_properties.py` używają `hypothesis` i generują dodatkowe przypadki; zmiany wymagają pełnego zestawu w CI.
+- Bieżący SHA `main`, ostatni potwierdzony run CI i wynik jego jobów są rejestrowane wyłącznie w `STATUS_PROJEKTU.md`; nie utrwalaj numerów runów ani liczby testów w tym kontrakcie. Workflow CI uruchamia pełny zestaw `pytest` pod Coverage.py; testy własnościowe w `tests/test_market_flipper_properties.py` używają `hypothesis`. Każda zmiana wymaga pełnego CI na dokładnym SHA.
 - CI publikuje informacyjny wynik `ruff format --check .` w GitHub Step Summary. To baseline, nie blokująca bramka i nie polecenie do automatycznego przepisywania plików.
 - Wynik informacyjnego `ruff format --check .` jest mierzony w każdym przebiegu CI i może się zmieniać wraz z repozytorium. To nieblokujący raport, nie nakaz masowego formatowania. Nie uruchamiaj globalnego `ruff format` bez osobnej zgody.
-- CI mierzy branch coverage poleceniem `coverage run --branch -m unittest discover -s tests -v` i egzekwuje twardy próg `coverage report --include="idleclans_market_flipper/*" --fail-under=90`. Pakiet `idleclans_market_flipper/` musi osiągnąć co najmniej 90% pokrycia.
+- CI uruchamia `coverage run --branch -m pytest -q` i egzekwuje `coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96`. Próg 96% dotyczy combined coverage pakietu `idleclans_market_flipper/*`; nie jest osobną bramką procentowego branch coverage. Zmiany workflow i progów wymagają odrębnej autoryzacji.
 - Baseline jakości po PR #55 (2026-11-13): `core.py` ma 100% branch coverage (216 instrukcji, 96 gałęzi, 0 niepokrytych ani częściowo pokrytych gałęzi); `discord.py` ma 91% Cover (184 instrukcje, 84 gałęzie), a `tools/market_flipper.py` 98% Cover (143 instrukcje, 38 gałęzi) według Coverage.py (kolumna Cover łączy pokrycie instrukcji i gałęzi). Pełny zestaw regresyjny liczy 307 testów `unittest`, w tym 11 testów wariantu priorytetowego dodanych w PR #55. `ruff check` przechodzi; informacyjny `ruff format --check .` wskazuje 25 historycznie nieformatowanych plików w repozytorium. Nie poprawiaj masowo formatowania w ramach niezwiązanego zadania.
 - Lokalny sandbox nie ma dostępu do sieci/DNS. Lokalna weryfikacja zależności zewnętrznych jest ograniczona; instalację i weryfikację zależności oraz pełne bramki wykonuje GitHub Actions CI.
 
@@ -74,8 +74,8 @@ vulture idleclans_market_flipper tools --min-confidence 80
 xenon --max-absolute C --max-modules B --max-average B idleclans_market_flipper tools/market_flipper.py
 pip-audit -r requirements.txt
 ruff format --check .
-coverage run --branch -m unittest discover -s tests -v
-coverage report --include="idleclans_market_flipper/*" --fail-under=90
+coverage run --branch -m pytest -q
+coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96
 python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py idleclans_market_flipper/*.py
 ```
 
