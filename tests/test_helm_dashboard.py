@@ -3033,6 +3033,7 @@ class HelmLedgerTests(unittest.TestCase):
             started_at="2026-12-03T10:00:00+00:00",
         )
         init_helm_ledger(self.database)
+        database = self.database
         original_connect = journal_module._connect
         race_triggered = False
 
@@ -3054,7 +3055,7 @@ class HelmLedgerTests(unittest.TestCase):
                 cursor = self.connection.execute(sql, parameters)
                 if sql.lstrip().startswith("SELECT status FROM helm_cycles"):
                     row = cursor.fetchone()
-                    with closing(sqlite3.connect(self.database)) as concurrent, concurrent:
+                    with closing(sqlite3.connect(database)) as concurrent, concurrent:
                         concurrent.execute(
                             "UPDATE helm_cycles SET status=?,closed_at=?,skip_reason=? "
                             "WHERE cycle_id=?",
