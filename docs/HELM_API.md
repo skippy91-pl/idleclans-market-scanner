@@ -252,6 +252,16 @@ Księguje faktyczny przychód netto części sprzedaży.
 **Statusy:** 200; 422 — błędna ilość, przychód, cykl lub faza; 500 — nieoczekiwany błąd.  
 **SQLite:** zapis faktycznego partial SELL w Ledgerze; bez mutacji `player_inventory_sales`.
 
+### `POST /api/cycles/{cycle_id}/skip`
+
+Ręcznie pomija aktywny cykl. Endpoint nie przyjmuje body; potwierdzenie decyzji jest wykonywane w interfejsie HELM przed wysłaniem żądania.
+
+**Response 200:** cykl ze statusem `SKIPPED`, czasem `closed_at` i powodem `skip_reason="manually skipped by operator"`.
+
+**Statusy:** 200; 404 — nieznany cykl; 409 — cykl nie jest już `ACTIVE` lub zmienił się równolegle; 500 — nieoczekiwany błąd.
+
+**SQLite:** atomowe przejście `ACTIVE -> SKIPPED` w `helm_cycles`. Operacja zachowuje plan, postęp BUY/SELL, rzeczywiste kwoty i zapisane transze zakupów składników. Czyści wyłącznie pochodne metryki realizacji (COGS, zysk, ROI, czas slotów i odchylenie prognozy), aby pominięty cykl nie przedstawiał częściowego wyniku jako zamkniętego PnL. Status `SKIPPED` zwalnia rezerwację slotów i pozostaje poza zrealizowanymi KPI. Nie istnieje automatyczny limit wieku cyklu.
+
 ### `POST /api/cycles/{cycle_id}/close`
 
 Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego. Wejściowe `status` przyjmuje `FULL` lub `PARTIAL`; odpowiedź zawiera `CLOSED_FULL` lub `CLOSED_PARTIAL`. Prognozowany `predicted_cost_gp` nie jest fallbackiem dla kosztu rzeczywistego.
@@ -339,7 +349,7 @@ Snapshot dla Okazji, Ledgera, Statusu i Kont. Odpowiedź zawiera `accounts`, `op
 
 **Statusy:** 200; 503 — niedostępny Ledger rezerwacji slotów; 500 — nieoczekiwany błąd.
 
-**SQLite i side effect:** przed odczytem endpoint uruchamia `mark_stale_helm_cycles`. Aktywne cykle starsze od `HELM_SKIP_AFTER_HOURS` (domyślnie 48 h) mogą zostać oznaczone jako `SKIPPED` w `helm_cycles`. Pozostałe źródła są odczytywane z HELM, Ledgera, cache i historii.
+**SQLite:** endpoint wykonuje wyłącznie odczyty danych HELM, Ledgera, cache i historii. Nie zmienia statusów cykli ani rezerwacji.
 
 ### `GET /api/status`
 

@@ -35,7 +35,7 @@ from idleclans_market_flipper.journal import (
     get_helm_cycle,
     init_helm_ledger,
     list_helm_cycles,
-    mark_stale_helm_cycles,
+    skip_helm_cycle,
 )
 from tools.helm_dashboard import app, calculate_c_lite
 from tools.helm_dashboard_server import resolve_bind_host
@@ -3016,61 +3016,76 @@ class HelmLedgerTests(unittest.TestCase):
                 status="FULL",
             )
 
-    def test_stale_ledger_validation_and_non_stale_cycle(self) -> None:
+    def test_manual_skip_preserves_buy_progress_and_rejects_non_active_cycles(self) -> None:
         create_helm_cycle(
             db_path=self.database,
-            cycle_id="fresh",
-            account_id="main",
-            opportunity_id="fresh",
-            scanner="flipper",
-            item_id=1,
-            item_name="Fresh",
-            quantity=1,
-            predicted_cost_gp="1",
-            predicted_profit_gp="1",
-            sell_tax_percentage="0",
-            started_at="2026-11-20T10:00:00+00:00",
-        )
-        with self.assertRaises(ValueError):
-            mark_stale_helm_cycles(
-                db_path=self.database,
-                older_than_hours=0,
-                now="2026-11-20T10:00:00+00:00",
-            )
-        self.assertEqual(
-            mark_stale_helm_cycles(
-                db_path=self.database,
-                older_than_hours=48,
-                now="2026-11-20T11:00:00+00:00",
-            ),
-            0,
-        )
-        self.assertEqual(list_helm_cycles(self.database, limit=0)[0]["status"], "ACTIVE")
-        with self.assertRaises(ValueError):
-            get_helm_cycle("unknown", db_path=self.database)
-
-    def test_unattended_cycle_becomes_skipped_not_realized(self) -> None:
-        create_helm_cycle(
-            db_path=self.database,
-            cycle_id="cycle-stale",
+            cycle_id="manual-skip-cycle",
             account_id="alt1",
-            opportunity_id="crafting:run:0",
+            opportunity_id="flipper:manual-skip",
+            scanner="flipper",
+            item_id=42,
+            item_name="Manual skip item",
+            quantity=3,
+            predicted_cost_gp="300",
+            predicted_profit_gp="60",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="manual-skip-cycle",
+            quantity=1,
+            total_cost_gp="95",
+        )
+
+        skipped = skip_helm_cycle(
+            db_path=self.database,
+            cycle_id="manual-skip-cycle",
+            reason="operator stopped this order",
+            skipped_at="2026-12-03T10:00:00+00:00",
+        )
+
+        self.assertEqual(skipped["status"], "SKIPPED")
+        self.assertEqual(skipped["skip_reason"], "operator stopped this order")
+        self.assertEqual(skipped["closed_at"], "2026-12-03T10:00:00Z")
+        self.assertEqual(skipped["filled_quantity"], 1)
+        self.assertEqual(skipped["actual_cost_gp"], "95")
+        self.assertEqual(skipped["reserved_slots"], 2)
+        for field in (
+            "cogs_gp",
+            "realized_profit_gp",
+            "realized_roi_pct",
+            "slot_hours",
+            "realized_gp_per_hour",
+            "forecast_deviation_gp",
+            "forecast_deviation_pct",
+        ):
+            self.assertIsNone(skipped[field])
+
+        with self.assertRaisesRegex(journal_module.CycleConflictError, "Only an ACTIVE"):
+            skip_helm_cycle(db_path=self.database, cycle_id="manual-skip-cycle")
+        with self.assertRaisesRegex(ValueError, "Unknown HELM cycle"):
+            skip_helm_cycle(db_path=self.database, cycle_id="missing-cycle")
+
+    def test_old_active_cycle_is_not_skipped_without_an_operator_action(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="old-active-cycle",
+            account_id="main",
+            opportunity_id="crafting:old-active",
             scanner="crafting",
             item_id=None,
-            item_name="Test recipe",
+            item_name="Long crafting order",
             quantity=1,
             predicted_cost_gp="10",
             predicted_profit_gp="2",
             sell_tax_percentage="5",
             started_at="2026-11-18T10:00:00+00:00",
         )
-        changed = mark_stale_helm_cycles(
-            db_path=self.database,
-            older_than_hours=48,
-            now="2026-11-20T10:00:01+00:00",
-        )
-        self.assertEqual(changed, 1)
-        self.assertEqual(get_helm_cycle("cycle-stale", db_path=self.database)["status"], "SKIPPED")
+        cycle = get_helm_cycle("old-active-cycle", db_path=self.database)
+        self.assertEqual(cycle["status"], "ACTIVE")
+        self.assertIsNone(cycle["closed_at"])
 
 
 class HelmApiIntegrationTests(unittest.TestCase):
@@ -3714,6 +3729,62 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(data["top_items"][0]["uncosted_cycles_count"], 1)
         self.assertEqual(Decimal(data["daily_series"][-1]["cumulative_net_proceeds_gp"]), Decimal("150"))
         self.assertEqual(Decimal(data["daily_series"][-1]["cumulative_net_gp"]), Decimal("0"))
+
+    def test_old_active_cycle_survives_dashboard_reads_until_manual_skip_api(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="old-active-api-cycle",
+            account_id="main",
+            opportunity_id="flipper:old-active-api",
+            scanner="flipper",
+            item_id=701,
+            item_name="Long running flip",
+            quantity=3,
+            predicted_cost_gp="300",
+            predicted_profit_gp="90",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at=(datetime.now(UTC) - timedelta(days=9)).isoformat(),
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="old-active-api-cycle",
+            quantity=1,
+            total_cost_gp="95",
+        )
+
+        dashboard = self.client.get("/api/dashboard")
+        self.assertEqual(dashboard.status_code, 200, dashboard.text)
+        cycle = next(
+            row for row in dashboard.json()["cycles"]
+            if row["cycle_id"] == "old-active-api-cycle"
+        )
+        self.assertEqual(cycle["status"], "ACTIVE")
+        main_account = next(
+            row for row in dashboard.json()["accounts"]
+            if row["account_id"] == "main"
+        )
+        self.assertEqual(main_account["occupied_slots"], 2)
+
+        skipped = self.client.post("/api/cycles/old-active-api-cycle/skip")
+        self.assertEqual(skipped.status_code, 200, skipped.text)
+        self.assertEqual(skipped.json()["status"], "SKIPPED")
+        self.assertEqual(skipped.json()["filled_quantity"], 1)
+        self.assertEqual(skipped.json()["actual_cost_gp"], "95")
+        self.assertEqual(skipped.json()["skip_reason"], "manually skipped by operator")
+
+        after_skip = self.client.get("/api/dashboard")
+        self.assertEqual(after_skip.status_code, 200, after_skip.text)
+        account_after_skip = next(
+            row for row in after_skip.json()["accounts"]
+            if row["account_id"] == "main"
+        )
+        self.assertEqual(account_after_skip["occupied_slots"], 0)
+        self.assertEqual(account_after_skip["available_slots"], 6)
+        repeated = self.client.post("/api/cycles/old-active-api-cycle/skip")
+        self.assertEqual(repeated.status_code, 409, repeated.text)
+        missing = self.client.post("/api/cycles/missing-api-cycle/skip")
+        self.assertEqual(missing.status_code, 404, missing.text)
 
     def test_cycle_create_and_close_api_round_trip(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
@@ -4719,10 +4790,10 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             sell_tax_percentage="5",
             started_at=(self.now - timedelta(hours=50)).isoformat(),
         )
-        mark_stale_helm_cycles(
+        skip_helm_cycle(
             db_path=self.journal_db,
-            older_than_hours=48,
-            now=self.now.isoformat(),
+            cycle_id="skipped-cycle",
+            skipped_at=self.now.isoformat(),
         )
 
     def test_opportunity_cards_use_compact_shared_controls_and_account_actions(self) -> None:

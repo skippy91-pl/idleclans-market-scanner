@@ -68,6 +68,8 @@ let shouldFailClose = false;
 let failureStatus = 0;
 let apiResponse = {};
 const consoleErrors = [];
+let confirmationResult = true;
+const confirmationPrompts = [];
 const context = {
   skippyModeEnabled: true,
   cycleAccordionState: new Map(),
@@ -98,7 +100,7 @@ const context = {
   },
   showToast: (message, type) => { toasts.push({ message, type }); },
   console: { error: (...args) => consoleErrors.push(args) },
-  window: { setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} },
+  window: { setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {}, confirm: message => { confirmationPrompts.push(message); return confirmationResult; } },
   document,
   $: selector => selector === '#cycleList' ? root : null,
   add: (parent, tag, cls, value) => {
@@ -2346,4 +2348,64 @@ test('SELL phase quick action opens the close form and close POST preserves draf
     assert.equal(controls.find(node => node.id === 'cost-active-cycle-42').value, '9876,50');
     assert.equal(controls.find(node => node.id === 'actual-active-cycle-42').value, '11223,75');
   }
+});
+
+
+test('active cycle age warnings use started_at and never change the cycle state', () => {
+  const cases = [
+    { hours: 12, message: null },
+    { hours: 24, message: /ponad 24 godziny/ },
+    { hours: 48, message: /ponad 48 godzin/ },
+    { hours: 168, message: /ponad 7 dni/ },
+  ];
+  for (const item of cases) {
+    const startedAt = new Date(Date.now() - item.hours * 60 * 60 * 1000 - 1000).toISOString();
+    render([{ ...cycle, started_at: startedAt, phase_changed_at: new Date().toISOString() }]);
+    const warning = byClass(root, 'cycle-age-warning');
+    if (item.message === null) {
+      assert.equal(warning, null);
+    } else {
+      assert.ok(warning, 'long-running cycles must display an informational warning');
+      assert.match(warning.textContent, item.message);
+    }
+    assert.equal(requests.length, 0, 'age rendering must not call a mutation endpoint');
+  }
+});
+
+test('manual skip requires confirmation and calls the explicit skip endpoint', async () => {
+  const skipCycle = { ...cycle, started_at: new Date(Date.now() - 9 * 86400000).toISOString() };
+  render([skipCycle]);
+  let skipButton = inputs().find(node => node.tagName === 'BUTTON' && node.textContent === 'Pomiń cykl');
+  assert.ok(skipButton);
+  const promptCount = confirmationPrompts.length;
+  confirmationResult = false;
+  await skipButton.dispatchEvent('click');
+  assert.equal(confirmationPrompts.length, promptCount + 1);
+  assert.equal(requests.length, 0, 'cancelled confirmation must not issue a request');
+
+  confirmationResult = true;
+  const previousLoadCount = loadCalls;
+  await skipButton.dispatchEvent('click');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].path, '/api/cycles/active-cycle-42/skip');
+  assert.equal(requests[0].options.method, 'POST');
+  assert.equal(Object.hasOwn(requests[0].options, 'body'), false);
+  assert.equal(loadCalls, previousLoadCount + 1);
+  assert.match(toasts.at(-1).message, /ręcznie pominięty/i);
+
+  for (const status of [409, 500]) {
+    failureStatus = status;
+    render([skipCycle], { force: true });
+    skipButton = inputs().find(node => node.tagName === 'BUTTON' && node.textContent === 'Pomiń cykl');
+    assert.ok(skipButton);
+    const requestCount = requests.length;
+    await skipButton.dispatchEvent('click');
+    assert.equal(requests.length, requestCount + 1);
+    assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/skip');
+    assert.equal(toasts.at(-1).message, 'backend detail for status ' + status);
+    assert.equal(toasts.at(-1).type, 'error');
+    assert.equal(skipButton.disabled, false);
+  }
+  failureStatus = 0;
+  confirmationResult = true;
 });

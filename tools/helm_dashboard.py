@@ -49,7 +49,7 @@ from idleclans_market_flipper.journal import (
     edit_closed_helm_cycle,
     init_helm_ledger,
     list_helm_cycles,
-    mark_stale_helm_cycles,
+    skip_helm_cycle,
 )
 from tools.helm_dashboard_storage import (
     ACCOUNT_DEFAULTS,
@@ -1725,10 +1725,6 @@ async def index() -> HTMLResponse:
 @app.get("/api/dashboard")
 async def dashboard() -> dict[str, Any]:
     helm_db, journal_db, cache_db, history_db = _paths()
-    mark_stale_helm_cycles(
-        db_path=journal_db,
-        older_than_hours=int(os.getenv("HELM_SKIP_AFTER_HOURS", "48")),
-    )
     cycles = list_helm_cycles(journal_db, limit=200)
     fleet_accounts, reserved_by_account = _fleet_accounts(
         list_accounts(helm_db),
@@ -2210,6 +2206,19 @@ async def partial_fill(cycle_id: str, payload: PartialFill) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/skip")
+async def skip_cycle(cycle_id: str) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = skip_helm_cycle(db_path=journal_db, cycle_id=cycle_id)
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        status_code = 404 if str(exc).startswith("Unknown HELM cycle:") else 422
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     return _safe_json(_cycle_payload(result))
 
 
