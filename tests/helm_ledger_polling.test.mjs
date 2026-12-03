@@ -661,24 +661,17 @@ test('Crafting Partial SELL previews proportional sold COGS break-even live', ()
   assert.match(preview.textContent, /Break-even przy 10 szt\.: 5,47 GP\/szt\./);
 });
 
-test('cycle age uses the latest phase timestamp and marks positions older than 24 hours', () => {
+test('cycle age warnings use started_at even after a recent phase transition', () => {
   const staleCycle = {
     ...cycle,
     phase: 'SELL',
-    phase_changed_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+    started_at: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
+    phase_changed_at: new Date().toISOString(),
   };
   render([staleCycle]);
-  const visit = node => {
-    if (node.className.includes('cycle-age')) return node;
-    for (const child of node.children) {
-      const found = visit(child);
-      if (found) return found;
-    }
-    return null;
-  };
-  const badge = visit(root);
+  const badge = byClass(root, 'cycle-age');
   assert.ok(badge);
-  assert.doesNotMatch(badge.className, /warning/, 'cycle age chip stays neutral');
+  assert.match(badge.className, /warning/);
   assert.match(badge.textContent, /1 d/);
   const renderedText = [];
   const collectRenderedText = node => {
@@ -687,7 +680,7 @@ test('cycle age uses the latest phase timestamp and marks positions older than 2
   };
   collectRenderedText(root);
   assert.ok(renderedText.some(value => value.includes('Konto 1 · główne')));
-  assert.ok(renderedText.includes('Dryf >24 h'), 'the >24h warning remains separate from the neutral age chip');
+  assert.ok(renderedText.some(value => value.includes('Cykl trwa ponad 24 godziny')));
 });
 
 
@@ -2404,7 +2397,12 @@ test('manual skip requires confirmation and calls the explicit skip endpoint', a
     await skipButton.dispatchEvent('click');
     assert.equal(requests.length, requestCount + 1);
     assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/skip');
-    assert.equal(toasts.at(-1).message, 'backend detail for status ' + status);
+    assert.equal(
+      toasts.at(-1).message,
+      status === 409
+        ? 'Cykl został już zamknięty lub pominięty. Odśwież Ledger.'
+        : 'backend detail for status ' + status,
+    );
     assert.equal(toasts.at(-1).type, 'error');
     assert.equal(skipButton.disabled, false);
   }
