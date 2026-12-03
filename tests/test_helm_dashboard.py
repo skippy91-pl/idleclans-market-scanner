@@ -3016,6 +3016,81 @@ class HelmLedgerTests(unittest.TestCase):
                 status="FULL",
             )
 
+    def test_manual_skip_rejects_compare_and_swap_conflicts(self) -> None:
+        cycle_id = "cas-skip-race"
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id=cycle_id,
+            account_id="main",
+            opportunity_id="flipper:cas-skip-race",
+            scanner="flipper",
+            item_id=42,
+            item_name="CAS skip race item",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+            started_at="2026-12-03T10:00:00+00:00",
+        )
+        init_helm_ledger(self.database)
+        original_connect = journal_module._connect
+        race_triggered = False
+
+        class BufferedCursor:
+            def __init__(self, row: sqlite3.Row | None) -> None:
+                self.row = row
+
+            def fetchone(self) -> sqlite3.Row | None:
+                row = self.row
+                self.row = None
+                return row
+
+        class RacingConnection:
+            def __init__(self, connection: sqlite3.Connection) -> None:
+                self.connection = connection
+
+            def execute(self, sql: str, parameters: tuple[Any, ...] = ()) -> Any:
+                nonlocal race_triggered
+                cursor = self.connection.execute(sql, parameters)
+                if sql.lstrip().startswith("SELECT status FROM helm_cycles"):
+                    row = cursor.fetchone()
+                    with closing(sqlite3.connect(self.database)) as concurrent, concurrent:
+                        concurrent.execute(
+                            "UPDATE helm_cycles SET status=?,closed_at=?,skip_reason=? "
+                            "WHERE cycle_id=?",
+                            (
+                                "CLOSED_PARTIAL",
+                                "2026-12-03T19:00:00Z",
+                                "concurrent close won",
+                                cycle_id,
+                            ),
+                        )
+                    race_triggered = True
+                    return BufferedCursor(row)
+                return cursor
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self.connection, name)
+
+        with (
+            patch.object(
+                journal_module,
+                "_connect",
+                side_effect=lambda path: RacingConnection(original_connect(path)),
+            ),
+            self.assertRaisesRegex(
+                journal_module.CycleConflictError,
+                "Cycle changed while it was being skipped",
+            ),
+        ):
+            skip_helm_cycle(db_path=self.database, cycle_id=cycle_id)
+
+        self.assertTrue(race_triggered)
+        raced = get_helm_cycle(cycle_id, db_path=self.database)
+        self.assertEqual(raced["status"], "CLOSED_PARTIAL")
+        self.assertEqual(raced["closed_at"], "2026-12-03T19:00:00Z")
+        self.assertEqual(raced["skip_reason"], "concurrent close won")
+
     def test_manual_skip_preserves_buy_progress_and_rejects_non_active_cycles(self) -> None:
         create_helm_cycle(
             db_path=self.database,

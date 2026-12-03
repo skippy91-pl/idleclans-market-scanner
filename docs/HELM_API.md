@@ -688,5 +688,6 @@ Powtórne Undo daje `undone=false`; nieznany identyfikator to 404.
 - HELM wycenia i zapisuje lokalne dane operatora. Nie wykonuje automatycznych zakupów ani sprzedaży.
 - Ledger zapisuje ręczne fakty BUY/SELL. Nie aktualizuje automatycznie Ładowni.
 - Ładownia i Ledger są osobnymi domenami i tabelami. Undo sprzedaży z Ładowni nie cofa transakcji Ledgera.
-- `GET /api/dashboard` może oznaczyć przeterminowane cykle jako SKIPPED. Nie każdy GET jest więc bezwarunkowo read-only.
+- `GET /api/dashboard` wykonuje wyłącznie odczyty i nie zmienia statusów cykli ani rezerwacji.
+- Cykl `ACTIVE` pozostaje aktywny niezależnie od wieku; pominięcie wymaga jawnego wywołania `POST /api/cycles/{cycle_id}/skip` przez operatora.
 - W aktywnej aplikacji istnieje 20 tras. Nie ma tras HTTP PATCH ani DELETE.

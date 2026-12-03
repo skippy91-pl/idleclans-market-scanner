@@ -73,7 +73,7 @@ flowchart TD
 
 ## 🩺 Zdrowie statku
 
-To tablica rozdzielcza i sonar. Jeden ważny haczyk: `GET /api/dashboard` może oznaczyć stare cykle jako `SKIPPED`. Zatem nie jest całkiem bezczynny. Nawet przy zwykłym sprawdzaniu stanu statek potrafi zamknąć przeterminowaną notatkę.
+To tablica rozdzielcza i sonar. `GET /api/dashboard` wykonuje wyłącznie odczyty: nie zmienia statusów cykli ani rezerwacji. Stary cykl pozostaje `ACTIVE` niezależnie od wieku, dopóki operator nie pominie go jawnie przez `POST /api/cycles/{cycle_id}/skip`.
 
 | Przycisk / Drzwi | Adres API | Co robi chochlik w środku? | Kiedy strażnik mówi STOP? |
 |---|---|---|---|
