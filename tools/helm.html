@@ -218,7 +218,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .cycle-status--active{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}
     .cycle-status{white-space:nowrap}
     .cycle-age{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
-    .cycle-age.warning{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
+    .cycle-age.warning{color:var(--warning);border-color:var(--warning);background:rgba(255,176,32,.12)}
+    .cycle-age-warning{margin-top:8px;color:var(--warning);font-size:11px;line-height:1.4}
+    .cycle-age-warning--critical{color:var(--negative)}
     .tab-meta{margin:8px 0 12px}
     .tab-meta summary{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:1px solid var(--border);border-radius:50%;color:var(--action);background:var(--surface-elevated);font-size:16px;font-weight:850;cursor:pointer;list-style:none}
     .tab-meta summary::-webkit-details-marker{display:none}
@@ -1539,10 +1541,21 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     else cycleCloseDrafts.delete(cycleId);
   }
   function cycleAge(cycle) {
-    const timestamp=cycle.phase_changed_at||cycle.started_at,parsed=Date.parse(timestamp||"");
-    if(!Number.isFinite(parsed))return {label:"n/d",warning:false};
+    const parsed=Date.parse(cycle.started_at||"");
+    if(!Number.isFinite(parsed))return {label:"n/d",warning:false,warningLevel:""};
     const elapsed=Math.max(0,Date.now()-parsed),hours=Math.floor(elapsed/3600000),days=Math.floor(hours/24);
-    return {label:days>0?days+" d":hours>0?hours+" h":Math.floor(elapsed/60000)+" min",warning:elapsed>86400000};
+    const warningLevel=hours>=168?"critical":hours>=48?"high":hours>=24?"warning":"";
+    const warningMessage=warningLevel==="critical"
+      ?"Cykl trwa ponad 7 dni. Zweryfikuj go ręcznie; nie jest automatycznie pomijany."
+      :warningLevel==="high"
+        ?"Cykl trwa ponad 48 godzin. Sprawdź, czy nadal jest aktualny."
+        :warningLevel==="warning"
+          ?"Cykl trwa ponad 24 godziny. To tylko ostrzeżenie; status pozostaje ACTIVE."
+          :"";
+    return {
+      label:days>0?days+" d":hours>0?hours+" h":Math.floor(elapsed/60000)+" min",
+      warning:Boolean(warningLevel),warningLevel,warningMessage
+    };
   }
   function renderLedgerAccountFilter() {
     const root=$("#ledgerAccountFilter");if(!root)return;
@@ -1609,8 +1622,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       add(row,"span","pill cycle-status"+(cycle.status==="ACTIVE"?" cycle-status--active":""),cycle.status);
       if(cycle.status==="ACTIVE"){
         const age=cycleAge(cycle),phase=cycle.phase||"BUY";add(row,"span","pill cycle-phase "+(phase==="BUY"?"phase-buy":"phase-sell"),phase);
-        add(row,"span","pill cycle-age",age.label);
-        if(age.warning)add(card,"div","skippy-lore","Dryf >24 h");
+        add(row,"span","pill cycle-age"+(age.warning?" warning":"")+(age.warningLevel?" cycle-age--"+age.warningLevel:""),age.label);
+        if(age.warning)add(card,"div","cycle-age-warning"+(age.warningLevel==="critical"?" cycle-age-warning--critical":""),age.warningMessage);
       }
       const componentCycle=Array.isArray(cycle.ingredients);
       if(componentCycle&&cycleAccordionState.get(cycle.cycle_id)==="partial"&&
@@ -2015,6 +2028,26 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
               negativeProfit?"Łup poszedł z dnem":"Łup zaksięgowany",
             );
           }
+          await load();
+        });
+        const skipButton=add(card,"button","secondary cycle-skip-action","Pomiń cykl");
+        skipButton.type="button";skipButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
+        skipButton.addEventListener("click",async()=>{
+          if(cycleActionsInFlight.has(cycle.cycle_id))return;
+          const confirmed=window.confirm(
+            "Ręcznie pominąć ten cykl? Zapisane postępy BUY/SELL pozostaną w Ledgerze, a zajęte sloty zostaną zwolnione."
+          );
+          if(!confirmed)return;
+          cycleActionsInFlight.add(cycle.cycle_id);skipButton.disabled=true;
+          try{
+            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/skip",{method:"POST"});
+          }catch(error){
+            showToast(Number(error?.status)===409
+              ?"Cykl został już zamknięty lub pominięty. Odśwież Ledger."
+              :error.message||"Nie udało się pominąć cyklu.","error");
+            skipButton.disabled=false;return;
+          }finally{cycleActionsInFlight.delete(cycle.cycle_id);}
+          showToast("Cykl został ręcznie pominięty. Historia BUY/SELL pozostaje w Ledgerze.","success");
           await load();
         });
         const phaseButton=add(card,"button","primary phase-action",

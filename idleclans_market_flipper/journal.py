@@ -7,7 +7,7 @@ import math
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -2193,34 +2193,41 @@ def edit_closed_helm_cycle(
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
 
-def mark_stale_helm_cycles(
+def skip_helm_cycle(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
-    older_than_hours: int = 48,
-    now: str | None = None,
-) -> int:
-    """Mark unattended active alerts as SKIPPED; skipped cycles never enter realized stats."""
-    if isinstance(older_than_hours, bool) or not isinstance(older_than_hours, int) or older_than_hours < 1:
-        raise ValueError("older_than_hours must be a positive integer.")
-    cutoff_now = datetime.fromisoformat(utc_timestamp(now).replace("Z", "+00:00"))
+    cycle_id: str,
+    reason: str = "manually skipped by operator",
+    skipped_at: str | None = None,
+) -> dict[str, Any]:
+    """Manually skip an ACTIVE cycle while preserving its recorded transaction history."""
+    if not isinstance(reason, str):
+        raise ValueError("skip reason must be a string.")
+    normalized_reason = reason.strip()
+    if not normalized_reason or len(normalized_reason) > 250:
+        raise ValueError("skip reason must contain 1 to 250 characters.")
+    timestamp = utc_timestamp(skipped_at)
     init_helm_ledger(db_path)
     with _connection(db_path) as conn:
-        rows = conn.execute(
-            "SELECT cycle_id,started_at FROM helm_cycles WHERE status='ACTIVE'"
-        ).fetchall()
-        stale_ids: list[str] = []
-        for row in rows:
-            start = datetime.fromisoformat(str(row["started_at"]).replace("Z", "+00:00"))
-            if cutoff_now - start >= timedelta(hours=older_than_hours):
-                stale_ids.append(str(row["cycle_id"]))
-        for cycle_id in stale_ids:
-            conn.execute(
-                """UPDATE helm_cycles SET status='SKIPPED',closed_at=?,skip_reason=?
-                   WHERE cycle_id=? AND status='ACTIVE'""",
-                (utc_timestamp(now), f"no action after {older_than_hours} hours", cycle_id),
-            )
-    return len(stale_ids)
-
+        row = conn.execute(
+            "SELECT status FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] != "ACTIVE":
+            raise CycleConflictError("Only an ACTIVE cycle can be skipped.")
+        cursor = conn.execute(
+            """UPDATE helm_cycles SET
+                   status='SKIPPED',closed_at=?,skip_reason=?,
+                   cogs_gp=NULL,realized_profit_gp=NULL,realized_roi_pct=NULL,
+                   slot_hours=NULL,realized_gp_per_hour=NULL,
+                   forecast_deviation_gp=NULL,forecast_deviation_pct=NULL
+               WHERE cycle_id=? AND status='ACTIVE'""",
+            (timestamp, normalized_reason, cycle_id),
+        )
+        if cursor.rowcount != 1:
+            raise CycleConflictError("Cycle changed while it was being skipped.")
+    return get_helm_cycle(cycle_id, db_path=db_path)
 
 def get_helm_cycle(
     cycle_id: str,

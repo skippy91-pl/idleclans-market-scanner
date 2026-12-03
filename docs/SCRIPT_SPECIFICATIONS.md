@@ -327,7 +327,7 @@ Dokumentacja może wymieniać nazwy, nigdy wartości:
 - `IDLECLANS_PROJECT_DIR`, `IDLECLANS_HOME_DIR` — lokalizacje wejściowe wyłącznie skryptu audytu read-only;
 - `HELM_BIND_HOST`, `HELM_PORT`, `HELM_BASE_URL` — adres bind, port i bazowy URL dashboardu;
 - `HELM_DB_PATH`, `HELM_JOURNAL_DB_PATH`, `IDLECLANS_CACHE_DB`, `MARKET_HISTORY_DB_PATH` — lokalizacje baz odczytu/zapisu HELM;
-- `HELM_SKIP_AFTER_HOURS`, `HELM_SYSTEMD_UNITS` — pomijanie starych cykli i jawna lista jednostek telemetrycznych.
+- `HELM_SYSTEMD_UNITS` — jawna lista jednostek telemetrycznych.
 
 Skrypty `tools/market_flipper.py` i `tools/run_crafting_alert.py` ładują lokalny `.env` bez nadpisywania już ustawionych zmiennych procesu. Nie commitować `.env` ani nie kopiować wartości do logów.
 
