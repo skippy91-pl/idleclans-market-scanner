@@ -105,7 +105,7 @@ To tablica rozdzielcza i sonar. Jeden ważny haczyk: `GET /api/dashboard` może 
 }
 ```
 
-Puste kolekcje to `[]`; pomiar, którego nie ma, to `null`. Dashboard może też oznaczyć stary cykl jako `SKIPPED` po przekroczeniu `HELM_SKIP_AFTER_HOURS` (domyślnie 48 h).
+Puste kolekcje to `[]`; pomiar, którego nie ma, to `null`. Dashboard nie zmienia statusu cyklu przy odczycie. `ACTIVE` pozostaje bezterminowo; pominięcie wymaga ręcznej akcji operatora przez `POST /api/cycles/{cycle_id}/skip`.
 </details>
 
 <details>
@@ -286,7 +286,7 @@ Status wejściowy to `FULL` lub `PARTIAL`. `actual_received_net_gp` to wpływ ne
 </details>
 
 > [!WARNING]
-> Wiek pozycji pokazuje alarm po 24 h, ale samo ostrzeżenie nie zamyka cyklu. Automatyczna kwalifikacja jako `SKIPPED` zaczyna się przy `HELM_SKIP_AFTER_HOURS`, domyślnie po 48 h.
+> Wiek pozycji pokazuje ostrzeżenia po 24 h, 48 h i 7 dniach. Nie zamykają one cyklu; status `ACTIVE` utrzymuje się do ręcznego pominięcia lub normalnego zamknięcia.
 
 <details>
 <summary>👀 Podgląd tajnej paczuszki JSON — lista cykli</summary>
