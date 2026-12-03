@@ -2359,6 +2359,7 @@ test('active cycle age warnings use started_at and never change the cycle state'
     { hours: 168, message: /ponad 7 dni/ },
   ];
   for (const item of cases) {
+    const requestCount = requests.length;
     const startedAt = new Date(Date.now() - item.hours * 60 * 60 * 1000 - 1000).toISOString();
     render([{ ...cycle, started_at: startedAt, phase_changed_at: new Date().toISOString() }]);
     const warning = byClass(root, 'cycle-age-warning');
@@ -2368,7 +2369,7 @@ test('active cycle age warnings use started_at and never change the cycle state'
       assert.ok(warning, 'long-running cycles must display an informational warning');
       assert.match(warning.textContent, item.message);
     }
-    assert.equal(requests.length, 0, 'age rendering must not call a mutation endpoint');
+    assert.equal(requests.length, requestCount, 'age rendering must not call a mutation endpoint');
   }
 });
 
@@ -2378,18 +2379,19 @@ test('manual skip requires confirmation and calls the explicit skip endpoint', a
   let skipButton = inputs().find(node => node.tagName === 'BUTTON' && node.textContent === 'Pomiń cykl');
   assert.ok(skipButton);
   const promptCount = confirmationPrompts.length;
+  const requestCountBeforeSkip = requests.length;
   confirmationResult = false;
   await skipButton.dispatchEvent('click');
   assert.equal(confirmationPrompts.length, promptCount + 1);
-  assert.equal(requests.length, 0, 'cancelled confirmation must not issue a request');
+  assert.equal(requests.length, requestCountBeforeSkip, 'cancelled confirmation must not issue a request');
 
   confirmationResult = true;
   const previousLoadCount = loadCalls;
   await skipButton.dispatchEvent('click');
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].path, '/api/cycles/active-cycle-42/skip');
-  assert.equal(requests[0].options.method, 'POST');
-  assert.equal(Object.hasOwn(requests[0].options, 'body'), false);
+  assert.equal(requests.length, requestCountBeforeSkip + 1);
+  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/skip');
+  assert.equal(requests.at(-1).options.method, 'POST');
+  assert.equal(Object.hasOwn(requests.at(-1).options, 'body'), false);
   assert.equal(loadCalls, previousLoadCount + 1);
   assert.match(toasts.at(-1).message, /ręcznie pominięty/i);
 
