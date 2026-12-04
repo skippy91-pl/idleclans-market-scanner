@@ -217,7 +217,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
 
         self.assertEqual(
             get_helm_cycle("craft-once", db_path=self.database)["cost_source"],
-            "MANUAL_BUY",
+            "CRAFTING_BUY_TRANCHES",
         )
         with sqlite3.connect(self.database) as connection:
             version = connection.execute(
