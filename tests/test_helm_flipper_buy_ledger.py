@@ -450,16 +450,18 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
 
     def test_database_rejects_manual_event_without_reason(self) -> None:
         self.create_cycle()
-        with journal_module._connection(self.database) as connection:
-            with self.assertRaises(sqlite3.IntegrityError):
-                connection.execute(
-                    """INSERT INTO helm_flipper_buy_fills (
-                        fill_id,cycle_id,quantity,total_cost_gp,occurred_at,recorded_at,
-                        event_source,reason,idempotency_key
-                    ) VALUES ('manual-no-reason','flipper-cycle',1,'1',
-                        '2026-12-01T11:00:00Z','2026-12-01T11:01:00Z',
-                        'MANUAL_ENTRY',NULL,'manual-no-reason')"""
-                )
+        with (
+            journal_module._connection(self.database) as connection,
+            self.assertRaises(sqlite3.IntegrityError),
+        ):
+            connection.execute(
+                """INSERT INTO helm_flipper_buy_fills (
+                    fill_id,cycle_id,quantity,total_cost_gp,occurred_at,recorded_at,
+                    event_source,reason,idempotency_key
+                ) VALUES ('manual-no-reason','flipper-cycle',1,'1',
+                    '2026-12-01T11:00:00Z','2026-12-01T11:01:00Z',
+                    'MANUAL_ENTRY',NULL,'manual-no-reason')"""
+            )
 
     def test_crafting_buys_remain_in_component_tranches(self) -> None:
         self.create_cycle(
