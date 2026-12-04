@@ -630,7 +630,21 @@ def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
         str(row["name"])
         for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
     }
-    return "cost_source" in columns
+    required_columns = {
+        "actual_cost_gp",
+        "cogs_gp",
+        "filled_quantity",
+        "phase",
+        "phase_changed_at",
+        "sell_price_gp",
+        "predicted_sell_price_gp",
+        "sell_units_per_cycle",
+        "sell_quantity",
+        "sold_quantity",
+        "ingredients_json",
+        "cost_source",
+    }
+    return required_columns.issubset(columns)
 
 
 def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
