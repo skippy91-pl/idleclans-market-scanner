@@ -4447,12 +4447,21 @@ class HelmApiIntegrationTests(unittest.TestCase):
             f"/api/cycles/{cycle_id}/partial-fill",
             json={"quantity": 1, "total_cost_gp": "0"},
         )
-        self.assertEqual(zero_cost.status_code, 422)
+        self.assertEqual(zero_cost.status_code, 200, zero_cost.text)
+        self.assertEqual(zero_cost.json()["filled_quantity"], 4)
+        self.assertEqual(Decimal(zero_cost.json()["actual_cost_gp"]), Decimal("31.50"))
+        self.assertEqual(zero_cost.json()["cost_source"], "FLIPPER_BUY_FILLS")
+
         zero_decimal_cost = self.client.post(
             f"/api/cycles/{cycle_id}/partial-fill",
             json={"quantity": 1, "total_cost_gp": "0.0"},
         )
-        self.assertEqual(zero_decimal_cost.status_code, 422)
+        self.assertEqual(zero_decimal_cost.status_code, 200, zero_decimal_cost.text)
+        self.assertEqual(zero_decimal_cost.json()["filled_quantity"], 5)
+        self.assertEqual(
+            Decimal(zero_decimal_cost.json()["actual_cost_gp"]),
+            Decimal("31.50"),
+        )
         negative_cost = self.client.post(
             f"/api/cycles/{cycle_id}/partial-fill",
             json={"quantity": 1, "total_cost_gp": "-1"},
