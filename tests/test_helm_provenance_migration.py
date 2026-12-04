@@ -540,9 +540,10 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
         self.assertIsNone(event[6])
         self.assertIsNone(event[7])
         self.assertEqual(event[8], "legacy-fill-key")
-        with sqlite3.connect(self.database) as connection:
-            with self.assertRaisesRegex(sqlite3.IntegrityError, "requires evidence"):
-                connection.execute(
+        with sqlite3.connect(self.database) as connection, self.assertRaisesRegex(
+            sqlite3.IntegrityError, "requires evidence"
+        ):
+            connection.execute(
                     """INSERT INTO helm_flipper_buy_fills (
                         fill_id,cycle_id,quantity,total_cost_gp,occurred_at,recorded_at,
                         event_source,reason,evidence,idempotency_key
