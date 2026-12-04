@@ -2663,11 +2663,12 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(second["filled_quantity"], 3)
         self.assertEqual(second["sell_units_per_cycle"], 2)
         self.assertEqual(Decimal(second["actual_cost_gp"]), Decimal("301.25"))
+        payload = helm_dashboard_module._cycle_payload(second)
+        self.assertIsNone(payload["buy_unit_price_gp"])
         self.assertEqual(
-            Decimal(helm_dashboard_module._cycle_payload(second)["buy_unit_price_gp"]),
+            Decimal(second["ingredients"][0]["avg_unit_buy_price_gp"]),
             Decimal("301.25") / Decimal("3"),
         )
-        payload = helm_dashboard_module._cycle_payload(second)
         self.assertEqual(
             Decimal(payload["break_even_sell_unit_gp"]),
             Decimal("301.25") / Decimal("6") * Decimal("100") / Decimal("95"),

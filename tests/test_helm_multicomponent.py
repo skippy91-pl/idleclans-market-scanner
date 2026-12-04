@@ -412,12 +412,6 @@ class ComponentBuyLedgerTests(unittest.TestCase):
 
     def test_component_buy_optimistic_conflict_rolls_back_inserted_tranche(self) -> None:
         self.create_component_cycle()
-        with _connection(self.database) as conn:
-            stale_row = conn.execute(
-                "SELECT * FROM helm_cycles WHERE cycle_id=?",
-                ("multi-cycle",),
-            ).fetchone()
-
         add_helm_cycle_partial_fill(
             db_path=self.database,
             cycle_id="multi-cycle",
@@ -425,6 +419,12 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             total_cost_gp="42",
             ingredient_item_id=8,
         )
+        with _connection(self.database) as conn:
+            stale_row = conn.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id=?",
+                ("multi-cycle",),
+            ).fetchone()
+
         add_helm_cycle_partial_fill(
             db_path=self.database,
             cycle_id="multi-cycle",
