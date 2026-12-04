@@ -2691,12 +2691,14 @@ class HelmLedgerTests(unittest.TestCase):
                 cycle_id="partial-fill-cycle",
                 sell_price_gp="121",
                 quantity=7,
+                allow_partial=True,
             )
         moved = advance_helm_cycle_to_sell(
             db_path=self.database,
             cycle_id="partial-fill-cycle",
             sell_price_gp="120.5",
             quantity=2,
+            allow_partial=True,
             phase_changed_at="2026-11-20T11:00:00+00:00",
         )
         self.assertEqual(moved["phase"], "SELL")
