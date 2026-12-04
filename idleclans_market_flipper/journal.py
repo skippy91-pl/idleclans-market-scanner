@@ -1528,7 +1528,6 @@ def _add_helm_cycle_component_buy(
             achievable_crafts,
             (current_qty * int(row["quantity"])) // int(ingredient["required_qty"]),
         )
-    previous_filled = int(row["filled_quantity"] or 0)
     cursor = conn.execute(
         """UPDATE helm_cycles
            SET filled_quantity=?,actual_cost_gp=?,cost_source='CRAFTING_BUY_TRANCHES'
