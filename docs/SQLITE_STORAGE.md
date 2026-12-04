@@ -85,6 +85,24 @@ default `UNKNOWN` and a CHECK constraint. Allowed values are:
 The migration is additive, runs under a short `BEGIN IMMEDIATE` transaction,
 and updates the HELM schema version atomically with the schema change.
 
+### Kontrola wersji, rollback i współbieżna inicjalizacja
+
+Przed migracją inicjalizacja wykonuje kontrolny odczyt istniejącego schematu.
+Jeżeli wersja HELM jest już równa wspieranej wersji, a kolumna `cost_source`
+istnieje, kończy się bez uzyskiwania blokady writer przez `BEGIN IMMEDIATE`.
+Pełna migracja nadal rozpoczyna się od `BEGIN IMMEDIATE`; równoległe próby
+inicjalizacji są serializowane przez blokadę SQLite.
+
+Wartość `helm_schema_versions.version` musi być przechowywana jako rzeczywista
+liczba całkowita SQLite. Wartości typu TEXT, REAL lub NULL są traktowane jako
+uszkodzone metadane i powodują kontrolowany `RuntimeError`; nie wolno
+normalizować ich przez konwersję `int()`, która mogłaby obciąć część ułamkową.
+
+Regresje migracji sprawdzają wymuszony błąd podczas backfillu i potwierdzają,
+że rollback cofa również DDL oraz zapis wersji. Osobny test inicjalizuje tę
+samą bazę legacy z dwóch wątków i weryfikuje końcową wersję schematu oraz
+integralność bazy.
+
 Legacy rows remain `UNKNOWN`, except Crafting cycles for which at least one
 `helm_buy_tranches` record exists, every tranche cost is a finite non-negative
 Decimal, `actual_cost_gp` is present and non-negative, and the exact Decimal

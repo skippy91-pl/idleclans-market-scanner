@@ -606,9 +606,40 @@ def _backfill_helm_crafting_cost_sources(conn: sqlite3.Connection) -> None:
             )
 
 
+def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
+    """Return whether an existing HELM ledger already has the supported schema."""
+    metadata_exists = conn.execute(
+        """SELECT 1 FROM sqlite_master
+           WHERE type='table' AND name='helm_schema_versions'"""
+    ).fetchone()
+    if metadata_exists is None:
+        return False
+
+    version_row = conn.execute(
+        """SELECT version FROM helm_schema_versions
+           WHERE schema_name='helm_ledger'"""
+    ).fetchone()
+    if version_row is None:
+        return False
+
+    stored_version = version_row["version"]
+    if type(stored_version) is not int or stored_version != HELM_SCHEMA_VERSION:
+        return False
+
+    columns = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
+    }
+    return "cost_source" in columns
+
+
 def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
     """Create or migrate the HELM ledger using a versioned, atomic schema change."""
     path = Path(db_path).expanduser()
+    with _connection(path) as conn:
+        if _helm_ledger_schema_is_current(conn):
+            return path
+
     with _connection(path) as conn:
         conn.execute("BEGIN IMMEDIATE")
 
@@ -624,12 +655,10 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                    WHERE schema_name='helm_ledger'"""
             ).fetchone()
             if version_row is not None:
-                try:
-                    current_version = int(version_row["version"])
-                except (TypeError, ValueError) as exc:
-                    raise RuntimeError(
-                        "HELM ledger schema version is invalid."
-                    ) from exc
+                stored_version = version_row["version"]
+                if type(stored_version) is not int:
+                    raise RuntimeError("HELM ledger schema version is invalid.")
+                current_version = stored_version
         if current_version < 1:
             raise RuntimeError("HELM ledger schema version is invalid.")
         if current_version > HELM_SCHEMA_VERSION:

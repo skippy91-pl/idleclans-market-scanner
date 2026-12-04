@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
+
+from idleclans_market_flipper import journal as journal_module
 
 from idleclans_market_flipper.journal import (
     add_helm_cycle_partial_fill,
@@ -270,6 +276,139 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
 
         self.assertEqual(integrity, "ok")
         self.assertEqual(foreign_key_errors, [])
+
+
+    def test_current_ledger_init_uses_preflight_without_writer_lock(self) -> None:
+        init_helm_ledger(self.database)
+        statements: list[str] = []
+        original_connection = journal_module._connection
+
+        @contextmanager
+        def tracking_connection(db_path: str | Path):
+            with original_connection(db_path) as connection:
+                class ConnectionProxy:
+                    def execute(self, statement: str, parameters: tuple[object, ...] = ()):
+                        statements.append(statement)
+                        return connection.execute(statement, parameters)
+
+                yield ConnectionProxy()
+
+        with patch.object(journal_module, "_connection", tracking_connection):
+            init_helm_ledger(self.database)
+
+        self.assertFalse(
+            any(statement.strip().upper() == "BEGIN IMMEDIATE" for statement in statements),
+            statements,
+        )
+
+    def test_migration_rolls_back_schema_and_metadata_on_backfill_failure(self) -> None:
+        self.create_cycle("rollback-cycle", "crafting")
+        self.downgrade_to_legacy_schema()
+
+        with patch.object(
+            journal_module,
+            "_backfill_helm_crafting_cost_sources",
+            side_effect=RuntimeError("forced backfill failure"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "forced backfill failure"):
+                init_helm_ledger(self.database)
+
+        with sqlite3.connect(self.database) as connection:
+            columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(helm_cycles)")
+            }
+            metadata_table = connection.execute(
+                """SELECT 1 FROM sqlite_master
+                   WHERE type='table' AND name='helm_schema_versions'"""
+            ).fetchone()
+            integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+            foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
+
+        self.assertNotIn("cost_source", columns)
+        self.assertIsNone(metadata_table)
+        self.assertEqual(integrity, "ok")
+        self.assertEqual(foreign_key_errors, [])
+
+    def test_invalid_helm_schema_version_metadata_is_rejected_without_changes(self) -> None:
+        init_helm_ledger(self.database)
+        invalid_versions = (
+            ("text", "abc", "text"),
+            ("null", None, "null"),
+            ("real_below_current", 1.7, "real"),
+            ("real_current", 2.7, "real"),
+        )
+
+        for case_name, invalid_value, storage_class in invalid_versions:
+            with self.subTest(case=case_name):
+                with sqlite3.connect(self.database) as connection:
+                    connection.execute("DROP TABLE helm_schema_versions")
+                    connection.execute(
+                        """CREATE TABLE helm_schema_versions (
+                               schema_name TEXT PRIMARY KEY,
+                               version
+                           )"""
+                    )
+                    connection.execute(
+                        """INSERT INTO helm_schema_versions (schema_name, version)
+                           VALUES ('helm_ledger', ?)""",
+                        (invalid_value,),
+                    )
+
+                with self.assertRaisesRegex(RuntimeError, "version is invalid"):
+                    init_helm_ledger(self.database)
+
+                with sqlite3.connect(self.database) as connection:
+                    stored_version = connection.execute(
+                        """SELECT version, typeof(version)
+                           FROM helm_schema_versions
+                           WHERE schema_name='helm_ledger'"""
+                    ).fetchone()
+                    columns = {
+                        row[1]
+                        for row in connection.execute("PRAGMA table_info(helm_cycles)")
+                    }
+                    integrity = connection.execute(
+                        "PRAGMA integrity_check"
+                    ).fetchone()[0]
+
+                self.assertEqual(stored_version[0], invalid_value)
+                self.assertEqual(stored_version[1], storage_class)
+                self.assertIn("cost_source", columns)
+                self.assertEqual(integrity, "ok")
+
+    def test_concurrent_legacy_initialization_is_serialized(self) -> None:
+        self.create_cycle("parallel-init", "crafting")
+        self.downgrade_to_legacy_schema()
+        barrier = Barrier(2)
+
+        def initialize_ledger() -> Path:
+            barrier.wait(timeout=10)
+            return init_helm_ledger(self.database)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(initialize_ledger),
+                executor.submit(initialize_ledger),
+            ]
+            results = [future.result(timeout=40) for future in futures]
+
+        self.assertEqual(results, [self.database, self.database])
+        with sqlite3.connect(self.database) as connection:
+            version = connection.execute(
+                """SELECT version FROM helm_schema_versions
+                   WHERE schema_name='helm_ledger'"""
+            ).fetchone()[0]
+            columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(helm_cycles)")
+            }
+            integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+            foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
+
+        self.assertEqual(version, 2)
+        self.assertIn("cost_source", columns)
+        self.assertEqual(integrity, "ok")
+        self.assertEqual(foreign_key_errors, [])
+
 
 
 if __name__ == "__main__":
