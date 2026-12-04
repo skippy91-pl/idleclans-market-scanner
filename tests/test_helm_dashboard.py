@@ -1982,6 +1982,7 @@ class HelmLedgerTests(unittest.TestCase):
                     *,
                     field: str = changed_field,
                     target_cycle_id: str = cycle_id,
+                    original_close: Any = original_close,
                     **close_arguments: Any,
                 ) -> None:
                     changed_value = 2 if field == "filled_quantity" else 1
