@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
@@ -408,7 +408,6 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
         self.assertIn("cost_source", columns)
         self.assertEqual(integrity, "ok")
         self.assertEqual(foreign_key_errors, [])
-
 
 
 if __name__ == "__main__":
