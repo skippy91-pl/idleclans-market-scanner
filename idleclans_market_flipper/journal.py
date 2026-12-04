@@ -16,6 +16,7 @@ from .sqlite_utils import connect_sqlite
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
 SCHEMA_VERSION = 1
+HELM_SCHEMA_VERSION = 2
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
 EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"}
 
@@ -549,13 +550,108 @@ def build_journal_report(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, Any
 # ---------------------------------------------------------------------------
 
 
+def _backfill_helm_crafting_cost_sources(conn: sqlite3.Connection) -> None:
+    """Mark legacy Crafting costs as tranche-derived only when evidence matches."""
+    cycles = conn.execute(
+        """SELECT cycle_id,actual_cost_gp FROM helm_cycles
+           WHERE scanner='crafting' AND cost_source='UNKNOWN'"""
+    ).fetchall()
+    for cycle in cycles:
+        if cycle["actual_cost_gp"] is None:
+            continue
+        try:
+            recorded_cost = Decimal(str(cycle["actual_cost_gp"]))
+        except (InvalidOperation, TypeError, ValueError):
+            continue
+        if not recorded_cost.is_finite() or recorded_cost < 0:
+            continue
+
+        tranches = conn.execute(
+            """SELECT total_cost_gp FROM helm_buy_tranches
+               WHERE cycle_id=? ORDER BY tranche_id""",
+            (cycle["cycle_id"],),
+        ).fetchall()
+        if not tranches:
+            continue
+
+        tranche_total: Decimal | None = Decimal("0")
+        for tranche in tranches:
+            try:
+                tranche_cost = Decimal(str(tranche["total_cost_gp"]))
+            except (InvalidOperation, TypeError, ValueError):
+                tranche_total = None
+                break
+            if not tranche_cost.is_finite() or tranche_cost < 0:
+                tranche_total = None
+                break
+            if tranche_total is not None:
+                tranche_total += tranche_cost
+
+        if (
+            tranche_total is None
+            or not tranche_total.is_finite()
+            or tranche_total != recorded_cost
+        ):
+            continue
+
+        cursor = conn.execute(
+            """UPDATE helm_cycles SET cost_source='CRAFTING_BUY_TRANCHES'
+               WHERE cycle_id=? AND scanner='crafting'
+                 AND cost_source='UNKNOWN' AND actual_cost_gp=?""",
+            (cycle["cycle_id"], cycle["actual_cost_gp"]),
+        )
+        if cursor.rowcount != 1:
+            raise RuntimeError(
+                "HELM cost-source backfill lost its compare-and-swap condition."
+            )
+
+
 def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
-    """Create the HELM cycle ledger without changing the existing journal schema."""
+    """Create or migrate the HELM ledger using a versioned, atomic schema change."""
     path = Path(db_path).expanduser()
     with _connection(path) as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS helm_cycles (
+        conn.execute("BEGIN IMMEDIATE")
+
+        metadata_exists = conn.execute(
+            """SELECT 1 FROM sqlite_master
+               WHERE type='table' AND name='helm_schema_versions'"""
+        ).fetchone()
+        version_row = None
+        current_version = 1
+        if metadata_exists is not None:
+            version_row = conn.execute(
+                """SELECT version FROM helm_schema_versions
+                   WHERE schema_name='helm_ledger'"""
+            ).fetchone()
+            if version_row is not None:
+                try:
+                    current_version = int(version_row["version"])
+                except (TypeError, ValueError) as exc:
+                    raise RuntimeError(
+                        "HELM ledger schema version is invalid."
+                    ) from exc
+        if current_version < 1:
+            raise RuntimeError("HELM ledger schema version is invalid.")
+        if current_version > HELM_SCHEMA_VERSION:
+            raise RuntimeError(
+                f"HELM ledger schema version {current_version} is newer than "
+                f"this application supports ({HELM_SCHEMA_VERSION})."
+            )
+
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS helm_schema_versions (
+                schema_name TEXT PRIMARY KEY,
+                version INTEGER NOT NULL CHECK(version >= 1)
+            )"""
+        )
+        if version_row is None:
+            conn.execute(
+                """INSERT INTO helm_schema_versions (schema_name,version)
+                   VALUES ('helm_ledger',1)"""
+            )
+
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS helm_cycles (
                 cycle_id TEXT PRIMARY KEY,
                 account_id TEXT NOT NULL,
                 opportunity_id TEXT NOT NULL,
@@ -573,6 +669,14 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                 actual_received_net_gp TEXT,
                 sold_quantity INTEGER NOT NULL DEFAULT 0,
                 actual_cost_gp TEXT,
+                cost_source TEXT NOT NULL DEFAULT 'UNKNOWN'
+                    CHECK(cost_source IN (
+                        'FLIPPER_BUY_FILLS',
+                        'CRAFTING_BUY_TRANCHES',
+                        'MANUAL_BUY',
+                        'MIXED',
+                        'UNKNOWN'
+                    )),
                 cogs_gp TEXT,
                 realized_profit_gp TEXT,
                 realized_roi_pct TEXT,
@@ -582,10 +686,11 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                 forecast_deviation_pct TEXT,
                 skip_reason TEXT,
                 ingredients_json TEXT
-            );
-            CREATE INDEX IF NOT EXISTS idx_helm_cycles_account_status
-                ON helm_cycles(account_id, status, started_at);
-            """
+            )"""
+        )
+        conn.execute(
+            """CREATE INDEX IF NOT EXISTS idx_helm_cycles_account_status
+               ON helm_cycles(account_id, status, started_at)"""
         )
         columns = {
             str(row["name"])
@@ -621,8 +726,36 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
             """CREATE INDEX IF NOT EXISTS idx_helm_buy_tranches_cycle_ingredient
                ON helm_buy_tranches(cycle_id, ingredient_item_id, bought_at)"""
         )
-    return path
 
+        columns = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
+        }
+        if current_version < HELM_SCHEMA_VERSION:
+            if "cost_source" not in columns:
+                conn.execute(
+                    """ALTER TABLE helm_cycles ADD COLUMN cost_source TEXT NOT NULL
+                       DEFAULT 'UNKNOWN' CHECK(cost_source IN (
+                           'FLIPPER_BUY_FILLS',
+                           'CRAFTING_BUY_TRANCHES',
+                           'MANUAL_BUY',
+                           'MIXED',
+                           'UNKNOWN'
+                       ))"""
+                )
+            _backfill_helm_crafting_cost_sources(conn)
+            cursor = conn.execute(
+                """UPDATE helm_schema_versions SET version=?
+                   WHERE schema_name='helm_ledger' AND version=?""",
+                (HELM_SCHEMA_VERSION, current_version),
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("HELM ledger schema version changed during migration.")
+        elif "cost_source" not in columns:
+            raise RuntimeError(
+                "HELM ledger schema metadata reports a version without cost_source."
+            )
+    return path
 
 def _validate_helm_cycle_identity(
     *,

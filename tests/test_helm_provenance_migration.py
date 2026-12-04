@@ -1,0 +1,248 @@
+"""Regression tests for HELM cost-source schema migration."""
+
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from idleclans_market_flipper.journal import (
+    create_helm_cycle,
+    get_helm_cycle,
+    init_helm_ledger,
+    init_journal,
+)
+
+
+class HelmCostSourceMigrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.database = Path(self.temporary.name) / "helm-journal.sqlite"
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def create_cycle(self, cycle_id: str, scanner: str) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id=cycle_id,
+            account_id="main",
+            opportunity_id=f"{scanner}:{cycle_id}",
+            scanner=scanner,
+            item_id=900,
+            item_name="Migration fixture",
+            quantity=5,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+
+    def downgrade_to_legacy_schema(self) -> None:
+        """Recreate the pre-provenance schema shape for migration tests."""
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("ALTER TABLE helm_cycles DROP COLUMN cost_source")
+            connection.execute("DROP TABLE helm_schema_versions")
+
+    def insert_tranche(
+        self,
+        cycle_id: str,
+        total_cost_gp: str,
+        *,
+        quantity: int = 1,
+    ) -> None:
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """INSERT INTO helm_buy_tranches
+                   (cycle_id,ingredient_item_id,quantity,total_cost_gp,bought_at)
+                   VALUES (?,900,?,?,?)""",
+                (cycle_id, quantity, total_cost_gp, "2026-12-01T10:00:00Z"),
+            )
+
+    def test_new_and_legacy_journal_schema_versions_are_separate(self) -> None:
+        init_journal(self.database)
+        init_helm_ledger(self.database)
+        init_helm_ledger(self.database)
+
+        with sqlite3.connect(self.database) as connection:
+            user_version = connection.execute("PRAGMA user_version").fetchone()[0]
+            ledger_version = connection.execute(
+                """SELECT version FROM helm_schema_versions
+                   WHERE schema_name='helm_ledger'"""
+            ).fetchone()[0]
+            columns = {
+                row[1]: row
+                for row in connection.execute("PRAGMA table_info(helm_cycles)")
+            }
+
+        self.assertEqual(user_version, 1)
+        self.assertEqual(ledger_version, 2)
+        self.assertEqual(columns["cost_source"][2], "TEXT")
+        self.assertEqual(columns["cost_source"][3], 1)
+        self.assertEqual(columns["cost_source"][4], "'UNKNOWN'")
+
+        self.create_cycle("new-flipper", "flipper")
+        self.assertEqual(
+            get_helm_cycle("new-flipper", db_path=self.database)["cost_source"],
+            "UNKNOWN",
+        )
+
+    def test_legacy_backfill_requires_provenance_evidence_and_exact_sum(self) -> None:
+        cycle_specs = (
+            ("craft-valid", "crafting"),
+            ("craft-mismatch", "crafting"),
+            ("craft-no-tranches", "crafting"),
+            ("craft-null-cost", "crafting"),
+            ("craft-zero-valid", "crafting"),
+            ("craft-zero-unproven", "crafting"),
+            ("craft-invalid-cost", "crafting"),
+            ("craft-invalid-tranche", "crafting"),
+            ("flipper-legacy", "flipper"),
+        )
+        for cycle_id, scanner in cycle_specs:
+            self.create_cycle(cycle_id, scanner)
+
+        self.downgrade_to_legacy_schema()
+        with sqlite3.connect(self.database) as connection:
+            connection.executemany(
+                "UPDATE helm_cycles SET actual_cost_gp=? WHERE cycle_id=?",
+                [
+                    ("20", "craft-valid"),
+                    ("21", "craft-mismatch"),
+                    ("15", "craft-no-tranches"),
+                    (None, "craft-null-cost"),
+                    ("0", "craft-zero-valid"),
+                    ("0", "craft-zero-unproven"),
+                    ("not-a-number", "craft-invalid-cost"),
+                    ("4", "craft-invalid-tranche"),
+                    ("100", "flipper-legacy"),
+                ],
+            )
+            connection.execute(
+                "UPDATE helm_cycles SET filled_quantity=2 WHERE cycle_id='flipper-legacy'"
+            )
+            connection.executemany(
+                """INSERT INTO helm_buy_tranches
+                   (cycle_id,ingredient_item_id,quantity,total_cost_gp,bought_at)
+                   VALUES (?,900,1,?,'2026-12-01T10:00:00Z')""",
+                [
+                    ("craft-valid", "12.5"),
+                    ("craft-valid", "7.5"),
+                    ("craft-mismatch", "20"),
+                    ("craft-null-cost", "0"),
+                    ("craft-zero-valid", "0"),
+                    ("craft-invalid-cost", "5"),
+                    ("craft-invalid-tranche", "not-a-number"),
+                    ("craft-invalid-tranche", "4"),
+                ],
+            )
+
+        init_helm_ledger(self.database)
+
+        with sqlite3.connect(self.database) as connection:
+            sources = dict(
+                connection.execute(
+                    "SELECT cycle_id,cost_source FROM helm_cycles"
+                ).fetchall()
+            )
+            costs = dict(
+                connection.execute(
+                    "SELECT cycle_id,actual_cost_gp FROM helm_cycles"
+                ).fetchall()
+            )
+
+        self.assertEqual(sources["craft-valid"], "CRAFTING_BUY_TRANCHES")
+        self.assertEqual(sources["craft-zero-valid"], "CRAFTING_BUY_TRANCHES")
+        for cycle_id in (
+            "craft-mismatch",
+            "craft-no-tranches",
+            "craft-null-cost",
+            "craft-zero-unproven",
+            "craft-invalid-cost",
+            "craft-invalid-tranche",
+            "flipper-legacy",
+        ):
+            self.assertEqual(sources[cycle_id], "UNKNOWN", cycle_id)
+        self.assertIsNone(costs["craft-null-cost"])
+        self.assertEqual(costs["craft-zero-valid"], "0")
+        self.assertEqual(costs["craft-zero-unproven"], "0")
+        self.assertEqual(costs["flipper-legacy"], "100")
+
+    def test_backfill_is_idempotent_and_preserves_existing_source(self) -> None:
+        self.create_cycle("craft-once", "crafting")
+        self.downgrade_to_legacy_schema()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp='10' WHERE cycle_id='craft-once'"
+            )
+            connection.execute(
+                """INSERT INTO helm_buy_tranches
+                   (cycle_id,ingredient_item_id,quantity,total_cost_gp,bought_at)
+                   VALUES ('craft-once',900,1,'10','2026-12-01T10:00:00Z')"""
+            )
+
+        init_helm_ledger(self.database)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET cost_source='MANUAL_BUY' WHERE cycle_id='craft-once'"
+            )
+        init_helm_ledger(self.database)
+        init_helm_ledger(self.database)
+
+        self.assertEqual(
+            get_helm_cycle("craft-once", db_path=self.database)["cost_source"],
+            "MANUAL_BUY",
+        )
+        with sqlite3.connect(self.database) as connection:
+            version = connection.execute(
+                """SELECT version FROM helm_schema_versions
+                   WHERE schema_name='helm_ledger'"""
+            ).fetchone()[0]
+        self.assertEqual(version, 2)
+
+    def test_unknown_cost_source_is_rejected_by_schema_constraint(self) -> None:
+        self.create_cycle("constraint-cycle", "flipper")
+        with self.assertRaises(sqlite3.IntegrityError):
+            with sqlite3.connect(self.database) as connection:
+                connection.execute(
+                    """UPDATE helm_cycles SET cost_source='UNDECLARED'
+                       WHERE cycle_id='constraint-cycle'"""
+                )
+
+    def test_future_helm_schema_version_is_rejected_without_downgrade(self) -> None:
+        init_helm_ledger(self.database)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_schema_versions SET version=99
+                   WHERE schema_name='helm_ledger'"""
+            )
+
+        with self.assertRaisesRegex(RuntimeError, "newer than this application supports"):
+            init_helm_ledger(self.database)
+
+        with sqlite3.connect(self.database) as connection:
+            version = connection.execute(
+                """SELECT version FROM helm_schema_versions
+                   WHERE schema_name='helm_ledger'"""
+            ).fetchone()[0]
+            column_names = {
+                row[1] for row in connection.execute("PRAGMA table_info(helm_cycles)")
+            }
+        self.assertEqual(version, 99)
+        self.assertIn("cost_source", column_names)
+
+    def test_migration_preserves_foreign_key_and_database_integrity(self) -> None:
+        self.create_cycle("craft-integrity", "crafting")
+        self.downgrade_to_legacy_schema()
+        init_helm_ledger(self.database)
+
+        with sqlite3.connect(self.database) as connection:
+            integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+            foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
+
+        self.assertEqual(integrity, "ok")
+        self.assertEqual(foreign_key_errors, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
