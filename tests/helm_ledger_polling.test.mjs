@@ -61,6 +61,12 @@ const cycle = {
   predicted_cost_gp: '1234',
   predicted_profit_gp: '200',
 };
+const confirmedCycle = overrides => ({
+  ...cycle,
+  cost_source: 'FLIPPER_BUY_FILLS',
+  actual_cost_gp: '1234',
+  ...overrides,
+});
 const requests = [];
 const toasts = [];
 let loadCalls = 0;
@@ -230,7 +236,11 @@ test('copy feedback shows a checkmark for 1.2 seconds and toasts the exact copie
 });
 
 test('active cycle close form preserves edited values across background polling rerenders', async () => {
-  const closeCycle = { ...cycle, filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
+  const closeCycle = confirmedCycle({
+    filled_quantity: 2,
+    sell_quantity: 2,
+    sold_quantity: 0,
+  });
   render([closeCycle]);
   const accordions = [];
   const collectAccordions = node => {
@@ -246,13 +256,12 @@ test('active cycle close form preserves edited values across background polling 
   const status = controls.find(node => node.tagName === 'SELECT');
   const soldQuantity = controls.find(node => node.id === 'sold-quantity-active-cycle-42');
   assert.ok(cost && received && status && soldQuantity);
-  assert.equal(cost.value, '', 'forecast cost must not prefill the actual BUY field');
-  const forecastHint = byClass(root, 'cycle-close-forecast-hint');
-  assert.match(forecastHint.textContent, /Koszt prognozowany: 1\s234,00 GP/);
-  assert.match(forecastHint.textContent, /podpowiedź, nie koszt rzeczywisty/);
+  assert.equal(cost.value, '1234', 'confirmed ledger cost must prefill the read-only assertion');
+  assert.equal(cost.readOnly, true, 'the BUY cost assertion must not be editable');
+  assert.equal(byClass(root, 'cycle-close-forecast-hint'), null);
   assert.equal(soldQuantity.disabled, true, 'FULL close disables sold quantity');
-  cost.value = '9876,50';
-  cost.dispatchEvent('input');
+  assert.equal(cost.readOnly, true);
+  assert.equal(cost.value, '1234');
   received.value = '11223,75';
   received.dispatchEvent('input');
   status.value = 'PARTIAL';
@@ -263,7 +272,7 @@ test('active cycle close form preserves edited values across background polling 
   // Simulate the 15-second polling cycle replacing the Ledger DOM.
   render([closeCycle]);
   controls = inputs();
-  assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '9876,50');
+  assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '1234');
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42').value, '11223,75');
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'PARTIAL');
   const rerenderedSoldQuantity = controls.find(node => node.id === 'sold-quantity-active-cycle-42');
@@ -276,7 +285,7 @@ test('active cycle close form preserves edited values across background polling 
   await closeButton.dispatchEvent('click');
   render([closeCycle]);
   controls = inputs();
-  assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '9876,50');
+  assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value, '1234');
 
   // Only a successful close clears the draft.
   shouldFailClose = false;
@@ -284,14 +293,15 @@ test('active cycle close form preserves edited values across background polling 
   assert.equal(loadCalls, 1);
   assert.equal(requests.length, 2);
   assert.equal(JSON.parse(requests.at(-1).options.body).sold_quantity, 1);
+  assert.equal(JSON.parse(requests.at(-1).options.body).actual_cost_gp, '1234');
   render([closeCycle]);
   controls = inputs();
   assert.equal(
     controls.find(node => node.tagName === 'INPUT' && node.id === 'cost-active-cycle-42').value,
-    '',
-    'clearing a successful close draft must not repopulate the cost from the forecast',
+    '1234',
+    'the confirmed ledger cost remains the read-only assertion after close',
   );
-  assert.ok(byClass(root, 'cycle-close-forecast-hint'));
+  assert.equal(byClass(root, 'cycle-close-forecast-hint'), null);
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42').value, '');
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'FULL');
 });
@@ -302,21 +312,22 @@ test('close form blocks forecast-only cost instead of submitting it as actual BU
   const cost = controls.find(node => node.id === 'cost-active-cycle-42');
   const close = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
   assert.equal(cost.value, '');
+  assert.equal(cost.readOnly, true);
+  assert.equal(close.disabled, true);
   const before = requests.length;
   await close.dispatchEvent('click');
   assert.equal(requests.length, before);
-  assert.match(toasts.at(-1).message, /prognoza nie jest kosztem rzeczywistym/);
+  assert.match(toasts.at(-1).message, /kompletny i potwierdzony ledger BUY/);
 });
 
 
 test('partial close success toast uses backend realized PnL instead of total BUY cost', async () => {
-  const closeCycle = {
-    ...cycle,
+  const closeCycle = confirmedCycle({
     filled_quantity: 4,
     sell_quantity: 4,
     sold_quantity: 0,
     actual_cost_gp: '100',
-  };
+  });
   render([closeCycle]);
   const controls = inputs();
   const cost = controls.find(node => node.id === 'cost-active-cycle-42');
@@ -324,7 +335,8 @@ test('partial close success toast uses backend realized PnL instead of total BUY
   const status = controls.find(node => node.tagName === 'SELECT');
   const sold = controls.find(node => node.id === 'sold-quantity-active-cycle-42');
   assert.ok(cost && received && status && sold);
-  cost.value = '100';
+  assert.equal(cost.readOnly, true);
+  assert.equal(cost.value, '100');
   received.value = '60';
   status.value = 'PARTIAL';
   status.dispatchEvent('change');
@@ -343,38 +355,31 @@ test('partial close success toast uses backend realized PnL instead of total BUY
   apiResponse = {};
 });
 
-test('close form rejects malformed GP amounts before sending a request', async () => {
-  render([cycle]);
+test('close form keeps BUY cost read-only and rejects malformed proceeds', async () => {
+  render([confirmedCycle({ actual_cost_gp: '100' })]);
   const controls = inputs();
   const cost = controls.find(node => node.id === 'cost-active-cycle-42');
   const received = controls.find(node => node.id === 'actual-active-cycle-42');
   const close = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
   assert.ok(cost && received && close);
+  assert.equal(cost.readOnly, true);
+  assert.equal(cost.value, '100');
 
-  cost.value = '1e5';
-  received.value = '150';
-  let requestCount = requests.length;
-  await close.dispatchEvent('click');
-  assert.equal(requests.length, requestCount);
-  assert.match(toasts.at(-1).message, /Faktyczny koszt BUY musi być nieujemną kwotą dziesiętną/);
-
-  cost.value = '100';
   received.value = '1e5';
-  requestCount = requests.length;
+  const requestCount = requests.length;
   await close.dispatchEvent('click');
   assert.equal(requests.length, requestCount);
   assert.match(toasts.at(-1).message, /Faktyczny wpływ netto musi być nieujemną kwotą dziesiętną/);
 });
 
 test('FULL close sends null sold quantity and PARTIAL blocks zero proceeds and pool overflow', async () => {
-  const closeCycle = {
-    ...cycle,
+  const closeCycle = confirmedCycle({
     cycle_id: 'zero-proceeds-cycle',
     filled_quantity: 2,
     sell_quantity: 2,
     actual_received_net_gp: '50',
     actual_cost_gp: '1234',
-  };
+  });
   render([closeCycle]);
   let controls = inputs();
   const sold = controls.find(node => node.id === 'sold-quantity-zero-proceeds-cycle');
@@ -1939,7 +1944,12 @@ test('dashboard, inventory and vault loaders coalesce overlapping polling reques
 });
 
 test('collapsing a Ledger accordion clears only that form draft', async () => {
-  const closeCycle = { ...cycle, phase: 'SELL', filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
+  const closeCycle = confirmedCycle({
+    phase: 'SELL',
+    filled_quantity: 2,
+    sell_quantity: 2,
+    sold_quantity: 0,
+  });
   vm.runInContext(
     'cycleAccordionState.set("active-cycle-42", "close");' +
       'cycleCloseDrafts.set("active-cycle-42", {partial_quantity:"3"})',
@@ -1955,13 +1965,13 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
   const cost = controls.find(node => node.id === 'cost-active-cycle-42');
   const received = controls.find(node => node.id === 'actual-active-cycle-42');
   assert.ok(cost && received);
-  cost.value = '9876,50';
-  cost.dispatchEvent('input');
+  assert.equal(cost.readOnly, true);
+  assert.equal(cost.value, '1234');
   received.value = '11223,75';
   received.dispatchEvent('input');
   assert.equal(
-    vm.runInContext('cycleCloseDrafts.get("active-cycle-42").actual_cost_gp', run),
-    '9876,50',
+    Object.hasOwn(vm.runInContext('cycleCloseDrafts.get("active-cycle-42")', run), 'actual_cost_gp'),
+    false,
   );
 
   await toggle.dispatchEvent('click');
@@ -1974,15 +1984,20 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
   const refreshedControls = inputs();
   assert.equal(
     refreshedControls.find(node => node.id === 'cost-active-cycle-42').value,
-    '',
-    'clearing the close-form draft must not repopulate the field from the forecast',
+    '1234',
+    'the read-only cost continues to come from the confirmed ledger',
   );
-  assert.ok(byClass(root, 'cycle-close-forecast-hint'));
+  assert.equal(byClass(root, 'cycle-close-forecast-hint'), null);
   assert.equal(refreshedControls.find(node => node.id === 'actual-active-cycle-42').value, '');
 });
 
 test('Ledger accordion click rerenders immediately while Chrome focuses the toggle button', () => {
-  const closeCycle = { ...cycle, phase: 'SELL', filled_quantity: 2, sell_quantity: 2, sold_quantity: 0 };
+  const closeCycle = confirmedCycle({
+    phase: 'SELL',
+    filled_quantity: 2,
+    sell_quantity: 2,
+    sold_quantity: 0,
+  });
   vm.runInContext('cycleAccordionState.set("active-cycle-42", "close")', run);
   document.activeElement = null;
   render([closeCycle]);
@@ -2269,13 +2284,12 @@ test('BUY phase quick SELL action verifies POST contract and preserves drafts af
 });
 
 test('SELL phase quick action opens the close form and close POST preserves drafts after HTTP errors', async () => {
-  const sellingCycle = {
-    ...cycle,
+  const sellingCycle = confirmedCycle({
     phase: 'SELL',
     filled_quantity: 2,
     sell_quantity: 2,
     sold_quantity: 0,
-  };
+  });
   document.activeElement = null;
   context.selectedLedgerAccount = null;
   render([sellingCycle], { force: true });
@@ -2327,7 +2341,7 @@ test('SELL phase quick action opens the close form and close POST preserves draf
     assert.equal(request.options.method, 'POST');
     assert.deepEqual(JSON.parse(request.options.body), {
       actual_received_net_gp: '11223.75',
-      actual_cost_gp: '9876.50',
+      actual_cost_gp: '1234',
       status: 'FULL',
       sold_quantity: null,
     });
@@ -2367,7 +2381,9 @@ test('active cycle age warnings use started_at and never change the cycle state'
 });
 
 test('manual skip requires confirmation and calls the explicit skip endpoint', async () => {
-  const skipCycle = { ...cycle, started_at: new Date(Date.now() - 9 * 86400000).toISOString() };
+  const skipCycle = confirmedCycle({
+    started_at: new Date(Date.now() - 9 * 86400000).toISOString(),
+  });
   render([skipCycle]);
   let skipButton = inputs().find(node => node.tagName === 'BUTTON' && node.textContent === 'Pomiń cykl');
   assert.ok(skipButton);
