@@ -165,6 +165,40 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             ],
         )
 
+    def test_legacy_crafting_payload_preserves_recorded_cost_without_confirmed_tranches(self) -> None:
+        legacy_cycle = {
+            "ingredients": [
+                {
+                    "item_id": 8,
+                    "required_qty": 8,
+                    "bought_qty": 0,
+                    "realized_buy_cost_gp": "0",
+                },
+                {
+                    "item_id": 36,
+                    "required_qty": 12,
+                    "bought_qty": 0,
+                    "realized_buy_cost_gp": "0",
+                },
+            ],
+            "quantity": 4,
+            "filled_quantity": 0,
+            "actual_cost_gp": "90",
+            "cost_source": "UNKNOWN",
+            "buy_tranches": [],
+            "sold_quantity": 0,
+            "sell_units_per_cycle": 10,
+            "sell_tax_percentage": "5",
+        }
+
+        payload = _cycle_payload(legacy_cycle)
+
+        self.assertEqual(Decimal(payload["purchases_total_gp"]), Decimal("90"))
+        self.assertEqual(Decimal(payload["cogs_consumed_gp"]), Decimal("0"))
+        self.assertEqual(Decimal(payload["component_inventory_gp"]), Decimal("90"))
+        self.assertEqual(Decimal(payload["finished_goods_inventory_gp"]), Decimal("0"))
+        self.assertEqual(Decimal(payload["inventory_left_gp"]), Decimal("90"))
+
     def test_multiple_component_tranches_sum_cogs_and_bound_available_output(self) -> None:
         self.create_component_cycle()
         with self.assertRaisesRegex(ValueError, "ingredient_item_id is required"):
@@ -801,16 +835,15 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             "reason": "Reconstructed from archived component purchase receipts.",
             "evidence": "receipt archive bundle 2026-11-23",
         }
-        first = reconcile_helm_cycle_buy(
-            **{
-                **common,
-                "quantity": 4,
-                "total_cost_gp": "30",
-                "ingredient_item_id": 8,
-                "idempotency_key": "craft-reconcile-8",
-                "complete": False,
-            }
-        )
+        first_arguments = {
+            **common,
+            "quantity": 4,
+            "total_cost_gp": "30",
+            "ingredient_item_id": 8,
+            "idempotency_key": "craft-reconcile-8",
+            "complete": False,
+        }
+        first = reconcile_helm_cycle_buy(**first_arguments)
         self.assertEqual(first["cost_source"], "UNKNOWN")
         self.assertEqual(first["filled_quantity"], 2)
         with self.assertRaisesRegex(ValueError, "UNKNOWN or incomplete"):
@@ -829,9 +862,13 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             "total_cost_gp": "60",
             "ingredient_item_id": 36,
             "idempotency_key": "craft-reconcile-36",
-            "complete": True,
+            "complete": False,
         }
-        final = reconcile_helm_cycle_buy(**final_arguments)
+        pending = reconcile_helm_cycle_buy(**final_arguments)
+        self.assertEqual(pending["cost_source"], "UNKNOWN")
+        self.assertEqual(len(pending["buy_tranches"]), 2)
+
+        final = reconcile_helm_cycle_buy(**{**first_arguments, "complete": True})
         self.assertEqual(final["cost_source"], "CRAFTING_BUY_TRANCHES")
         self.assertEqual(final["actual_cost_gp"], "90")
         self.assertEqual(final["filled_quantity"], 2)
@@ -843,7 +880,7 @@ class ComponentBuyLedgerTests(unittest.TestCase):
         self.assertTrue(all(tranche["bought_at"] is None for tranche in final["buy_tranches"]))
         self.assertTrue(all(tranche["recorded_at"].endswith("Z") for tranche in final["buy_tranches"]))
         self.assertTrue(all(tranche["reason"] and tranche["evidence"] for tranche in final["buy_tranches"]))
-        retried = reconcile_helm_cycle_buy(**final_arguments)
+        retried = reconcile_helm_cycle_buy(**{**first_arguments, "complete": True})
         self.assertEqual(retried["cost_source"], "CRAFTING_BUY_TRANCHES")
         self.assertEqual(len(retried["buy_tranches"]), 2)
 

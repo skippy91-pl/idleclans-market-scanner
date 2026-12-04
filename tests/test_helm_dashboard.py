@@ -5100,7 +5100,7 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         html = response.text
         self.assertIn("actualCost.readOnly=true;", html)
         self.assertIn(
-            'actualCost.value=hasConfirmedActualCost?String(cycle.actual_cost_gp):"";',
+            'actualCost.value=hasConfirmedActualCost?String(confirmedCostValue):"";',
             html,
         )
         self.assertIn("Potwierdzony koszt BUY z ledgeru GP", html)

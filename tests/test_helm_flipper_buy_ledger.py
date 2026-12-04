@@ -881,18 +881,22 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
                 closed_at="2026-12-01T12:00:00Z",
             )
 
-        final_args = {
+        second_partial_args = {
             **common,
             "quantity": 1,
             "total_cost_gp": "10",
             "idempotency_key": "reconcile-flipper-2",
-            "complete": True,
+            "complete": False,
         }
-        final = reconcile_helm_cycle_buy(**final_args)
+        second_partial = reconcile_helm_cycle_buy(**second_partial_args)
+        self.assertEqual(second_partial["cost_source"], "UNKNOWN")
+        self.assertEqual(len(self.rows()), 2)
+
+        final = reconcile_helm_cycle_buy(**{**partial_args, "complete": True})
         self.assertEqual(final["cost_source"], "FLIPPER_BUY_FILLS")
         self.assertEqual(final["actual_cost_gp"], "15")
         self.assertEqual(final["filled_quantity"], 3)
-        retried = reconcile_helm_cycle_buy(**final_args)
+        retried = reconcile_helm_cycle_buy(**{**partial_args, "complete": True})
         self.assertEqual(retried["cost_source"], "FLIPPER_BUY_FILLS")
         self.assertEqual(len(self.rows()), 2)
         closed = close_helm_cycle(
