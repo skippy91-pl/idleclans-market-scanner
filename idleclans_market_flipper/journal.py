@@ -1687,7 +1687,7 @@ def _add_non_flipper_partial_fill(
     if str(row["phase"] or "BUY") != "BUY":
         raise ValueError("Partial BUY fills are allowed only during the BUY phase.")
     if total_cost <= 0:
-        raise ValueError("Crafting BUY cost must be greater than zero.")
+        raise ValueError("total_cost_gp must be greater than zero.")
 
     if row["scanner"] == "crafting" and row["ingredients_json"] is not None:
         if ingredient_item_id is not None and (
