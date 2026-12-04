@@ -3097,13 +3097,13 @@ def _validate_crafting_tranche_provenance(tranches: list[sqlite3.Row]) -> None:
             raise ValueError(
                 "Cannot close Crafting cycle: component BUY provenance is incomplete."
             )
-        if tranche["provenance"] == "LEGACY_RECONCILIATION":
-            if not str(tranche["reason"] or "").strip() or not str(
-                tranche["evidence"] or ""
-            ).strip():
-                raise ValueError(
-                    "Cannot close Crafting cycle: component BUY provenance is incomplete."
-                )
+        if tranche["provenance"] == "LEGACY_RECONCILIATION" and (
+            not str(tranche["reason"] or "").strip()
+            or not str(tranche["evidence"] or "").strip()
+        ):
+            raise ValueError(
+                "Cannot close Crafting cycle: component BUY provenance is incomplete."
+            )
 
 
 def _confirmed_crafting_tranche_cost(
