@@ -1653,6 +1653,7 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
         actual_received = _decimal(actual_received_value, "actual received net")
         result["sell_unit_price_gp"] = str(actual_received / Decimal(sold_quantity))
 
+    purchases_total: Decimal | None = None
     if ingredient_cycle:
         tranche_rows = result.get("buy_tranches") or []
         purchases_total = sum(

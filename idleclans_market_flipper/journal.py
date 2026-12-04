@@ -3043,6 +3043,7 @@ def close_helm_cycle(
                 actual_received=actual_received,
             )
         )
+        component_progress: dict[int, tuple[int, Decimal]] | None = None
         if row["scanner"] == "flipper":
             if row["cost_source"] not in {
                 "FLIPPER_BUY_FILLS",
@@ -3168,11 +3169,6 @@ def close_helm_cycle(
                     )
         else:
             raise ValueError(f"Unsupported HELM scanner: {row['scanner']}.")
-        component_progress = (
-            _component_buy_progress(conn, cycle_id)
-            if row["ingredients_json"] is not None
-            else None
-        )
         cogs = _allocate_helm_close_cost(
             row,
             cost,
