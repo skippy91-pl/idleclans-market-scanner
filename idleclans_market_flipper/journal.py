@@ -901,6 +901,192 @@ def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
     )
 
 
+def _prepare_helm_schema_metadata(conn: sqlite3.Connection) -> int:
+    """Read and validate the currently recorded HELM schema version."""
+    metadata_exists = conn.execute(
+        """SELECT 1 FROM sqlite_master
+           WHERE type='table' AND name='helm_schema_versions'"""
+    ).fetchone()
+    version_row = None
+    current_version = 1
+    if metadata_exists is not None:
+        version_row = conn.execute(
+            """SELECT version FROM helm_schema_versions
+               WHERE schema_name='helm_ledger'"""
+        ).fetchone()
+        if version_row is not None:
+            stored_version = version_row["version"]
+            if type(stored_version) is not int:
+                raise RuntimeError("HELM ledger schema version is invalid.")
+            current_version = stored_version
+    if current_version < 1:
+        raise RuntimeError("HELM ledger schema version is invalid.")
+    if current_version > HELM_SCHEMA_VERSION:
+        raise RuntimeError(
+            f"HELM ledger schema version {current_version} is newer than "
+            f"this application supports ({HELM_SCHEMA_VERSION})."
+        )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS helm_schema_versions (
+            schema_name TEXT PRIMARY KEY,
+            version INTEGER NOT NULL CHECK(version >= 1)
+        )"""
+    )
+    if version_row is None:
+        conn.execute(
+            """INSERT INTO helm_schema_versions (schema_name,version)
+               VALUES ('helm_ledger',1)"""
+        )
+    return current_version
+
+
+def _ensure_helm_cycles_table(conn: sqlite3.Connection) -> None:
+    """Create the HELM cycle table and add columns from prior ledger versions."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS helm_cycles (
+            cycle_id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL,
+            opportunity_id TEXT NOT NULL,
+            scanner TEXT NOT NULL CHECK(scanner IN ('crafting', 'flipper')),
+            item_id INTEGER,
+            item_name TEXT NOT NULL,
+            quantity INTEGER NOT NULL CHECK(quantity > 0),
+            predicted_cost_gp TEXT NOT NULL,
+            predicted_profit_gp TEXT NOT NULL,
+            sell_tax_percentage TEXT NOT NULL,
+            reserved_slots INTEGER NOT NULL DEFAULT 1 CHECK(reserved_slots > 0),
+            started_at TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'CLOSED_FULL', 'CLOSED_PARTIAL', 'SKIPPED')),
+            closed_at TEXT,
+            actual_received_net_gp TEXT,
+            sold_quantity INTEGER NOT NULL DEFAULT 0,
+            actual_cost_gp TEXT,
+            cost_source TEXT NOT NULL DEFAULT 'UNKNOWN'
+                CHECK(cost_source IN (
+                    'FLIPPER_BUY_FILLS',
+                    'CRAFTING_BUY_TRANCHES',
+                    'MANUAL_BUY',
+                    'MIXED',
+                    'UNKNOWN'
+                )),
+            cogs_gp TEXT,
+            realized_profit_gp TEXT,
+            realized_roi_pct TEXT,
+            slot_hours TEXT,
+            realized_gp_per_hour TEXT,
+            forecast_deviation_gp TEXT,
+            forecast_deviation_pct TEXT,
+            skip_reason TEXT,
+            ingredients_json TEXT
+        )"""
+    )
+    conn.execute(
+        """CREATE INDEX IF NOT EXISTS idx_helm_cycles_account_status
+           ON helm_cycles(account_id, status, started_at)"""
+    )
+    columns = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
+    }
+    migrations = {
+        "actual_cost_gp": "TEXT",
+        "cogs_gp": "TEXT",
+        "filled_quantity": "INTEGER NOT NULL DEFAULT 0",
+        "phase": "TEXT NOT NULL DEFAULT 'BUY'",
+        "phase_changed_at": "TEXT",
+        "sell_price_gp": "TEXT",
+        "predicted_sell_price_gp": "TEXT",
+        "sell_units_per_cycle": "INTEGER NOT NULL DEFAULT 1",
+        "sell_quantity": "INTEGER",
+        "sold_quantity": "INTEGER NOT NULL DEFAULT 0",
+        "ingredients_json": "TEXT",
+    }
+    for column, definition in migrations.items():
+        if column not in columns:
+            conn.execute(f"ALTER TABLE helm_cycles ADD COLUMN {column} {definition}")
+
+
+def _ensure_legacy_helm_buy_tranches_table(conn: sqlite3.Connection) -> None:
+    """Ensure the pre-v4 Crafting tranche table exists before its migration."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS helm_buy_tranches (
+            tranche_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            cycle_id TEXT NOT NULL REFERENCES helm_cycles(cycle_id) ON DELETE CASCADE,
+            ingredient_item_id INTEGER NOT NULL,
+            quantity INTEGER NOT NULL CHECK(quantity > 0),
+            total_cost_gp TEXT NOT NULL,
+            bought_at TEXT NOT NULL
+        )"""
+    )
+    conn.execute(
+        """CREATE INDEX IF NOT EXISTS idx_helm_buy_tranches_cycle_ingredient
+           ON helm_buy_tranches(cycle_id, ingredient_item_id, bought_at)"""
+    )
+
+
+def _apply_helm_schema_migrations(
+    conn: sqlite3.Connection,
+    *,
+    current_version: int,
+) -> None:
+    """Apply versioned HELM migrations and update schema metadata atomically."""
+    columns = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
+    }
+    if current_version >= HELM_SCHEMA_VERSION:
+        if "cost_source" not in columns:
+            raise RuntimeError(
+                "HELM ledger schema metadata reports a version without cost_source."
+            )
+        return
+    if "cost_source" not in columns:
+        conn.execute(
+            """ALTER TABLE helm_cycles ADD COLUMN cost_source TEXT NOT NULL
+               DEFAULT 'UNKNOWN' CHECK(cost_source IN (
+                   'FLIPPER_BUY_FILLS',
+                   'CRAFTING_BUY_TRANCHES',
+                   'MANUAL_BUY',
+                   'MIXED',
+                   'UNKNOWN'
+               ))"""
+        )
+    _backfill_helm_crafting_cost_sources(conn)
+    _create_helm_flipper_buy_ledger(conn)
+    event_columns = {
+        str(row["name"])
+        for row in conn.execute(
+            "PRAGMA table_info(helm_flipper_buy_fills)"
+        ).fetchall()
+    }
+    if "evidence" not in event_columns:
+        conn.execute(
+            "ALTER TABLE helm_flipper_buy_fills ADD COLUMN evidence TEXT"
+        )
+    _migrate_helm_buy_tranches_v4(conn)
+    cursor = conn.execute(
+        """UPDATE helm_schema_versions SET version=?
+           WHERE schema_name='helm_ledger' AND version=?""",
+        (HELM_SCHEMA_VERSION, current_version),
+    )
+    if cursor.rowcount != 1:
+        raise RuntimeError("HELM ledger schema version changed during migration.")
+
+
+def _validate_helm_ledger_integrity(conn: sqlite3.Connection) -> None:
+    """Validate all required ledger tables, triggers and foreign keys after migration."""
+    if not _helm_flipper_buy_ledger_ready(conn):
+        raise RuntimeError(
+            "HELM ledger schema metadata reports a version without a valid Flipper BUY ledger."
+        )
+    if not _helm_buy_tranches_schema_is_current(conn):
+        raise RuntimeError(
+            "HELM ledger schema metadata reports an invalid Crafting BUY tranche ledger."
+        )
+    if conn.execute("PRAGMA foreign_key_check").fetchall():
+        raise RuntimeError("HELM ledger migration detected foreign-key violations.")
+
+
 def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
     """Create or migrate the HELM ledger using a versioned, atomic schema change."""
     path = Path(db_path).expanduser()
@@ -910,173 +1096,13 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
 
     with _connection(path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-
-        metadata_exists = conn.execute(
-            """SELECT 1 FROM sqlite_master
-               WHERE type='table' AND name='helm_schema_versions'"""
-        ).fetchone()
-        version_row = None
-        current_version = 1
-        if metadata_exists is not None:
-            version_row = conn.execute(
-                """SELECT version FROM helm_schema_versions
-                   WHERE schema_name='helm_ledger'"""
-            ).fetchone()
-            if version_row is not None:
-                stored_version = version_row["version"]
-                if type(stored_version) is not int:
-                    raise RuntimeError("HELM ledger schema version is invalid.")
-                current_version = stored_version
-        if current_version < 1:
-            raise RuntimeError("HELM ledger schema version is invalid.")
-        if current_version > HELM_SCHEMA_VERSION:
-            raise RuntimeError(
-                f"HELM ledger schema version {current_version} is newer than "
-                f"this application supports ({HELM_SCHEMA_VERSION})."
-            )
-
-        conn.execute(
-            """CREATE TABLE IF NOT EXISTS helm_schema_versions (
-                schema_name TEXT PRIMARY KEY,
-                version INTEGER NOT NULL CHECK(version >= 1)
-            )"""
-        )
-        if version_row is None:
-            conn.execute(
-                """INSERT INTO helm_schema_versions (schema_name,version)
-                   VALUES ('helm_ledger',1)"""
-            )
-
-        conn.execute(
-            """CREATE TABLE IF NOT EXISTS helm_cycles (
-                cycle_id TEXT PRIMARY KEY,
-                account_id TEXT NOT NULL,
-                opportunity_id TEXT NOT NULL,
-                scanner TEXT NOT NULL CHECK(scanner IN ('crafting', 'flipper')),
-                item_id INTEGER,
-                item_name TEXT NOT NULL,
-                quantity INTEGER NOT NULL CHECK(quantity > 0),
-                predicted_cost_gp TEXT NOT NULL,
-                predicted_profit_gp TEXT NOT NULL,
-                sell_tax_percentage TEXT NOT NULL,
-                reserved_slots INTEGER NOT NULL DEFAULT 1 CHECK(reserved_slots > 0),
-                started_at TEXT NOT NULL,
-                status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'CLOSED_FULL', 'CLOSED_PARTIAL', 'SKIPPED')),
-                closed_at TEXT,
-                actual_received_net_gp TEXT,
-                sold_quantity INTEGER NOT NULL DEFAULT 0,
-                actual_cost_gp TEXT,
-                cost_source TEXT NOT NULL DEFAULT 'UNKNOWN'
-                    CHECK(cost_source IN (
-                        'FLIPPER_BUY_FILLS',
-                        'CRAFTING_BUY_TRANCHES',
-                        'MANUAL_BUY',
-                        'MIXED',
-                        'UNKNOWN'
-                    )),
-                cogs_gp TEXT,
-                realized_profit_gp TEXT,
-                realized_roi_pct TEXT,
-                slot_hours TEXT,
-                realized_gp_per_hour TEXT,
-                forecast_deviation_gp TEXT,
-                forecast_deviation_pct TEXT,
-                skip_reason TEXT,
-                ingredients_json TEXT
-            )"""
-        )
-        conn.execute(
-            """CREATE INDEX IF NOT EXISTS idx_helm_cycles_account_status
-               ON helm_cycles(account_id, status, started_at)"""
-        )
-        columns = {
-            str(row["name"])
-            for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
-        }
-        migrations = {
-            "actual_cost_gp": "TEXT",
-            "cogs_gp": "TEXT",
-            "filled_quantity": "INTEGER NOT NULL DEFAULT 0",
-            "phase": "TEXT NOT NULL DEFAULT 'BUY'",
-            "phase_changed_at": "TEXT",
-            "sell_price_gp": "TEXT",
-            "predicted_sell_price_gp": "TEXT",
-            "sell_units_per_cycle": "INTEGER NOT NULL DEFAULT 1",
-            "sell_quantity": "INTEGER",
-            "sold_quantity": "INTEGER NOT NULL DEFAULT 0",
-            "ingredients_json": "TEXT",
-        }
-        for column, definition in migrations.items():
-            if column not in columns:
-                conn.execute(f"ALTER TABLE helm_cycles ADD COLUMN {column} {definition}")
-        conn.execute(
-            """CREATE TABLE IF NOT EXISTS helm_buy_tranches (
-                tranche_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                cycle_id TEXT NOT NULL REFERENCES helm_cycles(cycle_id) ON DELETE CASCADE,
-                ingredient_item_id INTEGER NOT NULL,
-                quantity INTEGER NOT NULL CHECK(quantity > 0),
-                total_cost_gp TEXT NOT NULL,
-                bought_at TEXT NOT NULL
-            )"""
-        )
-        conn.execute(
-            """CREATE INDEX IF NOT EXISTS idx_helm_buy_tranches_cycle_ingredient
-               ON helm_buy_tranches(cycle_id, ingredient_item_id, bought_at)"""
-        )
-
-        columns = {
-            str(row["name"])
-            for row in conn.execute("PRAGMA table_info(helm_cycles)").fetchall()
-        }
-        if current_version < HELM_SCHEMA_VERSION:
-            if "cost_source" not in columns:
-                conn.execute(
-                    """ALTER TABLE helm_cycles ADD COLUMN cost_source TEXT NOT NULL
-                       DEFAULT 'UNKNOWN' CHECK(cost_source IN (
-                           'FLIPPER_BUY_FILLS',
-                           'CRAFTING_BUY_TRANCHES',
-                           'MANUAL_BUY',
-                           'MIXED',
-                           'UNKNOWN'
-                       ))"""
-                )
-            _backfill_helm_crafting_cost_sources(conn)
-            _create_helm_flipper_buy_ledger(conn)
-            event_columns = {
-                str(row["name"])
-                for row in conn.execute(
-                    "PRAGMA table_info(helm_flipper_buy_fills)"
-                ).fetchall()
-            }
-            if "evidence" not in event_columns:
-                conn.execute(
-                    "ALTER TABLE helm_flipper_buy_fills ADD COLUMN evidence TEXT"
-                )
-            _migrate_helm_buy_tranches_v4(conn)
-            cursor = conn.execute(
-                """UPDATE helm_schema_versions SET version=?
-                   WHERE schema_name='helm_ledger' AND version=?""",
-                (HELM_SCHEMA_VERSION, current_version),
-            )
-            if cursor.rowcount != 1:
-                raise RuntimeError("HELM ledger schema version changed during migration.")
-        elif "cost_source" not in columns:
-            raise RuntimeError(
-                "HELM ledger schema metadata reports a version without cost_source."
-            )
-
-        if not _helm_flipper_buy_ledger_ready(conn):
-            raise RuntimeError(
-                "HELM ledger schema metadata reports a version without a valid Flipper BUY ledger."
-            )
-        if not _helm_buy_tranches_schema_is_current(conn):
-            raise RuntimeError(
-                "HELM ledger schema metadata reports an invalid Crafting BUY tranche ledger."
-            )
-        foreign_key_violations = conn.execute("PRAGMA foreign_key_check").fetchall()
-        if foreign_key_violations:
-            raise RuntimeError("HELM ledger migration detected foreign-key violations.")
+        current_version = _prepare_helm_schema_metadata(conn)
+        _ensure_helm_cycles_table(conn)
+        _ensure_legacy_helm_buy_tranches_table(conn)
+        _apply_helm_schema_migrations(conn, current_version=current_version)
+        _validate_helm_ledger_integrity(conn)
     return path
+
 
 def _validate_helm_cycle_identity(
     *,
@@ -3006,6 +3032,194 @@ def _allocate_helm_close_cost(
     return cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
 
 
+def _validate_close_cost_assertion(
+    supplied_cost: Any | None,
+    confirmed_cost: Decimal,
+    *,
+    error_message: str,
+) -> None:
+    """Treat a request cost as an assertion against the confirmed BUY ledger."""
+    if supplied_cost is None:
+        return
+    parsed_cost = _decimal(
+        supplied_cost,
+        field="actual_cost_gp",
+        nonnegative=True,
+    )
+    if parsed_cost != confirmed_cost:
+        raise ValueError(error_message)
+
+
+def _confirmed_flipper_close_cost(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    supplied_cost: Any | None,
+) -> tuple[Decimal, None]:
+    """Resolve and verify Flipper cost from the immutable BUY event ledger."""
+    allowed_sources = {"FLIPPER_BUY_FILLS", "MANUAL_BUY", "MIXED"}
+    if row["cost_source"] not in allowed_sources:
+        raise ValueError(
+            "Cannot close Flipper cycle: BUY ledger is UNKNOWN or incomplete; reconcile it first."
+        )
+    if row["actual_cost_gp"] is None:
+        raise ValueError(
+            "Cannot close Flipper cycle: actual BUY cost is missing from the confirmed ledger."
+        )
+    try:
+        ledger_quantity, ledger_cost, event_sources = (
+            _validate_flipper_cycle_aggregates(conn, row, cycle_id=cycle_id)
+        )
+    except RuntimeError as exc:
+        raise ValueError(
+            "Cannot close Flipper cycle: BUY ledger aggregates are inconsistent or incomplete."
+        ) from exc
+    if not event_sources or ledger_quantity <= 0:
+        raise ValueError("Cannot close Flipper cycle without confirmed BUY ledger events.")
+    _validate_close_cost_assertion(
+        supplied_cost,
+        ledger_cost,
+        error_message="actual_cost_gp must match the cost recorded in the Flipper BUY ledger.",
+    )
+    return ledger_cost, None
+
+
+def _validate_crafting_tranche_provenance(tranches: list[sqlite3.Row]) -> None:
+    """Reject Crafting BUY tranches without valid event provenance."""
+    allowed_provenance = {"OBSERVED_BUY", "LEGACY_RECONCILIATION"}
+    for tranche in tranches:
+        if not str(tranche["recorded_at"] or "").strip():
+            raise ValueError(
+                "Cannot close Crafting cycle: component BUY provenance is incomplete."
+            )
+        if tranche["provenance"] not in allowed_provenance:
+            raise ValueError(
+                "Cannot close Crafting cycle: component BUY provenance is incomplete."
+            )
+        if tranche["provenance"] == "LEGACY_RECONCILIATION":
+            if not str(tranche["reason"] or "").strip() or not str(
+                tranche["evidence"] or ""
+            ).strip():
+                raise ValueError(
+                    "Cannot close Crafting cycle: component BUY provenance is incomplete."
+                )
+
+
+def _confirmed_crafting_tranche_cost(
+    conn: sqlite3.Connection,
+    *,
+    cycle_id: str,
+) -> Decimal:
+    """Sum confirmed Crafting component BUY tranches after provenance validation."""
+    tranches = conn.execute(
+        """SELECT total_cost_gp,recorded_at,provenance,reason,evidence
+           FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id""",
+        (cycle_id,),
+    ).fetchall()
+    if not tranches:
+        raise ValueError(
+            "Cannot close Crafting cycle: actual component BUY cost is missing."
+        )
+    _validate_crafting_tranche_provenance(tranches)
+    return sum(
+        (
+            _decimal(
+                tranche["total_cost_gp"],
+                field="actual component BUY tranche cost",
+                nonnegative=True,
+            )
+            for tranche in tranches
+        ),
+        Decimal("0"),
+    )
+
+
+def _validate_crafting_close_quantity(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+) -> dict[int, tuple[int, Decimal]]:
+    """Require ingredient BUY quantities to support the recorded output quantity."""
+    component_progress = _component_buy_progress(conn, cycle_id)
+    ingredients = _parse_cycle_ingredients(row) or []
+    achievable_crafts = _crafting_achievable_crafts(row, ingredients, component_progress)
+    if achievable_crafts != int(row["filled_quantity"] or 0):
+        raise ValueError(
+            "Crafting component BUY quantities do not match the recorded output quantity."
+        )
+    return component_progress
+
+
+def _confirmed_crafting_close_cost(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    supplied_cost: Any | None,
+) -> tuple[Decimal, dict[int, tuple[int, Decimal]]]:
+    """Resolve complete Crafting cost and component progress from BUY tranches."""
+    if row["ingredients_json"] is None:
+        raise ValueError(
+            "Cannot close legacy Crafting cycle without component BUY provenance."
+        )
+    if row["cost_source"] != "CRAFTING_BUY_TRANCHES":
+        raise ValueError(
+            "Cannot close Crafting cycle: component BUY ledger is UNKNOWN or incomplete; reconcile it first."
+        )
+    tranche_cost = _confirmed_crafting_tranche_cost(conn, cycle_id=cycle_id)
+    if row["actual_cost_gp"] is None:
+        confirmed_cost = tranche_cost
+    else:
+        confirmed_cost = _decimal(
+            row["actual_cost_gp"],
+            field="actual component COGS",
+            nonnegative=True,
+        )
+        if confirmed_cost != tranche_cost:
+            raise ValueError(
+                "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
+            )
+    component_progress = _validate_crafting_close_quantity(
+        conn,
+        row,
+        cycle_id=cycle_id,
+    )
+    _validate_close_cost_assertion(
+        supplied_cost,
+        confirmed_cost,
+        error_message="actual_cost_gp must match the sum of recorded ingredient BUY tranches.",
+    )
+    return confirmed_cost, component_progress
+
+
+def _resolve_confirmed_cycle_close_cost(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    supplied_cost: Any | None,
+) -> tuple[Decimal, dict[int, tuple[int, Decimal]] | None]:
+    """Resolve the only permitted cost source for the selected HELM scanner."""
+    scanner = str(row["scanner"])
+    if scanner == "flipper":
+        return _confirmed_flipper_close_cost(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            supplied_cost=supplied_cost,
+        )
+    if scanner == "crafting":
+        return _confirmed_crafting_close_cost(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            supplied_cost=supplied_cost,
+        )
+    raise ValueError(f"Unsupported HELM scanner: {scanner}.")
+
+
 def close_helm_cycle(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
@@ -3029,7 +3243,8 @@ def close_helm_cycle(
     with _connection(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
+            "SELECT * FROM helm_cycles WHERE cycle_id=?",
+            (cycle_id,),
         ).fetchone()
         if row is None:
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
@@ -3043,132 +3258,12 @@ def close_helm_cycle(
                 actual_received=actual_received,
             )
         )
-        component_progress: dict[int, tuple[int, Decimal]] | None = None
-        if row["scanner"] == "flipper":
-            if row["cost_source"] not in {
-                "FLIPPER_BUY_FILLS",
-                "MANUAL_BUY",
-                "MIXED",
-            }:
-                raise ValueError(
-                    "Cannot close Flipper cycle: BUY ledger is UNKNOWN or incomplete; reconcile it first."
-                )
-            if row["actual_cost_gp"] is None:
-                raise ValueError(
-                    "Cannot close Flipper cycle: actual BUY cost is missing from the confirmed ledger."
-                )
-            try:
-                ledger_quantity, ledger_cost, event_sources = (
-                    _validate_flipper_cycle_aggregates(conn, row, cycle_id=cycle_id)
-                )
-            except RuntimeError as exc:
-                raise ValueError(
-                    "Cannot close Flipper cycle: BUY ledger aggregates are inconsistent or incomplete."
-                ) from exc
-            if not event_sources or ledger_quantity <= 0:
-                raise ValueError(
-                    "Cannot close Flipper cycle without confirmed BUY ledger events."
-                )
-            cost = ledger_cost
-            if actual_cost_gp is not None:
-                supplied_cost = _decimal(
-                    actual_cost_gp,
-                    field="actual_cost_gp",
-                    nonnegative=True,
-                )
-                if supplied_cost != cost:
-                    raise ValueError(
-                        "actual_cost_gp must match the cost recorded in the Flipper BUY ledger."
-                    )
-        elif row["scanner"] == "crafting":
-            if row["ingredients_json"] is None:
-                raise ValueError(
-                    "Cannot close legacy Crafting cycle without component BUY provenance."
-                )
-            if row["cost_source"] != "CRAFTING_BUY_TRANCHES":
-                raise ValueError(
-                    "Cannot close Crafting cycle: component BUY ledger is UNKNOWN or incomplete; reconcile it first."
-                )
-            tranches = conn.execute(
-                """SELECT total_cost_gp,recorded_at,provenance,reason,evidence
-                   FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id""",
-                (cycle_id,),
-            ).fetchall()
-            if not tranches:
-                raise ValueError(
-                    "Cannot close Crafting cycle: actual component BUY cost is missing."
-                )
-            if any(
-                not str(tranche["recorded_at"] or "").strip()
-                or tranche["provenance"] not in {
-                    "OBSERVED_BUY",
-                    "LEGACY_RECONCILIATION",
-                }
-                or (
-                    tranche["provenance"] == "LEGACY_RECONCILIATION"
-                    and (
-                        not str(tranche["reason"] or "").strip()
-                        or not str(tranche["evidence"] or "").strip()
-                    )
-                )
-                for tranche in tranches
-            ):
-                raise ValueError(
-                    "Cannot close Crafting cycle: component BUY provenance is incomplete."
-                )
-            tranche_cost = sum(
-                (
-                    _decimal(
-                        tranche["total_cost_gp"],
-                        field="actual component BUY tranche cost",
-                        nonnegative=True,
-                    )
-                    for tranche in tranches
-                ),
-                Decimal("0"),
-            )
-            if row["actual_cost_gp"] is None:
-                cost = tranche_cost
-            else:
-                cost = _decimal(
-                    row["actual_cost_gp"],
-                    field="actual component COGS",
-                    nonnegative=True,
-                )
-                if cost != tranche_cost:
-                    raise ValueError(
-                        "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
-                    )
-            component_progress = _component_buy_progress(conn, cycle_id)
-            ingredients = _parse_cycle_ingredients(row) or []
-            achievable_crafts = int(row["quantity"])
-            for ingredient in ingredients:
-                bought_quantity, _ = component_progress.get(
-                    int(ingredient["item_id"]),
-                    (0, Decimal("0")),
-                )
-                achievable_crafts = min(
-                    achievable_crafts,
-                    (
-                        bought_quantity * int(row["quantity"])
-                    ) // int(ingredient["required_qty"]),
-                )
-            if achievable_crafts != int(row["filled_quantity"] or 0):
-                raise ValueError(
-                    "Crafting component BUY quantities do not match the recorded output quantity."
-                )
-            if actual_cost_gp is not None:
-                supplied_cost = _decimal(
-                    actual_cost_gp,
-                    field="actual_cost_gp",
-                    nonnegative=True,
-                )
-                if supplied_cost != cost:
-                    raise ValueError(
-                        "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
-                    )
-        else:
-            raise ValueError(f"Unsupported HELM scanner: {row['scanner']}.")
+        cost, component_progress = _resolve_confirmed_cycle_close_cost(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            supplied_cost=actual_cost_gp,
+        )
         cogs = _allocate_helm_close_cost(
             row,
             cost,
@@ -3188,8 +3283,6 @@ def close_helm_cycle(
             expected_sold_quantity=row["sold_quantity"],
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
-
-
 
 
 def _closed_edit_decimal(value: Any, field: str) -> Decimal:
