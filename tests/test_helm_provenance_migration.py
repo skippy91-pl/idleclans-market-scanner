@@ -304,13 +304,15 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
         self.create_cycle("rollback-cycle", "crafting")
         self.downgrade_to_legacy_schema()
 
-        with mock.patch.object(
-            journal_module,
-            "_backfill_helm_crafting_cost_sources",
-            side_effect=RuntimeError("forced backfill failure"),
+        with (
+            mock.patch.object(
+                journal_module,
+                "_backfill_helm_crafting_cost_sources",
+                side_effect=RuntimeError("forced backfill failure"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "forced backfill failure"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "forced backfill failure"):
-                init_helm_ledger(self.database)
+            init_helm_ledger(self.database)
 
         with sqlite3.connect(self.database) as connection:
             columns = {
