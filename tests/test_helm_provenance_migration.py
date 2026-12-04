@@ -45,21 +45,6 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             connection.execute("ALTER TABLE helm_cycles DROP COLUMN cost_source")
             connection.execute("DROP TABLE helm_schema_versions")
 
-    def insert_tranche(
-        self,
-        cycle_id: str,
-        total_cost_gp: str,
-        *,
-        quantity: int = 1,
-    ) -> None:
-        with sqlite3.connect(self.database) as connection:
-            connection.execute(
-                """INSERT INTO helm_buy_tranches
-                   (cycle_id,ingredient_item_id,quantity,total_cost_gp,bought_at)
-                   VALUES (?,900,?,?,?)""",
-                (cycle_id, quantity, total_cost_gp, "2026-12-01T10:00:00Z"),
-            )
-
     def test_new_and_legacy_journal_schema_versions_are_separate(self) -> None:
         init_journal(self.database)
         init_helm_ledger(self.database)
@@ -225,7 +210,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
         init_helm_ledger(self.database)
         with sqlite3.connect(self.database) as connection:
             connection.execute(
-                "UPDATE helm_cycles SET cost_source='MANUAL_BUY' WHERE cycle_id='craft-once'"
+                "UPDATE helm_cycles SET cost_source='CRAFTING_BUY_TRANCHES' WHERE cycle_id='craft-once'"
             )
         init_helm_ledger(self.database)
         init_helm_ledger(self.database)
@@ -243,12 +228,14 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
 
     def test_unknown_cost_source_is_rejected_by_schema_constraint(self) -> None:
         self.create_cycle("constraint-cycle", "flipper")
-        with self.assertRaises(sqlite3.IntegrityError):
-            with sqlite3.connect(self.database) as connection:
-                connection.execute(
-                    """UPDATE helm_cycles SET cost_source='UNDECLARED'
-                       WHERE cycle_id='constraint-cycle'"""
-                )
+        with (
+            self.assertRaises(sqlite3.IntegrityError),
+            sqlite3.connect(self.database) as connection,
+        ):
+            connection.execute(
+                """UPDATE helm_cycles SET cost_source='UNDECLARED'
+                   WHERE cycle_id='constraint-cycle'"""
+            )
 
     def test_future_helm_schema_version_is_rejected_without_downgrade(self) -> None:
         init_helm_ledger(self.database)
