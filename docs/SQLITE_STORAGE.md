@@ -75,8 +75,10 @@ SQLite `PRAGMA user_version`, which is used by the offer journal schema.
 
 Version 2 adds `helm_cycles.cost_source` as a non-null `TEXT` column with
 default `UNKNOWN` and a CHECK constraint. Version 3 adds the append-only
-Flipper BUY event ledger `helm_flipper_buy_fills`. Allowed `cost_source`
-values are:
+Flipper BUY event ledger `helm_flipper_buy_fills`. Version 4 adds
+`helm_flipper_buy_fills.evidence` and rebuilds the Crafting
+`helm_buy_tranches` table with separate event/record timestamps and
+reconciliation provenance. Allowed `cost_source` values are:
 
 - `FLIPPER_BUY_FILLS`
 - `CRAFTING_BUY_TRANCHES`
@@ -84,9 +86,13 @@ values are:
 - `MIXED`
 - `UNKNOWN`
 
-The migrations are additive, run under a short `BEGIN IMMEDIATE` transaction,
-and update the HELM schema version atomically with the schema change. Version 3
-does not change SQLite `PRAGMA user_version`.
+The migrations run under a short `BEGIN IMMEDIATE` transaction and update the
+HELM schema version atomically with the schema change. Version 4 does not change
+SQLite `PRAGMA user_version`. It preserves existing Crafting tranche IDs,
+component IDs, quantities and Decimal costs. Because the old `bought_at`
+column was populated at application write time and does not prove the actual
+historical purchase time, migration copies its value to `recorded_at` and
+sets the new `bought_at` to SQL `NULL`; no event time is fabricated.
 
 ### Kontrola wersji, rollback i współbieżna inicjalizacja
 
@@ -121,10 +127,10 @@ Version 3 creates `helm_flipper_buy_fills` with a unique fill ID, a restrictive
 foreign key to `helm_cycles`, positive integer quantity, Decimal text cost,
 event time, UTC recording time, event source, optional reason and
 cycle/source-scoped idempotency key. Supported event sources are
-`OBSERVED_FILL`, `MANUAL_ENTRY` and the reserved
-`LEGACY_RECONCILIATION` value for the later reconcile stage. Manual and
-reconciliation records require a non-empty reason. A Flipper-only insert
-trigger and immutable UPDATE/DELETE triggers protect the event history.
+`OBSERVED_FILL`, `MANUAL_ENTRY` and `LEGACY_RECONCILIATION`. Manual events
+require a non-empty reason; reconciliation events require both a non-empty
+reason and evidence. A Flipper-only insert trigger and immutable UPDATE/DELETE
+triggers protect the event history.
 
 The existing Flipper `POST /api/cycles/{cycle_id}/partial-fill` path writes
 one `OBSERVED_FILL` event and updates `filled_quantity`, `actual_cost_gp`
@@ -150,3 +156,38 @@ distinct states.
 Migration tests must use temporary databases, cover an empty schema and a
 representative legacy schema, verify repeat execution, and confirm that the
 offer journal's `PRAGMA user_version` remains unchanged.
+
+## HELM D3 Stage 3 — manual BUY and legacy reconciliation
+
+A Flipper `MANUAL_BUY` is stored as one immutable
+`helm_flipper_buy_fills` row with `event_source=MANUAL_ENTRY`, explicit
+ISO-8601 event time, UTC `recorded_at`, mandatory reason and a required
+cycle/source-scoped idempotency key. Its aggregate quantity, Decimal cost and
+`cost_source` are updated under the same `BEGIN IMMEDIATE` transaction with
+a compare-and-swap predicate. Zero is a valid known cost; NULL and UNKNOWN
+remain distinct.
+
+The reconciliation API is an explicit operator action. Flipper history is
+appended as `LEGACY_RECONCILIATION` events. Crafting history is appended as
+ingredient-scoped `helm_buy_tranches` rows with
+`provenance=LEGACY_RECONCILIATION`. Both shapes retain reason, evidence,
+idempotency and UTC registration time separately from the optional event time.
+When the event time is unknown it remains SQL `NULL`.
+
+Partial reconciliation never promotes `cost_source` and never authorizes
+cycle closure. A final request with `complete=true` promotes provenance only
+after reconstructed quantity and Decimal cost match the historical cycle
+aggregates; Crafting component quantities must also support the recorded
+output quantity. Reconciliation may be applied to active or previously closed
+cycles. For a closed cycle, the existing `actual_cost_gp` must already be
+present and equal to the reconstructed ledger total; the operation changes
+only provenance and does not rewrite the closed cycle's PnL metrics. A closed
+cycle with a NULL actual cost cannot be finalized by this operation. Historical
+event time may predate cycle start but cannot postdate UTC `recorded_at`.
+All writes and the final provenance update are one transaction. Exact retries
+are no-ops; changed payloads using the same key are conflicts.
+
+Cycle close derives actual cost only from a confirmed Flipper event ledger or
+a complete Crafting tranche ledger. A request-provided cost is an assertion
+only. UNKNOWN/incomplete provenance or an assertion mismatch aborts the close
+with HTTP 422 and rolls back the transaction.

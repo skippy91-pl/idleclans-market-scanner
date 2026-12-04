@@ -14,6 +14,9 @@ from idleclans_market_flipper import journal as journal_module
 from idleclans_market_flipper.journal import (
     CycleConflictError,
     add_helm_cycle_partial_fill,
+    add_helm_flipper_manual_buy,
+    reconcile_helm_cycle_buy,
+    close_helm_cycle,
     create_helm_cycle,
     get_helm_cycle,
     init_helm_ledger,
@@ -74,7 +77,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             connection.execute("ALTER TABLE helm_cycles DROP COLUMN cost_source")
             connection.execute("DROP TABLE helm_schema_versions")
 
-    def test_empty_database_migrates_to_schema_v3_without_changing_user_version(self) -> None:
+    def test_empty_database_migrates_to_schema_v4_without_changing_user_version(self) -> None:
         with sqlite3.connect(self.database) as connection:
             user_version = connection.execute("PRAGMA user_version").fetchone()[0]
             ledger_version = connection.execute(
@@ -91,7 +94,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             ).fetchall()
 
         self.assertEqual(user_version, 1)
-        self.assertEqual(ledger_version, 3)
+        self.assertEqual(ledger_version, 4)
         self.assertTrue(
             {
                 "fill_id",
@@ -102,6 +105,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
                 "recorded_at",
                 "event_source",
                 "reason",
+                "evidence",
                 "idempotency_key",
             }.issubset(columns)
         )
@@ -182,7 +186,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             ).fetchone()[0]
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
             foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
-        self.assertEqual(version, 3)
+        self.assertEqual(version, 4)
         self.assertEqual(integrity, "ok")
         self.assertEqual(foreign_key_errors, [])
 
@@ -681,8 +685,396 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
                    WHERE schema_name='helm_ledger'"""
             ).fetchone()[0]
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
-        self.assertEqual(version, 3)
+        self.assertEqual(version, 4)
         self.assertEqual(integrity, "ok")
+
+
+    def test_manual_buy_records_flipper_entry_and_exact_retry(self) -> None:
+        self.create_cycle(quantity=4)
+        arguments = {
+            "db_path": self.database,
+            "cycle_id": "flipper-cycle",
+            "quantity": 2,
+            "total_cost_gp": "0",
+            "occurred_at": "2026-12-01T11:00:00+01:00",
+            "reason": "Recovered receipt confirms an operator-entered BUY.",
+            "idempotency_key": "manual-buy-001",
+        }
+        cycle = add_helm_flipper_manual_buy(**arguments)
+        retried = add_helm_flipper_manual_buy(**arguments)
+        fills = self.rows()
+
+        self.assertEqual(len(fills), 1)
+        self.assertEqual(fills[0]["event_source"], "MANUAL_ENTRY")
+        self.assertEqual(fills[0]["occurred_at"], "2026-12-01T10:00:00Z")
+        self.assertTrue(fills[0]["recorded_at"].endswith("Z"))
+        self.assertEqual(fills[0]["reason"], arguments["reason"])
+        self.assertEqual(cycle["filled_quantity"], 2)
+        self.assertEqual(retried["filled_quantity"], 2)
+        self.assertEqual(cycle["actual_cost_gp"], "0")
+        self.assertEqual(cycle["cost_source"], "MANUAL_BUY")
+
+    def test_manual_buy_rejects_invalid_fields_wrong_scanner_and_overfill(self) -> None:
+        self.create_cycle(quantity=2)
+        invalid_requests = (
+            {"quantity": 0, "total_cost_gp": "1", "occurred_at": "2026-12-01T11:00:00Z", "reason": "receipt", "idempotency_key": "bad-qty"},
+            {"quantity": 1, "total_cost_gp": "-1", "occurred_at": "2026-12-01T11:00:00Z", "reason": "receipt", "idempotency_key": "bad-cost"},
+            {"quantity": 1, "total_cost_gp": "1", "occurred_at": "2026-12-01T11:00:00", "reason": "receipt", "idempotency_key": "bad-time"},
+            {"quantity": 1, "total_cost_gp": "1", "occurred_at": "2026-12-01T11:00:00Z", "reason": "  ", "idempotency_key": "bad-reason"},
+            {"quantity": 1, "total_cost_gp": "1", "occurred_at": "2026-12-01T11:00:00Z", "reason": "receipt", "idempotency_key": None},
+            {"quantity": 1, "total_cost_gp": "1", "occurred_at": "2026-11-30T09:00:00Z", "reason": "receipt", "idempotency_key": "before-start"},
+            {"quantity": 1, "total_cost_gp": "1", "occurred_at": "2099-12-01T11:00:00Z", "reason": "receipt", "idempotency_key": "future-time"},
+        )
+        for request in invalid_requests:
+            with self.subTest(request=request), self.assertRaises(ValueError):
+                add_helm_flipper_manual_buy(
+                    db_path=self.database,
+                    cycle_id="flipper-cycle",
+                    **request,  # type: ignore[arg-type]
+                )
+        with self.assertRaisesRegex(ValueError, "remaining cycle quantity"):
+            add_helm_flipper_manual_buy(
+                db_path=self.database,
+                cycle_id="flipper-cycle",
+                quantity=3,
+                total_cost_gp="1",
+                occurred_at="2026-12-01T11:00:00Z",
+                reason="receipt",
+                idempotency_key="overfill",
+            )
+
+        self.create_cycle(
+            "crafting-manual",
+            scanner="crafting",
+            ingredients=[{
+                "item_id": 900,
+                "item_name": "Ingredient",
+                "required_qty": 2,
+                "qty_per_craft": "1",
+                "est_unit_buy_price_gp": "1",
+            }],
+        )
+        with self.assertRaisesRegex(ValueError, "only for Flipper"):
+            add_helm_flipper_manual_buy(
+                db_path=self.database,
+                cycle_id="crafting-manual",
+                quantity=1,
+                total_cost_gp="1",
+                occurred_at="2026-12-01T11:00:00Z",
+                reason="receipt",
+                idempotency_key="wrong-scanner",
+            )
+        self.assertEqual(self.rows(), [])
+
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET phase='SELL' WHERE cycle_id='flipper-cycle'"
+            )
+        with self.assertRaisesRegex(ValueError, "during the BUY phase"):
+            add_helm_flipper_manual_buy(
+                db_path=self.database,
+                cycle_id="flipper-cycle",
+                quantity=1,
+                total_cost_gp="1",
+                occurred_at="2026-12-01T11:00:00Z",
+                reason="receipt",
+                idempotency_key="wrong-phase",
+            )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET status='CLOSED_PARTIAL',phase='SELL' WHERE cycle_id='flipper-cycle'"
+            )
+        with self.assertRaisesRegex(ValueError, "ACTIVE cycles"):
+            add_helm_flipper_manual_buy(
+                db_path=self.database,
+                cycle_id="flipper-cycle",
+                quantity=1,
+                total_cost_gp="1",
+                occurred_at="2026-12-01T11:00:00Z",
+                reason="receipt",
+                idempotency_key="closed-cycle",
+            )
+
+    def test_manual_buy_payload_conflict_does_not_append_second_event(self) -> None:
+        self.create_cycle()
+        arguments = {
+            "db_path": self.database,
+            "cycle_id": "flipper-cycle",
+            "quantity": 1,
+            "total_cost_gp": "10",
+            "occurred_at": "2026-12-01T11:00:00Z",
+            "reason": "receipt A",
+            "idempotency_key": "manual-conflict",
+        }
+        add_helm_flipper_manual_buy(**arguments)
+        with self.assertRaisesRegex(CycleConflictError, "different BUY event data"):
+            add_helm_flipper_manual_buy(**{**arguments, "reason": "receipt B"})
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_manual_buy_rolls_back_event_when_aggregate_update_fails(self) -> None:
+        self.create_cycle()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """CREATE TRIGGER force_manual_buy_failure
+                   BEFORE UPDATE OF filled_quantity ON helm_cycles
+                   WHEN OLD.cycle_id='flipper-cycle'
+                   BEGIN SELECT RAISE(ABORT,'forced manual aggregate failure'); END"""
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "forced manual aggregate failure"):
+            add_helm_flipper_manual_buy(
+                db_path=self.database,
+                cycle_id="flipper-cycle",
+                quantity=1,
+                total_cost_gp="10",
+                occurred_at="2026-12-01T11:00:00Z",
+                reason="receipt",
+                idempotency_key="manual-rollback",
+            )
+        self.assertEqual(self.rows(), [])
+        cycle = get_helm_cycle("flipper-cycle", db_path=self.database)
+        self.assertEqual(cycle["filled_quantity"], 0)
+        self.assertIsNone(cycle["actual_cost_gp"])
+        self.assertEqual(cycle["cost_source"], "UNKNOWN")
+
+    def test_flipper_reconcile_partial_remains_unknown_then_finalizes_and_closes(self) -> None:
+        self.create_cycle(quantity=5)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET filled_quantity=3,actual_cost_gp='15',
+                   cost_source='UNKNOWN' WHERE cycle_id='flipper-cycle'"""
+            )
+        common = {
+            "db_path": self.database,
+            "cycle_id": "flipper-cycle",
+            "reason": "Reconstructed from archived operator receipts.",
+            "evidence": "receipt bundle 2026-12-01, pages 2-3",
+        }
+        partial_args = {
+            **common,
+            "quantity": 2,
+            "total_cost_gp": "5",
+            "occurred_at": "2026-11-30T12:00:00Z",
+            "idempotency_key": "reconcile-flipper-1",
+            "complete": False,
+        }
+        partial = reconcile_helm_cycle_buy(**partial_args)
+        self.assertEqual(partial["cost_source"], "UNKNOWN")
+        self.assertEqual(partial["filled_quantity"], 3)
+        with journal_module._connection(self.database) as connection:
+            row = connection.execute(
+                """SELECT quantity,total_cost_gp,occurred_at,recorded_at,event_source,
+                          reason,evidence,idempotency_key
+                   FROM helm_flipper_buy_fills WHERE cycle_id='flipper-cycle'"""
+            ).fetchone()
+        self.assertEqual(row["event_source"], "LEGACY_RECONCILIATION")
+        self.assertEqual(row["occurred_at"], "2026-11-30T12:00:00Z")
+        self.assertTrue(row["recorded_at"].endswith("Z"))
+        self.assertEqual(row["evidence"], common["evidence"])
+
+        with self.assertRaisesRegex(ValueError, "UNKNOWN or incomplete"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="flipper-cycle",
+                actual_received_net_gp="30",
+                actual_cost_gp="15",
+                status="FULL",
+                closed_at="2026-12-01T12:00:00Z",
+            )
+
+        final_args = {
+            **common,
+            "quantity": 1,
+            "total_cost_gp": "10",
+            "idempotency_key": "reconcile-flipper-2",
+            "complete": True,
+        }
+        final = reconcile_helm_cycle_buy(**final_args)
+        self.assertEqual(final["cost_source"], "FLIPPER_BUY_FILLS")
+        self.assertEqual(final["actual_cost_gp"], "15")
+        self.assertEqual(final["filled_quantity"], 3)
+        retried = reconcile_helm_cycle_buy(**final_args)
+        self.assertEqual(retried["cost_source"], "FLIPPER_BUY_FILLS")
+        self.assertEqual(len(self.rows()), 2)
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="flipper-cycle",
+            actual_received_net_gp="30",
+            actual_cost_gp="15",
+            status="FULL",
+            closed_at="2026-12-01T12:00:00Z",
+        )
+        self.assertEqual(closed["status"], "CLOSED_FULL")
+
+    def test_flipper_reconcile_promotes_known_zero_but_preserves_null_before_completion(self) -> None:
+        self.create_cycle(quantity=2)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET filled_quantity=2,actual_cost_gp=NULL,
+                   cost_source='UNKNOWN' WHERE cycle_id='flipper-cycle'"""
+            )
+        cycle = reconcile_helm_cycle_buy(
+            db_path=self.database,
+            cycle_id="flipper-cycle",
+            quantity=2,
+            total_cost_gp="0",
+            reason="Operator reconstructed a zero-cost acquisition.",
+            evidence="archived trade log entry 17",
+            idempotency_key="reconcile-zero",
+            complete=True,
+        )
+        self.assertEqual(cycle["actual_cost_gp"], "0")
+        self.assertEqual(cycle["cost_source"], "FLIPPER_BUY_FILLS")
+        self.assertEqual(cycle["filled_quantity"], 2)
+        with journal_module._connection(self.database) as connection:
+            event = connection.execute(
+                """SELECT occurred_at,recorded_at
+                   FROM helm_flipper_buy_fills WHERE cycle_id='flipper-cycle'"""
+            ).fetchone()
+        self.assertIsNone(event["occurred_at"])
+        self.assertTrue(event["recorded_at"].endswith("Z"))
+
+    def test_flipper_reconcile_conflict_and_incomplete_finalization_roll_back(self) -> None:
+        self.create_cycle(quantity=3)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET filled_quantity=2,actual_cost_gp='10',
+                   cost_source='UNKNOWN' WHERE cycle_id='flipper-cycle'"""
+            )
+        with self.assertRaisesRegex(ValueError, "later than its UTC registration time"):
+            reconcile_helm_cycle_buy(
+                db_path=self.database,
+                cycle_id="flipper-cycle",
+                quantity=1,
+                total_cost_gp="1",
+                occurred_at="2099-12-01T10:00:00Z",
+                reason="Historical event time future guard.",
+                evidence="future-time test",
+                idempotency_key="reconcile-future",
+                complete=False,
+            )
+        self.assertEqual(self.rows(), [])
+        base = {
+            "db_path": self.database,
+            "cycle_id": "flipper-cycle",
+            "quantity": 1,
+            "total_cost_gp": "4",
+            "reason": "Partial history reconstruction.",
+            "evidence": "archived report",
+            "idempotency_key": "reconcile-idempotency",
+            "complete": False,
+        }
+        reconcile_helm_cycle_buy(**base)
+        with self.assertRaisesRegex(CycleConflictError, "different BUY event data"):
+            reconcile_helm_cycle_buy(**{**base, "total_cost_gp": "5"})
+        with self.assertRaisesRegex(ValueError, "event cost does not match"):
+            reconcile_helm_cycle_buy(
+                **{
+                    **base,
+                    "quantity": 1,
+                    "total_cost_gp": "4",
+                    "idempotency_key": "reconcile-incomplete",
+                    "complete": True,
+                }
+            )
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual(
+            get_helm_cycle("flipper-cycle", db_path=self.database)["cost_source"],
+            "UNKNOWN",
+        )
+
+    def test_closed_legacy_flipper_cycle_can_reconcile_without_rewriting_pnl(self) -> None:
+        self.create_cycle(quantity=3)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles
+                   SET status='CLOSED_PARTIAL',phase='SELL',closed_at='2026-12-02T12:00:00Z',
+                       filled_quantity=2,actual_cost_gp='10',cost_source='UNKNOWN',
+                       actual_received_net_gp='20',sold_quantity=1,cogs_gp='5',
+                       realized_profit_gp='15'
+                   WHERE cycle_id='flipper-cycle'"""
+            )
+        result = reconcile_helm_cycle_buy(
+            db_path=self.database,
+            cycle_id="flipper-cycle",
+            quantity=2,
+            total_cost_gp="10",
+            occurred_at="2026-11-30T09:00:00Z",
+            reason="Closed-cycle history reconstructed from archived receipts.",
+            evidence="receipt archive set 2026-11-30",
+            idempotency_key="closed-reconcile-001",
+            complete=True,
+        )
+        self.assertEqual(result["status"], "CLOSED_PARTIAL")
+        self.assertEqual(result["cost_source"], "FLIPPER_BUY_FILLS")
+        self.assertEqual(result["actual_cost_gp"], "10")
+        self.assertEqual(result["realized_profit_gp"], "15")
+        self.assertEqual(result["cogs_gp"], "5")
+        with journal_module._connection(self.database) as connection:
+            event = connection.execute(
+                """SELECT occurred_at,recorded_at,event_source
+                   FROM helm_flipper_buy_fills WHERE cycle_id='flipper-cycle'"""
+            ).fetchone()
+        self.assertEqual(event["occurred_at"], "2026-11-30T09:00:00Z")
+        self.assertTrue(event["recorded_at"].endswith("Z"))
+        self.assertEqual(event["event_source"], "LEGACY_RECONCILIATION")
+
+    def test_closed_legacy_cycle_without_cost_cannot_be_finalized_by_reconcile(self) -> None:
+        self.create_cycle(quantity=1)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles
+                   SET status='CLOSED_FULL',phase='SELL',closed_at='2026-12-02T12:00:00Z',
+                       filled_quantity=1,actual_cost_gp=NULL,cost_source='UNKNOWN',
+                       actual_received_net_gp='20',sold_quantity=1
+                   WHERE cycle_id='flipper-cycle'"""
+            )
+        with self.assertRaisesRegex(ValueError, "closed legacy cycle without a recorded actual cost"):
+            reconcile_helm_cycle_buy(
+                db_path=self.database,
+                cycle_id="flipper-cycle",
+                quantity=1,
+                total_cost_gp="10",
+                reason="Historical BUY reconstruction.",
+                evidence="receipt archive set",
+                idempotency_key="closed-unknown-cost",
+                complete=True,
+            )
+        cycle = get_helm_cycle("flipper-cycle", db_path=self.database)
+        self.assertEqual(cycle["status"], "CLOSED_FULL")
+        self.assertEqual(cycle["cost_source"], "UNKNOWN")
+        self.assertIsNone(cycle["actual_cost_gp"])
+        self.assertEqual(self.rows(), [])
+
+
+    def test_concurrent_manual_buys_are_serialized_and_cannot_overfill(self) -> None:
+        self.create_cycle(quantity=4)
+
+        def record(key: str) -> dict[str, object] | str:
+            try:
+                return add_helm_flipper_manual_buy(
+                    db_path=self.database,
+                    cycle_id="flipper-cycle",
+                    quantity=3,
+                    total_cost_gp="12",
+                    occurred_at="2026-12-01T11:00:00Z",
+                    reason="Concurrent operator receipt.",
+                    idempotency_key=key,
+                )
+            except ValueError as exc:
+                return str(exc)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            outcomes = list(executor.map(record, ["manual-concurrent-1", "manual-concurrent-2"]))
+        successes = [result for result in outcomes if isinstance(result, dict)]
+        failures = [result for result in outcomes if isinstance(result, str)]
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(failures), 1)
+        self.assertIn("remaining cycle quantity", failures[0])
+        self.assertEqual(len(self.rows()), 1)
+        cycle = get_helm_cycle("flipper-cycle", db_path=self.database)
+        self.assertEqual(cycle["filled_quantity"], 3)
+        self.assertEqual(cycle["actual_cost_gp"], "12")
+
 
 
 if __name__ == "__main__":

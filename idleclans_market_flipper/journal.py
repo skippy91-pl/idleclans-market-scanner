@@ -17,7 +17,7 @@ from .sqlite_utils import connect_sqlite
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
 SCHEMA_VERSION = 1
-HELM_SCHEMA_VERSION = 3
+HELM_SCHEMA_VERSION = 4
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
 EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"}
 
@@ -629,6 +629,7 @@ def _helm_flipper_buy_ledger_ready(conn: sqlite3.Connection) -> bool:
         "recorded_at",
         "event_source",
         "reason",
+        "evidence",
         "idempotency_key",
     }
     if not required_columns.issubset(columns):
@@ -671,6 +672,7 @@ def _helm_flipper_buy_ledger_ready(conn: sqlite3.Connection) -> bool:
     }
     required_triggers = {
         "trg_helm_flipper_buy_fills_flipper_only",
+        "trg_helm_flipper_buy_fills_require_reconciliation_evidence",
         "trg_helm_flipper_buy_fills_no_update",
         "trg_helm_flipper_buy_fills_no_delete",
     }
@@ -696,6 +698,7 @@ def _create_helm_flipper_buy_ledger(conn: sqlite3.Connection) -> None:
                 'LEGACY_RECONCILIATION'
             )),
             reason TEXT,
+            evidence TEXT,
             idempotency_key TEXT NOT NULL
                 CHECK(length(trim(idempotency_key)) BETWEEN 1 AND 128),
             CHECK(
@@ -705,6 +708,10 @@ def _create_helm_flipper_buy_ledger(conn: sqlite3.Connection) -> None:
             CHECK(
                 event_source NOT IN ('MANUAL_ENTRY','LEGACY_RECONCILIATION')
                 OR (reason IS NOT NULL AND length(trim(reason)) > 0)
+            ),
+            CHECK(
+                event_source != 'LEGACY_RECONCILIATION'
+                OR (evidence IS NOT NULL AND length(trim(evidence)) > 0)
             ),
             UNIQUE(cycle_id,event_source,idempotency_key)
         )"""
@@ -724,6 +731,15 @@ def _create_helm_flipper_buy_ledger(conn: sqlite3.Connection) -> None:
            END"""
     )
     conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_flipper_buy_fills_require_reconciliation_evidence
+           BEFORE INSERT ON helm_flipper_buy_fills
+           WHEN NEW.event_source='LEGACY_RECONCILIATION'
+             AND (NEW.evidence IS NULL OR length(trim(NEW.evidence))=0)
+           BEGIN
+               SELECT RAISE(ABORT, 'Legacy BUY reconciliation requires evidence.');
+           END"""
+    )
+    conn.execute(
         """CREATE TRIGGER IF NOT EXISTS trg_helm_flipper_buy_fills_no_update
            BEFORE UPDATE ON helm_flipper_buy_fills
            BEGIN
@@ -736,6 +752,107 @@ def _create_helm_flipper_buy_ledger(conn: sqlite3.Connection) -> None:
            BEGIN
                SELECT RAISE(ABORT, 'Flipper BUY fill events are immutable.');
            END"""
+    )
+
+
+def _helm_buy_tranches_schema_is_current(conn: sqlite3.Connection) -> bool:
+    """Return whether Crafting BUY tranches retain separate event and record times."""
+    table = conn.execute(
+        """SELECT 1 FROM sqlite_master
+           WHERE type='table' AND name='helm_buy_tranches'"""
+    ).fetchone()
+    if table is None:
+        return False
+    columns = {
+        str(row["name"]): row
+        for row in conn.execute("PRAGMA table_info(helm_buy_tranches)").fetchall()
+    }
+    required = {
+        "tranche_id",
+        "cycle_id",
+        "ingredient_item_id",
+        "quantity",
+        "total_cost_gp",
+        "bought_at",
+        "recorded_at",
+        "provenance",
+        "reason",
+        "evidence",
+        "idempotency_key",
+    }
+    return required.issubset(columns) and int(columns["bought_at"]["notnull"]) == 0
+
+
+def _migrate_helm_buy_tranches_v4(conn: sqlite3.Connection) -> None:
+    """Preserve legacy BUY timestamps as record times without inventing event times."""
+    if _helm_buy_tranches_schema_is_current(conn):
+        return
+
+    conn.execute(
+        """CREATE TABLE helm_buy_tranches_v4 (
+            tranche_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            cycle_id TEXT NOT NULL
+                REFERENCES helm_cycles(cycle_id) ON DELETE CASCADE,
+            ingredient_item_id INTEGER NOT NULL,
+            quantity INTEGER NOT NULL CHECK(quantity > 0),
+            total_cost_gp TEXT NOT NULL,
+            bought_at TEXT,
+            recorded_at TEXT NOT NULL,
+            provenance TEXT NOT NULL CHECK(provenance IN (
+                'OBSERVED_BUY',
+                'LEGACY_RECONCILIATION'
+            )),
+            reason TEXT,
+            evidence TEXT,
+            idempotency_key TEXT,
+            CHECK(
+                provenance != 'LEGACY_RECONCILIATION'
+                OR (
+                    reason IS NOT NULL AND length(trim(reason)) > 0
+                    AND evidence IS NOT NULL AND length(trim(evidence)) > 0
+                    AND idempotency_key IS NOT NULL
+                    AND length(trim(idempotency_key)) BETWEEN 1 AND 128
+                )
+            )
+        )"""
+    )
+    old_table = conn.execute(
+        """SELECT 1 FROM sqlite_master
+           WHERE type='table' AND name='helm_buy_tranches'"""
+    ).fetchone()
+    if old_table is not None:
+        old_columns = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(helm_buy_tranches)").fetchall()
+        }
+        if not {
+            "tranche_id",
+            "cycle_id",
+            "ingredient_item_id",
+            "quantity",
+            "total_cost_gp",
+            "bought_at",
+        }.issubset(old_columns):
+            raise RuntimeError("Crafting BUY tranche schema is not recognized.")
+        conn.execute(
+            """INSERT INTO helm_buy_tranches_v4 (
+                tranche_id,cycle_id,ingredient_item_id,quantity,total_cost_gp,
+                bought_at,recorded_at,provenance,reason,evidence,idempotency_key
+            )
+            SELECT tranche_id,cycle_id,ingredient_item_id,quantity,total_cost_gp,
+                   NULL,bought_at,'OBSERVED_BUY',NULL,NULL,NULL
+            FROM helm_buy_tranches ORDER BY tranche_id"""
+        )
+        conn.execute("DROP TABLE helm_buy_tranches")
+    conn.execute("ALTER TABLE helm_buy_tranches_v4 RENAME TO helm_buy_tranches")
+    conn.execute(
+        """CREATE INDEX idx_helm_buy_tranches_cycle_ingredient
+           ON helm_buy_tranches(cycle_id,ingredient_item_id,recorded_at,tranche_id)"""
+    )
+    conn.execute(
+        """CREATE UNIQUE INDEX idx_helm_buy_tranches_reconcile_idempotency
+           ON helm_buy_tranches(cycle_id,idempotency_key)
+           WHERE provenance='LEGACY_RECONCILIATION'"""
     )
 
 
@@ -777,7 +894,11 @@ def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
         "ingredients_json",
         "cost_source",
     }
-    return required_columns.issubset(columns) and _helm_flipper_buy_ledger_ready(conn)
+    return (
+        required_columns.issubset(columns)
+        and _helm_flipper_buy_ledger_ready(conn)
+        and _helm_buy_tranches_schema_is_current(conn)
+    )
 
 
 def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
@@ -921,6 +1042,17 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                 )
             _backfill_helm_crafting_cost_sources(conn)
             _create_helm_flipper_buy_ledger(conn)
+            event_columns = {
+                str(row["name"])
+                for row in conn.execute(
+                    "PRAGMA table_info(helm_flipper_buy_fills)"
+                ).fetchall()
+            }
+            if "evidence" not in event_columns:
+                conn.execute(
+                    "ALTER TABLE helm_flipper_buy_fills ADD COLUMN evidence TEXT"
+                )
+            _migrate_helm_buy_tranches_v4(conn)
             cursor = conn.execute(
                 """UPDATE helm_schema_versions SET version=?
                    WHERE schema_name='helm_ledger' AND version=?""",
@@ -936,6 +1068,10 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
         if not _helm_flipper_buy_ledger_ready(conn):
             raise RuntimeError(
                 "HELM ledger schema metadata reports a version without a valid Flipper BUY ledger."
+            )
+        if not _helm_buy_tranches_schema_is_current(conn):
+            raise RuntimeError(
+                "HELM ledger schema metadata reports an invalid Crafting BUY tranche ledger."
             )
         foreign_key_violations = conn.execute("PRAGMA foreign_key_check").fetchall()
         if foreign_key_violations:
@@ -1326,6 +1462,8 @@ def _add_helm_cycle_component_buy(
     quantity: int,
     total_cost: Decimal,
     ingredient_item_id: int | None,
+    occurred_at: str | None,
+    recorded_at: str,
 ) -> None:
     """Record a component-specific BUY and recalculate cycle COGS and craft capacity."""
     ingredients = _parse_cycle_ingredients(row)
@@ -1341,16 +1479,42 @@ def _add_helm_cycle_component_buy(
     )
     if selected is None:
         raise ValueError("ingredient_item_id is not part of this Crafting cycle.")
+    occurred_at = _normalize_flipper_fill_time(
+        occurred_at,
+        started_at=str(row["started_at"]),
+        recorded_at=recorded_at,
+    )
+    if row["cost_source"] == "UNKNOWN":
+        existing_tranches = conn.execute(
+            "SELECT COUNT(*) FROM helm_buy_tranches WHERE cycle_id=?",
+            (cycle_id,),
+        ).fetchone()[0]
+        if (
+            int(row["filled_quantity"] or 0) > 0
+            or row["actual_cost_gp"] is not None
+            or int(existing_tranches) > 0
+        ):
+            raise CycleConflictError(
+                "Legacy Crafting BUY history is UNKNOWN; reconcile it before recording another BUY."
+            )
     before = _component_buy_progress(conn, cycle_id)
     bought_qty, _ = before.get(ingredient_item_id, (0, Decimal("0")))
     required_qty = int(selected["required_qty"])
     if bought_qty + quantity > required_qty:
         raise ValueError("Partial BUY quantity exceeds the remaining ingredient requirement.")
     conn.execute(
-        """INSERT INTO helm_buy_tranches
-           (cycle_id,ingredient_item_id,quantity,total_cost_gp,bought_at)
-           VALUES (?,?,?,?,?)""",
-        (cycle_id, ingredient_item_id, quantity, str(total_cost), utc_timestamp()),
+        """INSERT INTO helm_buy_tranches (
+               cycle_id,ingredient_item_id,quantity,total_cost_gp,bought_at,
+               recorded_at,provenance
+           ) VALUES (?,?,?,?,?,?,'OBSERVED_BUY')""",
+        (
+            cycle_id,
+            ingredient_item_id,
+            quantity,
+            str(total_cost),
+            occurred_at,
+            recorded_at,
+        ),
     )
     after = _component_buy_progress(conn, cycle_id)
     total_cost_gp = sum(
@@ -1369,8 +1533,14 @@ def _add_helm_cycle_component_buy(
         """UPDATE helm_cycles
            SET filled_quantity=?,actual_cost_gp=?,cost_source='CRAFTING_BUY_TRANCHES'
            WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?
-             AND cost_source IN ('UNKNOWN','CRAFTING_BUY_TRANCHES')""",
-        (achievable_crafts, str(total_cost_gp), cycle_id, previous_filled),
+             AND actual_cost_gp IS ? AND cost_source IN ('UNKNOWN','CRAFTING_BUY_TRANCHES')""",
+        (
+            achievable_crafts,
+            str(total_cost_gp),
+            cycle_id,
+            row["filled_quantity"],
+            row["actual_cost_gp"],
+        ),
     )
     if cursor.rowcount != 1:
         raise ValueError("Cycle changed while recording the component BUY.")
@@ -1405,6 +1575,15 @@ def _hydrate_helm_cycle(
             ),
         })
     result["ingredients"] = hydrated
+    result["buy_tranches"] = [
+        dict(tranche)
+        for tranche in conn.execute(
+            """SELECT tranche_id,ingredient_item_id,quantity,total_cost_gp,
+                      bought_at,recorded_at,provenance,reason,evidence,idempotency_key
+               FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id""",
+            (str(result["cycle_id"]),),
+        ).fetchall()
+    ]
     return result
 
 
@@ -1494,25 +1673,33 @@ def _flipper_buy_fill_is_duplicate(
     quantity: int,
     total_cost: Decimal,
     occurred_at: str | None,
+    event_source: str = "OBSERVED_FILL",
+    reason: str | None = None,
+    evidence: str | None = None,
 ) -> bool:
     """Return whether an identical event already exists for the idempotency key."""
     existing = conn.execute(
-        """SELECT quantity,total_cost_gp,occurred_at
+        """SELECT quantity,total_cost_gp,occurred_at,reason,evidence
            FROM helm_flipper_buy_fills
-           WHERE cycle_id=? AND event_source='OBSERVED_FILL' AND idempotency_key=?""",
-        (cycle_id, idempotency_key),
+           WHERE cycle_id=? AND event_source=? AND idempotency_key=?""",
+        (cycle_id, event_source, idempotency_key),
     ).fetchone()
     if existing is None:
         return False
 
+    same_event_time = existing["occurred_at"] == occurred_at
+    if event_source == "OBSERVED_FILL" and occurred_at is None:
+        same_event_time = True
     same_payload = (
         int(existing["quantity"]) == quantity
         and Decimal(str(existing["total_cost_gp"])) == total_cost
-        and (occurred_at is None or existing["occurred_at"] == occurred_at)
+        and same_event_time
+        and existing["reason"] == reason
+        and existing["evidence"] == evidence
     )
     if not same_payload:
         raise CycleConflictError(
-            "Idempotency key was already used with different BUY fill data."
+            "Idempotency key was already used with different BUY event data."
         )
     return True
 
@@ -1578,19 +1765,25 @@ def _insert_flipper_buy_fill(
     previous_quantity: int,
     previous_cost: Decimal,
     previous_sources: set[str],
+    event_source: str = "OBSERVED_FILL",
+    reason: str | None = None,
+    evidence: str | None = None,
 ) -> None:
     """Insert one event and CAS-update its compatibility aggregates atomically."""
     recorded_at = utc_timestamp()
-    normalized_occurred_at = _normalize_flipper_fill_time(
-        occurred_at,
-        started_at=str(row["started_at"]),
-        recorded_at=recorded_at,
-    )
+    if event_source == "LEGACY_RECONCILIATION" and occurred_at is None:
+        normalized_occurred_at = None
+    else:
+        normalized_occurred_at = _normalize_flipper_fill_time(
+            occurred_at,
+            started_at=str(row["started_at"]),
+            recorded_at=recorded_at,
+        )
     conn.execute(
         """INSERT INTO helm_flipper_buy_fills (
             fill_id,cycle_id,quantity,total_cost_gp,occurred_at,recorded_at,
-            event_source,reason,idempotency_key
-        ) VALUES (?,?,?,?,?,?,'OBSERVED_FILL',NULL,?)""",
+            event_source,reason,evidence,idempotency_key
+        ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
         (
             uuid4().hex,
             cycle_id,
@@ -1598,10 +1791,13 @@ def _insert_flipper_buy_fill(
             str(total_cost),
             normalized_occurred_at,
             recorded_at,
+            event_source,
+            reason,
+            evidence,
             idempotency_key,
         ),
     )
-    next_sources = previous_sources | {"OBSERVED_FILL"}
+    next_sources = previous_sources | {event_source}
     next_cost_source = _flipper_buy_cost_source(next_sources)
     next_cost = previous_cost + total_cost
     cursor = conn.execute(
@@ -1680,6 +1876,8 @@ def _add_non_flipper_partial_fill(
     quantity: int,
     total_cost: Decimal,
     ingredient_item_id: int | None,
+    occurred_at: str | None,
+    recorded_at: str,
 ) -> None:
     """Preserve the existing non-Flipper and Crafting partial BUY behavior."""
     if row["status"] != "ACTIVE":
@@ -1703,6 +1901,8 @@ def _add_non_flipper_partial_fill(
             quantity=quantity,
             total_cost=total_cost,
             ingredient_item_id=ingredient_item_id,
+            occurred_at=occurred_at,
+            recorded_at=recorded_at,
         )
         return
 
@@ -1752,6 +1952,7 @@ def add_helm_cycle_partial_fill(
         ).fetchone()
         if row is None:
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        recorded_at = utc_timestamp()
         if row["scanner"] == "flipper":
             _add_helm_flipper_buy_fill(
                 conn,
@@ -1770,6 +1971,8 @@ def add_helm_cycle_partial_fill(
                 quantity=quantity,
                 total_cost=total_cost,
                 ingredient_item_id=ingredient_item_id,
+                occurred_at=requested_occurred_at,
+                recorded_at=recorded_at,
             )
     return get_helm_cycle(cycle_id, db_path=db_path)
 
@@ -1893,6 +2096,559 @@ def _elapsed_hours(started_at: str, closed_at: str) -> Decimal:
     if seconds < 0:
         raise ValueError("closed_at cannot precede started_at.")
     return seconds / Decimal("3600")
+
+
+def _required_buy_idempotency_key(value: str | None) -> str:
+    """Validate an explicit idempotency key for operator-entered BUY events."""
+    if value is None:
+        raise ValueError("idempotency_key is required.")
+    return _normalize_buy_fill_idempotency_key(value)
+
+
+def _normalize_legacy_reconciliation_time(
+    occurred_at: str | None,
+    *,
+    recorded_at: str,
+) -> str | None:
+    """Normalize a known historical event time without imposing cycle-start chronology."""
+    if occurred_at is None:
+        return None
+    normalized = utc_timestamp(occurred_at)
+    event_time = datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+    registration_time = datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
+    if event_time > registration_time:
+        raise ValueError("Historical event time cannot be later than its UTC registration time.")
+    return normalized
+
+
+def add_helm_flipper_manual_buy(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    quantity: int,
+    total_cost_gp: Any,
+    occurred_at: str,
+    reason: str,
+    idempotency_key: str,
+) -> dict[str, Any]:
+    """Append one operator-confirmed Flipper MANUAL_ENTRY BUY event."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("Manual BUY quantity must be a positive integer.")
+    total_cost = _decimal(total_cost_gp, field="total_cost_gp", nonnegative=True)
+    normalized_reason = reason.strip() if isinstance(reason, str) else ""
+    if not normalized_reason:
+        raise ValueError("reason is required for a manual BUY.")
+    normalized_key = _required_buy_idempotency_key(idempotency_key)
+    init_helm_ledger(db_path)
+
+    with _connection(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?",
+            (cycle_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        recorded_at = utc_timestamp()
+        normalized_occurred_at = _normalize_flipper_fill_time(
+            occurred_at,
+            started_at=str(row["started_at"]),
+            recorded_at=recorded_at,
+        )
+        if row["scanner"] != "flipper":
+            raise ValueError("MANUAL_BUY is supported only for Flipper cycles.")
+
+        duplicate = _flipper_buy_fill_is_duplicate(
+            conn,
+            cycle_id=cycle_id,
+            idempotency_key=normalized_key,
+            quantity=quantity,
+            total_cost=total_cost,
+            occurred_at=normalized_occurred_at,
+            event_source="MANUAL_ENTRY",
+            reason=normalized_reason,
+        )
+        if not duplicate:
+            if row["status"] != "ACTIVE":
+                raise ValueError("Manual BUY is allowed only for ACTIVE cycles.")
+            if str(row["phase"] or "BUY") != "BUY":
+                raise ValueError("Manual BUY is allowed only during the BUY phase.")
+            previous_quantity, previous_cost, previous_sources = (
+                _validate_flipper_cycle_aggregates(conn, row, cycle_id=cycle_id)
+            )
+            if previous_quantity + quantity > int(row["quantity"]):
+                raise ValueError("Manual BUY quantity exceeds the remaining cycle quantity.")
+            _insert_flipper_buy_fill(
+                conn,
+                row,
+                cycle_id=cycle_id,
+                quantity=quantity,
+                total_cost=total_cost,
+                idempotency_key=normalized_key,
+                occurred_at=normalized_occurred_at,
+                previous_quantity=previous_quantity,
+                previous_cost=previous_cost,
+                previous_sources=previous_sources,
+                event_source="MANUAL_ENTRY",
+                reason=normalized_reason,
+            )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def _reconcile_flipper_cycle_buy(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    quantity: int,
+    total_cost: Decimal,
+    occurred_at: str | None,
+    recorded_at: str,
+    reason: str,
+    evidence: str,
+    idempotency_key: str,
+    complete: bool,
+) -> None:
+    """Append one evidence-backed Flipper reconciliation and optionally finalize."""
+    duplicate = _flipper_buy_fill_is_duplicate(
+        conn,
+        cycle_id=cycle_id,
+        idempotency_key=idempotency_key,
+        quantity=quantity,
+        total_cost=total_cost,
+        occurred_at=occurred_at,
+        event_source="LEGACY_RECONCILIATION",
+        reason=reason,
+        evidence=evidence,
+    )
+    if not duplicate:
+        if row["cost_source"] != "UNKNOWN":
+            raise CycleConflictError(
+                "BUY reconciliation is allowed only while cost_source is UNKNOWN."
+            )
+        existing_quantity, existing_cost, _ = _flipper_buy_ledger_snapshot(
+            conn, cycle_id
+        )
+        if existing_quantity + quantity > int(row["quantity"]):
+            raise ValueError("Reconciled BUY quantity exceeds the planned cycle quantity.")
+        if existing_quantity + quantity > int(row["filled_quantity"] or 0):
+            raise ValueError(
+                "Reconciled BUY quantity exceeds the legacy recorded fill quantity."
+            )
+        if row["actual_cost_gp"] is not None:
+            legacy_cost = _decimal(
+                row["actual_cost_gp"],
+                field="legacy actual BUY cost",
+                nonnegative=True,
+            )
+            if existing_cost + total_cost > legacy_cost:
+                raise ValueError(
+                    "Reconciled BUY cost exceeds the legacy recorded actual cost."
+                )
+        conn.execute(
+            """INSERT INTO helm_flipper_buy_fills (
+                fill_id,cycle_id,quantity,total_cost_gp,occurred_at,recorded_at,
+                event_source,reason,evidence,idempotency_key
+            ) VALUES (?,?,?,?,?,?,'LEGACY_RECONCILIATION',?,?,?)""",
+            (
+                uuid4().hex,
+                cycle_id,
+                quantity,
+                str(total_cost),
+                occurred_at,
+                recorded_at,
+                reason,
+                evidence,
+                idempotency_key,
+            ),
+        )
+
+    total_quantity, ledger_cost, event_sources = _flipper_buy_ledger_snapshot(
+        conn, cycle_id
+    )
+    if total_quantity > int(row["quantity"]):
+        raise ValueError("Reconciled BUY quantity exceeds the planned cycle quantity.")
+    if complete and row["cost_source"] == "UNKNOWN":
+        _finalize_flipper_reconciliation(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            total_quantity=total_quantity,
+            ledger_cost=ledger_cost,
+            event_sources=event_sources,
+        )
+
+
+def _finalize_flipper_reconciliation(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    total_quantity: int,
+    ledger_cost: Decimal,
+    event_sources: set[str],
+) -> None:
+    """Promote a Flipper cycle only after its complete legacy totals reconcile."""
+    expected_quantity = int(row["filled_quantity"] or 0)
+    if total_quantity != expected_quantity:
+        raise ValueError(
+            "Reconciliation is incomplete: event quantity does not match the legacy cycle quantity."
+        )
+    if row["actual_cost_gp"] is None and row["status"] != "ACTIVE":
+        raise ValueError(
+            "A closed legacy cycle without a recorded actual cost cannot be finalized by BUY reconciliation."
+        )
+    if row["actual_cost_gp"] is not None:
+        expected_cost = _decimal(
+            row["actual_cost_gp"],
+            field="legacy actual BUY cost",
+            nonnegative=True,
+        )
+        if ledger_cost != expected_cost:
+            raise ValueError(
+                "Reconciliation is incomplete: event cost does not match the legacy cycle cost."
+            )
+    confirmed_cost = (
+        str(ledger_cost)
+        if row["actual_cost_gp"] is None
+        else str(row["actual_cost_gp"])
+    )
+    cursor = conn.execute(
+        """UPDATE helm_cycles
+           SET actual_cost_gp=?,cost_source=?
+           WHERE cycle_id=? AND status=? AND cost_source='UNKNOWN'
+             AND filled_quantity IS ? AND actual_cost_gp IS ?""",
+        (
+            confirmed_cost,
+            _flipper_buy_cost_source(event_sources),
+            cycle_id,
+            row["status"],
+            row["filled_quantity"],
+            row["actual_cost_gp"],
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise CycleConflictError(
+            "Cycle changed while finalizing Flipper reconciliation."
+        )
+
+
+def _crafting_reconciliation_ingredient(
+    row: sqlite3.Row,
+    ingredient_item_id: int | None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Resolve the requested component from the cycle's stored recipe metadata."""
+    if (
+        isinstance(ingredient_item_id, bool)
+        or not isinstance(ingredient_item_id, int)
+        or ingredient_item_id < 0
+    ):
+        raise ValueError(
+            "ingredient_item_id is required to reconcile a Crafting component BUY."
+        )
+    ingredients = _parse_cycle_ingredients(row)
+    if ingredients is None:
+        raise ValueError(
+            "Crafting ingredient metadata is unavailable; component cost cannot be assigned."
+        )
+    selected = next(
+        (
+            ingredient
+            for ingredient in ingredients
+            if int(ingredient["item_id"]) == ingredient_item_id
+        ),
+        None,
+    )
+    if selected is None:
+        raise ValueError("ingredient_item_id is not part of this Crafting cycle.")
+    return ingredients, selected
+
+
+def _crafting_reconciliation_duplicate(
+    conn: sqlite3.Connection,
+    *,
+    cycle_id: str,
+    ingredient_item_id: int,
+    quantity: int,
+    total_cost: Decimal,
+    occurred_at: str | None,
+    reason: str,
+    evidence: str,
+    idempotency_key: str,
+) -> bool:
+    """Return whether the exact Crafting component reconciliation already exists."""
+    existing = conn.execute(
+        """SELECT ingredient_item_id,quantity,total_cost_gp,bought_at,reason,evidence
+           FROM helm_buy_tranches
+           WHERE cycle_id=? AND provenance='LEGACY_RECONCILIATION'
+             AND idempotency_key=?""",
+        (cycle_id, idempotency_key),
+    ).fetchone()
+    if existing is None:
+        return False
+    same_payload = (
+        int(existing["ingredient_item_id"]) == ingredient_item_id
+        and int(existing["quantity"]) == quantity
+        and Decimal(str(existing["total_cost_gp"])) == total_cost
+        and existing["bought_at"] == occurred_at
+        and existing["reason"] == reason
+        and existing["evidence"] == evidence
+    )
+    if not same_payload:
+        raise CycleConflictError(
+            "Idempotency key was already used with different Crafting reconciliation data."
+        )
+    return True
+
+
+def _crafting_achievable_crafts(
+    row: sqlite3.Row,
+    ingredients: list[dict[str, Any]],
+    progress: dict[int, tuple[int, Decimal]],
+) -> int:
+    """Calculate output quantity supported by every recorded component."""
+    achievable_crafts = int(row["quantity"])
+    for ingredient in ingredients:
+        component_quantity, _ = progress.get(
+            int(ingredient["item_id"]),
+            (0, Decimal("0")),
+        )
+        achievable_crafts = min(
+            achievable_crafts,
+            (
+                component_quantity * int(row["quantity"])
+            ) // int(ingredient["required_qty"]),
+        )
+    return achievable_crafts
+
+
+def _finalize_crafting_reconciliation(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    total_cost: Decimal,
+    achievable_crafts: int,
+) -> None:
+    """Promote Crafting provenance only when all component totals match legacy data."""
+    expected_quantity = int(row["filled_quantity"] or 0)
+    if achievable_crafts != expected_quantity:
+        raise ValueError(
+            "Reconciliation is incomplete: component quantities do not match the legacy Crafting output quantity."
+        )
+    if row["actual_cost_gp"] is None and row["status"] != "ACTIVE":
+        raise ValueError(
+            "A closed legacy Crafting cycle without a recorded actual cost cannot be finalized by BUY reconciliation."
+        )
+    if row["actual_cost_gp"] is not None:
+        expected_cost = _decimal(
+            row["actual_cost_gp"],
+            field="legacy actual component BUY cost",
+            nonnegative=True,
+        )
+        if total_cost != expected_cost:
+            raise ValueError(
+                "Reconciliation is incomplete: component tranche costs do not match the legacy cycle cost."
+            )
+    confirmed_cost = (
+        str(total_cost)
+        if row["actual_cost_gp"] is None
+        else str(row["actual_cost_gp"])
+    )
+    cursor = conn.execute(
+        """UPDATE helm_cycles
+           SET actual_cost_gp=?,cost_source='CRAFTING_BUY_TRANCHES'
+           WHERE cycle_id=? AND status=? AND cost_source='UNKNOWN'
+             AND filled_quantity IS ? AND actual_cost_gp IS ?""",
+        (
+            confirmed_cost,
+            cycle_id,
+            row["status"],
+            row["filled_quantity"],
+            row["actual_cost_gp"],
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise CycleConflictError(
+            "Cycle changed while finalizing Crafting reconciliation."
+        )
+
+
+def _reconcile_crafting_cycle_buy(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    quantity: int,
+    total_cost: Decimal,
+    occurred_at: str | None,
+    recorded_at: str,
+    ingredient_item_id: int | None,
+    reason: str,
+    evidence: str,
+    idempotency_key: str,
+    complete: bool,
+) -> None:
+    """Append an ingredient-specific Crafting reconciliation tranche."""
+    ingredients, selected = _crafting_reconciliation_ingredient(
+        row, ingredient_item_id
+    )
+    resolved_ingredient_id = int(selected["item_id"])
+    duplicate = _crafting_reconciliation_duplicate(
+        conn,
+        cycle_id=cycle_id,
+        ingredient_item_id=resolved_ingredient_id,
+        quantity=quantity,
+        total_cost=total_cost,
+        occurred_at=occurred_at,
+        reason=reason,
+        evidence=evidence,
+        idempotency_key=idempotency_key,
+    )
+    if not duplicate:
+        if row["cost_source"] != "UNKNOWN":
+            raise CycleConflictError(
+                "BUY reconciliation is allowed only while cost_source is UNKNOWN."
+            )
+        before = _component_buy_progress(conn, cycle_id)
+        bought_quantity, _ = before.get(
+            resolved_ingredient_id,
+            (0, Decimal("0")),
+        )
+        if bought_quantity + quantity > int(selected["required_qty"]):
+            raise ValueError(
+                "Reconciled quantity exceeds the remaining ingredient requirement."
+            )
+        conn.execute(
+            """INSERT INTO helm_buy_tranches (
+                cycle_id,ingredient_item_id,quantity,total_cost_gp,bought_at,
+                recorded_at,provenance,reason,evidence,idempotency_key
+            ) VALUES (?,?,?,?,?,?,'LEGACY_RECONCILIATION',?,?,?)""",
+            (
+                cycle_id,
+                resolved_ingredient_id,
+                quantity,
+                str(total_cost),
+                occurred_at,
+                recorded_at,
+                reason,
+                evidence,
+                idempotency_key,
+            ),
+        )
+
+    progress = _component_buy_progress(conn, cycle_id)
+    combined_cost = sum(
+        (component_cost for _, component_cost in progress.values()),
+        Decimal("0"),
+    )
+    if row["actual_cost_gp"] is not None:
+        legacy_cost = _decimal(
+            row["actual_cost_gp"],
+            field="legacy actual component BUY cost",
+            nonnegative=True,
+        )
+        if combined_cost > legacy_cost:
+            raise ValueError(
+                "Reconciled component cost exceeds the legacy recorded actual cost."
+            )
+    achievable_crafts = _crafting_achievable_crafts(row, ingredients, progress)
+    if (
+        not complete
+        and int(row["filled_quantity"] or 0) > 0
+        and achievable_crafts > int(row["filled_quantity"])
+    ):
+        raise ValueError(
+            "Reconciled component quantities exceed the legacy recorded output quantity."
+        )
+    if complete and row["cost_source"] == "UNKNOWN":
+        _finalize_crafting_reconciliation(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            total_cost=combined_cost,
+            achievable_crafts=achievable_crafts,
+        )
+
+
+def reconcile_helm_cycle_buy(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    quantity: int,
+    total_cost_gp: Any,
+    reason: str,
+    evidence: str,
+    idempotency_key: str,
+    occurred_at: str | None = None,
+    ingredient_item_id: int | None = None,
+    complete: bool = False,
+) -> dict[str, Any]:
+    """Append an explicit, evidence-backed reconciliation for an UNKNOWN BUY ledger."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("Reconciliation quantity must be a positive integer.")
+    total_cost = _decimal(total_cost_gp, field="total_cost_gp", nonnegative=True)
+    normalized_reason = reason.strip() if isinstance(reason, str) else ""
+    normalized_evidence = evidence.strip() if isinstance(evidence, str) else ""
+    if not normalized_reason:
+        raise ValueError("reason is required for reconciliation.")
+    if not normalized_evidence:
+        raise ValueError("evidence is required for reconciliation.")
+    if not isinstance(complete, bool):
+        raise ValueError("complete must be a boolean.")
+    normalized_key = _required_buy_idempotency_key(idempotency_key)
+    init_helm_ledger(db_path)
+
+    with _connection(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?",
+            (cycle_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] not in {"ACTIVE", "CLOSED_FULL", "CLOSED_PARTIAL"}:
+            raise ValueError(
+                "Only active or previously closed cycles can be reconciled."
+            )
+        recorded_at = utc_timestamp()
+        normalized_occurred_at = _normalize_legacy_reconciliation_time(
+            occurred_at,
+            recorded_at=recorded_at,
+        )
+        scanner = str(row["scanner"])
+        if scanner == "flipper":
+            _reconcile_flipper_cycle_buy(
+                conn,
+                row,
+                cycle_id=cycle_id,
+                quantity=quantity,
+                total_cost=total_cost,
+                occurred_at=normalized_occurred_at,
+                recorded_at=recorded_at,
+                reason=normalized_reason,
+                evidence=normalized_evidence,
+                idempotency_key=normalized_key,
+                complete=complete,
+            )
+        elif scanner == "crafting":
+            _reconcile_crafting_cycle_buy(
+                conn,
+                row,
+                cycle_id=cycle_id,
+                quantity=quantity,
+                total_cost=total_cost,
+                occurred_at=normalized_occurred_at,
+                recorded_at=recorded_at,
+                ingredient_item_id=ingredient_item_id,
+                reason=normalized_reason,
+                evidence=normalized_evidence,
+                idempotency_key=normalized_key,
+                complete=complete,
+            )
+        else:
+            raise ValueError(f"Unsupported HELM scanner: {scanner}.")
+    return get_helm_cycle(cycle_id, db_path=db_path)
 
 
 def _close_helm_cycle_in_transaction(
@@ -2272,6 +3028,7 @@ def close_helm_cycle(
     timestamp = utc_timestamp(closed_at)
     init_helm_ledger(db_path)
     with _connection(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
         ).fetchone()
@@ -2287,15 +3044,77 @@ def close_helm_cycle(
                 actual_received=actual_received,
             )
         )
-        if row["ingredients_json"] is not None:
+        if row["scanner"] == "flipper":
+            if row["cost_source"] not in {
+                "FLIPPER_BUY_FILLS",
+                "MANUAL_BUY",
+                "MIXED",
+            }:
+                raise ValueError(
+                    "Cannot close Flipper cycle: BUY ledger is UNKNOWN or incomplete; reconcile it first."
+                )
+            if row["actual_cost_gp"] is None:
+                raise ValueError(
+                    "Cannot close Flipper cycle: actual BUY cost is missing from the confirmed ledger."
+                )
+            try:
+                ledger_quantity, ledger_cost, event_sources = (
+                    _validate_flipper_cycle_aggregates(conn, row, cycle_id=cycle_id)
+                )
+            except RuntimeError as exc:
+                raise ValueError(
+                    "Cannot close Flipper cycle: BUY ledger aggregates are inconsistent or incomplete."
+                ) from exc
+            if not event_sources or ledger_quantity <= 0:
+                raise ValueError(
+                    "Cannot close Flipper cycle without confirmed BUY ledger events."
+                )
+            cost = ledger_cost
+            if actual_cost_gp is not None:
+                supplied_cost = _decimal(
+                    actual_cost_gp,
+                    field="actual_cost_gp",
+                    nonnegative=True,
+                )
+                if supplied_cost != cost:
+                    raise ValueError(
+                        "actual_cost_gp must match the cost recorded in the Flipper BUY ledger."
+                    )
+        elif row["scanner"] == "crafting":
+            if row["ingredients_json"] is None:
+                raise ValueError(
+                    "Cannot close legacy Crafting cycle without component BUY provenance."
+                )
+            if row["cost_source"] != "CRAFTING_BUY_TRANCHES":
+                raise ValueError(
+                    "Cannot close Crafting cycle: component BUY ledger is UNKNOWN or incomplete; reconcile it first."
+                )
             tranches = conn.execute(
-                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=?",
+                """SELECT total_cost_gp,recorded_at,provenance,reason,evidence
+                   FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id""",
                 (cycle_id,),
             ).fetchall()
             if not tranches:
                 raise ValueError(
-                    "Cannot close Crafting cycle: actual component BUY cost is missing. "
-                    "Record ingredient BUY tranches before closing."
+                    "Cannot close Crafting cycle: actual component BUY cost is missing."
+                )
+            if any(
+                not str(tranche["recorded_at"] or "").strip()
+                or tranche["provenance"] not in {
+                    "OBSERVED_BUY",
+                    "LEGACY_RECONCILIATION",
+                }
+                or (
+                    tranche["provenance"] == "LEGACY_RECONCILIATION"
+                    and (
+                        not str(tranche["reason"] or "").strip()
+                        or not str(tranche["evidence"] or "").strip()
+                    )
+                )
+                for tranche in tranches
+            ):
+                raise ValueError(
+                    "Cannot close Crafting cycle: component BUY provenance is incomplete."
                 )
             tranche_cost = sum(
                 (
@@ -2308,18 +3127,35 @@ def close_helm_cycle(
                 ),
                 Decimal("0"),
             )
-            cost = (
-                _decimal(
+            if row["actual_cost_gp"] is None:
+                cost = tranche_cost
+            else:
+                cost = _decimal(
                     row["actual_cost_gp"],
                     field="actual component COGS",
                     nonnegative=True,
                 )
-                if row["actual_cost_gp"] is not None
-                else tranche_cost
-            )
-            if cost != tranche_cost:
+                if cost != tranche_cost:
+                    raise ValueError(
+                        "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
+                    )
+            component_progress = _component_buy_progress(conn, cycle_id)
+            ingredients = _parse_cycle_ingredients(row) or []
+            achievable_crafts = int(row["quantity"])
+            for ingredient in ingredients:
+                bought_quantity, _ = component_progress.get(
+                    int(ingredient["item_id"]),
+                    (0, Decimal("0")),
+                )
+                achievable_crafts = min(
+                    achievable_crafts,
+                    (
+                        bought_quantity * int(row["quantity"])
+                    ) // int(ingredient["required_qty"]),
+                )
+            if achievable_crafts != int(row["filled_quantity"] or 0):
                 raise ValueError(
-                    "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
+                    "Crafting component BUY quantities do not match the recorded output quantity."
                 )
             if actual_cost_gp is not None:
                 supplied_cost = _decimal(
@@ -2332,34 +3168,7 @@ def close_helm_cycle(
                         "actual_cost_gp must match the sum of recorded ingredient BUY tranches."
                     )
         else:
-            if row["actual_cost_gp"] is not None:
-                recorded_cost = _decimal(
-                    row["actual_cost_gp"],
-                    field="recorded actual BUY cost",
-                    nonnegative=True,
-                )
-                if actual_cost_gp is not None:
-                    supplied_cost = _decimal(
-                        actual_cost_gp,
-                        field="actual_cost_gp",
-                        nonnegative=True,
-                    )
-                    if supplied_cost != recorded_cost:
-                        raise ValueError(
-                            "actual_cost_gp must match the cost recorded from BUY fills."
-                        )
-                cost = supplied_cost if actual_cost_gp is not None else recorded_cost
-            else:
-                if actual_cost_gp is None:
-                    raise ValueError(
-                        "Cannot close cycle: actual BUY cost is missing. "
-                        "Record actual BUY fills or provide confirmed actual_cost_gp."
-                    )
-                cost = _decimal(
-                    actual_cost_gp,
-                    field="actual_cost_gp",
-                    nonnegative=True,
-                )
+            raise ValueError(f"Unsupported HELM scanner: {row['scanner']}.")
         component_progress = (
             _component_buy_progress(conn, cycle_id)
             if row["ingredients_json"] is not None

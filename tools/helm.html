@@ -343,7 +343,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   <section id="ledger">
     <h1>Ledger cykli</h1>
     <p class="muted" data-tab-meta="ledger">Ręczny cykl: przyjęcie okazji → rejestracja faktycznego wpływu netto → porównanie z prognozą.</p>
-    <details class="ledger-note"><summary>ⓘ Uwaga księgowa</summary><p>Uwaga księgowa: zamknięcie zapisuje faktyczny wpływ netto i faktyczny koszt zakupu GP. Pole kosztu jest domyślnie wypełnione prognozą; historyczne cykle bez zapisanego kosztu faktycznego zachowują rozliczenie według kosztu prognozowanego.</p></details>
+    <details class="ledger-note"><summary>ⓘ Uwaga księgowa</summary><p>Zamknięcie wymaga potwierdzonego kosztu z ledgeru BUY Flippera albo kompletnych transz składników Craftingu. Koszt przesłany w żądaniu jest wyłącznie asercją. UNKNOWN lub niekompletny ledger blokuje zamknięcie; prognoza nigdy nie staje się kosztem rzeczywistym.</p></details>
     <div id="ledgerAccountFilter" class="active-filter" hidden></div>
     <div id="cycleList" class="grid" style="margin-top:14px"><div class="empty">Brak cykli.</div></div>
   </section>
@@ -1997,17 +1997,23 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           });
         }
         const closeForm=cycleAccordion(card,cycle.cycle_id,"close","ⓘ Zamknięcie cyklu / nota");
-        const costLabel=add(closeForm,"label","","Faktyczny koszt zakupu GP"),actualCost=add(costLabel,"input");
-        actualCost.type="text";actualCost.inputMode="decimal";
-        actualCost.value=draft.actual_cost_gp??String(cycle.actual_cost_gp??"");
-        actualCost.placeholder="Wpisz potwierdzony koszt BUY";
-        if(!componentCycle&&cycle.actual_cost_gp==null&&cycle.predicted_cost_gp!=null){
-          add(closeForm,"div","cycle-edit-skipped-hint cycle-close-forecast-hint",
-            "Koszt prognozowany: "+fmt2(cycle.predicted_cost_gp)+" GP · podpowiedź, nie koszt rzeczywisty.");
-        }
-        bindGroupedNumericInput(actualCost);
+        const confirmedCostSources=componentCycle
+          ?["CRAFTING_BUY_TRANCHES"]
+          :["FLIPPER_BUY_FILLS","MANUAL_BUY","MIXED"];
+        const hasConfirmedBuyLedger=confirmedCostSources.includes(String(cycle.cost_source||""));
+        const confirmedCostValue=componentCycle
+          ?(cycle.purchases_total_gp??cycle.actual_cost_gp)
+          :cycle.actual_cost_gp;
+        const hasConfirmedActualCost=hasConfirmedBuyLedger&&confirmedCostValue!==null&&confirmedCostValue!==undefined;
+        const costLabel=add(closeForm,"label","","Potwierdzony koszt BUY z ledgeru GP"),actualCost=add(costLabel,"input");
+        actualCost.type="text";actualCost.inputMode="decimal";actualCost.readOnly=true;
+        actualCost.value=hasConfirmedActualCost?String(confirmedCostValue):"";
+        actualCost.placeholder="Brak potwierdzonego kosztu w ledgerze";
         costLabel.htmlFor="cost-"+cycle.cycle_id;actualCost.id="cost-"+cycle.cycle_id;
-        actualCost.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"actual_cost_gp",actualCost.value));
+        if(!hasConfirmedActualCost){
+          add(closeForm,"div","cycle-edit-skipped-hint cycle-close-forecast-hint",
+            "Zamknięcie zablokowane: koszt BUY ma źródło UNKNOWN lub ledger jest niekompletny. Użyj jawnej procedury reconcile z dowodami. Prognoza nie jest kosztem rzeczywistym.");
+        }
         const receivedLabel=add(closeForm,"label","","Faktycznie otrzymane GP netto"),received=add(receivedLabel,"input");
         received.type="text";received.inputMode="decimal";
         received.value=draft.actual_received_net_gp??String(cycle.actual_received_net_gp??"");received.placeholder="np. 125 000";
@@ -2036,16 +2042,16 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           }
         });
         const close=add(closeForm,"button","primary","Zamknij cykl");
-        close.disabled=cycleActionsInFlight.has(cycle.cycle_id);
+        close.disabled=cycleActionsInFlight.has(cycle.cycle_id)||!hasConfirmedActualCost;
         close.addEventListener("click",async()=>{
           if(cycleActionsInFlight.has(cycle.cycle_id))return;
-          const actualCostValue=normalizeNumericInput(actualCost.value);
+          if(!hasConfirmedActualCost){
+            showToast("Zamknięcie zablokowane: wymagany jest kompletny i potwierdzony ledger BUY.","warning");return;
+          }
+          const actualCostValue=String(confirmedCostValue);
           const actualReceivedValue=normalizeNumericInput(received.value);
           const decimalAmountPattern=/^\d+(?:\.\d+)?$/;
-          if(!componentCycle&&!actualCostValue&&cycle.actual_cost_gp==null){
-            showToast("Wpisz potwierdzony koszt BUY; prognoza nie jest kosztem rzeczywistym.","warning");return;
-          }
-          if(actualCostValue&&!decimalAmountPattern.test(actualCostValue)){
+          if(!decimalAmountPattern.test(actualCostValue)){
             showToast("Faktyczny koszt BUY musi być nieujemną kwotą dziesiętną.","warning");return;
           }
           if(!decimalAmountPattern.test(actualReceivedValue)){

@@ -67,7 +67,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             }
 
         self.assertEqual(user_version, 1)
-        self.assertEqual(ledger_version, 3)
+        self.assertEqual(ledger_version, 4)
         self.assertEqual(columns["cost_source"][2], "TEXT")
         self.assertEqual(columns["cost_source"][3], 1)
         self.assertEqual(columns["cost_source"][4], "'UNKNOWN'")
@@ -229,7 +229,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
                 """SELECT version FROM helm_schema_versions
                    WHERE schema_name='helm_ledger'"""
             ).fetchone()[0]
-        self.assertEqual(version, 3)
+        self.assertEqual(version, 4)
 
     def test_unknown_cost_source_is_rejected_by_schema_constraint(self) -> None:
         self.create_cycle("constraint-cycle", "flipper")
@@ -405,10 +405,154 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
             foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
 
-        self.assertEqual(version, 3)
+        self.assertEqual(version, 4)
         self.assertIn("cost_source", columns)
         self.assertEqual(integrity, "ok")
         self.assertEqual(foreign_key_errors, [])
+
+
+    def test_v4_migration_separates_historical_event_time_from_record_time(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="craft-migration-v4",
+            account_id="main",
+            opportunity_id="crafting:migration-v4",
+            scanner="crafting",
+            item_id=901,
+            item_name="Crafted product",
+            quantity=2,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+            ingredients=[
+                {
+                    "item_id": 900,
+                    "item_name": "Ingredient",
+                    "required_qty": 4,
+                    "qty_per_craft": "2",
+                    "est_unit_buy_price_gp": "25",
+                }
+            ],
+        )
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="flipper-migration-v4",
+            account_id="main",
+            opportunity_id="flipper:migration-v4",
+            scanner="flipper",
+            item_id=902,
+            item_name="Flipper migration item",
+            quantity=2,
+            predicted_cost_gp="20",
+            predicted_profit_gp="10",
+            sell_tax_percentage="0",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TABLE helm_flipper_buy_fills")
+            connection.execute(
+                """CREATE TABLE helm_flipper_buy_fills (
+                    fill_id TEXT PRIMARY KEY NOT NULL,
+                    cycle_id TEXT NOT NULL REFERENCES helm_cycles(cycle_id) ON DELETE RESTRICT,
+                    quantity INTEGER NOT NULL CHECK(quantity > 0),
+                    total_cost_gp TEXT NOT NULL,
+                    occurred_at TEXT,
+                    recorded_at TEXT NOT NULL,
+                    event_source TEXT NOT NULL,
+                    reason TEXT,
+                    idempotency_key TEXT NOT NULL,
+                    UNIQUE(cycle_id,event_source,idempotency_key)
+                )"""
+            )
+            connection.execute(
+                """INSERT INTO helm_flipper_buy_fills (
+                    fill_id,cycle_id,quantity,total_cost_gp,occurred_at,
+                    recorded_at,event_source,reason,idempotency_key
+                ) VALUES (
+                    'legacy-fill','flipper-migration-v4',1,'10',
+                    '2026-12-01T10:30:00Z','2026-12-01T10:31:00Z',
+                    'OBSERVED_FILL',NULL,'legacy-fill-key'
+                )"""
+            )
+            connection.execute(
+                """UPDATE helm_cycles
+                   SET filled_quantity=1,actual_cost_gp='10',cost_source='FLIPPER_BUY_FILLS'
+                   WHERE cycle_id='flipper-migration-v4'"""
+            )
+            connection.execute("DROP TABLE helm_buy_tranches")
+            connection.execute(
+                """CREATE TABLE helm_buy_tranches (
+                    tranche_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cycle_id TEXT NOT NULL
+                        REFERENCES helm_cycles(cycle_id) ON DELETE CASCADE,
+                    ingredient_item_id INTEGER NOT NULL,
+                    quantity INTEGER NOT NULL CHECK(quantity > 0),
+                    total_cost_gp TEXT NOT NULL,
+                    bought_at TEXT NOT NULL
+                )"""
+            )
+            connection.execute(
+                """INSERT INTO helm_buy_tranches
+                   (cycle_id,ingredient_item_id,quantity,total_cost_gp,bought_at)
+                   VALUES ('craft-migration-v4',900,2,'37.50','2026-12-01T10:00:00Z')"""
+            )
+            connection.execute(
+                """UPDATE helm_schema_versions SET version=3
+                   WHERE schema_name='helm_ledger'"""
+            )
+        init_helm_ledger(self.database)
+
+        with sqlite3.connect(self.database) as connection:
+            tranche = connection.execute(
+                """SELECT tranche_id,quantity,total_cost_gp,bought_at,recorded_at,
+                          provenance,reason,evidence,idempotency_key
+                   FROM helm_buy_tranches WHERE cycle_id='craft-migration-v4'"""
+            ).fetchone()
+            event = connection.execute(
+                """SELECT fill_id,quantity,total_cost_gp,occurred_at,recorded_at,
+                          event_source,reason,evidence,idempotency_key
+                   FROM helm_flipper_buy_fills WHERE cycle_id='flipper-migration-v4'"""
+            ).fetchone()
+            version = connection.execute(
+                """SELECT version FROM helm_schema_versions
+                   WHERE schema_name='helm_ledger'"""
+            ).fetchone()[0]
+            integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+            foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
+
+        self.assertEqual(version, 4)
+        self.assertEqual(tranche[0], 1)
+        self.assertEqual(tranche[1], 2)
+        self.assertEqual(tranche[2], "37.50")
+        self.assertIsNone(tranche[3])
+        self.assertEqual(tranche[4], "2026-12-01T10:00:00Z")
+        self.assertEqual(tranche[5], "OBSERVED_BUY")
+        self.assertIsNone(tranche[6])
+        self.assertIsNone(tranche[7])
+        self.assertIsNone(tranche[8])
+        self.assertEqual(integrity, "ok")
+        self.assertEqual(foreign_key_errors, [])
+        self.assertEqual(event[0], "legacy-fill")
+        self.assertEqual(event[1], 1)
+        self.assertEqual(event[2], "10")
+        self.assertEqual(event[3], "2026-12-01T10:30:00Z")
+        self.assertEqual(event[4], "2026-12-01T10:31:00Z")
+        self.assertEqual(event[5], "OBSERVED_FILL")
+        self.assertIsNone(event[6])
+        self.assertIsNone(event[7])
+        self.assertEqual(event[8], "legacy-fill-key")
+        with sqlite3.connect(self.database) as connection:
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "requires evidence"):
+                connection.execute(
+                    """INSERT INTO helm_flipper_buy_fills (
+                        fill_id,cycle_id,quantity,total_cost_gp,occurred_at,recorded_at,
+                        event_source,reason,evidence,idempotency_key
+                    ) VALUES (
+                        'missing-evidence','flipper-migration-v4',1,'1',NULL,
+                        '2026-12-04T20:00:00Z','LEGACY_RECONCILIATION',
+                        'reconstructed',NULL,'missing-evidence'
+                    )"""
+                )
+
 
 
 if __name__ == "__main__":
