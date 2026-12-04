@@ -206,19 +206,21 @@ Tworzy aktywny cykl z okazji ostatniego skanu. Serwer ponownie sprawdza C-lite i
 
 ### `POST /api/cycles/{cycle_id}/partial-fill`
 
-Księguje faktyczny BUY. Flipper aktualizuje napełnienie i koszt cyklu; Crafting zapisuje transzę konkretnego składnika.
+Księguje faktyczny BUY. Flipper zapisuje osobne zdarzenie `OBSERVED_FILL` i aktualizuje agregaty cyklu atomowo; Crafting nadal zapisuje transzę konkretnego składnika.
 
 **Request — `PartialFill`**
 
 ```json
-{"quantity":2,"total_cost_gp":"175.50","ingredient_item_id":123}
+{"quantity":2,"total_cost_gp":"175.50","occurred_at":"2026-12-01T11:00:00+01:00","idempotency_key":"flipper-buy-001"}
 ```
 
-`quantity` to strict integer `>0`; `total_cost_gp` decimal string; `ingredient_item_id` strict integer `ge=0` lub null. Dla cyklu niekomponentowego pole składnika należy pominąć.
+`quantity` to strict integer `>0`; `total_cost_gp` to decimal string. Dla Flippera koszt jest nieujemny (jawne zero jest dozwolone); dla Craftingu zachowany jest dotychczasowy wymóg kosztu dodatniego. `ingredient_item_id` to strict integer `ge=0` lub null i służy wyłącznie do wskazania składnika Craftingu. `occurred_at` jest opcjonalnym ISO-8601 z jawnym offsetem; jego brak oznacza czas rejestracji. Czas zdarzenia nie może poprzedzać rozpoczęcia cyklu ani być z przyszłości. `idempotency_key` jest opcjonalnym ciągiem 1–128 znaków. Klient powinien zachować ten sam klucz przy ponawianiu identycznego żądania; serwer generuje awaryjny klucz, gdy pole pominięto.
+
+Dla Flippera unikalność klucza obejmuje cykl i źródło zdarzenia. Powtórzenie identycznego żądania nie księguje drugi raz. Ten sam klucz z inną ilością, kosztem lub jawnym czasem zdarzenia zwraca konflikt. Klucz po stronie formularza pozostaje zachowany po błędzie żądania i jest usuwany po potwierdzonym zapisie.
 
 **Response 200:** zaktualizowany obiekt cyklu.  
-**Statusy:** 200; 422 — nieistniejący cykl, niewłaściwy status/faza, przekroczona ilość lub błędna transza; 500 — nieoczekiwany błąd.  
-**SQLite:** UPDATE `helm_cycles`; dla Craftingu INSERT do `helm_buy_tranches`.
+**Statusy:** 200; 409 — konflikt idempotencji, CAS lub nierozpoznana historia legacy; 422 — nieistniejący cykl, niewłaściwy status/faza, przekroczona ilość, koszt, timestamp lub błędna transza; 500 — nieoczekiwany błąd.  
+**SQLite:** dla Flippera INSERT do `helm_flipper_buy_fills` i CAS UPDATE `helm_cycles` (`filled_quantity`, `actual_cost_gp`, `cost_source`) w jednej transakcji `BEGIN IMMEDIATE`; dla Craftingu INSERT do `helm_buy_tranches` i dotychczasowa aktualizacja agregatu. Każdy błąd wycofuje całą transakcję.
 
 ### `POST /api/cycles/{cycle_id}/sell`
 
