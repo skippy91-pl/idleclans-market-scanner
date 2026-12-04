@@ -4388,6 +4388,50 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(profitable.status_code, 200, profitable.text)
         self.assertEqual(profitable.json()["quantity"], sizing["optimal_qty"])
 
+    def test_flipper_partial_buy_accepts_zero_cost_as_known_provenance(self) -> None:
+        dashboard = self.client.get("/api/dashboard").json()
+        opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
+        created = self.client.post(
+            "/api/cycles",
+            json={
+                "opportunity_id": opportunity_id,
+                "account_id": "main",
+                "quantity": 5,
+                "reserved_slots": 1,
+            },
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        cycle_id = created.json()["cycle_id"]
+
+        zero_cost = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 1, "total_cost_gp": "0"},
+        )
+        self.assertEqual(zero_cost.status_code, 200, zero_cost.text)
+        self.assertEqual(zero_cost.json()["filled_quantity"], 1)
+        self.assertEqual(Decimal(zero_cost.json()["actual_cost_gp"]), Decimal("0"))
+        self.assertEqual(zero_cost.json()["cost_source"], "FLIPPER_BUY_FILLS")
+
+        zero_decimal_cost = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 1, "total_cost_gp": "0.0"},
+        )
+        self.assertEqual(zero_decimal_cost.status_code, 200, zero_decimal_cost.text)
+        self.assertEqual(zero_decimal_cost.json()["filled_quantity"], 2)
+        self.assertEqual(
+            Decimal(zero_decimal_cost.json()["actual_cost_gp"]),
+            Decimal("0"),
+        )
+        self.assertEqual(
+            zero_decimal_cost.json()["cost_source"], "FLIPPER_BUY_FILLS"
+        )
+
+        negative_cost = self.client.post(
+            f"/api/cycles/{cycle_id}/partial-fill",
+            json={"quantity": 1, "total_cost_gp": "-1"},
+        )
+        self.assertEqual(negative_cost.status_code, 422)
+
     def test_partial_fill_weighted_average_break_even_and_sell_phase(self) -> None:
         dashboard = self.client.get("/api/dashboard").json()
         opportunity_id = dashboard["opportunities"][0]["opportunity_id"]
@@ -4443,16 +4487,6 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(Decimal(main_account["free_budget_gp"]), Decimal("68.50"))
         self.assertEqual(main_account["occupied_slots"], 1)
 
-        zero_cost = self.client.post(
-            f"/api/cycles/{cycle_id}/partial-fill",
-            json={"quantity": 1, "total_cost_gp": "0"},
-        )
-        self.assertEqual(zero_cost.status_code, 422)
-        zero_decimal_cost = self.client.post(
-            f"/api/cycles/{cycle_id}/partial-fill",
-            json={"quantity": 1, "total_cost_gp": "0.0"},
-        )
-        self.assertEqual(zero_decimal_cost.status_code, 422)
         negative_cost = self.client.post(
             f"/api/cycles/{cycle_id}/partial-fill",
             json={"quantity": 1, "total_cost_gp": "-1"},

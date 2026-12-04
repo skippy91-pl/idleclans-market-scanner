@@ -74,7 +74,9 @@ The HELM cycle ledger maintains its own version in `helm_schema_versions`
 SQLite `PRAGMA user_version`, which is used by the offer journal schema.
 
 Version 2 adds `helm_cycles.cost_source` as a non-null `TEXT` column with
-default `UNKNOWN` and a CHECK constraint. Allowed values are:
+default `UNKNOWN` and a CHECK constraint. Version 3 adds the append-only
+Flipper BUY event ledger `helm_flipper_buy_fills`. Allowed `cost_source`
+values are:
 
 - `FLIPPER_BUY_FILLS`
 - `CRAFTING_BUY_TRANCHES`
@@ -82,8 +84,9 @@ default `UNKNOWN` and a CHECK constraint. Allowed values are:
 - `MIXED`
 - `UNKNOWN`
 
-The migration is additive, runs under a short `BEGIN IMMEDIATE` transaction,
-and updates the HELM schema version atomically with the schema change.
+The migrations are additive, run under a short `BEGIN IMMEDIATE` transaction,
+and update the HELM schema version atomically with the schema change. Version 3
+does not change SQLite `PRAGMA user_version`.
 
 ### Kontrola wersji, rollback i współbieżna inicjalizacja
 
@@ -111,8 +114,33 @@ backfilled from `filled_quantity` or `actual_cost_gp` alone.
 
 For new Crafting cycles, `cost_source` remains `UNKNOWN` until the first
 component BUY tranche is recorded. That write updates the tranche, aggregate
-quantity/cost and provenance in the same transaction. Flipper cycles remain
-`UNKNOWN` until a later stage adds their event-level BUY ledger.
+quantity/cost and provenance in the same transaction. Crafting continues to
+use `helm_buy_tranches`; its rows are not copied into the Flipper ledger.
+
+Version 3 creates `helm_flipper_buy_fills` with a unique fill ID, a restrictive
+foreign key to `helm_cycles`, positive integer quantity, Decimal text cost,
+event time, UTC recording time, event source, optional reason and
+cycle/source-scoped idempotency key. Supported event sources are
+`OBSERVED_FILL`, `MANUAL_ENTRY` and the reserved
+`LEGACY_RECONCILIATION` value for the later reconcile stage. Manual and
+reconciliation records require a non-empty reason. A Flipper-only insert
+trigger and immutable UPDATE/DELETE triggers protect the event history.
+
+The existing Flipper `POST /api/cycles/{cycle_id}/partial-fill` path writes
+one `OBSERVED_FILL` event and updates `filled_quantity`, `actual_cost_gp`
+and `cost_source` in the same `BEGIN IMMEDIATE` transaction. The update
+retains a compare-and-swap predicate over the cycle state. A failed insert,
+aggregate update or CAS rolls back the entire operation. Exact Decimal
+summation from event rows is checked against the compatibility aggregates
+before another fill is accepted. A duplicate idempotency key with the same
+payload is a no-op; reusing it with different data is a conflict.
+
+A brand-new Flipper cycle can record a zero-cost event; the ledger then proves
+that zero is a known value. A legacy Flipper cycle with pre-existing
+aggregates but no event rows remains `UNKNOWN` and is not backfilled from
+those aggregates. Further partial fills are rejected until the later explicit
+reconciliation stage establishes event-level evidence. A plain aggregate zero
+does not establish provenance.
 
 A stored zero is not treated as missing data. A zero-cost Crafting cycle is
 classified as `CRAFTING_BUY_TRANCHES` only when actual tranche records exist

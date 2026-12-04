@@ -67,7 +67,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             }
 
         self.assertEqual(user_version, 1)
-        self.assertEqual(ledger_version, 2)
+        self.assertEqual(ledger_version, 3)
         self.assertEqual(columns["cost_source"][2], "TEXT")
         self.assertEqual(columns["cost_source"][3], 1)
         self.assertEqual(columns["cost_source"][4], "'UNKNOWN'")
@@ -229,7 +229,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
                 """SELECT version FROM helm_schema_versions
                    WHERE schema_name='helm_ledger'"""
             ).fetchone()[0]
-        self.assertEqual(version, 2)
+        self.assertEqual(version, 3)
 
     def test_unknown_cost_source_is_rejected_by_schema_constraint(self) -> None:
         self.create_cycle("constraint-cycle", "flipper")
@@ -405,7 +405,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
             foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
 
-        self.assertEqual(version, 2)
+        self.assertEqual(version, 3)
         self.assertIn("cost_source", columns)
         self.assertEqual(integrity, "ok")
         self.assertEqual(foreign_key_errors, [])

@@ -1499,6 +1499,46 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   const cycleDetailsState = new Map();
   let closedCyclesExpanded = false;
   const cycleActionsInFlight = new Set();
+  const partialFillIdempotencyKeys = new Map();
+
+  function partialFillIdempotencyStorageKey(cycleId) {
+    return "idleclans:helm:partial-fill:"+encodeURIComponent(cycleId);
+  }
+
+  function partialFillIdempotencyKey(cycleId,payload) {
+    const fingerprint=JSON.stringify(payload);
+    let previous=partialFillIdempotencyKeys.get(cycleId);
+    if(!previous){
+      try{
+        const stored=window.localStorage.getItem(partialFillIdempotencyStorageKey(cycleId));
+        if(stored)previous=JSON.parse(stored);
+      }catch(error){
+        console.warn("HELM BUY idempotency storage is unavailable",error);
+      }
+    }
+    if(previous&&previous.fingerprint===fingerprint&&typeof previous.key==="string"){
+      partialFillIdempotencyKeys.set(cycleId,previous);
+      return previous.key;
+    }
+    const key=crypto.randomUUID();
+    const entry={fingerprint,key};
+    partialFillIdempotencyKeys.set(cycleId,entry);
+    try{
+      window.localStorage.setItem(partialFillIdempotencyStorageKey(cycleId),JSON.stringify(entry));
+    }catch(error){
+      console.warn("HELM BUY idempotency key could not be persisted",error);
+    }
+    return key;
+  }
+
+  function clearPartialFillIdempotencyKey(cycleId) {
+    partialFillIdempotencyKeys.delete(cycleId);
+    try{
+      window.localStorage.removeItem(partialFillIdempotencyStorageKey(cycleId));
+    }catch(error){
+      console.warn("HELM BUY idempotency key could not be cleared",error);
+    }
+  }
 
   function rememberCycleCloseDraft(cycleId,field,value) {
     const draft=cycleCloseDrafts.get(cycleId)||{};draft[field]=value;cycleCloseDrafts.set(cycleId,draft);
@@ -1783,7 +1823,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           const parseGp=value=>Number(String(value??"").trim().replace(/\s/g,"").replace(",","."));
           const updateBuyPreview=()=>{
             const quantity=Number(fillQty.value),amount=parseGp(totalCost.value);
-            const unitPrice=Number.isSafeInteger(quantity)&&quantity>0&&Number.isFinite(amount)&&amount>0
+            const validAmount=Number.isFinite(amount)&&(
+              cycle.scanner==="flipper"?amount>=0:amount>0
+            );
+            const unitPrice=Number.isSafeInteger(quantity)&&quantity>0&&validAmount
               ?fmt2(amount/quantity)+" GP / szt.":"n/d";
             buyPreview.textContent="Cena BUY / szt. w tej transzy: "+unitPrice;
           };
@@ -1811,15 +1854,28 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             if(!Number.isSafeInteger(quantity)||quantity<1||quantity>remaining){
               showToast("Ilość BUY musi mieścić się w pozostałej puli.","warning");return;
             }
-            if(!Number.isFinite(amount)||amount<=0){showToast("Koszt całkowity BUY musi być większy od zera.","warning");return;}
+            if(!Number.isFinite(amount)||(cycle.scanner==="flipper"?amount<0:amount<=0)){
+              showToast(
+                cycle.scanner==="flipper"
+                  ?"Koszt całkowity BUY nie może być ujemny."
+                  :"Koszt całkowity BUY musi być większy od zera.",
+                "warning"
+              );return;
+            }
             cycleActionsInFlight.add(cycle.cycle_id);partialButton.disabled=true;
             try{
+              const requestPayload={
+                quantity,
+                total_cost_gp:String(totalCost.value).trim().replace(/\s/g,"").replace(",",".")
+              };
+              if(componentCycle)requestPayload.ingredient_item_id=Number(currentIngredient.item_id);
+              if(cycle.scanner==="flipper"){
+                requestPayload.idempotency_key=partialFillIdempotencyKey(cycle.cycle_id,requestPayload);
+              }
               await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/partial-fill",{
-                method:"POST",body:JSON.stringify({
-                  quantity,total_cost_gp:String(totalCost.value).trim().replace(/\s/g,"").replace(",","."),
-                  ingredient_item_id:componentCycle?Number(currentIngredient.item_id):undefined
-                })
+                method:"POST",body:JSON.stringify(requestPayload)
               });
+              if(cycle.scanner==="flipper")clearPartialFillIdempotencyKey(cycle.cycle_id);
               clearCycleDraftFields(cycle.cycle_id,["partial_quantity","partial_total_cost_gp"]);
               if(componentCycle)cycleAccordionState.set(cycle.cycle_id,"partial");
               else cycleAccordionState.delete(cycle.cycle_id);

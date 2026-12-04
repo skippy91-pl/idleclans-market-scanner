@@ -11,12 +11,13 @@ from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from .sqlite_utils import connect_sqlite
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
 SCHEMA_VERSION = 1
-HELM_SCHEMA_VERSION = 2
+HELM_SCHEMA_VERSION = 3
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
 EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"}
 
@@ -606,6 +607,138 @@ def _backfill_helm_crafting_cost_sources(conn: sqlite3.Connection) -> None:
             )
 
 
+def _helm_flipper_buy_ledger_ready(conn: sqlite3.Connection) -> bool:
+    """Return whether the Flipper BUY ledger has its required constraints."""
+    table_exists = conn.execute(
+        """SELECT 1 FROM sqlite_master
+           WHERE type='table' AND name='helm_flipper_buy_fills'"""
+    ).fetchone()
+    if table_exists is None:
+        return False
+
+    columns = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(helm_flipper_buy_fills)").fetchall()
+    }
+    required_columns = {
+        "fill_id",
+        "cycle_id",
+        "quantity",
+        "total_cost_gp",
+        "occurred_at",
+        "recorded_at",
+        "event_source",
+        "reason",
+        "idempotency_key",
+    }
+    if not required_columns.issubset(columns):
+        return False
+
+    foreign_keys = conn.execute(
+        "PRAGMA foreign_key_list(helm_flipper_buy_fills)"
+    ).fetchall()
+    if not any(
+        row["table"] == "helm_cycles"
+        and row["from"] == "cycle_id"
+        and row["to"] == "cycle_id"
+        for row in foreign_keys
+    ):
+        return False
+
+    has_idempotency_constraint = False
+    for index in conn.execute("PRAGMA index_list(helm_flipper_buy_fills)").fetchall():
+        if int(index["unique"]) != 1:
+            continue
+        index_name = str(index["name"]).replace('"', '""')
+        indexed_columns = [
+            str(row["name"])
+            for row in conn.execute(
+                f'PRAGMA index_info("{index_name}")'
+            ).fetchall()
+        ]
+        if indexed_columns == ["cycle_id", "event_source", "idempotency_key"]:
+            has_idempotency_constraint = True
+            break
+    if not has_idempotency_constraint:
+        return False
+
+    triggers = {
+        str(row["name"])
+        for row in conn.execute(
+            """SELECT name FROM sqlite_master
+               WHERE type='trigger' AND tbl_name='helm_flipper_buy_fills'"""
+        ).fetchall()
+    }
+    required_triggers = {
+        "trg_helm_flipper_buy_fills_flipper_only",
+        "trg_helm_flipper_buy_fills_no_update",
+        "trg_helm_flipper_buy_fills_no_delete",
+    }
+    return required_triggers.issubset(triggers)
+
+
+def _create_helm_flipper_buy_ledger(conn: sqlite3.Connection) -> None:
+    """Create the append-only, event-level BUY ledger for Flipper cycles."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS helm_flipper_buy_fills (
+            fill_id TEXT PRIMARY KEY NOT NULL,
+            cycle_id TEXT NOT NULL
+                REFERENCES helm_cycles(cycle_id) ON DELETE RESTRICT,
+            quantity INTEGER NOT NULL CHECK(quantity > 0),
+            total_cost_gp TEXT NOT NULL
+                CHECK(length(trim(total_cost_gp)) > 0),
+            occurred_at TEXT,
+            recorded_at TEXT NOT NULL
+                CHECK(length(trim(recorded_at)) > 0),
+            event_source TEXT NOT NULL CHECK(event_source IN (
+                'OBSERVED_FILL',
+                'MANUAL_ENTRY',
+                'LEGACY_RECONCILIATION'
+            )),
+            reason TEXT,
+            idempotency_key TEXT NOT NULL
+                CHECK(length(trim(idempotency_key)) BETWEEN 1 AND 128),
+            CHECK(
+                event_source='LEGACY_RECONCILIATION'
+                OR (occurred_at IS NOT NULL AND length(trim(occurred_at)) > 0)
+            ),
+            CHECK(
+                event_source NOT IN ('MANUAL_ENTRY','LEGACY_RECONCILIATION')
+                OR (reason IS NOT NULL AND length(trim(reason)) > 0)
+            ),
+            UNIQUE(cycle_id,event_source,idempotency_key)
+        )"""
+    )
+    conn.execute(
+        """CREATE INDEX IF NOT EXISTS idx_helm_flipper_buy_fills_cycle_time
+           ON helm_flipper_buy_fills(cycle_id,occurred_at,fill_id)"""
+    )
+    conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_flipper_buy_fills_flipper_only
+           BEFORE INSERT ON helm_flipper_buy_fills
+           WHEN (
+               SELECT scanner FROM helm_cycles WHERE cycle_id=NEW.cycle_id
+           ) IS NOT 'flipper'
+           BEGIN
+               SELECT RAISE(ABORT, 'Flipper BUY fills require a Flipper cycle.');
+           END"""
+    )
+    conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_flipper_buy_fills_no_update
+           BEFORE UPDATE ON helm_flipper_buy_fills
+           BEGIN
+               SELECT RAISE(ABORT, 'Flipper BUY fill events are immutable.');
+           END"""
+    )
+    conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_flipper_buy_fills_no_delete
+           BEFORE DELETE ON helm_flipper_buy_fills
+           BEGIN
+               SELECT RAISE(ABORT, 'Flipper BUY fill events are immutable.');
+           END"""
+    )
+
+
 def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
     """Return whether an existing HELM ledger already has the supported schema."""
     metadata_exists = conn.execute(
@@ -644,7 +777,7 @@ def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
         "ingredients_json",
         "cost_source",
     }
-    return required_columns.issubset(columns)
+    return required_columns.issubset(columns) and _helm_flipper_buy_ledger_ready(conn)
 
 
 def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
@@ -787,6 +920,7 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                        ))"""
                 )
             _backfill_helm_crafting_cost_sources(conn)
+            _create_helm_flipper_buy_ledger(conn)
             cursor = conn.execute(
                 """UPDATE helm_schema_versions SET version=?
                    WHERE schema_name='helm_ledger' AND version=?""",
@@ -798,6 +932,14 @@ def init_helm_ledger(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
             raise RuntimeError(
                 "HELM ledger schema metadata reports a version without cost_source."
             )
+
+        if not _helm_flipper_buy_ledger_ready(conn):
+            raise RuntimeError(
+                "HELM ledger schema metadata reports a version without a valid Flipper BUY ledger."
+            )
+        foreign_key_violations = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if foreign_key_violations:
+            raise RuntimeError("HELM ledger migration detected foreign-key violations.")
     return path
 
 def _validate_helm_cycle_identity(
@@ -1266,6 +1408,327 @@ def _hydrate_helm_cycle(
     return result
 
 
+def _normalize_buy_fill_idempotency_key(value: str | None) -> str:
+    """Normalize a cycle-scoped idempotency key or create one for legacy clients."""
+    if value is None:
+        return uuid4().hex
+    if not isinstance(value, str):
+        raise ValueError("idempotency_key must be a string.")
+    normalized = value.strip()
+    if not normalized or len(normalized) > 128:
+        raise ValueError("idempotency_key must contain 1..128 non-whitespace characters.")
+    return normalized
+
+
+def _flipper_buy_ledger_snapshot(
+    conn: sqlite3.Connection,
+    cycle_id: str,
+) -> tuple[int, Decimal, set[str]]:
+    """Return the quantity, exact Decimal cost and event sources for one Flipper cycle."""
+    rows = conn.execute(
+        """SELECT quantity,total_cost_gp,event_source
+           FROM helm_flipper_buy_fills WHERE cycle_id=?
+           ORDER BY recorded_at,fill_id""",
+        (cycle_id,),
+    ).fetchall()
+    total_quantity = 0
+    total_cost = Decimal("0")
+    event_sources: set[str] = set()
+    allowed_sources = {"OBSERVED_FILL", "MANUAL_ENTRY", "LEGACY_RECONCILIATION"}
+    for fill in rows:
+        quantity_value = fill["quantity"]
+        if type(quantity_value) is not int or quantity_value <= 0:
+            raise RuntimeError("Flipper BUY ledger contains an invalid quantity.")
+        try:
+            cost_value = Decimal(str(fill["total_cost_gp"]))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise RuntimeError("Flipper BUY ledger contains an invalid Decimal cost.") from exc
+        if not cost_value.is_finite() or cost_value < 0:
+            raise RuntimeError("Flipper BUY ledger contains an invalid Decimal cost.")
+        source = str(fill["event_source"])
+        if source not in allowed_sources:
+            raise RuntimeError("Flipper BUY ledger contains an unsupported event source.")
+        total_quantity += quantity_value
+        total_cost += cost_value
+        event_sources.add(source)
+    return total_quantity, total_cost, event_sources
+
+
+def _flipper_buy_cost_source(event_sources: set[str]) -> str:
+    """Derive cycle-level cost provenance from the recorded BUY event types."""
+    has_manual = "MANUAL_ENTRY" in event_sources
+    has_flipper_fill = bool(event_sources & {"OBSERVED_FILL", "LEGACY_RECONCILIATION"})
+    if has_manual and has_flipper_fill:
+        return "MIXED"
+    if has_manual:
+        return "MANUAL_BUY"
+    if has_flipper_fill:
+        return "FLIPPER_BUY_FILLS"
+    return "UNKNOWN"
+
+
+def _normalize_flipper_fill_time(
+    occurred_at: str | None,
+    *,
+    started_at: str,
+    recorded_at: str,
+) -> str:
+    """Normalize an event time and ensure it is within the cycle's chronology."""
+    normalized_occurred_at = utc_timestamp(occurred_at) if occurred_at is not None else recorded_at
+    normalized_started_at = utc_timestamp(started_at)
+    occurred_dt = datetime.fromisoformat(normalized_occurred_at.replace("Z", "+00:00"))
+    started_dt = datetime.fromisoformat(normalized_started_at.replace("Z", "+00:00"))
+    recorded_dt = datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
+    if occurred_dt < started_dt:
+        raise ValueError("BUY fill occurred_at cannot precede the cycle start.")
+    if occurred_dt > recorded_dt:
+        raise ValueError("BUY fill occurred_at cannot be in the future.")
+    return normalized_occurred_at
+
+
+def _flipper_buy_fill_is_duplicate(
+    conn: sqlite3.Connection,
+    *,
+    cycle_id: str,
+    idempotency_key: str,
+    quantity: int,
+    total_cost: Decimal,
+    occurred_at: str | None,
+) -> bool:
+    """Return whether an identical event already exists for the idempotency key."""
+    existing = conn.execute(
+        """SELECT quantity,total_cost_gp,occurred_at
+           FROM helm_flipper_buy_fills
+           WHERE cycle_id=? AND event_source='OBSERVED_FILL' AND idempotency_key=?""",
+        (cycle_id, idempotency_key),
+    ).fetchone()
+    if existing is None:
+        return False
+
+    same_payload = (
+        int(existing["quantity"]) == quantity
+        and Decimal(str(existing["total_cost_gp"])) == total_cost
+        and (occurred_at is None or existing["occurred_at"] == occurred_at)
+    )
+    if not same_payload:
+        raise CycleConflictError(
+            "Idempotency key was already used with different BUY fill data."
+        )
+    return True
+
+
+def _validate_flipper_cycle_aggregates(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+) -> tuple[int, Decimal, set[str]]:
+    """Require the Flipper aggregates and provenance to match recorded events."""
+    filled_quantity, actual_cost, event_sources = _flipper_buy_ledger_snapshot(
+        conn, cycle_id
+    )
+    if not event_sources:
+        if row["cost_source"] != "UNKNOWN":
+            raise RuntimeError(
+                "Flipper cycle provenance declares BUY fills, but its event ledger is empty."
+            )
+        if row["filled_quantity"] is None or int(row["filled_quantity"]) != 0:
+            raise CycleConflictError(
+                "Legacy Flipper BUY history is UNKNOWN; reconcile it before recording another fill."
+            )
+        if row["actual_cost_gp"] is not None:
+            raise CycleConflictError(
+                "Legacy Flipper BUY history is UNKNOWN; reconcile it before recording another fill."
+            )
+        return filled_quantity, actual_cost, event_sources
+
+    if row["filled_quantity"] is None or int(row["filled_quantity"]) != filled_quantity:
+        raise RuntimeError(
+            "Flipper BUY ledger quantity does not match its cycle aggregate."
+        )
+    if row["actual_cost_gp"] is None:
+        raise RuntimeError("Flipper BUY ledger cost does not match its cycle aggregate.")
+
+    try:
+        aggregate_cost = Decimal(str(row["actual_cost_gp"]))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise RuntimeError(
+            "Flipper cycle contains an invalid aggregate Decimal cost."
+        ) from exc
+    if not aggregate_cost.is_finite() or aggregate_cost != actual_cost:
+        raise RuntimeError("Flipper BUY ledger cost does not match its cycle aggregate.")
+
+    expected_source = _flipper_buy_cost_source(event_sources)
+    if row["cost_source"] != expected_source:
+        raise RuntimeError(
+            "Flipper BUY ledger provenance does not match its cycle aggregate."
+        )
+    return filled_quantity, actual_cost, event_sources
+
+
+def _insert_flipper_buy_fill(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    quantity: int,
+    total_cost: Decimal,
+    idempotency_key: str,
+    occurred_at: str | None,
+    previous_quantity: int,
+    previous_cost: Decimal,
+    previous_sources: set[str],
+) -> None:
+    """Insert one event and CAS-update its compatibility aggregates atomically."""
+    recorded_at = utc_timestamp()
+    normalized_occurred_at = _normalize_flipper_fill_time(
+        occurred_at,
+        started_at=str(row["started_at"]),
+        recorded_at=recorded_at,
+    )
+    conn.execute(
+        """INSERT INTO helm_flipper_buy_fills (
+            fill_id,cycle_id,quantity,total_cost_gp,occurred_at,recorded_at,
+            event_source,reason,idempotency_key
+        ) VALUES (?,?,?,?,?,?,'OBSERVED_FILL',NULL,?)""",
+        (
+            uuid4().hex,
+            cycle_id,
+            quantity,
+            str(total_cost),
+            normalized_occurred_at,
+            recorded_at,
+            idempotency_key,
+        ),
+    )
+    next_sources = previous_sources | {"OBSERVED_FILL"}
+    next_cost_source = _flipper_buy_cost_source(next_sources)
+    next_cost = previous_cost + total_cost
+    cursor = conn.execute(
+        """UPDATE helm_cycles
+           SET filled_quantity=?,actual_cost_gp=?,cost_source=?
+           WHERE cycle_id=? AND scanner='flipper' AND status='ACTIVE' AND phase IS ?
+             AND filled_quantity IS ? AND actual_cost_gp IS ?
+             AND cost_source=? AND quantity=?""",
+        (
+            previous_quantity + quantity,
+            str(next_cost),
+            next_cost_source,
+            cycle_id,
+            row["phase"],
+            row["filled_quantity"],
+            row["actual_cost_gp"],
+            row["cost_source"],
+            row["quantity"],
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise CycleConflictError("Cycle changed while recording the partial BUY.")
+
+
+def _add_helm_flipper_buy_fill(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    quantity: int,
+    total_cost: Decimal,
+    occurred_at: str | None,
+    idempotency_key: str | None,
+) -> None:
+    """Validate, deduplicate and record one observed Flipper BUY event."""
+    normalized_key = _normalize_buy_fill_idempotency_key(idempotency_key)
+    if _flipper_buy_fill_is_duplicate(
+        conn,
+        cycle_id=cycle_id,
+        idempotency_key=normalized_key,
+        quantity=quantity,
+        total_cost=total_cost,
+        occurred_at=occurred_at,
+    ):
+        return
+    if row["status"] != "ACTIVE":
+        raise ValueError("Partial BUY fills are allowed only for ACTIVE cycles.")
+    if str(row["phase"] or "BUY") != "BUY":
+        raise ValueError("Partial BUY fills are allowed only during the BUY phase.")
+
+    previous_quantity, previous_cost, previous_sources = (
+        _validate_flipper_cycle_aggregates(conn, row, cycle_id=cycle_id)
+    )
+    if previous_quantity + quantity > int(row["quantity"]):
+        raise ValueError("Partial BUY quantity exceeds the outstanding BUY quantity.")
+
+    _insert_flipper_buy_fill(
+        conn,
+        row,
+        cycle_id=cycle_id,
+        quantity=quantity,
+        total_cost=total_cost,
+        idempotency_key=normalized_key,
+        occurred_at=occurred_at,
+        previous_quantity=previous_quantity,
+        previous_cost=previous_cost,
+        previous_sources=previous_sources,
+    )
+
+
+def _add_non_flipper_partial_fill(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    quantity: int,
+    total_cost: Decimal,
+    ingredient_item_id: int | None,
+) -> None:
+    """Preserve the existing non-Flipper and Crafting partial BUY behavior."""
+    if row["status"] != "ACTIVE":
+        raise ValueError("Partial BUY fills are allowed only for ACTIVE cycles.")
+    if str(row["phase"] or "BUY") != "BUY":
+        raise ValueError("Partial BUY fills are allowed only during the BUY phase.")
+    if total_cost <= 0:
+        raise ValueError("total_cost_gp must be greater than zero.")
+
+    if row["scanner"] == "crafting" and row["ingredients_json"] is not None:
+        if ingredient_item_id is not None and (
+            isinstance(ingredient_item_id, bool)
+            or not isinstance(ingredient_item_id, int)
+            or ingredient_item_id < 0
+        ):
+            raise ValueError("ingredient_item_id must be a non-negative integer.")
+        _add_helm_cycle_component_buy(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            quantity=quantity,
+            total_cost=total_cost,
+            ingredient_item_id=ingredient_item_id,
+        )
+        return
+
+    filled_quantity = int(row["filled_quantity"] or 0)
+    if filled_quantity + quantity > int(row["quantity"]):
+        raise ValueError("Partial BUY quantity exceeds the outstanding BUY quantity.")
+    previous_cost = (
+        Decimal(str(row["actual_cost_gp"]))
+        if row["actual_cost_gp"] is not None
+        else Decimal("0")
+    )
+    cursor = conn.execute(
+        """UPDATE helm_cycles
+           SET filled_quantity=?,actual_cost_gp=?
+           WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?""",
+        (
+            filled_quantity + quantity,
+            str(previous_cost + total_cost),
+            cycle_id,
+            filled_quantity,
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise ValueError("Cycle changed while recording the partial BUY.")
+
+
 def add_helm_cycle_partial_fill(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
@@ -1273,30 +1736,34 @@ def add_helm_cycle_partial_fill(
     quantity: int,
     total_cost_gp: Any,
     ingredient_item_id: int | None = None,
+    occurred_at: str | None = None,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any]:
-    """Append an actual BUY tranche, tied to one ingredient for new Crafting cycles."""
+    """Record a Flipper BUY fill event or an existing Crafting BUY tranche."""
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
         raise ValueError("Partial BUY quantity must be a positive integer.")
-    total_cost = _decimal(total_cost_gp, field="total_cost_gp", positive=True)
+    total_cost = _decimal(total_cost_gp, field="total_cost_gp", nonnegative=True)
+    requested_occurred_at = utc_timestamp(occurred_at) if occurred_at is not None else None
     init_helm_ledger(db_path)
     with _connection(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
         ).fetchone()
         if row is None:
             raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
-        if row["status"] != "ACTIVE":
-            raise ValueError("Partial BUY fills are allowed only for ACTIVE cycles.")
-        if str(row["phase"] or "BUY") != "BUY":
-            raise ValueError("Partial BUY fills are allowed only during the BUY phase.")
-        if row["scanner"] == "crafting" and row["ingredients_json"] is not None:
-            if ingredient_item_id is not None and (
-                isinstance(ingredient_item_id, bool)
-                or not isinstance(ingredient_item_id, int)
-                or ingredient_item_id < 0
-            ):
-                raise ValueError("ingredient_item_id must be a non-negative integer.")
-            _add_helm_cycle_component_buy(
+        if row["scanner"] == "flipper":
+            _add_helm_flipper_buy_fill(
+                conn,
+                row,
+                cycle_id=cycle_id,
+                quantity=quantity,
+                total_cost=total_cost,
+                occurred_at=requested_occurred_at,
+                idempotency_key=idempotency_key,
+            )
+        else:
+            _add_non_flipper_partial_fill(
                 conn,
                 row,
                 cycle_id=cycle_id,
@@ -1304,25 +1771,6 @@ def add_helm_cycle_partial_fill(
                 total_cost=total_cost,
                 ingredient_item_id=ingredient_item_id,
             )
-        else:
-            filled_quantity = int(row["filled_quantity"] or 0)
-            if filled_quantity + quantity > int(row["quantity"]):
-                raise ValueError("Partial BUY quantity exceeds the outstanding BUY quantity.")
-            previous_cost = (
-                Decimal(str(row["actual_cost_gp"]))
-                if row["actual_cost_gp"] is not None
-                else Decimal("0")
-            )
-            actual_cost = previous_cost + total_cost
-            new_filled_quantity = filled_quantity + quantity
-            cursor = conn.execute(
-                """UPDATE helm_cycles
-                   SET filled_quantity=?,actual_cost_gp=?
-                   WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?""",
-                (new_filled_quantity, str(actual_cost), cycle_id, filled_quantity),
-            )
-            if cursor.rowcount != 1:
-                raise ValueError("Cycle changed while recording the partial BUY.")
     return get_helm_cycle(cycle_id, db_path=db_path)
 
 

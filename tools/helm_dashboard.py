@@ -815,6 +815,8 @@ class PartialFill(BaseModel):
     quantity: int = Field(gt=0, strict=True)
     total_cost_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
     ingredient_item_id: int | None = Field(default=None, ge=0, strict=True)
+    occurred_at: str | None = Field(default=None, min_length=1, max_length=64)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class PartialSell(BaseModel):
@@ -2203,7 +2205,11 @@ async def partial_fill(cycle_id: str, payload: PartialFill) -> dict[str, Any]:
             quantity=payload.quantity,
             total_cost_gp=payload.total_cost_gp,
             ingredient_item_id=payload.ingredient_item_id,
+            occurred_at=payload.occurred_at,
+            idempotency_key=payload.idempotency_key,
         )
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _safe_json(_cycle_payload(result))
