@@ -12,7 +12,6 @@ from threading import Barrier
 from unittest.mock import patch
 
 from idleclans_market_flipper import journal as journal_module
-
 from idleclans_market_flipper.journal import (
     add_helm_cycle_partial_fill,
     create_helm_cycle,
