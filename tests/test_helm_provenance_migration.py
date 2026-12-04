@@ -304,7 +304,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
         self.create_cycle("rollback-cycle", "crafting")
         self.downgrade_to_legacy_schema()
 
-        with patch.object(
+        with mock.patch.object(
             journal_module,
             "_backfill_helm_crafting_cost_sources",
             side_effect=RuntimeError("forced backfill failure"),
