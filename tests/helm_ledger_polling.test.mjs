@@ -2325,10 +2325,10 @@ test('SELL phase quick action opens the close form and close POST preserves draf
     const close = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zamknij cykl');
     const closeStatus = controls.find(node => node.tagName === 'SELECT');
     assert.ok(cost && received && close && closeStatus);
+    assert.equal(cost.value, '1234', 'the close form uses the confirmed ledger cost');
+    assert.equal(cost.readOnly, true, 'the confirmed BUY cost must remain read-only');
     closeStatus.value = 'FULL';
     closeStatus.dispatchEvent('change');
-    cost.value = '9876,50';
-    cost.dispatchEvent('input');
     received.value = '11223,75';
     received.dispatchEvent('input');
 
@@ -2352,7 +2352,9 @@ test('SELL phase quick action opens the close form and close POST preserves draf
     document.activeElement = null;
     render([sellingCycle], { force: true });
     controls = inputs();
-    assert.equal(controls.find(node => node.id === 'cost-active-cycle-42').value, '9876,50');
+    const restoredCost = controls.find(node => node.id === 'cost-active-cycle-42');
+    assert.equal(restoredCost.value, '1234', 'the confirmed BUY cost must not become an editable draft');
+    assert.equal(restoredCost.readOnly, true);
     assert.equal(controls.find(node => node.id === 'actual-active-cycle-42').value, '11223,75');
   }
 });
