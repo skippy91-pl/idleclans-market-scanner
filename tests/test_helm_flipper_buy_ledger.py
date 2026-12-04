@@ -463,6 +463,85 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
                     'MANUAL_ENTRY',NULL,'manual-no-reason')"""
             )
 
+    def test_crafting_rejects_zero_cost_partial_buy(self) -> None:
+        self.create_cycle(
+            "crafting-zero-cost",
+            scanner="crafting",
+            quantity=4,
+            ingredients=[
+                {
+                    "item_id": 900,
+                    "item_name": "Ingredient",
+                    "required_qty": 4,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": "10",
+                }
+            ],
+        )
+
+        with self.assertRaisesRegex(ValueError, "greater than zero"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="crafting-zero-cost",
+                quantity=1,
+                total_cost_gp="0",
+                ingredient_item_id=900,
+            )
+
+        with journal_module._connection(self.database) as connection:
+            tranche_count = connection.execute(
+                "SELECT COUNT(*) FROM helm_buy_tranches WHERE cycle_id='crafting-zero-cost'"
+            ).fetchone()[0]
+        cycle = get_helm_cycle("crafting-zero-cost", db_path=self.database)
+        self.assertEqual(tranche_count, 0)
+        self.assertEqual(cycle["filled_quantity"], 0)
+        self.assertIsNone(cycle["actual_cost_gp"])
+        self.assertEqual(cycle["cost_source"], "UNKNOWN")
+
+    def test_concurrent_buy_requests_cannot_overfill_or_diverge_ledger(self) -> None:
+        self.create_cycle(quantity=3)
+        start_gate = threading.Barrier(2)
+
+        def submit_buy(idempotency_key: str, cost: str) -> dict[str, object]:
+            start_gate.wait(timeout=10)
+            return add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="flipper-cycle",
+                quantity=2,
+                total_cost_gp=cost,
+                idempotency_key=idempotency_key,
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            futures = (
+                executor.submit(submit_buy, "concurrent-buy-a", "10"),
+                executor.submit(submit_buy, "concurrent-buy-b", "20"),
+            )
+            results: list[dict[str, object]] = []
+            errors: list[ValueError] = []
+            for future in futures:
+                try:
+                    results.append(future.result(timeout=40))
+                except ValueError as exc:
+                    errors.append(exc)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(len(errors), 1)
+        self.assertRegex(str(errors[0]), "exceeds")
+        fills = self.rows()
+        self.assertEqual(len(fills), 1)
+        self.assertEqual(sum(int(fill["quantity"]) for fill in fills), 2)
+
+        cycle = get_helm_cycle("flipper-cycle", db_path=self.database)
+        ledger_cost = sum(
+            (Decimal(fill["total_cost_gp"]) for fill in fills),
+            Decimal("0"),
+        )
+        self.assertEqual(cycle["filled_quantity"], 2)
+        self.assertEqual(Decimal(cycle["actual_cost_gp"]), ledger_cost)
+        self.assertEqual(cycle["cost_source"], "FLIPPER_BUY_FILLS")
+        self.assertIn(Decimal(fills[0]["total_cost_gp"]), {Decimal("10"), Decimal("20")})
+
     def test_crafting_buys_remain_in_component_tranches(self) -> None:
         self.create_cycle(
             "crafting-cycle",
