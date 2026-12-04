@@ -1182,8 +1182,9 @@ def _add_helm_cycle_component_buy(
     previous_filled = int(row["filled_quantity"] or 0)
     cursor = conn.execute(
         """UPDATE helm_cycles
-           SET filled_quantity=?,actual_cost_gp=?
-           WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?""",
+           SET filled_quantity=?,actual_cost_gp=?,cost_source='CRAFTING_BUY_TRANCHES'
+           WHERE cycle_id=? AND status='ACTIVE' AND phase='BUY' AND filled_quantity=?
+             AND cost_source IN ('UNKNOWN','CRAFTING_BUY_TRANCHES')""",
         (achievable_crafts, str(total_cost_gp), cycle_id, previous_filled),
     )
     if cursor.rowcount != 1:

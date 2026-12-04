@@ -85,15 +85,20 @@ default \`UNKNOWN\` and a CHECK constraint. Allowed values are:
 The migration is additive, runs under a short \`BEGIN IMMEDIATE\` transaction,
 and updates the HELM schema version atomically with the schema change.
 
-Legacy rows remain \`UNKNOWN\), except Crafting cycles for which at least one
+Legacy rows remain \`UNKNOWN\`, except Crafting cycles for which at least one
 \`helm_buy_tranches\` record exists, every tranche cost is a finite non-negative
 Decimal, \`actual_cost_gp\` is present and non-negative, and the exact Decimal
 sum of tranche costs equals the stored aggregate. Legacy Flipper rows are not
 backfilled from \`filled_quantity\` or \`actual_cost_gp\` alone.
 
+For new Crafting cycles, \`cost_source\` remains \`UNKNOWN\` until the first
+component BUY tranche is recorded. That write updates the tranche, aggregate
+quantity/cost and provenance in the same transaction. Flipper cycles remain
+\`UNKNOWN\` until a later stage adds their event-level BUY ledger.
+
 A stored zero is not treated as missing data. A zero-cost Crafting cycle is
 classified as \`CRAFTING_BUY_TRANCHES\` only when actual tranche records exist
-and their sum is exactly zero. \`NULL\), numeric zero and \`UNKNOWN\` remain
+and their sum is exactly zero. \`NULL\`, numeric zero and \`UNKNOWN\` remain
 distinct states.
 
 Migration tests must use temporary databases, cover an empty schema and a

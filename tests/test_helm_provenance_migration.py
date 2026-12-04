@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from idleclans_market_flipper.journal import (
+    add_helm_cycle_partial_fill,
     create_helm_cycle,
     get_helm_cycle,
     init_helm_ledger,
@@ -86,6 +87,46 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             get_helm_cycle("new-flipper", db_path=self.database)["cost_source"],
             "UNKNOWN",
         )
+
+    def test_new_crafting_cycle_gets_provenance_from_recorded_tranche(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="new-crafting",
+            account_id="main",
+            opportunity_id="crafting:new",
+            scanner="crafting",
+            item_id=901,
+            item_name="Crafted product",
+            quantity=5,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+            ingredients=[
+                {
+                    "item_id": 900,
+                    "item_name": "Ingredient",
+                    "required_qty": 5,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": "10",
+                }
+            ],
+        )
+        self.assertEqual(
+            get_helm_cycle("new-crafting", db_path=self.database)["cost_source"],
+            "UNKNOWN",
+        )
+
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="new-crafting",
+            quantity=2,
+            total_cost_gp="20",
+            ingredient_item_id=900,
+        )
+
+        cycle = get_helm_cycle("new-crafting", db_path=self.database)
+        self.assertEqual(cycle["cost_source"], "CRAFTING_BUY_TRANCHES")
+        self.assertEqual(cycle["actual_cost_gp"], "20")
 
     def test_legacy_backfill_requires_provenance_evidence_and_exact_sum(self) -> None:
         cycle_specs = (
