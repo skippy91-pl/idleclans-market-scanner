@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import concurrent.futures
+import contextlib
 import sqlite3
 import tempfile
+import threading
 import unittest
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from pathlib import Path
-from threading import Barrier
-from unittest.mock import patch
+from unittest import mock
 
 from idleclans_market_flipper import journal as journal_module
 from idleclans_market_flipper.journal import (
@@ -282,7 +282,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
         statements: list[str] = []
         original_connection = journal_module._connection
 
-        @contextmanager
+        @contextlib.contextmanager
         def tracking_connection(db_path: str | Path):
             with original_connection(db_path) as connection:
                 class ConnectionProxy:
@@ -292,7 +292,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
 
                 yield ConnectionProxy()
 
-        with patch.object(journal_module, "_connection", tracking_connection):
+        with mock.patch.object(journal_module, "_connection", tracking_connection):
             init_helm_ledger(self.database)
 
         self.assertFalse(
@@ -378,13 +378,13 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
     def test_concurrent_legacy_initialization_is_serialized(self) -> None:
         self.create_cycle("parallel-init", "crafting")
         self.downgrade_to_legacy_schema()
-        barrier = Barrier(2)
+        barrier = threading.Barrier(2)
 
         def initialize_ledger() -> Path:
             barrier.wait(timeout=10)
             return init_helm_ledger(self.database)
 
-        with ThreadPoolExecutor(max_workers=2) as executor:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
             futures = [
                 executor.submit(initialize_ledger),
                 executor.submit(initialize_ledger),
