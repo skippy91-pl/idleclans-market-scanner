@@ -1524,6 +1524,8 @@ class HelmLedgerTests(unittest.TestCase):
                     quantity=1,
                     total_cost=Decimal("1"),
                     ingredient_item_id=None,
+                    occurred_at=None,
+                    recorded_at="2026-11-18T10:00:00Z",
                 )
             journal_module._validate_helm_cycle_sell_transition(
                 connection,
@@ -1972,22 +1974,26 @@ class HelmLedgerTests(unittest.TestCase):
                     total_cost_gp="300",
                 )
 
+                original_close = journal_module._close_helm_cycle_in_transaction
+
                 def mutate_before_close(
-                    *_args: object,
+                    conn: sqlite3.Connection,
+                    row: sqlite3.Row,
+                    *,
                     field: str = changed_field,
                     target_cycle_id: str = cycle_id,
-                ) -> Decimal:
+                    **close_arguments: Any,
+                ) -> None:
                     changed_value = 2 if field == "filled_quantity" else 1
-                    with sqlite3.connect(self.database) as concurrent:
-                        concurrent.execute(
-                            f"UPDATE helm_cycles SET {field}=? WHERE cycle_id=?",
-                            (changed_value, target_cycle_id),
-                        )
-                    return Decimal("1")
+                    conn.execute(
+                        f"UPDATE helm_cycles SET {field}=? WHERE cycle_id=?",
+                        (changed_value, target_cycle_id),
+                    )
+                    original_close(conn, row, **close_arguments)
 
                 with (
                     patch(
-                        "idleclans_market_flipper.journal._elapsed_hours",
+                        "idleclans_market_flipper.journal._close_helm_cycle_in_transaction",
                         side_effect=mutate_before_close,
                     ),
                     self.assertRaisesRegex(ValueError, "Cycle is no longer ACTIVE"),
@@ -2116,6 +2122,15 @@ class HelmLedgerTests(unittest.TestCase):
                 predicted_profit_gp="20",
                 sell_tax_percentage="5",
                 sell_units_per_cycle=1,
+                ingredients=[
+                    {
+                        "item_id": 1043,
+                        "item_name": "Manual partial-close ingredient",
+                        "required_qty": 2,
+                        "qty_per_craft": "1",
+                        "est_unit_buy_price_gp": "100",
+                    }
+                ],
             )
             add_helm_cycle_partial_fill(
                 db_path=self.database,
@@ -2613,6 +2628,15 @@ class HelmLedgerTests(unittest.TestCase):
             started_at="2026-11-20T10:00:00+00:00",
             predicted_sell_price_gp="120",
             sell_units_per_cycle=2,
+            ingredients=[
+                {
+                    "item_id": 1042,
+                    "item_name": "Partial fill ingredient",
+                    "required_qty": 5,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": "100",
+                }
+            ],
         )
         for amount in ("0", "-1"):
             with self.assertRaises(ValueError):
@@ -2833,7 +2857,7 @@ class HelmLedgerTests(unittest.TestCase):
             closed_at="2026-11-18T12:00:00+00:00",
         )
         self.assertEqual(closed["predicted_cost_gp"], "1000.00")
-        self.assertEqual(closed["actual_cost_gp"], "1100.00")
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("1100.00"))
         self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("150.00"))
         self.assertEqual(
             Decimal(closed["realized_roi_pct"]),
@@ -2925,15 +2949,21 @@ class HelmLedgerTests(unittest.TestCase):
             db_path=self.database,
             cycle_id="partial-zero",
             account_id="alt2",
-            opportunity_id="crafting:zero",
-            scanner="crafting",
-            item_id=None,
+            opportunity_id="flipper:zero",
+            scanner="flipper",
+            item_id=3,
             item_name="Zero forecast recipe",
             quantity=1,
             predicted_cost_gp="10",
             predicted_profit_gp="0",
             sell_tax_percentage="0",
             started_at="2026-11-20T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-zero",
+            quantity=1,
+            total_cost_gp="0",
         )
         closed = close_helm_cycle(
             db_path=self.database,
@@ -3607,6 +3637,20 @@ class HelmApiIntegrationTests(unittest.TestCase):
             cost: str,
             proceeds: str,
         ) -> None:
+            ingredient_item_id = item_id + 10000 if scanner == "crafting" else None
+            ingredients = (
+                [
+                    {
+                        "item_id": ingredient_item_id,
+                        "item_name": f"{item_name} ingredient",
+                        "required_qty": 1,
+                        "qty_per_craft": "1",
+                        "est_unit_buy_price_gp": cost,
+                    }
+                ]
+                if ingredient_item_id is not None
+                else None
+            )
             create_helm_cycle(
                 db_path=self.journal_db,
                 cycle_id=cycle_id,
@@ -3619,14 +3663,15 @@ class HelmApiIntegrationTests(unittest.TestCase):
                 predicted_cost_gp="1" if Decimal(cost) == 0 else cost,
                 predicted_profit_gp="0",
                 sell_tax_percentage="0",
+                ingredients=ingredients,
             )
-            if Decimal(cost) > 0:
-                add_helm_cycle_partial_fill(
-                    db_path=self.journal_db,
-                    cycle_id=cycle_id,
-                    quantity=1,
-                    total_cost_gp=cost,
-                )
+            add_helm_cycle_partial_fill(
+                db_path=self.journal_db,
+                cycle_id=cycle_id,
+                quantity=1,
+                total_cost_gp=cost,
+                ingredient_item_id=ingredient_item_id,
+            )
             close_helm_cycle(
                 db_path=self.journal_db,
                 cycle_id=cycle_id,
@@ -4021,11 +4066,12 @@ class HelmApiIntegrationTests(unittest.TestCase):
             predicted_profit_gp="0",
             sell_tax_percentage="0",
         )
-        with closing(sqlite3.connect(self.journal_db)) as connection, connection:
-            connection.execute(
-                "UPDATE helm_cycles SET filled_quantity=1,actual_cost_gp='0' WHERE cycle_id=?",
-                ("a2-zero-cogs",),
-            )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="a2-zero-cogs",
+            quantity=1,
+            total_cost_gp="0",
+        )
         close_helm_cycle(
             db_path=self.journal_db,
             cycle_id="a2-zero-cogs",
@@ -4725,6 +4771,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             predicted_cost_gp="20",
             predicted_profit_gp="10",
             sell_tax_percentage="0",
+            started_at="2026-11-30T10:00:00Z",
         )
         payload = {
             "quantity": 1,
@@ -4956,6 +5003,20 @@ class HelmAnalyticsApiTests(unittest.TestCase):
     ) -> None:
         closed_at = self.now - timedelta(days=age_days)
         started_at = closed_at - timedelta(hours=elapsed_hours)
+        ingredient_item_id = item_id + 10000 if scanner == "crafting" else None
+        ingredients = (
+            [
+                {
+                    "item_id": ingredient_item_id,
+                    "item_name": f"{item_name} ingredient",
+                    "required_qty": quantity,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": str(Decimal(actual_cost) / Decimal(quantity)),
+                }
+            ]
+            if ingredient_item_id is not None
+            else None
+        )
         create_helm_cycle(
             db_path=self.journal_db,
             cycle_id=cycle_id,
@@ -4970,12 +5031,14 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             sell_tax_percentage="5",
             reserved_slots=reserved_slots,
             started_at=started_at.isoformat(),
+            ingredients=ingredients,
         )
         add_helm_cycle_partial_fill(
             db_path=self.journal_db,
             cycle_id=cycle_id,
             quantity=quantity,
             total_cost_gp=actual_cost,
+            ingredient_item_id=ingredient_item_id,
         )
         close_helm_cycle(
             db_path=self.journal_db,

@@ -45,8 +45,20 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
         )
 
     def downgrade_to_legacy_schema(self) -> None:
-        """Recreate the pre-provenance schema shape for migration tests."""
+        """Recreate the v3 schema shape before the v4 provenance migration."""
         with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TABLE helm_buy_tranches")
+            connection.execute(
+                """CREATE TABLE helm_buy_tranches (
+                    tranche_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cycle_id TEXT NOT NULL
+                        REFERENCES helm_cycles(cycle_id) ON DELETE CASCADE,
+                    ingredient_item_id INTEGER NOT NULL,
+                    quantity INTEGER NOT NULL CHECK(quantity > 0),
+                    total_cost_gp TEXT NOT NULL,
+                    bought_at TEXT NOT NULL
+                )"""
+            )
             connection.execute("ALTER TABLE helm_cycles DROP COLUMN cost_source")
             connection.execute("DROP TABLE helm_schema_versions")
 

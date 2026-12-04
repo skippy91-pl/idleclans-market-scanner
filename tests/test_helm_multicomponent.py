@@ -442,6 +442,8 @@ class ComponentBuyLedgerTests(unittest.TestCase):
                 quantity=1,
                 total_cost=Decimal("93"),
                 ingredient_item_id=36,
+                occurred_at=None,
+                recorded_at="2026-11-23T12:00:00Z",
             )
 
         after_conflict = get_helm_cycle("multi-cycle", db_path=self.database)
@@ -779,19 +781,30 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             predicted_cost_gp="20",
             predicted_profit_gp="5",
             sell_tax_percentage="5",
+            ingredients=[
+                {
+                    "item_id": 903,
+                    "item_name": "Legacy ingredient",
+                    "required_qty": 2,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": "10",
+                }
+            ],
         )
-        with self.assertRaisesRegex(ValueError, "outstanding BUY quantity"):
+        with self.assertRaisesRegex(ValueError, "remaining ingredient requirement"):
             add_helm_cycle_partial_fill(
                 db_path=self.database,
                 cycle_id="legacy-guards",
                 quantity=3,
                 total_cost_gp="15",
+                ingredient_item_id=903,
             )
         add_helm_cycle_partial_fill(
             db_path=self.database,
             cycle_id="legacy-guards",
             quantity=2,
             total_cost_gp="20",
+            ingredient_item_id=903,
         )
         advance_helm_cycle_to_sell(
             db_path=self.database,
@@ -812,6 +825,7 @@ class ComponentBuyLedgerTests(unittest.TestCase):
                 cycle_id="legacy-guards",
                 quantity=1,
                 total_cost_gp="5",
+                ingredient_item_id=903,
             )
 
     def test_component_json_parser_rejects_corrupt_metadata(self) -> None:

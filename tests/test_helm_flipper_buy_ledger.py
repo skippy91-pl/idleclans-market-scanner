@@ -746,6 +746,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
         self.create_cycle(
             "crafting-manual",
             scanner="crafting",
+            quantity=2,
             ingredients=[{
                 "item_id": 900,
                 "item_name": "Ingredient",
