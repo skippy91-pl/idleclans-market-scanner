@@ -337,12 +337,20 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             cycle_id="flipper-adjustment",
             expected_actual_cost_gp="100",
             new_actual_cost_gp="110",
-            reason="Cycle-wide correction.",
-            idempotency_key="flipper-adjustment-guard",
+            reason="First cycle-wide correction.",
+            idempotency_key="flipper-adjustment-guard-1",
+        )
+        adjusted = adjust_closed_helm_cycle_cost(
+            db_path=self.database,
+            cycle_id="flipper-adjustment",
+            expected_actual_cost_gp="110",
+            new_actual_cost_gp="120",
+            reason="Second cycle-wide correction.",
+            idempotency_key="flipper-adjustment-guard-2",
         )
 
         for changes in (
-            {"actual_cost_gp": "120"},
+            {"actual_cost_gp": "130"},
             {"actual_received_net_gp": "90"},
         ):
             with (
@@ -362,7 +370,7 @@ class HelmCostAdjustmentTests(unittest.TestCase):
         self.assertEqual(unchanged["actual_cost_gp"], adjusted["actual_cost_gp"])
         self.assertEqual(unchanged["cogs_gp"], adjusted["cogs_gp"])
         self.assertEqual(unchanged["actual_received_net_gp"], adjusted["actual_received_net_gp"])
-        self.assertEqual(len(self.adjustment_rows("flipper-adjustment")), 1)
+        self.assertEqual(len(self.adjustment_rows("flipper-adjustment")), 2)
 
     def test_adjustment_validation_and_audit_insert_failure_roll_back(self) -> None:
         self.create_flipper_cycle()
