@@ -876,7 +876,7 @@ class HelmCostAdjustmentTests(unittest.TestCase):
         self.create_crafting_cycle()
         original = get_helm_cycle("crafting-adjustment", db_path=self.database)
         self.assertEqual(original["filled_quantity"], 1)
-        self.assertEqual(original["planned_quantity"], 2)
+        self.assertEqual(original["quantity"], 2)
         self.assertEqual(self.adjustment_rows("crafting-adjustment"), [])
 
         # Characterize the existing no-adjustment edit contract identified by Bilby.
