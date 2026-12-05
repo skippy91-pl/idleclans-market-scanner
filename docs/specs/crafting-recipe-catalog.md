@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Źródła, zakres i reguły włączania receptur do katalogu Crafting Arbitrage.  
 > **Ostatnia merytoryczna zmiana:** 2026-11-15  
-> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Crafting recipe catalogue: source and inclusion rules
 

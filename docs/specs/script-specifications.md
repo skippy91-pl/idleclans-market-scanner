@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Kontrakty wejść, CLI, wyjść i skutków ubocznych skryptów repozytorium.  
 > **Ostatnia merytoryczna zmiana:** 2026-12-03  
-> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Specyfikacja skryptów — IdleClans Market Suite
 
@@ -9,7 +9,7 @@
 **Zweryfikowany kod:** bazowy `main` po PR #91–#93 / `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`  
 **Zakres:** wejścia, argumenty CLI, wyjścia, tryb sieciowy i skutki uboczne skryptów dostępnych w repozytorium.
 
-To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment i decyzje produkcyjne opisuje wyłącznie [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md). Oficjalny i kliencki kontrakt API opisuje [MARKET_API_CONTRACT.md](MARKET_API_CONTRACT.md).
+To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment i decyzje produkcyjne opisuje wyłącznie [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md). Oficjalny i kliencki kontrakt API opisuje [MARKET_API_CONTRACT.md](../api/market-api-contract.md).
 
 ## 1. Zasady wykonania i granice bezpieczeństwa
 
@@ -19,7 +19,7 @@ To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment
 - POST do Discorda występuje wyłącznie w jawnie uruchomionych ścieżkach powiadomień (np. `--discord` lub `tools/run_crafting_alert.py` bez `--dry-run`). To nie jest operacja handlowa.
 - Narzędzia opisane jako offline nie wykonują żądań HTTP i pracują na dostarczonych plikach.
 - Nie commitować baz SQLite, logów, snapshotów, surowych odpowiedzi API, sekretów ani wygenerowanych archiwów.
-- Pełna lista blokujących komend CI i reguły testów znajdują się w [AGENTS.md](../AGENTS.md).
+- Pełna lista blokujących komend CI i reguły testów znajdują się w [AGENTS.md](../../AGENTS.md).
 
 ## 2. Główne programy
 
@@ -261,7 +261,7 @@ Uruchomienie ręczne z katalogu repozytorium po instalacji zależności:
 python -m tools.helm_dashboard_server
 ```
 
-Serwer wymaga prawidłowego adresu bind należącego do tailnetu Tailscale. Nie używać `0.0.0.0`, loopback ani publicznego adresu. Szczegóły walidacji bindu, wymaganych zmiennych środowiskowych, bazy ledgeru i granic dostępu opisuje [HELM_DASHBOARD.md](HELM_DASHBOARD.md).
+Serwer wymaga prawidłowego adresu bind należącego do tailnetu Tailscale. Nie używać `0.0.0.0`, loopback ani publicznego adresu. Szczegóły walidacji bindu, wymaganych zmiennych środowiskowych, bazy ledgeru i granic dostępu opisuje [HELM_DASHBOARD.md](helm-dashboard.md).
 
 Wewnętrzne endpointy dashboardu obejmują:
 
@@ -273,7 +273,7 @@ Wewnętrzne endpointy dashboardu obejmują:
 
 Wszystkie endpointy są ograniczone do klientów z tailnetu. `GET /api/analytics` odczytuje ledger w SQLite read-only i liczy wartości finansowe przez `Decimal`. Ręczne `POST /api/refresh` uruchamia istniejące CLI sekwencyjnie; nie składa ofert ani nie wykonuje transakcji w grze.
 
-Plik `deploy/helm-dashboard.service` jest dostarczany w repozytorium. Pipeline wdrożeniowy kopiuje go jako artefakt projektu, ale nie instaluje jednostki do systemd i nie uruchamia usługi. Instalacja, aktywacja i pomiar RSS wymagają osobnej weryfikacji operatora. Bieżący stan wdrożenia znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+Plik `deploy/helm-dashboard.service` jest dostarczany w repozytorium. Pipeline wdrożeniowy kopiuje go jako artefakt projektu, ale nie instaluje jednostki do systemd i nie uruchamia usługi. Instalacja, aktywacja i pomiar RSS wymagają osobnej weryfikacji operatora. Bieżący stan wdrożenia znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 #### Zmiany HELM scalone w PR #91–#93
 
@@ -318,7 +318,7 @@ Domyślny adres API: `https://query.idleclans.com`. Moduły Market Flipper i skr
 - `GET /api/PlayerMarket/items/prices/latest?includeAveragePrice=true` (w zależności od skryptu);
 - `GET /api/PlayerMarket/items/prices/latest/comprehensive/{itemId}`.
 
-Fakty o oczekiwanych polach, rozróżnieniu braku danych od pustej księgi i ograniczeniach schematu są w [MARKET_API_CONTRACT.md](MARKET_API_CONTRACT.md). Przekazany OpenAPI jest specyfikacją upstream, a `market-api-client-contract.openapi.json` jest rozszerzeniem kontraktu konsumenta; nie należy utożsamiać obu dokumentów.
+Fakty o oczekiwanych polach, rozróżnieniu braku danych od pustej księgi i ograniczeniach schematu są w [MARKET_API_CONTRACT.md](../api/market-api-contract.md). Przekazany OpenAPI jest specyfikacją upstream, a `market-api-client-contract.openapi.json` jest rozszerzeniem kontraktu konsumenta; nie należy utożsamiać obu dokumentów.
 
 ## 7. Konfiguracja środowiska
 
@@ -338,4 +338,4 @@ Skrypty `tools/market_flipper.py` i `tools/run_crafting_alert.py` ładują lokal
 
 ## 8. Weryfikacja wydania
 
-Specyfikacja została sprawdzona względem bazowego `main` po scaleniu PR #91–#93, SHA `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`. Workflow [#677](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44915289395) zakończył się sukcesem dla tego SHA: wszystkie joby testowe, audyty read-only, test SSH i deploy zakończyły się SUCCESS. Weryfikacja PR #93, [run #675](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44914120283), wykazała 571 testów unittest, pytest SUCCESS i 97% coverage (workflow egzekwuje minimum 96%). Deploy skopiował pliki HELM, ale nie instalował ani nie uruchamiał jednostki systemd. Harmonogram market-depth jest wyłączany w tym housekeeping PR; ręczny workflow i skrypt capture pozostają. Bieżący stan opisuje [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+Specyfikacja została sprawdzona względem bazowego `main` po scaleniu PR #91–#93, SHA `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`. Workflow [#677](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44915289395) zakończył się sukcesem dla tego SHA: wszystkie joby testowe, audyty read-only, test SSH i deploy zakończyły się SUCCESS. Weryfikacja PR #93, [run #675](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44914120283), wykazała 571 testów unittest, pytest SUCCESS i 97% coverage (workflow egzekwuje minimum 96%). Deploy skopiował pliki HELM, ale nie instalował ani nie uruchamiał jednostki systemd. Harmonogram market-depth jest wyłączany w tym housekeeping PR; ręczny workflow i skrypt capture pozostają. Bieżący stan opisuje [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).

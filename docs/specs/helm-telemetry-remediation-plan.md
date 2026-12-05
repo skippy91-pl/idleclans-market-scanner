@@ -1,6 +1,6 @@
 > **Status:** HISTORYCZNY  
 > **Ostatnia merytoryczna zmiana:** 2026-11-30  
-> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM telemetry — Etap 0 i plan naprawczy
 

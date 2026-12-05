@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Kontrakt danych API rynku obserwowany i konsumowany przez klientów repozytorium.  
 > **Ostatnia merytoryczna zmiana:** 2026-11-21  
-> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Kontrakt klienta API rynku Idle Clans
 
@@ -98,7 +98,7 @@ Testy korzystają z nich bez sieci. Gdy zostanie pozyskana dopuszczona, rzeczywi
 
 ## Jak pobrać rzeczywistą próbkę odpowiedzi
 
-Repozytorium zawiera ręczny, tylko do odczytu skrypt diagnostyczny: [`tools/probe_market_api_contract.py`](../tools/probe_market_api_contract.py). Z poziomu katalogu głównego klona, na komputerze deweloperskim z dostępem do internetu, uruchom:
+Repozytorium zawiera ręczny, tylko do odczytu skrypt diagnostyczny: [`tools/probe_market_api_contract.py`](../../tools/probe_market_api_contract.py). Z poziomu katalogu głównego klona, na komputerze deweloperskim z dostępem do internetu, uruchom:
 
 ```bash
 python -m pip install -r requirements.txt
@@ -119,7 +119,7 @@ Skrypt nie zapisuje plików, nie otwiera bazy SQLite, nie ładuje stanu projektu
 ## Zamrożona migawka z głębokością rynku
 
 Do kolejnego etapu rankingu używaj nowego, tylko do odczytu narzędzia
-[`tools/capture_market_depth_snapshot.py`](../tools/capture_market_depth_snapshot.py).
+[`tools/capture_market_depth_snapshot.py`](../../tools/capture_market_depth_snapshot.py).
 Uruchom je z katalogu głównego repozytorium:
 
 ```bash

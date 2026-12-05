@@ -227,6 +227,6 @@ Niniejszy dokument opisuje współpracę zespołu, a nie architekturę aplikacji
 - [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md) pozostaje jedynym źródłem prawdy o bieżącym stanie projektu.
 - [PLAN_REALIZACJI.md](../PLAN_REALIZACJI.md) opisuje przyszłe prace.
 - [AGENTS.md](../AGENTS.md) określa obowiązujący kontrakt operacyjny agenta i zasady bezpieczeństwa.
-- [SCRIPT_SPECIFICATIONS.md](SCRIPT_SPECIFICATIONS.md) opisuje interfejsy i zachowanie skryptów.
+- [SCRIPT_SPECIFICATIONS.md](specs/script-specifications.md) opisuje interfejsy i zachowanie skryptów.
 
 W razie rozbieżności dotyczącej uprawnień, bezpieczeństwa repozytorium lub operacji produkcyjnych pierwszeństwo mają obowiązujące reguły repozytorium i jawne decyzje Dowódcy Operacyjnego.
