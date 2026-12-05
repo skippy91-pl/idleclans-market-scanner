@@ -3728,7 +3728,6 @@ def adjust_closed_helm_cycle_cost(
         raise ValueError("new_actual_cost_gp must differ from expected_actual_cost_gp.")
 
     init_helm_ledger(db_path)
-    duplicate = False
     with _connection(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
@@ -3758,7 +3757,6 @@ def adjust_closed_helm_cycle_cost(
                 raise CycleConflictError(
                     "Cost adjustment idempotency key was already used with a different payload."
                 )
-            duplicate = True
         else:
             if row["status"] not in {"CLOSED_FULL", "CLOSED_PARTIAL"}:
                 raise CycleConflictError(
