@@ -14,6 +14,7 @@ from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
     get_helm_cycle,
+    edit_closed_helm_cycle,
     init_helm_ledger,
 )
 
@@ -265,6 +266,77 @@ class HelmCostAdjustmentTests(unittest.TestCase):
         self.assertEqual(unchanged["actual_cost_gp"], "100")
         self.assertEqual(unchanged["cogs_gp"], "50")
         self.assertEqual(len(self.adjustment_rows("crafting-adjustment")), 1)
+
+    def test_legacy_edit_cannot_rescale_crafting_buy_tranches(self) -> None:
+        self.create_crafting_cycle()
+        before = get_helm_cycle("crafting-adjustment", db_path=self.database)
+        with journal_module._connection(self.database) as connection:
+            original_tranches = [
+                tuple(row)
+                for row in connection.execute(
+                    """SELECT tranche_id,ingredient_item_id,quantity,total_cost_gp
+                       FROM helm_buy_tranches WHERE cycle_id=?
+                       ORDER BY tranche_id""",
+                    ("crafting-adjustment",),
+                ).fetchall()
+            ]
+
+        with self.assertRaisesRegex(
+            CycleConflictError,
+            "adjust_closed_helm_cycle_cost",
+        ):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="crafting-adjustment",
+                changes={"actual_cost_gp": "110"},
+            )
+
+        after = get_helm_cycle("crafting-adjustment", db_path=self.database)
+        self.assertEqual(after["actual_cost_gp"], before["actual_cost_gp"])
+        self.assertEqual(after["cogs_gp"], before["cogs_gp"])
+        with journal_module._connection(self.database) as connection:
+            current_tranches = [
+                tuple(row)
+                for row in connection.execute(
+                    """SELECT tranche_id,ingredient_item_id,quantity,total_cost_gp
+                       FROM helm_buy_tranches WHERE cycle_id=?
+                       ORDER BY tranche_id""",
+                    ("crafting-adjustment",),
+                ).fetchall()
+            ]
+        self.assertEqual(current_tranches, original_tranches)
+
+    def test_legacy_edit_fails_closed_after_cost_adjustment(self) -> None:
+        self.create_flipper_cycle()
+        adjusted = adjust_closed_helm_cycle_cost(
+            db_path=self.database,
+            cycle_id="flipper-adjustment",
+            expected_actual_cost_gp="100",
+            new_actual_cost_gp="110",
+            reason="Cycle-wide correction.",
+            idempotency_key="flipper-adjustment-guard",
+        )
+
+        for changes in (
+            {"actual_cost_gp": "120"},
+            {"actual_received_net_gp": "90"},
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(
+                    CycleConflictError,
+                    "legacy edit-closed is disabled",
+                ):
+                    edit_closed_helm_cycle(
+                        db_path=self.database,
+                        cycle_id="flipper-adjustment",
+                        changes=changes,
+                    )
+
+        unchanged = get_helm_cycle("flipper-adjustment", db_path=self.database)
+        self.assertEqual(unchanged["actual_cost_gp"], adjusted["actual_cost_gp"])
+        self.assertEqual(unchanged["cogs_gp"], adjusted["cogs_gp"])
+        self.assertEqual(unchanged["actual_received_net_gp"], adjusted["actual_received_net_gp"])
+        self.assertEqual(len(self.adjustment_rows("flipper-adjustment")), 1)
 
     def test_adjustment_validation_and_audit_insert_failure_roll_back(self) -> None:
         self.create_flipper_cycle()

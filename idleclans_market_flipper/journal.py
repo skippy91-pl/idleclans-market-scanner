@@ -3963,64 +3963,24 @@ def adjust_closed_helm_cycle_cost(
     return get_helm_cycle(normalized_cycle_id, db_path=db_path)
 
 
-def _rescale_closed_crafting_tranches(
-    conn: sqlite3.Connection,
-    cycle_id: str,
-    tranches: list[sqlite3.Row],
-    *,
-    current_cost: Decimal,
-    requested_cost: Decimal,
-) -> None:
-    if not tranches and requested_cost != 0:
-        raise ValueError("Crafting component cost cannot be corrected without recorded BUY tranches.")
-    if current_cost == 0 and requested_cost != 0:
-        raise ValueError("Crafting component cost cannot be rescaled from a zero-cost baseline.")
-    remaining_cost = requested_cost
-    scale = requested_cost / current_cost if current_cost != 0 else Decimal("0")
-    for index, tranche in enumerate(tranches):
-        old_cost = Decimal(str(tranche["total_cost_gp"]))
-        corrected_cost = remaining_cost if index == len(tranches) - 1 else old_cost * scale
-        conn.execute(
-            "UPDATE helm_buy_tranches SET total_cost_gp=? WHERE tranche_id=? AND cycle_id=?",
-            (str(corrected_cost), int(tranche["tranche_id"]), cycle_id),
-        )
-        remaining_cost -= corrected_cost
-
-
 def _closed_edit_cost_state(
     conn: sqlite3.Connection,
     row: sqlite3.Row,
     cycle_id: str,
-    changes: dict[str, Any],
 ) -> dict[str, Any]:
     component_cycle = row["ingredients_json"] is not None
     if component_cycle:
-        tranches = conn.execute(
-            """SELECT tranche_id,total_cost_gp FROM helm_buy_tranches
-               WHERE cycle_id=? ORDER BY tranche_id""",
+        has_tranches = conn.execute(
+            "SELECT 1 FROM helm_buy_tranches WHERE cycle_id=? LIMIT 1",
             (cycle_id,),
-        ).fetchall()
-        current_cost = sum(
-            (Decimal(str(tranche["total_cost_gp"])) for tranche in tranches),
-            Decimal("0"),
-        )
-        if "actual_cost_gp" in changes and changes["actual_cost_gp"] is not None:
-            requested_cost = _closed_edit_decimal(changes["actual_cost_gp"], "actual_cost_gp")
-            if requested_cost != current_cost:
-                _rescale_closed_crafting_tranches(
-                    conn,
-                    cycle_id,
-                    tranches,
-                    current_cost=current_cost,
-                    requested_cost=requested_cost,
-                )
+        ).fetchone() is not None
         progress = _component_buy_progress(conn, cycle_id)
         actual_cost = (
             sum(
                 (component_cost for _, component_cost in progress.values()),
                 Decimal("0"),
             )
-            if tranches
+            if has_tranches
             else None
         )
         return {
@@ -4030,7 +3990,7 @@ def _closed_edit_cost_state(
             "component_progress": progress,
         }
 
-    raw_cost = changes.get("actual_cost_gp", row["actual_cost_gp"])
+    raw_cost = row["actual_cost_gp"]
     actual_cost = (
         _closed_edit_decimal(raw_cost, "actual_cost_gp")
         if raw_cost is not None
@@ -4189,6 +4149,37 @@ def _persist_closed_helm_cycle_edit(
         raise CycleConflictError("Closed cycle changed during correction; reload and retry.")
 
 
+def _validate_closed_cycle_edit_ledger(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    changes: dict[str, Any],
+) -> None:
+    adjustment = conn.execute(
+        "SELECT 1 FROM helm_cost_adjustments WHERE cycle_id=? LIMIT 1",
+        (cycle_id,),
+    ).fetchone()
+    if adjustment is not None:
+        raise CycleConflictError(
+            "Closed cycle has cost adjustments; legacy edit-closed is disabled for this cycle. "
+            "Use the audited cost adjustment operation."
+        )
+
+    requested_cost = changes.get("actual_cost_gp")
+    if requested_cost is not None:
+        normalized_cost = _closed_edit_decimal(requested_cost, "actual_cost_gp")
+        stored_cost = row["actual_cost_gp"]
+        if stored_cost is None or normalized_cost != _closed_edit_decimal(
+            stored_cost,
+            "actual_cost_gp",
+        ):
+            raise CycleConflictError(
+                "actual_cost_gp cannot be changed through edit-closed; "
+                "use adjust_closed_helm_cycle_cost()."
+            )
+
+
 def edit_closed_helm_cycle(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
@@ -4210,13 +4201,18 @@ def edit_closed_helm_cycle(
         if row["status"] not in {"CLOSED_FULL", "CLOSED_PARTIAL", "SKIPPED"}:
             raise ValueError("Cycle has an unsupported closed status.")
 
+        _validate_closed_cycle_edit_ledger(
+            conn,
+            row,
+            cycle_id=cycle_id,
+            changes=changes,
+        )
         closed_at = _closed_edit_timestamp(row, changes)
         quantity_state = _closed_edit_quantities(row, changes)
         cost_state = _closed_edit_cost_state(
             conn,
             row,
             cycle_id,
-            changes,
         )
         money_state = _closed_edit_money_state(
             row,

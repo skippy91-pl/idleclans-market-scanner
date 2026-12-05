@@ -672,12 +672,20 @@ class HelmLedgerTests(unittest.TestCase):
             status="FULL",
             closed_at="2026-11-18T12:00:00+00:00",
         )
+        with self.assertRaisesRegex(
+            journal_module.CycleConflictError,
+            "adjust_closed_helm_cycle_cost",
+        ):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="edit-closed-cycle",
+                changes={"actual_cost_gp": "1100.25"},
+            )
         corrected = edit_closed_helm_cycle(
             db_path=self.database,
             cycle_id="edit-closed-cycle",
             changes={
                 "filled_quantity": 4,
-                "actual_cost_gp": "1100.25",
                 "sold_quantity": 4,
                 "sell_quantity": 4,
                 "actual_received_net_gp": "1350.75",
@@ -687,22 +695,26 @@ class HelmLedgerTests(unittest.TestCase):
             },
         )
         self.assertEqual(corrected["status"], "CLOSED_FULL")
-        self.assertEqual(corrected["actual_cost_gp"], "1100.25")
+        self.assertEqual(corrected["actual_cost_gp"], "1000.00")
         self.assertEqual(corrected["actual_received_net_gp"], "1350.75")
         self.assertEqual(corrected["filled_quantity"], 4)
         self.assertEqual(corrected["sold_quantity"], 4)
         self.assertEqual(corrected["sell_quantity"], 4)
         self.assertEqual(corrected["sell_price_gp"], "340.5")
         self.assertEqual(corrected["closed_at"], "2026-11-18T13:00:00Z")
-        self.assertEqual(Decimal(corrected["realized_profit_gp"]), Decimal("250.50"))
+        expected_profit = Decimal("1350.75") - Decimal("1000.00")
+        self.assertEqual(Decimal(corrected["realized_profit_gp"]), expected_profit)
         self.assertEqual(
             Decimal(corrected["realized_roi_pct"]),
-            Decimal("250.50") / Decimal("1100.25") * Decimal("100"),
+            expected_profit / Decimal("1000.00") * Decimal("100"),
         )
         self.assertEqual(Decimal(corrected["slot_hours"]), Decimal("6"))
-        self.assertEqual(Decimal(corrected["realized_gp_per_hour"]), Decimal("41.75"))
-        self.assertEqual(Decimal(corrected["forecast_deviation_gp"]), Decimal("50.50"))
-        self.assertEqual(Decimal(corrected["forecast_deviation_pct"]), Decimal("25.25"))
+        self.assertEqual(
+            Decimal(corrected["realized_gp_per_hour"]),
+            expected_profit / Decimal("6"),
+        )
+        self.assertEqual(Decimal(corrected["forecast_deviation_gp"]), Decimal("150.75"))
+        self.assertEqual(Decimal(corrected["forecast_deviation_pct"]), Decimal("75.375"))
         with sqlite3.connect(self.database) as connection:
             reserved_slots = connection.execute(
                 "SELECT reserved_slots FROM helm_cycles WHERE cycle_id=?",
@@ -4205,11 +4217,17 @@ class HelmApiIntegrationTests(unittest.TestCase):
             status="FULL",
             closed_at="2026-11-20T11:00:00+00:00",
         )
+        rejected_cost_edit = self.client.post(
+            "/api/cycles/api-edit-closed/edit-closed",
+            json={"actual_cost_gp": "330"},
+        )
+        self.assertEqual(rejected_cost_edit.status_code, 409, rejected_cost_edit.text)
+        self.assertIn("adjust_closed_helm_cycle_cost", rejected_cost_edit.json()["detail"])
+
         response = self.client.post(
             "/api/cycles/api-edit-closed/edit-closed",
             json={
                 "filled_quantity": 3,
-                "actual_cost_gp": "330",
                 "sold_quantity": 3,
                 "sell_quantity": 3,
                 "actual_received_net_gp": "420",
@@ -4219,8 +4237,8 @@ class HelmApiIntegrationTests(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["actual_cost_gp"], "330")
-        self.assertEqual(Decimal(response.json()["realized_profit_gp"]), Decimal("90"))
+        self.assertEqual(response.json()["actual_cost_gp"], "300")
+        self.assertEqual(Decimal(response.json()["realized_profit_gp"]), Decimal("120"))
 
         create_helm_cycle(
             db_path=self.journal_db,
