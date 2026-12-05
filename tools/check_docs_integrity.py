@@ -21,13 +21,13 @@ FENCED_CODE_RE = re.compile(
 )
 INLINE_CODE_RE = re.compile(r"(?<!\x60)\x60+[^\x60\n]*\x60+(?!\x60)")
 INLINE_LINK_RE = re.compile(
-    r"!?\\[[^\\]]*\\]\\(\\s*(<[^>\\n]*>|(?:\\\\.|[^()\\s]|\\([^()\\n]*\\))*)",
+    r"!?\[[^\]]*\]\(\s*(<[^>\n]*>|(?:\\.|[^()\s]|\([^()\n]*\))*)",
     re.MULTILINE,
 )
 REFERENCE_LINK_RE = re.compile(
-    r"^[ \\t]{0,3}\\[[^\\]]+\\]:[ \\t]*(<[^>\\n]+>|\\S+)", re.MULTILINE
+    r"^[ \t]{0,3}\[[^\]]+\]:[ \t]*(<[^>\n]+>|\S+)", re.MULTILINE
 )
-HTML_LINK_RE = re.compile(r"\\b(?:href|src)=[\\\"']([^\\\"']+)[\\\"']", re.IGNORECASE)
+HTML_LINK_RE = re.compile(r"\b(?:href|src)=[\\"']([^\\"']+)[\\"']", re.IGNORECASE)
 
 
 def _strip_code(text: str) -> str:
