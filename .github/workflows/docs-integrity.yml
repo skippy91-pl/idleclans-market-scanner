@@ -1,0 +1,49 @@
+name: Documentation integrity
+
+on:
+  pull_request:
+    paths:
+      - "*.md"
+      - "**/*.md"
+      - "docs/**"
+      - "tools/check_docs_integrity.py"
+      - "tests/test_docs_integrity.py"
+      - ".github/workflows/docs-integrity.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "*.md"
+      - "**/*.md"
+      - "docs/**"
+      - "tools/check_docs_integrity.py"
+      - "tests/test_docs_integrity.py"
+      - ".github/workflows/docs-integrity.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-integrity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs-integrity:
+    name: Validate documentation structure and links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate documentation
+        run: python tools/check_docs_integrity.py
+
+      - name: Run validator regression tests
+        run: python -m unittest tests.test_docs_integrity -v
