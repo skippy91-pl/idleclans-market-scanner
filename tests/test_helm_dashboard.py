@@ -766,7 +766,7 @@ class HelmLedgerTests(unittest.TestCase):
             edit_closed_helm_cycle(
                 db_path=self.database,
                 cycle_id="edit-legacy-zero-sale",
-                changes={},
+                changes={"sold_quantity": 0},
             )
 
         legacy_after_rejection = get_helm_cycle(
