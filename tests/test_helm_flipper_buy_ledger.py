@@ -1190,12 +1190,14 @@ if __name__ == "__main__":
                    BEGIN SELECT RAISE(IGNORE); END"""
             )
 
-        with journal_module._connection(self.database) as connection:
-            with self.assertRaisesRegex(RuntimeError, "version changed during migration"):
-                journal_module._apply_helm_schema_migrations(
-                    connection,
-                    current_version=3,
-                )
+        with (
+            journal_module._connection(self.database) as connection,
+            self.assertRaisesRegex(RuntimeError, "version changed during migration"),
+        ):
+            journal_module._apply_helm_schema_migrations(
+                connection,
+                current_version=3,
+            )
 
         with sqlite3.connect(self.database) as connection:
             version = connection.execute(
@@ -1214,9 +1216,11 @@ if __name__ == "__main__":
                     '2026-12-01T10:00:00Z','OBSERVED_BUY')"""
             )
 
-        with journal_module._connection(self.database) as connection:
-            with self.assertRaisesRegex(RuntimeError, "foreign-key violations"):
-                journal_module._validate_helm_ledger_integrity(connection)
+        with (
+            journal_module._connection(self.database) as connection,
+            self.assertRaisesRegex(RuntimeError, "foreign-key violations"),
+        ):
+            journal_module._validate_helm_ledger_integrity(connection)
 
     def test_crafting_tranche_provenance_rejects_incomplete_records(self) -> None:
         invalid_tranches = (
@@ -1289,22 +1293,24 @@ if __name__ == "__main__":
                 """UPDATE helm_cycles SET actual_cost_gp='0'
                    WHERE cycle_id='close-unknown'"""
             )
-        with journal_module._connection(self.database) as connection:
-            row = connection.execute(
-                "SELECT * FROM helm_cycles WHERE cycle_id='close-unknown'"
-            ).fetchone()
-            with mock.patch.object(
+        with (
+            journal_module._connection(self.database) as connection,
+            mock.patch.object(
                 journal_module,
                 "_validate_flipper_cycle_aggregates",
                 return_value=(0, Decimal("0"), set()),
-            ):
-                with self.assertRaisesRegex(ValueError, "without confirmed BUY ledger events"):
-                    journal_module._confirmed_flipper_close_cost(
-                        connection,
-                        row,
-                        cycle_id="close-unknown",
-                        supplied_cost=None,
-                    )
+            ),
+            self.assertRaisesRegex(ValueError, "without confirmed BUY ledger events"),
+        ):
+            row = connection.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id='close-unknown'"
+            ).fetchone()
+            journal_module._confirmed_flipper_close_cost(
+                connection,
+                row,
+                cycle_id="close-unknown",
+                supplied_cost=None,
+            )
 
     def test_flipper_reconciliation_compare_and_swap_conflict_rolls_back_event(self) -> None:
         self.create_cycle("flipper-reconcile-cas")
