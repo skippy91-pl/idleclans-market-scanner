@@ -321,16 +321,18 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             {"actual_cost_gp": "120"},
             {"actual_received_net_gp": "90"},
         ):
-            with self.subTest(changes=changes):
-                with self.assertRaisesRegex(
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(
                     CycleConflictError,
                     "legacy edit-closed is disabled",
-                ):
-                    edit_closed_helm_cycle(
-                        db_path=self.database,
-                        cycle_id="flipper-adjustment",
-                        changes=changes,
-                    )
+                ),
+            ):
+                edit_closed_helm_cycle(
+                    db_path=self.database,
+                    cycle_id="flipper-adjustment",
+                    changes=changes,
+                )
 
         unchanged = get_helm_cycle("flipper-adjustment", db_path=self.database)
         self.assertEqual(unchanged["actual_cost_gp"], adjusted["actual_cost_gp"])
