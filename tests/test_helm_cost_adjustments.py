@@ -626,19 +626,19 @@ class HelmCostAdjustmentTests(unittest.TestCase):
                 idempotency_key="provenance-mismatch",
             )
 
-        with self.assertRaisesRegex(ValueError, "without component BUY provenance"):
-            journal_module._helm_cycle_cost_source(
-                self.database_connection(),
-                {"scanner": "crafting", "ingredients_json": None},
-                cycle_id="legacy-crafting",
-            )
-
-        with self.assertRaisesRegex(ValueError, "Unsupported HELM scanner"):
-            journal_module._helm_cycle_cost_source(
-                self.database_connection(),
-                {"scanner": "unsupported"},
-                cycle_id="unsupported-scanner",
-            )
+        with journal_module._connection(self.database) as connection:
+            with self.assertRaisesRegex(ValueError, "without component BUY provenance"):
+                journal_module._helm_cycle_cost_source(
+                    connection,
+                    {"scanner": "crafting", "ingredients_json": None},
+                    cycle_id="legacy-crafting",
+                )
+            with self.assertRaisesRegex(ValueError, "Unsupported HELM scanner"):
+                journal_module._helm_cycle_cost_source(
+                    connection,
+                    {"scanner": "unsupported"},
+                    cycle_id="unsupported-scanner",
+                )
 
         with self.assertRaisesRegex(ValueError, "Cycle output quantities are invalid"):
             journal_module._helm_cycle_cost_ratio(
@@ -648,9 +648,6 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             journal_module._helm_cycle_cost_ratio(
                 {"filled_quantity": 2, "sell_units_per_cycle": 1, "sold_quantity": 3}
             )
-
-    def database_connection(self) -> sqlite3.Connection:
-        return journal_module._connection(self.database)
 
     def test_adjustment_write_enforces_snapshot_cas_and_update_rowcount(self) -> None:
         cycle_id = "snapshot-cas-mismatch"
