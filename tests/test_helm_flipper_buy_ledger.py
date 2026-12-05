@@ -78,7 +78,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             connection.execute("ALTER TABLE helm_cycles DROP COLUMN cost_source")
             connection.execute("DROP TABLE helm_schema_versions")
 
-    def test_empty_database_migrates_to_schema_v4_without_changing_user_version(self) -> None:
+    def test_empty_database_migrates_to_schema_v5_without_changing_user_version(self) -> None:
         with sqlite3.connect(self.database) as connection:
             user_version = connection.execute("PRAGMA user_version").fetchone()[0]
             ledger_version = connection.execute(
@@ -95,7 +95,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             ).fetchall()
 
         self.assertEqual(user_version, 1)
-        self.assertEqual(ledger_version, 4)
+        self.assertEqual(ledger_version, 5)
         self.assertTrue(
             {
                 "fill_id",
@@ -187,7 +187,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             ).fetchone()[0]
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
             foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
-        self.assertEqual(version, 4)
+        self.assertEqual(version, 5)
         self.assertEqual(integrity, "ok")
         self.assertEqual(foreign_key_errors, [])
 
@@ -686,7 +686,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
                    WHERE schema_name='helm_ledger'"""
             ).fetchone()[0]
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
-        self.assertEqual(version, 4)
+        self.assertEqual(version, 5)
         self.assertEqual(integrity, "ok")
 
 
@@ -1181,7 +1181,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             connection.execute(
                 """CREATE TRIGGER ignore_helm_schema_version_update
                    BEFORE UPDATE OF version ON helm_schema_versions
-                   WHEN NEW.schema_name='helm_ledger' AND NEW.version=4
+                   WHEN NEW.schema_name='helm_ledger' AND NEW.version=5
                    BEGIN SELECT RAISE(IGNORE); END"""
             )
 

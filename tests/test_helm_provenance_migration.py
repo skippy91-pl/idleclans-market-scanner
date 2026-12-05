@@ -79,7 +79,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             }
 
         self.assertEqual(user_version, 1)
-        self.assertEqual(ledger_version, 4)
+        self.assertEqual(ledger_version, 5)
         self.assertEqual(columns["cost_source"][2], "TEXT")
         self.assertEqual(columns["cost_source"][3], 1)
         self.assertEqual(columns["cost_source"][4], "'UNKNOWN'")
@@ -241,7 +241,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
                 """SELECT version FROM helm_schema_versions
                    WHERE schema_name='helm_ledger'"""
             ).fetchone()[0]
-        self.assertEqual(version, 4)
+        self.assertEqual(version, 5)
 
     def test_unknown_cost_source_is_rejected_by_schema_constraint(self) -> None:
         self.create_cycle("constraint-cycle", "flipper")
@@ -417,7 +417,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
             foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
 
-        self.assertEqual(version, 4)
+        self.assertEqual(version, 5)
         self.assertIn("cost_source", columns)
         self.assertEqual(integrity, "ok")
         self.assertEqual(foreign_key_errors, [])
@@ -531,7 +531,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
             foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
 
-        self.assertEqual(version, 4)
+        self.assertEqual(version, 5)
         self.assertEqual(tranche[0], 1)
         self.assertEqual(tranche[1], 2)
         self.assertEqual(tranche[2], "37.50")
@@ -566,6 +566,101 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
                     )"""
                 )
 
+
+
+    def test_cost_adjustment_ledger_migrates_from_v4_and_is_append_only(self) -> None:
+        self.create_cycle("adjustment-cycle", "flipper")
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TRIGGER trg_helm_cost_adjustments_no_update")
+            connection.execute("DROP TRIGGER trg_helm_cost_adjustments_no_delete")
+            connection.execute("DROP TABLE helm_cost_adjustments")
+            connection.execute(
+                """UPDATE helm_schema_versions SET version=4
+                   WHERE schema_name='helm_ledger'"""
+            )
+
+        init_helm_ledger(self.database)
+        init_helm_ledger(self.database)
+
+        with journal_module._connection(self.database) as connection:
+            version = connection.execute(
+                """SELECT version FROM helm_schema_versions
+                   WHERE schema_name='helm_ledger'"""
+            ).fetchone()[0]
+            columns = {
+                str(row["name"])
+                for row in connection.execute(
+                    "PRAGMA table_info(helm_cost_adjustments)"
+                ).fetchall()
+            }
+            foreign_keys = connection.execute(
+                "PRAGMA foreign_key_list(helm_cost_adjustments)"
+            ).fetchall()
+            connection.execute(
+                """INSERT INTO helm_cost_adjustments (
+                    adjustment_id,cycle_id,created_at_utc,old_actual_cost_gp,
+                    new_actual_cost_gp,cost_delta_gp,old_cogs_gp,new_cogs_gp,
+                    reason,source,operation_type,operation_id,expected_state
+                ) VALUES (
+                    'adjustment-1','adjustment-cycle','2026-12-05T12:00:00Z',
+                    '100','120','20','50','60','invoice correction','OPERATOR',
+                    'CYCLE_ADJUSTMENT','operation-1','{}'
+                )"""
+            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                connection.execute(
+                    """UPDATE helm_cost_adjustments SET reason='rewritten'
+                       WHERE adjustment_id='adjustment-1'"""
+                )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                connection.execute(
+                    "DELETE FROM helm_cost_adjustments WHERE adjustment_id='adjustment-1'"
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute(
+                    """INSERT INTO helm_cost_adjustments (
+                        adjustment_id,cycle_id,created_at_utc,old_actual_cost_gp,
+                        new_actual_cost_gp,cost_delta_gp,old_cogs_gp,new_cogs_gp,
+                        reason,source,operation_type,operation_id,expected_state
+                    ) VALUES (
+                        'adjustment-2','adjustment-cycle','2026-12-05T12:01:00Z',
+                        '120','130','10','60','65','retry collision','OPERATOR',
+                        'CYCLE_ADJUSTMENT','operation-1','{}'
+                    )"""
+                )
+            count = connection.execute(
+                "SELECT COUNT(*) FROM helm_cost_adjustments"
+            ).fetchone()[0]
+            ledger_ready = journal_module._helm_cost_adjustments_ready(connection)
+
+        self.assertEqual(version, 5)
+        self.assertTrue(
+            {
+                "adjustment_id",
+                "cycle_id",
+                "created_at_utc",
+                "old_actual_cost_gp",
+                "new_actual_cost_gp",
+                "cost_delta_gp",
+                "old_cogs_gp",
+                "new_cogs_gp",
+                "reason",
+                "source",
+                "operation_type",
+                "operation_id",
+                "expected_state",
+            }.issubset(columns)
+        )
+        self.assertTrue(
+            any(
+                row["table"] == "helm_cycles"
+                and row["from"] == "cycle_id"
+                and row["on_delete"] == "RESTRICT"
+                for row in foreign_keys
+            )
+        )
+        self.assertEqual(count, 1)
+        self.assertTrue(ledger_ready)
 
 
 if __name__ == "__main__":
