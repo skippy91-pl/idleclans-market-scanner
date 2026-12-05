@@ -4,9 +4,9 @@ import json
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import patch
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 from idleclans_market_flipper import journal as journal_module
 from idleclans_market_flipper.journal import (
