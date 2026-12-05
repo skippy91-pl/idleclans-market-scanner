@@ -9,9 +9,10 @@ Przed analizą zadania, edycją plików lub proponowaniem zmian agent musi wykon
 1. Przeczytać ten plik: `AGENTS.md`.
 2. Przeczytać `STATUS_PROJEKTU.md`. To jedyne źródło prawdy o bieżącym stanie, decyzjach i metrykach.
 3. Przeczytać `PLAN_REALIZACJI.md`. To mapa dalszego rozwoju, a nie drugi rejestr statusu.
-4. Zweryfikować lokalny stan repozytorium: bieżący branch, `HEAD`, czystość working tree i zmiany nieprzekazane do commita.
-5. Zweryfikować aktualny SHA `main` bezpośrednio w GitHub oraz listę wszystkich otwartych PR-ów. Sprawdzić, czy inna gałąź lub PR nie realizuje już tego samego zadania.
-6. Dopiero po tych kontrolach określić bazę pracy, zakres zmian i sposób weryfikacji. Nie zakładać, że zapamiętany SHA, status lokalnego checkoutu lub opis w Issue jest aktualny.
+4. Przeczytać `docs/INDEX.md` — jedyną mapę szczegółowej dokumentacji. Na jej podstawie dobrać dokumenty właściwe dla zadania.
+5. Zweryfikować lokalny stan repozytorium: bieżący branch, `HEAD`, czystość working tree i zmiany nieprzekazane do commita.
+6. Zweryfikować aktualny SHA `main` bezpośrednio w GitHub oraz listę wszystkich otwartych PR-ów. Sprawdzić, czy inna gałąź lub PR nie realizuje już tego samego zadania.
+7. Dopiero po tych kontrolach określić bazę pracy, zakres zmian i sposób weryfikacji. Nie zakładać, że zapamiętany SHA, status lokalnego checkoutu lub opis w Issue jest aktualny.
 
 W tym projekcie lokalny sandbox agenta nie ma dostępu do sieci ani DNS. Odczyt aktualnego stanu GitHub wykonuj przez dostępne narzędzia GitHub/connector. Nie próbuj obchodzić ograniczenia przez lokalne klienty sieciowe. Jeżeli nie da się potwierdzić aktualnego `main` lub otwartych PR-ów, wstrzymaj zmiany wymagające tej wiedzy i jawnie opisz blokadę.
 
@@ -89,6 +90,9 @@ Nie uruchamiaj `ruff format` bez `--check` jako części niezwiązanego zadania.
 - Nie kopiuj statusu projektu do README, planu ani dokumentów technicznych. `STATUS_PROJEKTU.md` jest jedynym źródłem prawdy o stanie.
 - `PLAN_REALIZACJI.md` opisuje kierunki i niezależne zadania. Dokumenty w `docs/` mają być raportami, specyfikacjami lub instrukcjami, bez konkurencyjnych checkpointów statusu.
 - Każdy link względny do pliku Markdown musi wskazywać istniejący plik. Sprawdź linki po każdej konsolidacji.
+- Każdy dokument Markdown w `docs/` oraz każdy historyczny raport Markdown pozostawiony w root musi rozpoczynać się ujednoliconym bannerem statusu i datą `Ostatnia merytoryczna zmiana`.
+- Nowy dokument lub zmiana jego statusu wymaga równoczesnej aktualizacji `docs/INDEX.md`. Datę zmieniaj wyłącznie po zmianie merytorycznej; mechaniczne przeniesienie pliku lub sama korekta linków jej nie aktualizuje.
+- Dokumenty JSON/OpenAPI nie otrzymują bannerów Markdown; ich status i opis muszą być ujęte w `docs/INDEX.md`.
 - W raporcie końcowym podaj bazowy i końcowy SHA, listę zmienionych plików, zakres weryfikacji oraz wynik CI. Nie deklaruj sukcesu, którego nie potwierdza GitHub Actions.
 
 ## 5. Hierarchia dokumentów
@@ -97,6 +101,9 @@ Nie uruchamiaj `ruff format` bez `--check` jako części niezwiązanego zadania.
 2. `STATUS_PROJEKTU.md` — bieżący i jedyny autorytatywny status.
 3. `PLAN_REALIZACJI.md` — mapa dalszego rozwoju.
 4. `README.md` — krótki opis architektury, modułów, nazw zmiennych środowiskowych i komend.
-5. `docs/` — szczegółowe specyfikacje, instrukcje i raporty źródłowe.
+5. `docs/INDEX.md` — jedyna mapa nawigacyjna po szczegółowej dokumentacji.
+6. `docs/` — szczegółowe specyfikacje, instrukcje, badania, pilotaże i raporty źródłowe.
+
+`ZASADY_PROJEKTU.md` pozostaje zgodnym wstecznie stubem-redirectem; nie utrzymuj w nim kopii kontraktów ani mapy dokumentacji.
 
 W razie konfliktu starszy dokument historyczny nie nadpisuje decyzji zapisanej w `STATUS_PROJEKTU.md` ani niezmienników z tego kontraktu.

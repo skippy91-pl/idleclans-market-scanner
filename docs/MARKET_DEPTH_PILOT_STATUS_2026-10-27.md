@@ -1,3 +1,7 @@
+> **Status:** ZASTĄPIONY  
+> **Ostatnia merytoryczna zmiana:** 2026-10-27  
+> Następca: [raport końcowy pilotażu](MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md) oraz [bieżący status projektu](../STATUS_PROJEKTU.md). Nie używać jako źródła aktualnych decyzji.
+
 # Archiwalny checkpoint pilotażu market-depth — 2026-10-27
 
 Ten dokument jest archiwalnym punktem kontrolnym sprzed zakończenia 7-dniowego pilotażu. Nie opisuje bieżącego statusu ani nie jest instrukcją uruchamiania kolejnego zbierania.

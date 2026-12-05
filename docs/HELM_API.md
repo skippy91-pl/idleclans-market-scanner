@@ -1,3 +1,8 @@
+> **Status:** AKTUALNY  
+> **Zakres:** Techniczny kontrakt prywatnego HTTP API dashboardu HELM.  
+> **Ostatnia merytoryczna zmiana:** 2026-12-05  
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # HELM API — specyfikacja techniczna
 
 > Prywatny kontrakt HTTP panelu HELM, implementowany w `tools/helm_dashboard.py`. To nie jest publiczne API gry IdleClans.  

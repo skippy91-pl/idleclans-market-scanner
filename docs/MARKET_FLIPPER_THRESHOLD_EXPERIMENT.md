@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-11-13  
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Market Flipper — eksperyment progów rentowności
 
 **Status:** eksperyment wykonany 2026-11-12; trzy migawki i analiza offline zakończone; wyniki: [raport wynikowy](MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md)  

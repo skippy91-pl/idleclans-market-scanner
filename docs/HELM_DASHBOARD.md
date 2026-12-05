@@ -1,3 +1,8 @@
+> **Status:** AKTUALNY  
+> **Zakres:** Opis architektury, widoków, operacji i granic bezpieczeństwa dashboardu HELM.  
+> **Ostatnia merytoryczna zmiana:** 2026-12-05  
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # HELM — prywatny dashboard IdleClans
 
 HELM jest lekkim, jednoprocesowym panelem FastAPI z jednym dokumentem HTML/CSS/JS. Nie używa Node.js, npm ani zewnętrznych CDN. Czyta wyłącznie lokalne wyniki skanerów i bazy SQLite projektu. Otwarcie strony, odczyt widoków i polling co 15 sekund nie odpytują API gry.

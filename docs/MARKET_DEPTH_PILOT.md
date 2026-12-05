@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-11-14  
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 > **ARCHIWUM — ZAKOŃCZONY PILOTAŻ / NIE URUCHAMIAĆ PONOWNIE**  
 > Materiał historyczny z zakończonego pilotażu market-depth. Decyzja dotycząca zmian produkcyjnych: **NO-GO**. Nie uruchamiać ponownie tego runbooka ani nie wznawiać zbierania danych na jego podstawie. Bieżący werdykt i ograniczenia opisuje [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
 

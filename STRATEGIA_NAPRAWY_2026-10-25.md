@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-10-25  
+> Raport lub artefakt historyczny; opisuje wyłącznie wskazany okres i nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
+
 # Archiwalna strategia naprawy — punkt przekazania
 
 Ten dokument zachowano ze względów historycznych. Opisane w nim kroki i priorytety pochodzą z wcześniejszego etapu projektu i nie stanowią bieżącego backlogu ani źródła statusu.

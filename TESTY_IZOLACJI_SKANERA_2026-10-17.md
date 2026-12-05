@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-10-17  
+> Raport lub artefakt historyczny; opisuje wyłącznie wskazany okres i nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
+
 # Testy izolacji przepływu skanera — 2026-10-17
 
 ## Zmiana w PR #15

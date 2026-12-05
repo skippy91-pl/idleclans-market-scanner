@@ -1,3 +1,8 @@
+> **Status:** AKTUALNY  
+> **Zakres:** Instrukcja deterministycznej analizy trendów na lokalnych danych historii cen.  
+> **Ostatnia merytoryczna zmiana:** 2026-11-18  
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Analiza trendów z historii cen IdleClans
 
 Narzędzie `tools/analyze_market_history_trends.py` wykonuje lokalną, deterministyczną analizę zagregowanych obserwacji cen. Obsługuje znormalizowany CSV oraz CSV.GZ z kolumnami `item_id`, `timestamp_utc`, `average_price`, `trade_volume`. Kolumna `item_name` jest opcjonalna.

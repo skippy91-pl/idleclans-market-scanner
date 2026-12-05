@@ -1,3 +1,8 @@
+> **Status:** AKTUALNY  
+> **Zakres:** Mapa kierunków badań ekonomicznych Market Flippera i Crafting Arbitrage.  
+> **Ostatnia merytoryczna zmiana:** 2026-11-23  
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Mapa dalszego rozwoju ekonomicznego — Market Flipper i crafting
 
 Ten dokument opisuje wyłącznie kierunki badań i rozwoju. Aktualny status, wynik pilotażu oraz baseline CI znajdują się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md), a obowiązujący plan w [PLAN_REALIZACJI.md](../PLAN_REALIZACJI.md).
