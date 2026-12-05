@@ -253,19 +253,14 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             ]
         self.assertEqual(current_tranches, original_tranches)
 
-        with self.assertRaisesRegex(
-            CycleConflictError,
-            "legacy edit-closed is disabled",
-        ):
-            edit_closed_helm_cycle(
-                db_path=self.database,
-                cycle_id="crafting-adjustment",
-                changes={"actual_received_net_gp": "101"},
-            )
-        self.assertEqual(
-            get_helm_cycle("crafting-adjustment", db_path=self.database)["actual_cost_gp"],
-            "100",
+        edited = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="crafting-adjustment",
+            changes={"actual_received_net_gp": "101"},
         )
+        self.assertEqual(edited["actual_cost_gp"], "100")
+        self.assertEqual(edited["cogs_gp"], "50")
+        self.assertEqual(edited["realized_profit_gp"], "51")
         with journal_module._connection(self.database) as connection:
             tranches_after_rejected_edit = [
                 tuple(row)
@@ -330,9 +325,9 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             ]
         self.assertEqual(current_tranches, original_tranches)
 
-    def test_legacy_edit_fails_closed_after_cost_adjustment(self) -> None:
+    def test_legacy_edit_preserves_full_contract_after_cost_adjustments(self) -> None:
         self.create_flipper_cycle()
-        adjusted = adjust_closed_helm_cycle_cost(
+        adjust_closed_helm_cycle_cost(
             db_path=self.database,
             cycle_id="flipper-adjustment",
             expected_actual_cost_gp="100",
@@ -340,7 +335,7 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             reason="First cycle-wide correction.",
             idempotency_key="flipper-adjustment-guard-1",
         )
-        adjusted = adjust_closed_helm_cycle_cost(
+        adjust_closed_helm_cycle_cost(
             db_path=self.database,
             cycle_id="flipper-adjustment",
             expected_actual_cost_gp="110",
@@ -348,29 +343,99 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             reason="Second cycle-wide correction.",
             idempotency_key="flipper-adjustment-guard-2",
         )
+        before_adjustments = [tuple(row) for row in self.adjustment_rows("flipper-adjustment")]
+        with self.assertRaisesRegex(CycleConflictError, "adjust_closed_helm_cycle_cost"):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="flipper-adjustment",
+                changes={"actual_cost_gp": "130"},
+            )
 
-        for changes in (
-            {"actual_cost_gp": "130"},
-            {"actual_received_net_gp": "90"},
-        ):
-            with (
-                self.subTest(changes=changes),
-                self.assertRaisesRegex(
-                    CycleConflictError,
-                    "legacy edit-closed is disabled",
-                ),
-            ):
-                edit_closed_helm_cycle(
-                    db_path=self.database,
-                    cycle_id="flipper-adjustment",
-                    changes=changes,
-                )
+        edited = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="flipper-adjustment",
+            changes={
+                "sold_quantity": 2,
+                "actual_received_net_gp": "180",
+                "status": "CLOSED_FULL",
+            },
+        )
+        self.assertEqual(edited["actual_cost_gp"], "120")
+        self.assertEqual(edited["cogs_gp"], "120")
+        self.assertEqual(edited["realized_profit_gp"], "60")
+        self.assertEqual(
+            [tuple(row) for row in self.adjustment_rows("flipper-adjustment")],
+            before_adjustments,
+        )
 
-        unchanged = get_helm_cycle("flipper-adjustment", db_path=self.database)
-        self.assertEqual(unchanged["actual_cost_gp"], adjusted["actual_cost_gp"])
-        self.assertEqual(unchanged["cogs_gp"], adjusted["cogs_gp"])
-        self.assertEqual(unchanged["actual_received_net_gp"], adjusted["actual_received_net_gp"])
-        self.assertEqual(len(self.adjustment_rows("flipper-adjustment")), 2)
+        corrected_again = adjust_closed_helm_cycle_cost(
+            db_path=self.database,
+            cycle_id="flipper-adjustment",
+            expected_actual_cost_gp="120",
+            new_actual_cost_gp="100",
+            reason="Final receipt reconciliation.",
+            idempotency_key="flipper-adjustment-guard-3",
+        )
+        self.assertEqual(corrected_again["actual_cost_gp"], "100")
+        self.assertEqual(corrected_again["cogs_gp"], "100")
+        self.assertEqual(corrected_again["realized_profit_gp"], "80")
+
+    def test_adjusted_cycle_can_be_skipped_and_reclosed_without_losing_cost_history(self) -> None:
+        self.create_flipper_cycle()
+        adjust_closed_helm_cycle_cost(
+            db_path=self.database,
+            cycle_id="flipper-adjustment",
+            expected_actual_cost_gp="100",
+            new_actual_cost_gp="120",
+            reason="Receipt correction.",
+            idempotency_key="flipper-adjustment-skip",
+        )
+        skipped = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="flipper-adjustment",
+            changes={"status": "SKIPPED"},
+        )
+        self.assertEqual(skipped["status"], "SKIPPED")
+        self.assertEqual(skipped["actual_cost_gp"], "120")
+        self.assertIsNone(skipped["cogs_gp"])
+        reclosed = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="flipper-adjustment",
+            changes={"status": "CLOSED_PARTIAL"},
+        )
+        self.assertEqual(reclosed["status"], "CLOSED_PARTIAL")
+        self.assertEqual(reclosed["actual_cost_gp"], "120")
+        self.assertEqual(reclosed["cogs_gp"], "60")
+        self.assertEqual(reclosed["realized_profit_gp"], "20")
+
+    def test_adjustment_expected_state_is_validated_when_replaying_history(self) -> None:
+        self.create_flipper_cycle()
+        adjust_closed_helm_cycle_cost(
+            db_path=self.database,
+            cycle_id="flipper-adjustment",
+            expected_actual_cost_gp="100",
+            new_actual_cost_gp="110",
+            reason="First correction.",
+            idempotency_key="valid-adjustment",
+        )
+        with journal_module._connection(self.database) as connection:
+            connection.execute(
+                """INSERT INTO helm_cost_adjustments (
+                    adjustment_id,cycle_id,created_at_utc,old_actual_cost_gp,
+                    new_actual_cost_gp,cost_delta_gp,old_cogs_gp,new_cogs_gp,
+                    reason,source,operation_type,operation_id,expected_state
+                ) VALUES (
+                    'tampered-adjustment','flipper-adjustment','2026-12-01T12:00:00Z',
+                    '110','120','10','55','60','Tampered snapshot','TEST',
+                    'CYCLE_ADJUSTMENT','tampered-adjustment','{}'
+                )"""
+            )
+        with self.assertRaisesRegex(RuntimeError, "expected_state"):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="flipper-adjustment",
+                changes={"actual_received_net_gp": "81"},
+            )
 
     def test_adjustment_validation_and_audit_insert_failure_roll_back(self) -> None:
         self.create_flipper_cycle()

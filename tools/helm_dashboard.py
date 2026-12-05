@@ -43,6 +43,7 @@ from idleclans_market_flipper.journal import (
     add_helm_cycle_partial_fill,
     add_helm_cycle_partial_sell,
     add_helm_flipper_manual_buy,
+    adjust_closed_helm_cycle_cost,
     advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
@@ -803,6 +804,22 @@ class CycleClosedEdit(BaseModel):
             raise ValueError("closed_at must be a valid ISO-8601 date-time.") from exc
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             raise ValueError("closed_at must include a timezone offset.")
+        return value
+
+
+class CycleCostAdjustment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_actual_cost_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    new_actual_cost_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    reason: str = Field(min_length=1, max_length=1000)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+    source: str = Field(default="OPERATOR", min_length=1, max_length=64)
+
+    @field_validator("reason", "idempotency_key", "source")
+    @staticmethod
+    def validate_nonempty_adjustment_fields(value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field must not be empty.")
         return value
 
 
@@ -2407,6 +2424,30 @@ async def edit_closed_cycle(cycle_id: str, payload: CycleClosedEdit) -> dict[str
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/adjust-cost")
+async def adjust_cycle_cost(
+    cycle_id: str,
+    payload: CycleCostAdjustment,
+) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = adjust_closed_helm_cycle_cost(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            expected_actual_cost_gp=payload.expected_actual_cost_gp,
+            new_actual_cost_gp=payload.new_actual_cost_gp,
+            reason=payload.reason,
+            idempotency_key=payload.idempotency_key,
+            source=payload.source,
+        )
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        status_code = 404 if str(exc).startswith("Unknown HELM cycle:") else 422
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     return _safe_json(_cycle_payload(result))
 
 

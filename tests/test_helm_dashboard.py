@@ -4132,6 +4132,59 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertIsNone(unchanged["actual_cost_gp"])
         self.assertIsNone(unchanged["actual_received_net_gp"])
 
+    def test_cycle_cost_adjustment_endpoint_and_post_adjustment_edit(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-cost-adjustment",
+            account_id="main",
+            opportunity_id="flipper:api-cost-adjustment",
+            scanner="flipper",
+            item_id=47,
+            item_name="API adjustment item",
+            quantity=2,
+            predicted_cost_gp="100",
+            predicted_profit_gp="50",
+            sell_tax_percentage="0",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="api-cost-adjustment",
+            quantity=2,
+            total_cost_gp="100",
+        )
+        close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-cost-adjustment",
+            actual_received_net_gp="80",
+            actual_cost_gp="100",
+            status="PARTIAL",
+            sold_quantity=1,
+        )
+        adjusted = self.client.post(
+            "/api/cycles/api-cost-adjustment/adjust-cost",
+            json={
+                "expected_actual_cost_gp": "100",
+                "new_actual_cost_gp": "120",
+                "reason": "Corrected purchase receipt.",
+                "idempotency_key": "api-adjustment-1",
+            },
+        )
+        self.assertEqual(adjusted.status_code, 200, adjusted.text)
+        self.assertEqual(adjusted.json()["actual_cost_gp"], "120")
+        edited = self.client.post(
+            "/api/cycles/api-cost-adjustment/edit-closed",
+            json={"sold_quantity": 2, "actual_received_net_gp": "180", "status": "CLOSED_FULL"},
+        )
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertEqual(edited.json()["actual_cost_gp"], "120")
+        self.assertEqual(edited.json()["cogs_gp"], "120")
+        self.assertEqual(edited.json()["realized_profit_gp"], "60")
+        rejected_cost = self.client.post(
+            "/api/cycles/api-cost-adjustment/edit-closed",
+            json={"actual_cost_gp": "130"},
+        )
+        self.assertEqual(rejected_cost.status_code, 409, rejected_cost.text)
+
     def test_closed_cycle_edit_endpoint_recalculates_and_rejects_active_cycles(self) -> None:
         create_helm_cycle(
             db_path=self.journal_db,
