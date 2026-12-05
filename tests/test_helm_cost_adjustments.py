@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from decimal import Decimal
 from pathlib import Path
 
@@ -140,6 +142,42 @@ class HelmCostAdjustmentTests(unittest.TestCase):
                    WHERE cycle_id=? ORDER BY rowid""",
                 (cycle_id,),
             ).fetchall()
+
+
+    def append_adjustment_record(
+        self,
+        cycle_id: str,
+        expected_state: str,
+        operation_id: str,
+        *,
+        old_cost: str = "110",
+        new_cost: str = "120",
+        cost_delta: str = "10",
+        old_cogs: str = "55",
+        new_cogs: str = "60",
+    ) -> None:
+        with journal_module._connection(self.database) as connection:
+            connection.execute(
+                """INSERT INTO helm_cost_adjustments (
+                    adjustment_id,cycle_id,created_at_utc,old_actual_cost_gp,
+                    new_actual_cost_gp,cost_delta_gp,old_cogs_gp,new_cogs_gp,
+                    reason,source,operation_type,operation_id,expected_state
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,'CYCLE_ADJUSTMENT',?,?)""",
+                (
+                    f"adjustment-{operation_id}",
+                    cycle_id,
+                    "2026-12-01T12:00:00Z",
+                    old_cost,
+                    new_cost,
+                    cost_delta,
+                    old_cogs,
+                    new_cogs,
+                    "Injected integrity test record.",
+                    "TEST",
+                    operation_id,
+                    expected_state,
+                ),
+            )
 
     def test_flipper_adjustments_are_append_only_idempotent_and_rebuild_metrics(self) -> None:
         self.create_flipper_cycle()
@@ -443,6 +481,317 @@ class HelmCostAdjustmentTests(unittest.TestCase):
                 cycle_id="flipper-adjustment",
                 changes={"actual_received_net_gp": "81"},
             )
+
+    def test_adjustment_expected_state_rejects_malformed_snapshots(self) -> None:
+        cases: list[tuple[str, str, str | None, type[Exception], str]] = [
+            ("invalid-json", "", "{", RuntimeError, "invalid expected_state"),
+            ("incomplete", "", "{}", RuntimeError, "incomplete expected_state"),
+            ("filled-type", "filled_quantity", "2", RuntimeError, "quantities must be integers"),
+            ("filled-mismatch", "filled_quantity", "1", RuntimeError, "BUY quantity is inconsistent"),
+            ("max-output", "max_output_quantity", "3", RuntimeError, "output quantity is inconsistent"),
+            ("sold-over-output", "sold_quantity", "3", RuntimeError, "sold quantity is inconsistent"),
+            ("sell-target", "sell_quantity", "0", RuntimeError, "SELL target is inconsistent"),
+            ("bad-status", "status", "SKIPPED", RuntimeError, "status is invalid"),
+            ("bad-closed-at", "closed_at", "", RuntimeError, "closed_at is invalid"),
+            ("bad-source", "cost_source", "FLIPPER_BUY_FILLS", RuntimeError, "source or phase is inconsistent"),
+            ("bad-phase", "phase", "SELL", RuntimeError, "source or phase is inconsistent"),
+            ("bad-proceeds", "actual_received_net_gp", "invalid", ValueError, "decimal"),
+            ("bad-sell-price", "sell_price_gp", "invalid", ValueError, "decimal"),
+        ]
+        for name, field, value, exception, message in cases:
+            with self.subTest(case=name):
+                cycle_id = f"snapshot-{name}"
+                self.create_flipper_cycle(cycle_id)
+                adjust_closed_helm_cycle_cost(
+                    db_path=self.database,
+                    cycle_id=cycle_id,
+                    expected_actual_cost_gp="100",
+                    new_actual_cost_gp="110",
+                    reason="Seed a valid adjustment.",
+                    idempotency_key=f"{name}-seed",
+                )
+                if field:
+                    snapshot = json.loads(self.adjustment_rows(cycle_id)[0]["expected_state"])
+                    snapshot[field] = value
+                    expected_state = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+                else:
+                    expected_state = value or "{}"
+                self.append_adjustment_record(
+                    cycle_id,
+                    expected_state,
+                    f"{name}-tampered",
+                )
+                with self.assertRaisesRegex(exception, message):
+                    edit_closed_helm_cycle(
+                        db_path=self.database,
+                        cycle_id=cycle_id,
+                        changes={"actual_received_net_gp": "81"},
+                    )
+
+    def test_adjustment_history_rejects_broken_cost_and_cogs_chains(self) -> None:
+        for name, snapshot_cost, new_cogs, message in (
+            ("broken-cost", "111", "60", "broken cost/state chain"),
+            ("broken-cogs", "110", "61", "does not match its COGS allocation"),
+        ):
+            with self.subTest(case=name):
+                cycle_id = f"chain-{name}"
+                self.create_flipper_cycle(cycle_id)
+                adjust_closed_helm_cycle_cost(
+                    db_path=self.database,
+                    cycle_id=cycle_id,
+                    expected_actual_cost_gp="100",
+                    new_actual_cost_gp="110",
+                    reason="Seed a valid adjustment.",
+                    idempotency_key=f"{name}-seed",
+                )
+                snapshot = json.loads(self.adjustment_rows(cycle_id)[0]["expected_state"])
+                snapshot["actual_cost_gp"] = snapshot_cost
+                snapshot["cogs_gp"] = "55"
+                self.append_adjustment_record(
+                    cycle_id,
+                    json.dumps(snapshot, sort_keys=True, separators=(",", ":")),
+                    f"{name}-tampered",
+                    new_cogs=new_cogs,
+                )
+                with self.assertRaisesRegex(RuntimeError, message):
+                    edit_closed_helm_cycle(
+                        db_path=self.database,
+                        cycle_id=cycle_id,
+                        changes={"actual_received_net_gp": "81"},
+                    )
+
+    def test_adjustment_projection_rejects_corrupted_cycle_state(self) -> None:
+        cases = (
+            ("missing-cost", "actual_cost_gp", None, "no confirmed actual_cost_gp"),
+            ("wrong-cost", "actual_cost_gp", "999", "does not match immutable BUY cost"),
+            ("wrong-cogs", "cogs_gp", "999", "does not match source COGS"),
+            ("skipped-with-cogs", "status", "SKIPPED", "must not retain realized COGS"),
+        )
+        for name, field, value, message in cases:
+            with self.subTest(case=name):
+                cycle_id = f"projection-{name}"
+                self.create_flipper_cycle(cycle_id)
+                adjust_closed_helm_cycle_cost(
+                    db_path=self.database,
+                    cycle_id=cycle_id,
+                    expected_actual_cost_gp="100",
+                    new_actual_cost_gp="110",
+                    reason="Seed a valid adjustment.",
+                    idempotency_key=f"{name}-seed",
+                )
+                with journal_module._connection(self.database) as connection:
+                    connection.execute(
+                        f"UPDATE helm_cycles SET {field}=? WHERE cycle_id=?",
+                        (value, cycle_id),
+                    )
+                with self.assertRaisesRegex(CycleConflictError, message):
+                    edit_closed_helm_cycle(
+                        db_path=self.database,
+                        cycle_id=cycle_id,
+                        changes={"actual_received_net_gp": "81"},
+                    )
+
+    def test_buy_source_and_cost_ratio_guards_fail_closed(self) -> None:
+        quantity_cycle = "source-quantity-mismatch"
+        self.create_flipper_cycle(quantity_cycle)
+        with journal_module._connection(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET filled_quantity=1 WHERE cycle_id=?",
+                (quantity_cycle,),
+            )
+        with self.assertRaisesRegex(CycleConflictError, "ledger does not match"):
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id=quantity_cycle,
+                expected_actual_cost_gp="100",
+                new_actual_cost_gp="110",
+                reason="Quantity mismatch.",
+                idempotency_key="quantity-mismatch",
+            )
+
+        provenance_cycle = "source-provenance-mismatch"
+        self.create_flipper_cycle(provenance_cycle)
+        with journal_module._connection(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET cost_source='FLIPPER_BUY_FILLS' WHERE cycle_id=?",
+                (provenance_cycle,),
+            )
+        with self.assertRaisesRegex(CycleConflictError, "provenance does not match"):
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id=provenance_cycle,
+                expected_actual_cost_gp="100",
+                new_actual_cost_gp="110",
+                reason="Provenance mismatch.",
+                idempotency_key="provenance-mismatch",
+            )
+
+        with self.assertRaisesRegex(ValueError, "without component BUY provenance"):
+            journal_module._helm_cycle_cost_source(
+                self.database_connection(),
+                {"scanner": "crafting", "ingredients_json": None},
+                cycle_id="legacy-crafting",
+            )
+
+        with self.assertRaisesRegex(ValueError, "Unsupported HELM scanner"):
+            journal_module._helm_cycle_cost_source(
+                self.database_connection(),
+                {"scanner": "unsupported"},
+                cycle_id="unsupported-scanner",
+            )
+
+        with self.assertRaisesRegex(ValueError, "Cycle output quantities are invalid"):
+            journal_module._helm_cycle_cost_ratio(
+                {"filled_quantity": 2, "sell_units_per_cycle": 0, "sold_quantity": 0}
+            )
+        with self.assertRaisesRegex(ValueError, "sold_quantity cannot exceed"):
+            journal_module._helm_cycle_cost_ratio(
+                {"filled_quantity": 2, "sell_units_per_cycle": 1, "sold_quantity": 3}
+            )
+
+    def database_connection(self) -> sqlite3.Connection:
+        return journal_module._connection(self.database)
+
+    def test_adjustment_write_enforces_snapshot_cas_and_update_rowcount(self) -> None:
+        cycle_id = "snapshot-cas-mismatch"
+        self.create_flipper_cycle(cycle_id)
+        with journal_module._connection(self.database) as connection:
+            row = connection.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id=?",
+                (cycle_id,),
+            ).fetchone()
+        snapshot_builder = journal_module._helm_cost_adjustment_expected_state
+        expected_snapshot = snapshot_builder(
+            row,
+            sold_quantity=1,
+            max_output_quantity=2,
+        )
+        with patch.object(
+            journal_module,
+            "_helm_cost_adjustment_expected_state",
+            side_effect=[expected_snapshot, {}],
+        ):
+            with self.assertRaisesRegex(CycleConflictError, "expected_state"):
+                adjust_closed_helm_cycle_cost(
+                    db_path=self.database,
+                    cycle_id=cycle_id,
+                    expected_actual_cost_gp="100",
+                    new_actual_cost_gp="110",
+                    reason="CAS snapshot mismatch.",
+                    idempotency_key="snapshot-cas-mismatch",
+                )
+        self.assertEqual(self.adjustment_rows(cycle_id), [])
+
+        ignore_cycle = "adjustment-update-ignored"
+        self.create_flipper_cycle(ignore_cycle)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                f"""CREATE TRIGGER ignore_adjustment_update
+                    BEFORE UPDATE ON helm_cycles
+                    WHEN OLD.cycle_id='{ignore_cycle}'
+                    BEGIN SELECT RAISE(IGNORE); END"""
+            )
+        with self.assertRaisesRegex(CycleConflictError, "changed during cost adjustment"):
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id=ignore_cycle,
+                expected_actual_cost_gp="100",
+                new_actual_cost_gp="110",
+                reason="CAS update rowcount mismatch.",
+                idempotency_key="adjustment-update-ignored",
+            )
+        self.assertEqual(self.adjustment_rows(ignore_cycle), [])
+        self.assertEqual(
+            get_helm_cycle(ignore_cycle, db_path=self.database)["actual_cost_gp"],
+            "100",
+        )
+
+    def test_adjustment_input_and_missing_cycle_guards(self) -> None:
+        with self.assertRaisesRegex(ValueError, "cycle_id is required"):
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id=" ",
+                expected_actual_cost_gp="100",
+                new_actual_cost_gp="110",
+                reason="Missing cycle.",
+                idempotency_key="missing-cycle",
+            )
+        self.create_flipper_cycle("input-validation")
+        with self.assertRaisesRegex(ValueError, "idempotency_key"):
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id="input-validation",
+                expected_actual_cost_gp="100",
+                new_actual_cost_gp="110",
+                reason="Missing key.",
+                idempotency_key=" ",
+            )
+        with self.assertRaisesRegex(ValueError, "source"):
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id="input-validation",
+                expected_actual_cost_gp="100",
+                new_actual_cost_gp="110",
+                reason="Missing source.",
+                idempotency_key="missing-source",
+                source=" ",
+            )
+        with self.assertRaisesRegex(ValueError, "Unknown HELM cycle"):
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id="unknown-cycle",
+                expected_actual_cost_gp="100",
+                new_actual_cost_gp="110",
+                reason="Unknown cycle.",
+                idempotency_key="unknown-cycle",
+            )
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="active-adjustment",
+            account_id="main",
+            opportunity_id="flipper:active-adjustment",
+            scanner="flipper",
+            item_id=100,
+            item_name="Active adjustment test",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="0",
+        )
+        with self.assertRaisesRegex(CycleConflictError, "only for realized"):
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id="active-adjustment",
+                expected_actual_cost_gp="10",
+                new_actual_cost_gp="11",
+                reason="Active cycle.",
+                idempotency_key="active-adjustment",
+            )
+        with self.assertRaisesRegex(CycleConflictError, "actual_cost_gp cannot be cleared"):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="input-validation",
+                changes={"actual_cost_gp": None},
+            )
+        with self.assertRaisesRegex(CycleConflictError, "no confirmed actual proceeds"):
+            journal_module._helm_cost_adjustment_metrics(
+                {"actual_received_net_gp": None},
+                new_cogs=Decimal("1"),
+            )
+        with self.assertRaisesRegex(ValueError, "skip reason must be a string"):
+            journal_module.skip_helm_cycle(
+                db_path=self.database,
+                cycle_id="active-adjustment",
+                reason=None,
+            )
+        with self.assertRaisesRegex(ValueError, "skip reason must contain"):
+            journal_module.skip_helm_cycle(
+                db_path=self.database,
+                cycle_id="active-adjustment",
+                reason=" ",
+            )
+        with self.assertRaisesRegex(ValueError, "Unknown HELM cycle"):
+            get_helm_cycle("missing-cycle", db_path=self.database)
 
     def test_adjustment_validation_and_audit_insert_failure_roll_back(self) -> None:
         self.create_flipper_cycle()
