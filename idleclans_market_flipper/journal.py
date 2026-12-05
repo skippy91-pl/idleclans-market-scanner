@@ -17,7 +17,7 @@ from .sqlite_utils import connect_sqlite
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
 SCHEMA_VERSION = 1
-HELM_SCHEMA_VERSION = 4
+HELM_SCHEMA_VERSION = 5
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
 EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"}
 
@@ -783,6 +783,57 @@ def _helm_buy_tranches_schema_is_current(conn: sqlite3.Connection) -> bool:
     return required.issubset(columns) and int(columns["bought_at"]["notnull"]) == 0
 
 
+def _create_helm_cost_adjustments_ledger(conn: sqlite3.Connection) -> None:
+    """Create the append-only, cycle-level cost adjustment ledger."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS helm_cost_adjustments (
+            adjustment_id TEXT PRIMARY KEY NOT NULL
+                CHECK(length(trim(adjustment_id)) BETWEEN 1 AND 128),
+            cycle_id TEXT NOT NULL
+                REFERENCES helm_cycles(cycle_id) ON DELETE RESTRICT,
+            created_at_utc TEXT NOT NULL
+                CHECK(length(trim(created_at_utc)) > 0),
+            old_actual_cost_gp TEXT NOT NULL
+                CHECK(length(trim(old_actual_cost_gp)) > 0),
+            new_actual_cost_gp TEXT NOT NULL
+                CHECK(length(trim(new_actual_cost_gp)) > 0),
+            cost_delta_gp TEXT NOT NULL
+                CHECK(length(trim(cost_delta_gp)) > 0),
+            old_cogs_gp TEXT,
+            new_cogs_gp TEXT,
+            reason TEXT NOT NULL
+                CHECK(length(trim(reason)) BETWEEN 1 AND 1000),
+            source TEXT NOT NULL
+                CHECK(length(trim(source)) BETWEEN 1 AND 64),
+            operation_type TEXT NOT NULL DEFAULT 'CYCLE_ADJUSTMENT'
+                CHECK(operation_type='CYCLE_ADJUSTMENT'),
+            operation_id TEXT NOT NULL
+                CHECK(length(trim(operation_id)) BETWEEN 1 AND 128),
+            expected_state TEXT NOT NULL
+                CHECK(length(trim(expected_state)) > 0),
+            UNIQUE(cycle_id,operation_type,operation_id)
+        )"""
+    )
+    conn.execute(
+        """CREATE INDEX IF NOT EXISTS idx_helm_cost_adjustments_cycle_time
+           ON helm_cost_adjustments(cycle_id,created_at_utc,adjustment_id)"""
+    )
+    conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_cost_adjustments_no_update
+           BEFORE UPDATE ON helm_cost_adjustments
+           BEGIN
+               SELECT RAISE(ABORT, 'HELM cost adjustment events are immutable.');
+           END"""
+    )
+    conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_cost_adjustments_no_delete
+           BEFORE DELETE ON helm_cost_adjustments
+           BEGIN
+               SELECT RAISE(ABORT, 'HELM cost adjustment events are immutable.');
+           END"""
+    )
+
+
 def _migrate_helm_buy_tranches_v4(conn: sqlite3.Connection) -> None:
     """Preserve legacy BUY timestamps as record times without inventing event times."""
     if _helm_buy_tranches_schema_is_current(conn):
@@ -898,7 +949,81 @@ def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
         required_columns.issubset(columns)
         and _helm_flipper_buy_ledger_ready(conn)
         and _helm_buy_tranches_schema_is_current(conn)
+        and _helm_cost_adjustments_ready(conn)
     )
+
+
+def _helm_cost_adjustments_ready(conn: sqlite3.Connection) -> bool:
+    """Return whether the cycle cost-adjustment ledger has its required constraints."""
+    table_exists = conn.execute(
+        """SELECT 1 FROM sqlite_master
+           WHERE type='table' AND name='helm_cost_adjustments'"""
+    ).fetchone()
+    if table_exists is None:
+        return False
+
+    required_columns = {
+        "adjustment_id",
+        "cycle_id",
+        "created_at_utc",
+        "old_actual_cost_gp",
+        "new_actual_cost_gp",
+        "cost_delta_gp",
+        "old_cogs_gp",
+        "new_cogs_gp",
+        "reason",
+        "source",
+        "operation_type",
+        "operation_id",
+        "expected_state",
+    }
+    columns = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(helm_cost_adjustments)").fetchall()
+    }
+    if not required_columns.issubset(columns):
+        return False
+
+    foreign_keys = conn.execute(
+        "PRAGMA foreign_key_list(helm_cost_adjustments)"
+    ).fetchall()
+    if not any(
+        row["table"] == "helm_cycles"
+        and row["from"] == "cycle_id"
+        and row["to"] == "cycle_id"
+        and row["on_delete"] == "RESTRICT"
+        for row in foreign_keys
+    ):
+        return False
+
+    has_idempotency_constraint = False
+    for index in conn.execute("PRAGMA index_list(helm_cost_adjustments)").fetchall():
+        if int(index["unique"]) != 1:
+            continue
+        index_name = str(index["name"]).replace('"', '""')
+        indexed_columns = [
+            str(row["name"])
+            for row in conn.execute(
+                f'PRAGMA index_info("{index_name}")'
+            ).fetchall()
+        ]
+        if indexed_columns == ["cycle_id", "operation_type", "operation_id"]:
+            has_idempotency_constraint = True
+            break
+    if not has_idempotency_constraint:
+        return False
+
+    triggers = {
+        str(row["name"])
+        for row in conn.execute(
+            """SELECT name FROM sqlite_master
+               WHERE type='trigger' AND tbl_name='helm_cost_adjustments'"""
+        ).fetchall()
+    }
+    return {
+        "trg_helm_cost_adjustments_no_update",
+        "trg_helm_cost_adjustments_no_delete",
+    }.issubset(triggers)
 
 
 def _prepare_helm_schema_metadata(conn: sqlite3.Connection) -> int:
@@ -1064,6 +1189,7 @@ def _apply_helm_schema_migrations(
             "ALTER TABLE helm_flipper_buy_fills ADD COLUMN evidence TEXT"
         )
     _migrate_helm_buy_tranches_v4(conn)
+    _create_helm_cost_adjustments_ledger(conn)
     cursor = conn.execute(
         """UPDATE helm_schema_versions SET version=?
            WHERE schema_name='helm_ledger' AND version=?""",
@@ -1082,6 +1208,10 @@ def _validate_helm_ledger_integrity(conn: sqlite3.Connection) -> None:
     if not _helm_buy_tranches_schema_is_current(conn):
         raise RuntimeError(
             "HELM ledger schema metadata reports an invalid Crafting BUY tranche ledger."
+        )
+    if not _helm_cost_adjustments_ready(conn):
+        raise RuntimeError(
+            "HELM ledger schema metadata reports an invalid cost adjustment ledger."
         )
     if conn.execute("PRAGMA foreign_key_check").fetchall():
         raise RuntimeError("HELM ledger migration detected foreign-key violations.")
