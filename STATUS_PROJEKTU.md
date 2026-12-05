@@ -18,7 +18,7 @@
 
 **Otwarte Issues:** 17. Wykaz w sekcji 8 jest snapshotem GitHub z 2026-12-05. Issues #152, #156 i #163 są zamknięte. Issue #172 pozostaje otwarte, ponieważ append-only audyt korekt kosztu po zamknięciu nie jest jeszcze zrealizowany.
 
-**Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
+**Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/specs/script-specifications.md).
 
 ## 1. Bieżący stan repozytorium
 
@@ -95,7 +95,7 @@
 - W tej weryfikacji nie wykonywano SSH, nie uruchamiano deployu ani nie odczytywano lub modyfikowano produkcyjnych baz danych.
 ### Market-depth pilot
 
-Siedmiodniowe okno zbierania danych zakończyło się **2026-11-04 23:17 UTC**. Werdykt pilotażu pozostaje **NO-GO** dla zmian produkcyjnego rankingu i progów; szczegóły są w [raporcie końcowym](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md).
+Siedmiodniowe okno zbierania danych zakończyło się **2026-11-04 23:17 UTC**. Werdykt pilotażu pozostaje **NO-GO** dla zmian produkcyjnego rankingu i progów; szczegóły są w [raporcie końcowym](docs/pilots/market-depth/results-2026-11-05.md).
 
 Przed tym housekeeping PR workflow [run #439](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44918617598) zakończył się statusem SUCCESS, ale bramka czasu pominęła checkout, capture i upload artefaktów. W tym PR pozostawiono wyłącznie ręczny wyzwalacz `workflow_dispatch`; ręczny dispatch jawnie omija historyczną bramkę dat pilota. Harmonogram godzinowy został usunięty. Skrypt `tools/capture_market_depth_snapshot.py` oraz jego testy regresyjne pozostają bez zmian i mogą być uruchamiane ręcznie.
 
@@ -130,7 +130,7 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 - Widoki **Okazje & sizing**, **Ledger cykli**, **Ładownia**, **Status & telemetry**, **Konta & budżety** i **Skarbiec Skippy'ego**.
 - Osobny zapis wyników skanów, budżetów i slotów kont; odczyt telemetryczny cache i historii jest read-only.
 - Ręczne tworzenie i zamykanie cykli z faktycznym przychodem netto oraz kosztem BUY potwierdzonym przez ledger; request zamknięcia nie może nadpisać kosztu źródłowego.
-- HELM D3 (PR #179–#181): wersjonowana migracja schematu do wersji 4, trwałe `cost_source`, osobny append-only ledger BUY Flippera, jawny ręczny BUY i procedura uzgadniania historycznych zakupów Flipper/Crafting. Zamknięcie cyklu wymaga kompletnego, potwierdzonego ledgeru; `actual_cost_gp` z requestu jest wyłącznie asercją. Szczegóły kontraktu: [HELM API](docs/HELM_API.md) i [SQLite storage](docs/SQLITE_STORAGE.md).
+- HELM D3 (PR #179–#181): wersjonowana migracja schematu do wersji 4, trwałe `cost_source`, osobny append-only ledger BUY Flippera, jawny ręczny BUY i procedura uzgadniania historycznych zakupów Flipper/Crafting. Zamknięcie cyklu wymaga kompletnego, potwierdzonego ledgeru; `actual_cost_gp` z requestu jest wyłącznie asercją. Szczegóły kontraktu: [HELM API](docs/api/helm-api.md) i [SQLite storage](docs/specs/sqlite-storage.md).
 - Skarbiec Skippy'ego korzysta z `GET /api/analytics`, filtrów okresu i konta, agreguje zamknięte cykle `CLOSED_FULL` i `CLOSED_PARTIAL`, a stany `ACTIVE` i `SKIPPED` raportuje oddzielnie.
 - Finansowe agregacje endpointu analitycznego używają `Decimal`; wykresy są renderowane lokalnie jako inline SVG.
 - Karty mogą pokazywać `max_qty` (największą ilość mieszczącą się w budżecie i widocznej głębokości) oraz `optimal_qty` (ilość z najwyższym ściśle dodatnim zyskiem netto po podatku). Gdy brak rentownej ilości, optimum wynosi 0 i rezerwacja jest wyłączona.
@@ -164,7 +164,7 @@ Workflow #913 dla SHA `1c90622e...` potwierdza `SUCCESS` joba „Deploy tested m
 
 Kod HELM, Ładowni i wspólnego resolvera historii rynku znajduje się na `main` (`1c90622e...`). Stan procesu `helm-dashboard.service`, konfiguracja hosta, Tailscale ACL, uprawnienia baz, dostępność endpointu i pomiar RSS wymagają odrębnej weryfikacji operacyjnej.
 
-Szczegóły architektury, endpointów i konfiguracji są w [docs/HELM_DASHBOARD.md](docs/HELM_DASHBOARD.md).
+Szczegóły architektury, endpointów i konfiguracji są w [docs/specs/helm-dashboard.md](docs/specs/helm-dashboard.md).
 
 ## 5. Crafting Arbitrage — implementacja na main
 
@@ -182,7 +182,7 @@ Szczegóły architektury, endpointów i konfiguracji są w [docs/HELM_DASHBOARD.
 | ItemCreation | 12 |
 | **Razem** | **168** |
 
-Pochodzenie danych, reguły kwalifikacji i ograniczenia katalogu opisuje [docs/crafting-recipe-catalog.md](docs/crafting-recipe-catalog.md).
+Pochodzenie danych, reguły kwalifikacji i ograniczenia katalogu opisuje [docs/specs/crafting-recipe-catalog.md](docs/specs/crafting-recipe-catalog.md).
 
 ### Model wyceny V3 / V3.1 oraz ścieżki produkcji
 
@@ -260,10 +260,10 @@ Najbliższy krok w ramach Feature Freeze: naprawa KPI GP/slot-hour w Issue #151 
 
 - [Kontrakt operacyjny agenta](AGENTS.md)
 - [Plan dalszej realizacji](PLAN_REALIZACJI.md)
-- [Specyfikacja skryptów](docs/SCRIPT_SPECIFICATIONS.md)
-- [HELM — dashboard i operacje](docs/HELM_DASHBOARD.md)
-- [Instrukcja Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md)
-- [Projekt i ograniczenia Market Flipper](docs/MARKET_FLIPPER_DESIGN.md)
-- [Kontrakt API rynku](docs/MARKET_API_CONTRACT.md)
-- [Katalog receptur](docs/crafting-recipe-catalog.md)
-- [Wyniki 7-dniowego pilotażu market-depth](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md)
+- [Specyfikacja skryptów](docs/specs/script-specifications.md)
+- [HELM — dashboard i operacje](docs/specs/helm-dashboard.md)
+- [Instrukcja Market Flipper](docs/specs/market-flipper-quickstart.md)
+- [Projekt i ograniczenia Market Flipper](docs/specs/market-flipper-design.md)
+- [Kontrakt API rynku](docs/api/market-api-contract.md)
+- [Katalog receptur](docs/specs/crafting-recipe-catalog.md)
+- [Wyniki 7-dniowego pilotażu market-depth](docs/pilots/market-depth/results-2026-11-05.md)
