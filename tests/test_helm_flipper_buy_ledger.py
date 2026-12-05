@@ -7,9 +7,9 @@ import sqlite3
 import tempfile
 import threading
 import unittest
-from unittest import mock
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 from idleclans_market_flipper import journal as journal_module
 from idleclans_market_flipper.journal import (
