@@ -3627,6 +3627,157 @@ def _helm_cycle_cost_ratio(
     return max_output_quantity, sold_quantity, ratio
 
 
+def _validated_helm_adjustment_snapshot(
+    adjustment: sqlite3.Row,
+    row: sqlite3.Row,
+    *,
+    sell_units: int,
+) -> dict[str, Any]:
+    """Parse and validate the immutable cycle-state snapshot stored with an adjustment."""
+    try:
+        snapshot = json.loads(str(adjustment["expected_state"]))
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("HELM cost adjustment has an invalid expected_state snapshot.") from exc
+    required_fields = {
+        "status", "closed_at", "filled_quantity", "sold_quantity",
+        "actual_cost_gp", "cogs_gp", "actual_received_net_gp",
+        "sell_quantity", "sell_price_gp", "cost_source", "phase",
+        "max_output_quantity",
+    }
+    if not isinstance(snapshot, dict) or set(snapshot) != required_fields:
+        raise RuntimeError("HELM cost adjustment has an incomplete expected_state snapshot.")
+    filled_quantity = snapshot["filled_quantity"]
+    sold_quantity = snapshot["sold_quantity"]
+    max_output_quantity = snapshot["max_output_quantity"]
+    sell_quantity = snapshot["sell_quantity"]
+    if (
+        type(filled_quantity) is not int
+        or type(sold_quantity) is not int
+        or type(max_output_quantity) is not int
+        or filled_quantity != int(row["filled_quantity"] or 0)
+        or max_output_quantity != filled_quantity * sell_units
+        or sold_quantity < 0
+        or sold_quantity > max_output_quantity
+        or (
+            sell_quantity is not None
+            and (
+                type(sell_quantity) is not int
+                or sell_quantity < sold_quantity
+                or sell_quantity > max_output_quantity
+            )
+        )
+    ):
+        raise RuntimeError("HELM cost adjustment expected_state quantities are inconsistent.")
+    if (
+        not isinstance(snapshot["status"], str)
+        or snapshot["status"] not in {"CLOSED_FULL", "CLOSED_PARTIAL"}
+        or not isinstance(snapshot["closed_at"], str)
+        or not snapshot["closed_at"]
+        or snapshot["cost_source"] != row["cost_source"]
+        or snapshot["phase"] != row["phase"]
+    ):
+        raise RuntimeError("HELM cost adjustment expected_state does not describe a valid closed cycle.")
+    _closed_edit_decimal(
+        snapshot["actual_received_net_gp"],
+        "expected_state.actual_received_net_gp",
+    )
+    if snapshot["sell_price_gp"] is not None:
+        _closed_edit_decimal(snapshot["sell_price_gp"], "expected_state.sell_price_gp")
+    return snapshot
+
+
+def _validate_helm_cost_adjustment_entry(
+    adjustment: sqlite3.Row,
+    snapshot: dict[str, Any],
+    row: sqlite3.Row,
+    *,
+    source_cost: Decimal,
+    effective_cost: Decimal,
+    cumulative_delta: Decimal,
+    component_progress: dict[int, tuple[int, Decimal]] | None,
+) -> tuple[Decimal, Decimal]:
+    """Verify one adjustment's cost chain and its historical COGS allocation."""
+    old_cost = _decimal(
+        adjustment["old_actual_cost_gp"],
+        field="adjustment old_actual_cost_gp",
+        nonnegative=True,
+    )
+    new_cost = _decimal(
+        adjustment["new_actual_cost_gp"],
+        field="adjustment new_actual_cost_gp",
+        nonnegative=True,
+    )
+    cost_delta = _decimal(adjustment["cost_delta_gp"], field="adjustment cost_delta_gp")
+    old_cogs = _decimal(
+        adjustment["old_cogs_gp"],
+        field="adjustment old_cogs_gp",
+        nonnegative=True,
+    )
+    new_cogs = _decimal(
+        adjustment["new_cogs_gp"],
+        field="adjustment new_cogs_gp",
+        nonnegative=True,
+    )
+    snapshot_cost = _closed_edit_decimal(
+        snapshot["actual_cost_gp"],
+        "expected_state.actual_cost_gp",
+    )
+    snapshot_cogs = _closed_edit_decimal(
+        snapshot["cogs_gp"],
+        "expected_state.cogs_gp",
+    )
+    if (
+        old_cost != effective_cost
+        or snapshot_cost != old_cost
+        or snapshot_cogs != old_cogs
+        or new_cost - old_cost != cost_delta
+    ):
+        raise RuntimeError("HELM cost adjustment ledger contains a broken cost/state chain.")
+
+    max_output_quantity = snapshot["max_output_quantity"]
+    sold_quantity = snapshot["sold_quantity"]
+    ratio = (
+        Decimal(sold_quantity) / Decimal(max_output_quantity)
+        if max_output_quantity > 0 else Decimal("0")
+    )
+    snapshot_row = dict(row)
+    snapshot_row["filled_quantity"] = snapshot["filled_quantity"]
+    source_cogs = _allocate_helm_close_cost(
+        snapshot_row,
+        source_cost,
+        sold_quantity=sold_quantity,
+        max_output_quantity=max_output_quantity,
+        component_progress=component_progress,
+    )
+    expected_old_cogs = source_cogs + cumulative_delta * ratio
+    expected_new_cogs = old_cogs + cost_delta * ratio
+    if old_cogs != expected_old_cogs or new_cogs != expected_new_cogs:
+        raise RuntimeError("HELM cost adjustment expected_state does not match its COGS allocation.")
+    return new_cost, cost_delta
+
+
+def _helm_cycle_projected_cogs(
+    row: sqlite3.Row,
+    *,
+    source_cost: Decimal,
+    cumulative_delta: Decimal,
+    allocation_ratio: Decimal,
+    component_progress: dict[int, tuple[int, Decimal]] | None,
+) -> Decimal:
+    """Rebuild current COGS from immutable BUY cost and all cycle adjustments."""
+    max_output_quantity = int(row["filled_quantity"] or 0) * int(
+        row["sell_units_per_cycle"] or 1
+    )
+    source_cogs = _allocate_helm_close_cost(
+        row,
+        source_cost,
+        sold_quantity=int(row["sold_quantity"] or 0),
+        max_output_quantity=max_output_quantity,
+        component_progress=component_progress,
+    )
+    return source_cogs + cumulative_delta * allocation_ratio
+
+
 def _helm_cycle_effective_cost_state(
     conn: sqlite3.Connection,
     row: sqlite3.Row,
@@ -3647,110 +3798,47 @@ def _helm_cycle_effective_cost_state(
            ORDER BY rowid""",
         (cycle_id,),
     ).fetchall()
-    required_snapshot_fields = {
-        "status", "closed_at", "filled_quantity", "sold_quantity",
-        "actual_cost_gp", "cogs_gp", "actual_received_net_gp",
-        "sell_quantity", "sell_price_gp", "cost_source", "phase",
-        "max_output_quantity",
-    }
     sell_units = int(row["sell_units_per_cycle"] or 1)
     for adjustment in adjustments:
-        try:
-            snapshot = json.loads(str(adjustment["expected_state"]))
-        except (TypeError, ValueError) as exc:
-            raise RuntimeError("HELM cost adjustment has an invalid expected_state snapshot.") from exc
-        if not isinstance(snapshot, dict) or set(snapshot) != required_snapshot_fields:
-            raise RuntimeError("HELM cost adjustment has an incomplete expected_state snapshot.")
-        filled_quantity = snapshot["filled_quantity"]
-        sold_quantity = snapshot["sold_quantity"]
-        max_output_quantity = snapshot["max_output_quantity"]
-        if (
-            type(filled_quantity) is not int
-            or type(sold_quantity) is not int
-            or type(max_output_quantity) is not int
-            or filled_quantity != int(row["filled_quantity"] or 0)
-            or max_output_quantity != filled_quantity * sell_units
-            or sold_quantity < 0
-            or sold_quantity > max_output_quantity
-        ):
-            raise RuntimeError("HELM cost adjustment expected_state quantities are inconsistent.")
-        if (
-            snapshot["status"] not in {"CLOSED_FULL", "CLOSED_PARTIAL"}
-            or not isinstance(snapshot["closed_at"], str)
-            or not snapshot["closed_at"]
-            or snapshot["actual_received_net_gp"] is None
-            or snapshot["cost_source"] != row["cost_source"]
-            or snapshot["phase"] != row["phase"]
-        ):
-            raise RuntimeError("HELM cost adjustment expected_state does not describe a valid closed cycle.")
-
-        old_cost = _decimal(adjustment["old_actual_cost_gp"], field="adjustment old_actual_cost_gp", nonnegative=True)
-        new_cost = _decimal(adjustment["new_actual_cost_gp"], field="adjustment new_actual_cost_gp", nonnegative=True)
-        cost_delta = _decimal(adjustment["cost_delta_gp"], field="adjustment cost_delta_gp")
-        old_cogs = _decimal(adjustment["old_cogs_gp"], field="adjustment old_cogs_gp", nonnegative=True)
-        new_cogs = _decimal(adjustment["new_cogs_gp"], field="adjustment new_cogs_gp", nonnegative=True)
-        snapshot_cost = _decimal(snapshot["actual_cost_gp"], field="expected_state.actual_cost_gp", nonnegative=True)
-        snapshot_cogs = _decimal(snapshot["cogs_gp"], field="expected_state.cogs_gp", nonnegative=True)
-        if (
-            old_cost != effective_cost
-            or snapshot_cost != old_cost
-            or snapshot_cogs != old_cogs
-            or new_cost - old_cost != cost_delta
-        ):
-            raise RuntimeError("HELM cost adjustment ledger contains a broken cost/state chain.")
-
-        snapshot_ratio = (
-            Decimal(sold_quantity) / Decimal(max_output_quantity)
-            if max_output_quantity > 0 else Decimal("0")
+        snapshot = _validated_helm_adjustment_snapshot(
+            adjustment,
+            row,
+            sell_units=sell_units,
         )
-        snapshot_row = dict(row)
-        snapshot_row["filled_quantity"] = filled_quantity
-        source_cogs = _allocate_helm_close_cost(
-            snapshot_row,
-            source_cost,
-            sold_quantity=sold_quantity,
-            max_output_quantity=max_output_quantity,
+        effective_cost, cost_delta = _validate_helm_cost_adjustment_entry(
+            adjustment,
+            snapshot,
+            row,
+            source_cost=source_cost,
+            effective_cost=effective_cost,
+            cumulative_delta=cumulative_delta,
             component_progress=component_progress,
         )
-        expected_old_cogs = source_cogs + cumulative_delta * snapshot_ratio
-        expected_new_cogs = old_cogs + cost_delta * snapshot_ratio
-        if old_cogs != expected_old_cogs or new_cogs != expected_new_cogs:
-            raise RuntimeError("HELM cost adjustment expected_state does not match its COGS allocation.")
-        effective_cost = new_cost
         cumulative_delta += cost_delta
 
     if row["actual_cost_gp"] is None:
         raise CycleConflictError("Closed cycle has no confirmed actual_cost_gp.")
-    stored_effective_cost = _closed_edit_decimal(row["actual_cost_gp"], "actual_cost_gp")
-    if stored_effective_cost != effective_cost:
+    if _closed_edit_decimal(row["actual_cost_gp"], "actual_cost_gp") != effective_cost:
         raise CycleConflictError(
             "Cycle actual_cost_gp does not match immutable BUY cost plus recorded adjustments."
         )
-
-    current_filled = int(row["filled_quantity"] or 0)
-    current_max_output = current_filled * sell_units
-    current_sold = int(row["sold_quantity"] or 0)
-    source_cogs = _allocate_helm_close_cost(
+    expected_cogs = _helm_cycle_projected_cogs(
         row,
-        source_cost,
-        sold_quantity=current_sold,
-        max_output_quantity=current_max_output,
+        source_cost=source_cost,
+        cumulative_delta=cumulative_delta,
+        allocation_ratio=allocation_ratio,
         component_progress=component_progress,
     )
-    expected_cogs = source_cogs + cumulative_delta * allocation_ratio
     if row["status"] == "SKIPPED":
         if row["cogs_gp"] is not None:
             raise CycleConflictError("Skipped cycle must not retain realized COGS.")
-    else:
-        if row["cogs_gp"] is None:
-            raise CycleConflictError("Closed cycle has no confirmed cogs_gp.")
-        stored_cogs = _closed_edit_decimal(row["cogs_gp"], "cogs_gp")
-        if stored_cogs != expected_cogs:
-            raise CycleConflictError(
-                "Cycle cogs_gp does not match source COGS plus recorded cycle adjustments."
-            )
+    elif row["cogs_gp"] is None or (
+        _closed_edit_decimal(row["cogs_gp"], "cogs_gp") != expected_cogs
+    ):
+        raise CycleConflictError(
+            "Cycle cogs_gp does not match source COGS plus recorded cycle adjustments."
+        )
     return effective_cost, expected_cogs
-
 
 
 def _helm_cost_adjustment_retry_matches(
