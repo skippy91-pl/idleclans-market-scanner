@@ -695,7 +695,7 @@ class HelmLedgerTests(unittest.TestCase):
             },
         )
         self.assertEqual(corrected["status"], "CLOSED_FULL")
-        self.assertEqual(corrected["actual_cost_gp"], "1000.00")
+        self.assertEqual(Decimal(corrected["actual_cost_gp"]), Decimal("1000"))
         self.assertEqual(corrected["actual_received_net_gp"], "1350.75")
         self.assertEqual(corrected["filled_quantity"], 4)
         self.assertEqual(corrected["sold_quantity"], 4)
@@ -766,7 +766,7 @@ class HelmLedgerTests(unittest.TestCase):
             edit_closed_helm_cycle(
                 db_path=self.database,
                 cycle_id="edit-legacy-zero-sale",
-                changes={"actual_cost_gp": "100"},
+                changes={},
             )
 
         legacy_after_rejection = get_helm_cycle(
@@ -947,7 +947,7 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(unchanged["actual_cost_gp"], "100")
         self.assertEqual(unchanged["realized_profit_gp"], "20")
 
-    def test_closed_crafting_cost_edit_rescales_buy_tranches_atomically(self) -> None:
+    def test_closed_crafting_cost_edit_is_rejected_without_mutating_buy_tranches(self) -> None:
         create_helm_cycle(
             db_path=self.database,
             cycle_id="edit-crafting-cost",
@@ -991,7 +991,7 @@ class HelmLedgerTests(unittest.TestCase):
             sell_price_gp="150",
             quantity=1,
         )
-        close_helm_cycle(
+        original = close_helm_cycle(
             db_path=self.database,
             cycle_id="edit-crafting-cost",
             actual_received_net_gp="150",
@@ -999,36 +999,38 @@ class HelmLedgerTests(unittest.TestCase):
             status="FULL",
             closed_at="2026-11-18T11:00:00+00:00",
         )
-        corrected = edit_closed_helm_cycle(
-            db_path=self.database,
-            cycle_id="edit-crafting-cost",
-            changes={"actual_cost_gp": "120"},
-        )
-        self.assertEqual(Decimal(corrected["actual_cost_gp"]), Decimal("120"))
-        self.assertEqual(Decimal(corrected["cogs_gp"]), Decimal("120"))
-        self.assertEqual(Decimal(corrected["realized_profit_gp"]), Decimal("30"))
-        self.assertEqual(
-            Decimal(corrected["ingredients"][0]["realized_buy_cost_gp"]),
-            Decimal("120"),
-        )
         with sqlite3.connect(self.database) as connection:
-            tranche_values = connection.execute(
-                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=?",
+            original_tranches = connection.execute(
+                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
                 ("edit-crafting-cost",),
             ).fetchall()
-        tranche_amounts = [Decimal(value[0]) for value in tranche_values]
-        self.assertEqual(tranche_amounts, [Decimal("48"), Decimal("72")])
-        self.assertEqual(sum(tranche_amounts, Decimal("0")), Decimal("120"))
-        repeated = edit_closed_helm_cycle(
-            db_path=self.database,
-            cycle_id="edit-crafting-cost",
-            changes={"actual_cost_gp": "120"},
+
+        with self.assertRaisesRegex(
+            journal_module.CycleConflictError,
+            "adjust_closed_helm_cycle_cost",
+        ):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="edit-crafting-cost",
+                changes={"actual_cost_gp": "120"},
+            )
+
+        unchanged = get_helm_cycle("edit-crafting-cost", db_path=self.database)
+        self.assertEqual(unchanged["actual_cost_gp"], original["actual_cost_gp"])
+        self.assertEqual(unchanged["cogs_gp"], original["cogs_gp"])
+        self.assertEqual(unchanged["realized_profit_gp"], original["realized_profit_gp"])
+        with sqlite3.connect(self.database) as connection:
+            current_tranches = connection.execute(
+                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
+                ("edit-crafting-cost",),
+            ).fetchall()
+        self.assertEqual(current_tranches, original_tranches)
+        self.assertEqual(
+            [Decimal(value[0]) for value in current_tranches],
+            [Decimal("40"), Decimal("60")],
         )
-        self.assertEqual(Decimal(repeated["actual_cost_gp"]), Decimal("120"))
 
-
-
-    def test_closed_crafting_cost_edit_rolls_back_rescaled_tranches_on_later_failure(self) -> None:
+    def test_closed_crafting_cost_edit_rejects_before_rebuilding_metrics(self) -> None:
         create_helm_cycle(
             db_path=self.database,
             cycle_id="rollback-crafting-cost",
@@ -1082,18 +1084,18 @@ class HelmLedgerTests(unittest.TestCase):
         )
 
         with (
-            patch.object(
-                journal_module,
-                "_closed_edit_metrics",
-                side_effect=ValueError("injected post-rescale failure"),
+            patch.object(journal_module, "_closed_edit_metrics") as metrics_mock,
+            self.assertRaisesRegex(
+                journal_module.CycleConflictError,
+                "adjust_closed_helm_cycle_cost",
             ),
-            self.assertRaisesRegex(ValueError, "injected post-rescale failure"),
         ):
             edit_closed_helm_cycle(
                 db_path=self.database,
                 cycle_id="rollback-crafting-cost",
                 changes={"actual_cost_gp": "120"},
             )
+        metrics_mock.assert_not_called()
 
         unchanged = get_helm_cycle("rollback-crafting-cost", db_path=self.database)
         self.assertEqual(unchanged["actual_cost_gp"], original["actual_cost_gp"])
@@ -1257,7 +1259,7 @@ class HelmLedgerTests(unittest.TestCase):
             0,
         )
 
-    def test_closed_edit_crafting_cost_state_and_tranche_rescale_edges(self) -> None:
+    def test_closed_edit_crafting_cost_state_reads_source_tranches_without_mutation(self) -> None:
         with sqlite3.connect(self.database) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute(
@@ -1280,61 +1282,31 @@ class HelmLedgerTests(unittest.TestCase):
                     ("zero-cycle", 101, 1, "0"),
                 ),
             )
-            tranches = connection.execute(
-                "SELECT * FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
-                ("scale-cycle",),
+            original = connection.execute(
+                "SELECT * FROM helm_buy_tranches ORDER BY tranche_id"
             ).fetchall()
-            journal_module._rescale_closed_crafting_tranches(
+            crafting_row = {"ingredients_json": "[]"}
+            source_cost = journal_module._closed_edit_cost_state(
                 connection,
+                crafting_row,
                 "scale-cycle",
-                tranches,
-                current_cost=Decimal("100"),
-                requested_cost=Decimal("120"),
             )
-            scaled = connection.execute(
-                "SELECT * FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
-                ("scale-cycle",),
-            ).fetchall()
-            self.assertEqual(
-                [Decimal(row["total_cost_gp"]) for row in scaled],
-                [Decimal("48"), Decimal("72")],
-            )
-
-            journal_module._rescale_closed_crafting_tranches(
+            self.assertEqual(source_cost["actual_cost"], Decimal("100"))
+            self.assertEqual(source_cost["stored_actual_cost"], "100")
+            zero_cost = journal_module._closed_edit_cost_state(
                 connection,
-                "scale-cycle",
-                scaled,
-                current_cost=Decimal("120"),
-                requested_cost=Decimal("0"),
+                crafting_row,
+                "zero-cycle",
             )
-            zeroed = connection.execute(
-                "SELECT total_cost_gp FROM helm_buy_tranches WHERE cycle_id=? ORDER BY tranche_id",
-                ("scale-cycle",),
-            ).fetchall()
-            self.assertEqual(
-                [Decimal(row["total_cost_gp"]) for row in zeroed],
-                [Decimal("0"), Decimal("0")],
+            self.assertEqual(zero_cost["actual_cost"], Decimal("0"))
+            self.assertEqual(zero_cost["stored_actual_cost"], "0")
+            no_tranches = journal_module._closed_edit_cost_state(
+                connection,
+                crafting_row,
+                "empty-cycle",
             )
-            with self.assertRaisesRegex(ValueError, "without recorded BUY tranches"):
-                journal_module._rescale_closed_crafting_tranches(
-                    connection,
-                    "empty-cycle",
-                    [],
-                    current_cost=Decimal("0"),
-                    requested_cost=Decimal("10"),
-                )
-            zero_tranches = connection.execute(
-                "SELECT * FROM helm_buy_tranches WHERE cycle_id=?",
-                ("zero-cycle",),
-            ).fetchall()
-            with self.assertRaisesRegex(ValueError, "zero-cost baseline"):
-                journal_module._rescale_closed_crafting_tranches(
-                    connection,
-                    "zero-cycle",
-                    zero_tranches,
-                    current_cost=Decimal("0"),
-                    requested_cost=Decimal("10"),
-                )
+            self.assertIsNone(no_tranches["actual_cost"])
+            self.assertIsNone(no_tranches["stored_actual_cost"])
 
             flipper_state = journal_module._closed_edit_cost_state(
                 connection,
@@ -1344,39 +1316,13 @@ class HelmLedgerTests(unittest.TestCase):
                     "predicted_cost_gp": "75",
                 },
                 "flipper-forecast-only",
-                {},
             )
             self.assertIsNone(flipper_state["actual_cost"])
             self.assertIsNone(flipper_state["stored_actual_cost"])
-            skipped_flipper = journal_module._closed_edit_cost_state(
-                connection,
-                {
-                    "ingredients_json": None,
-                    "actual_cost_gp": None,
-                    "predicted_cost_gp": "75",
-                },
-                "flipper-skipped",
-                {},
-            )
-            self.assertIsNone(skipped_flipper["actual_cost"])
-            self.assertIsNone(skipped_flipper["stored_actual_cost"])
-
-            crafting_row = {"ingredients_json": "[]"}
-            unchanged_cost = journal_module._closed_edit_cost_state(
-                connection,
-                crafting_row,
-                "zero-cycle",
-                {"actual_cost_gp": "0"},
-            )
-            self.assertEqual(unchanged_cost["actual_cost"], Decimal("0"))
-            self.assertEqual(unchanged_cost["stored_actual_cost"], "0")
-            with self.assertRaisesRegex(ValueError, "without recorded BUY tranches"):
-                journal_module._closed_edit_cost_state(
-                    connection,
-                    crafting_row,
-                    "empty-cycle",
-                    {"actual_cost_gp": "10"},
-                )
+            current = connection.execute(
+                "SELECT * FROM helm_buy_tranches ORDER BY tranche_id"
+            ).fetchall()
+            self.assertEqual([tuple(row) for row in current], [tuple(row) for row in original])
 
     def test_closed_edit_money_metrics_and_component_cogs_edges(self) -> None:
         empty_money = {
@@ -1593,7 +1539,6 @@ class HelmLedgerTests(unittest.TestCase):
             db_path=self.database,
             cycle_id="skip-edit-cycle",
             changes={
-                "actual_cost_gp": None,
                 "actual_received_net_gp": None,
                 "sell_price_gp": None,
                 "status": "SKIPPED",
@@ -1601,7 +1546,7 @@ class HelmLedgerTests(unittest.TestCase):
         )
         self.assertEqual(skipped["status"], "SKIPPED")
         self.assertEqual(skipped["skip_reason"], "operator status correction")
-        self.assertIsNone(skipped["actual_cost_gp"])
+        self.assertEqual(Decimal(skipped["actual_cost_gp"]), Decimal("100"))
         self.assertEqual(
             skipped["predicted_cost_gp"],
             "100",
@@ -4339,7 +4284,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
         ):
             conflict = self.client.post(
                 "/api/cycles/api-edit-cas-conflict/edit-closed",
-                json={"actual_cost_gp": "11"},
+                json={"actual_received_net_gp": "13"},
             )
         self.assertEqual(conflict.status_code, 409, conflict.text)
         self.assertEqual(
