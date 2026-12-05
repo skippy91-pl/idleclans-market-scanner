@@ -1,10 +1,10 @@
 > **Status:** HISTORYCZNY  
 > **Ostatnia merytoryczna zmiana:** 2026-11-13  
-> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../../../STATUS_PROJEKTU.md).
 
 # Market Flipper — eksperyment progów rentowności
 
-**Status:** eksperyment wykonany 2026-11-12; trzy migawki i analiza offline zakończone; wyniki: [raport wynikowy](MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md)  
+**Status:** eksperyment wykonany 2026-11-12; trzy migawki i analiza offline zakończone; wyniki: [raport wynikowy](results-2026-11-12.md)  
 **Zatwierdzony zakres:** 2026-11-12  
 **Właściciel:** Damian  
 **Gałąź robocza:** `experiment/market-flipper-thresholds`
@@ -155,4 +155,4 @@ Pierwszy przebieg zakończył się 2026-11-12. Trzy migawki wykonano o 18:51:10,
 
 W 1 164 unikalnych (migawka, item_id, ilość) kompletnych sweepach wszystkie wyniki PnL były ujemne. Oznacza to brak opłacalnego natychmiastowego round-trip w badanej próbce; nie jest to test pasywnego fillu.
 
-Pełne tabele wyników, przypadki ograniczonej płynności, ograniczenia metodologii i plan następnych etapów opisuje [raport wynikowy](MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md). Nie zmieniono kodu produkcyjnego, rankingu, progów Discord, crona ani konfiguracji VPS.
+Pełne tabele wyników, przypadki ograniczonej płynności, ograniczenia metodologii i plan następnych etapów opisuje [raport wynikowy](results-2026-11-12.md). Nie zmieniono kodu produkcyjnego, rankingu, progów Discord, crona ani konfiguracji VPS.

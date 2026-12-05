@@ -1,10 +1,10 @@
 > **Status:** HISTORYCZNY  
 > **Ostatnia merytoryczna zmiana:** 2026-11-21  
-> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Idle Clans Market Flipper — propozycja projektu
 
-**Status dokumentu:** pierwotna specyfikacja projektowa v0.1, przygotowana przed pełną implementacją modułu. Pierwsze wdrożenie Market Flipper na VPS zostało odnotowane 2026-11-09; aktualny kod i kontrakty opisują repozytorium oraz [specyfikacja skryptów](SCRIPT_SPECIFICATIONS.md). Bieżący stan wydania znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md). Moduł pozostaje poza krytyczną ścieżką Market Scanner i nie wykonuje transakcji.  
+**Status dokumentu:** pierwotna specyfikacja projektowa v0.1, przygotowana przed pełną implementacją modułu. Pierwsze wdrożenie Market Flipper na VPS zostało odnotowane 2026-11-09; aktualny kod i kontrakty opisują repozytorium oraz [specyfikacja skryptów](script-specifications.md). Bieżący stan wydania znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md). Moduł pozostaje poza krytyczną ścieżką Market Scanner i nie wykonuje transakcji.  
 **Wersja dokumentu:** 0.1 (historyczna baza projektowa)  
 **Data:** 2026-11-09  
 **Zakres:** pierwotny projekt niezależnego modułu analitycznego; handel pozostaje ręczny
@@ -467,7 +467,7 @@ Moduł udostępnia jawnie wywoływane powiadomienia webhookiem i korzysta z istn
 Powiadomienie jest prezentacją potencjału pasywnej strategii Top 1, a nie sygnałem do wykonania transakcji. Moduł nie składa, nie edytuje, nie anuluje ani nie odbiera ofert w grze.
 ## 14. Kolejność realizacji — zakres historycznej wersji v0.1
 
-Poniższa tabela rejestruje pierwotną kolejność i stan realizacji koncepcji v0.1. Nie jest bieżącym backlogiem; aktualne zadania znajdują się w [PLAN_REALIZACJI.md](../PLAN_REALIZACJI.md).
+Poniższa tabela rejestruje pierwotną kolejność i stan realizacji koncepcji v0.1. Nie jest bieżącym backlogiem; aktualne zadania znajdują się w [PLAN_REALIZACJI.md](../../PLAN_REALIZACJI.md).
 
 | Priorytet | Zadanie | Stan realizacji v0.1 |
 |---|---|---|
