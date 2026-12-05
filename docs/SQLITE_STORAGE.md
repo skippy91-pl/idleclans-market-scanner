@@ -85,8 +85,14 @@ serialized `expected_state` compare-and-swap snapshot. Unique
 `(cycle_id, operation_type, operation_id)` identity prevents duplicate
 operations; UPDATE and DELETE triggers make adjustment events immutable.
 Migration and integrity checks verify the foreign key, uniqueness constraint,
-required columns and immutable triggers. Version 5 does not change SQLite
-`PRAGMA user_version`. Allowed `cost_source` values are:
+required columns and immutable triggers. During adjustment replay, HELM parses
+each expected_state snapshot and validates its closed status, BUY quantity,
+sold/output quantities, cost source, phase, prior effective cost and prior COGS.
+The stored old/new COGS must match the source BUY allocation plus the cumulative
+adjustment deltas at the snapshot's sold/output ratio. The current cycle
+projection is then checked against the same source-plus-adjustments model;
+inconsistent snapshots or projections fail closed. Version 5 does not change
+SQLite `PRAGMA user_version`. Allowed `cost_source` values are:
 
 - `FLIPPER_BUY_FILLS`
 - `CRAFTING_BUY_TRANCHES`
