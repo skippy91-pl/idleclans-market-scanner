@@ -1083,10 +1083,6 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
 
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_flipper_aggregate_validation_rejects_corrupt_ledger_states(self) -> None:
         cases = (
             ("declared_without_events", "FLIPPER_BUY_FILLS", 0, None, "provenance declares", RuntimeError),
@@ -1485,3 +1481,7 @@ if __name__ == "__main__":
             )
         self.assertEqual(cost, Decimal("10"))
         self.assertEqual(progress[900][0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
