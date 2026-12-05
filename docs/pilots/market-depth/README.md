@@ -25,7 +25,6 @@ Wyniki potwierdzają techniczną integralność zebranego materiału, ale nie wy
 - Spośród 2 750 odpowiedzi depth: 2 715 miało status `ok`, a 35 `partial`. Księgi częściowe wyłączono z pełnych symulacji.
 - Wszystkie 54 migawki wejściowe holdoutu miały pełne 12 godzin obserwacji.
 - Najlepszy wariant depth-aware wykazał 3 zyskowne wejścia q=1 na 190 wejść z późniejszą księgą; mediana najlepszego obserwowanego PnL pozostała ujemna.
-- W natychmiastowym sweepie wszystkie 1 164 kompletne kombinacje miały ujemny PnL.
 
 Pełne tabele, wyniki poszczególnych strategii i ograniczenia próby znajdują się w [raporcie końcowym](results-2026-11-05.md).
 
