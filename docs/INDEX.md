@@ -18,7 +18,7 @@
 
 ## 2. Struktura obszarów
 
-- `docs/api/` — kontrakty API i schematy integracji.
+- `docs/api/` — kontrakty API i specyfikacje integracji. OpenAPI JSON pozostaje pod stabilną ścieżką `docs/market-api-client-contract.openapi.json`, ponieważ istniejące testy konsumenckie odczytują ten plik bezpośrednio.
 - `docs/specs/` — obowiązujące specyfikacje techniczne, instrukcje i kontrakty operacyjne komponentów.
 - `docs/research/` — badania, analizy historyczne i kierunki rozwoju.
 - `docs/pilots/` — pilotaże i eksperymenty; każdy ma własny podkatalog i README zbierające aktualne wnioski.
@@ -62,7 +62,7 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 | [helm-api.md](api/helm-api.md) | AKTUALNY | Techniczny kontrakt prywatnego HTTP API HELM. | 2026-12-05 |
 | [helm-api-barney.md](api/helm-api-barney.md) | HISTORYCZNY | Przystępny przewodnik po prywatnym API HELM; szczegóły w kontrakcie technicznym. | 2026-12-03 |
 | [market-api-contract.md](api/market-api-contract.md) | AKTUALNY | Kontrakt danych API rynku konsumowanych przez klientów repozytorium. | 2026-11-21 |
-| [market-api-client-contract.openapi.json](api/market-api-client-contract.openapi.json) | AKTUALNY | Formalny, uzupełniający kontrakt konsumenta API; bez bannera Markdown. | 2026-11-21 |
+| [market-api-client-contract.openapi.json](market-api-client-contract.openapi.json) | AKTUALNY | Formalny, uzupełniający kontrakt konsumenta API; bez bannera Markdown. | 2026-11-21 |
 
 ### Specyfikacje i instrukcje
 
