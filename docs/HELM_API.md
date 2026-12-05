@@ -355,65 +355,65 @@ Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego. 
 
 ### `POST /api/cycles/{cycle_id}/edit-closed`
 
-Koryguje cykl zamknięty lub `SKIPPED`. Obsługiwane klucze: `filled_quantity`,
-`actual_cost_gp`, `sold_quantity`, `sell_quantity`,
-`actual_received_net_gp`, `sell_price_gp`, `closed_at`, `status`.
+Koryguje cykl zamknięty lub \`SKIPPED\`. Obsługiwane klucze: \`filled_quantity\`,
+\`actual_cost_gp\`, \`sold_quantity\`, \`sell_quantity\`,
+\`actual_received_net_gp\`, \`sell_price_gp\`, \`closed_at\`, \`status\`.
 Co najmniej jeden klucz musi być obecny.
 
 **Request — przykład**
 
-```json
+\`\`\`json
 {
   "sold_quantity": 2,
   "actual_received_net_gp": "180.00",
   "status": "CLOSED_FULL"
 }
-```
+\`\`\`
 
-Kwoty są decimal string/null; ilości są strict integer/null. `closed_at`
-musi być ISO-8601 z offsetem. `status` to `CLOSED_FULL`,
-`CLOSED_PARTIAL` lub `SKIPPED`.
+Kwoty są decimal string/null; ilości są strict integer/null. \`closed_at\`
+musi być ISO-8601 z offsetem. \`status\` to \`CLOSED_FULL\`,
+\`CLOSED_PARTIAL\` lub \`SKIPPED\`.
 
-**Semantyka kosztu:** `actual_cost_gp` jest w tym endpointcie wyłącznie
+**Semantyka kosztu:** \`actual_cost_gp\` jest w tym endpointcie wyłącznie
 asercją zgodności. Wysłanie wartości różnej od aktualnego kosztu efektywnego,
-w tym jawnego `null` dla istniejącego kosztu, zwraca HTTP 409. Kosztu nie
-można zmieniać ani czyścić przez `edit-closed`; służy do tego wyłącznie
-`POST /api/cycles/{cycle_id}/adjust-cost`. Przy istniejącej historii korekt
-`filled_quantity` pozostaje zgodne z potwierdzonym ledgerem BUY i nie może
+w tym jawnego \`null\` dla istniejącego kosztu, zwraca HTTP 409. Kosztu nie
+można zmieniać ani czyścić przez \`edit-closed\`; służy do tego wyłącznie
+\`POST /api/cycles/{cycle_id}/adjust-cost\`. Przy istniejącej historii korekt
+\`filled_quantity\` pozostaje zgodne z potwierdzonym ledgerem BUY i nie może
 zostać dowolnie zmienione. Oryginalne BUY fills i transze Craftingu nigdy
 nie są modyfikowane.
 
-Jeżeli cykl ma wpisy `helm_cost_adjustments`, edycje pól pozakosztowych
-pozostają dostępne. Zmiana `sold_quantity` wymaga ponownego wyliczenia COGS
+Jeżeli cykl ma wpisy \`helm_cost_adjustments\`, edycje pól pozakosztowych
+pozostają dostępne. Zmiana \`sold_quantity\` wymaga ponownego wyliczenia COGS
 z niezmiennego źródłowego BUY oraz sumy korekt kosztu, z zastosowaniem
 aktualnego udziału sprzedanego outputu. Pozostałe metryki realizacji są
 przeliczane atomowo. Każda niespójność łańcucha korekt, snapshotu
-`expected_state` lub projekcji kosztu blokuje edycję fail-closed.
+\`expected_state\` lub projekcji kosztu blokuje edycję fail-closed.
 Konflikt CAS zwraca HTTP 409.
 
 **Response 200:** skorygowany obiekt cyklu.
 
 **Statusy:** 200; **409** — cykl nadal ACTIVE, konflikt CAS, próba zmiany
-`actual_cost_gp` przez legacy endpoint albo niespójny stan korekt;
+\`actual_cost_gp\` przez legacy endpoint albo niespójny stan korekt;
 **422** — błędna data, ilość, kwota, status lub niedozwolone pole;
 500 — nieoczekiwany błąd lub uszkodzony ledger.
 
-**SQLite:** atomowa transakcja `BEGIN IMMEDIATE` aktualizuje projekcję
-`helm_cycles`. Rejestr korekt i źródłowe BUY pozostają niezmienne.
-Przy przejściu do `SKIPPED` metryki realizacji są czyszczone, ale efektywny
+**SQLite:** atomowa transakcja \`BEGIN IMMEDIATE\` aktualizuje projekcję
+\`helm_cycles\`. Rejestr korekt i źródłowe BUY pozostają niezmienne.
+Przy przejściu do \`SKIPPED\` metryki realizacji są czyszczone, ale efektywny
 koszt i historia korekt pozostają. Powrót do statusu realizowanego odbudowuje
-COGS z ledgeru źródłowego i korekt. `reserved_slots` nie jest zmieniane;
+COGS z ledgeru źródłowego i korekt. \`reserved_slots\` nie jest zmieniane;
 Ładownia pozostaje bez zmian.
 
-### `POST /api/cycles/{cycle_id}/adjust-cost`
+### \`POST /api/cycles/{cycle_id}/adjust-cost\`
 
 Dopisuje korektę efektywnego kosztu całego zamkniętego cyklu. Endpoint
 obsługuje Flipper i Crafting, ale wymaga kompletnego, potwierdzonego źródła
 BUY. Nie edytuje ani nie usuwa pierwotnych zdarzeń BUY/transz.
 
-**Request — `CycleCostAdjustment`**
+**Request — \`CycleCostAdjustment\`**
 
-```json
+\`\`\`json
 {
   "expected_actual_cost_gp": "100.00",
   "new_actual_cost_gp": "120.00",
@@ -421,31 +421,31 @@ BUY. Nie edytuje ani nie usuwa pierwotnych zdarzeń BUY/transz.
   "idempotency_key": "cycle-adjustment-001",
   "source": "OPERATOR"
 }
-```
+\`\`\`
 
-`expected_actual_cost_gp` musi odpowiadać bieżącemu kosztowi efektywnemu;
-`new_actual_cost_gp` musi być nieujemną kwotą różną od wartości oczekiwanej.
-`reason`, `idempotency_key` i `source` są wymagane logicznie
-(`source` domyślnie `OPERATOR`). Koszt efektywny to suma potwierdzonego
-źródłowego BUY oraz wszystkich `cost_delta_gp` z ledgeru korekt.
-COGS zmienia się o `cost_delta_gp × sold_quantity / max_output_quantity`;
+\`expected_actual_cost_gp\` musi odpowiadać bieżącemu kosztowi efektywnemu;
+\`new_actual_cost_gp\` musi być nieujemną kwotą różną od wartości oczekiwanej.
+\`reason\`, \`idempotency_key\` i \`source\` są wymagane logicznie
+(\`source\` domyślnie \`OPERATOR\`). Koszt efektywny to suma potwierdzonego
+źródłowego BUY oraz wszystkich \`cost_delta_gp\` z ledgeru korekt.
+COGS zmienia się o \`cost_delta_gp × sold_quantity / max_output_quantity\`;
 w Craftingu zachowana jest zatwierdzona alokacja źródłowego kosztu składników.
 
 Identyczny retry z tym samym kluczem i payloadem jest no-op. Ponowne użycie
 klucza z innymi danymi zwraca HTTP 409. Stary koszt niezgodny z aktualnym
 stanem, brak potwierdzonego BUY, ujemny COGS albo konflikt CAS
 blokują operację. Zapis wpisu audytowego i aktualizacja projekcji cyklu
-odbywają się atomowo w `BEGIN IMMEDIATE`; błąd wycofuje obie operacje.
+odbywają się atomowo w \`BEGIN IMMEDIATE\`; błąd wycofuje obie operacje.
 
 **Response 200:** zaktualizowany obiekt cyklu.
 
-**Statusy:** 200; **409** — niezgodny `expected_actual_cost_gp`,
+**Statusy:** 200; **409** — niezgodny \`expected_actual_cost_gp\`,
 konflikt idempotencji/CAS lub niekompatybilny stan cyklu; **422** —
 brak reason, niepoprawne kwoty, koszt równy wartości oczekiwanej albo
 ujemny COGS; 404 — nieznany cykl; 500 — nieoczekiwany błąd.
 
-**SQLite:** INSERT do append-only `helm_cost_adjustments` i CAS UPDATE
-`helm_cycles` w jednej transakcji. `expected_state` jest weryfikowany
+**SQLite:** INSERT do append-only \`helm_cost_adjustments\` i CAS UPDATE
+\`helm_cycles\` w jednej transakcji. \`expected_state\` jest weryfikowany
 przed insertem i używany do odtworzenia poprawności historycznej alokacji.
 
 ## 3.3. 🩺 Zdrowie statku i odświeżanie

@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from .sqlite_utils import connect_sqlite
@@ -4304,7 +4304,9 @@ def edit_closed_helm_cycle(
             (cycle_id,),
         ).fetchone() is not None
         source_cost: Decimal | None = None
-        adjusted_cogs: Decimal | None = None
+        component_progress: dict[int, tuple[int, Decimal]] | None = None
+        actual_cost: Decimal | None
+        stored_actual_cost: str | None
         if adjustment_exists:
             source_cost, component_progress = _helm_cycle_cost_source(
                 conn,
@@ -4320,18 +4322,20 @@ def edit_closed_helm_cycle(
                 component_progress=component_progress,
                 allocation_ratio=old_ratio,
             )
-            cost_state = {
-                "actual_cost": effective_cost,
-                "stored_actual_cost": str(effective_cost),
-                "component_progress": component_progress,
-            }
+            actual_cost = effective_cost
+            stored_actual_cost = str(effective_cost)
         else:
-            cost_state = _closed_edit_cost_state(
+            legacy_cost_state = _closed_edit_cost_state(
                 conn,
                 row,
                 cycle_id,
             )
-            component_progress = cost_state["component_progress"]
+            actual_cost = cast(Decimal | None, legacy_cost_state["actual_cost"])
+            stored_actual_cost = cast(str | None, legacy_cost_state["stored_actual_cost"])
+            component_progress = cast(
+                dict[int, tuple[int, Decimal]] | None,
+                legacy_cost_state["component_progress"],
+            )
 
         closed_at = _closed_edit_timestamp(row, changes)
         quantity_state = _closed_edit_quantities(row, changes)
@@ -4344,7 +4348,10 @@ def edit_closed_helm_cycle(
         row_values["filled_quantity"] = quantity_state["filled_quantity"]
         row_values["sell_quantity"] = quantity_state["sell_quantity"]
 
+        adjusted_cogs: Decimal | None = None
         if adjustment_exists:
+            if source_cost is None or actual_cost is None:
+                raise RuntimeError("Adjusted cycle is missing its confirmed cost state.")
             new_ratio = (
                 Decimal(quantity_state["sold_quantity"])
                 / Decimal(quantity_state["max_output_quantity"])
@@ -4358,7 +4365,7 @@ def edit_closed_helm_cycle(
                 max_output_quantity=quantity_state["max_output_quantity"],
                 component_progress=component_progress,
             )
-            adjustment_delta = cost_state["actual_cost"] - source_cost
+            adjustment_delta = actual_cost - source_cost
             adjusted_cogs = source_cogs + adjustment_delta * new_ratio
             if adjusted_cogs < 0:
                 raise ValueError("Cost adjustment would make realized COGS negative.")
@@ -4367,7 +4374,7 @@ def edit_closed_helm_cycle(
             row,
             row_values,
             status=quantity_state["status"],
-            actual_cost=cost_state["actual_cost"],
+            actual_cost=actual_cost,
             actual_received=money_state["actual_received"],
             sold_quantity=quantity_state["sold_quantity"],
             max_output_quantity=quantity_state["max_output_quantity"],
@@ -4382,7 +4389,7 @@ def edit_closed_helm_cycle(
             closed_at=closed_at,
             status=quantity_state["status"],
             filled_quantity=quantity_state["filled_quantity"],
-            stored_actual_cost=cost_state["stored_actual_cost"],
+            stored_actual_cost=stored_actual_cost,
             actual_received=money_state["actual_received"],
             sold_quantity=quantity_state["sold_quantity"],
             sell_quantity=quantity_state["sell_quantity"],
