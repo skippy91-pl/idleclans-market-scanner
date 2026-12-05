@@ -100,7 +100,7 @@ Wywołania są sekwencyjne. Wspólny limiter nadal kontroluje 45 żądań na 60 
 
 ## Ledger — interpretacja finansowa
 
-W ledgerze HELM kwoty są przechowywane jako tekstowe wartości Decimal, a obliczenia finansowe używają `Decimal`. `predicted_cost_gp` pozostaje prognozą. `actual_cost_gp` jest agregatem kosztu nabycia BUY, natomiast `cogs_gp` jest kosztem przypisanym do sprzedanej ilości; koszt niesprzedanego zapasu nie jest automatycznie kosztem sprzedaży. `"0"` jest znaną wartością, a `null` i `cost_source=UNKNOWN` oznaczają brak potwierdzonej informacji.
+W ledgerze HELM kwoty są przechowywane jako tekstowe wartości Decimal, a obliczenia finansowe używają `Decimal`. `predicted_cost_gp` pozostaje prognozą. `actual_cost_gp` jest agregatem kosztu nabycia BUY, natomiast `cogs_gp` jest kosztem przypisanym do sprzedanej ilości; koszt niesprzedanego zapasu nie jest automatycznie kosztem sprzedaży. `"0"` jest znaną wartością; `null` oznacza brak wartości, a `cost_source=UNKNOWN` oznacza brak dowodu pochodzenia kosztu, nawet jeśli historyczny agregat `actual_cost_gp` jest nie-null.
 
 ### Pochodzenie i zapis BUY
 
