@@ -1156,8 +1156,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
                     tranche_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     cycle_id TEXT NOT NULL,
                     ingredient_item_id INTEGER NOT NULL,
-                    quantity INTEGER NOT NULL,
-                    total_cost_gp TEXT NOT NULL
+                    bought_at TEXT
                 )"""
             )
 
