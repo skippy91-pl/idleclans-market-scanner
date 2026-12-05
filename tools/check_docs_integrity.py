@@ -27,7 +27,7 @@ INLINE_LINK_RE = re.compile(
 REFERENCE_LINK_RE = re.compile(
     r"^[ \t]{0,3}\[[^\]]+\]:[ \t]*(<[^>\n]+>|\S+)", re.MULTILINE
 )
-HTML_LINK_RE = re.compile(r"\b(?:href|src)=[\\"']([^\\"']+)[\\"']", re.IGNORECASE)
+HTML_LINK_RE = re.compile(r"""\b(?:href|src)=["']([^"']+)["']""", re.IGNORECASE)
 
 
 def _strip_code(text: str) -> str:
