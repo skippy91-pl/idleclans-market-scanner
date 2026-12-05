@@ -1,6 +1,6 @@
 > **Status:** HISTORYCZNY  
 > **Ostatnia merytoryczna zmiana:** 2026-12-03  
-> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM API po Barney'owemu 🦕
 
@@ -510,4 +510,4 @@ Jeśli aktywny item nie ma wiarygodnego P75, potencjał i cierpliwość są `nul
 | Niedostępna baza | 503 |
 | Awaria nieoczekiwana | 500 |
 
-W API aktywnych jest 20 tras. Nie ma HTTP PATCH ani DELETE. Pełny kontrakt znajduje się w [HELM_API.md](HELM_API.md).
+W API aktywnych jest 20 tras. Nie ma HTTP PATCH ani DELETE. Pełny kontrakt znajduje się w [HELM_API.md](helm-api.md).

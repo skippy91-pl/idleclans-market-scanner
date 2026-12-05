@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Kanoniczne punkty uruchamiania testów i podział odpowiedzialności runnerów CI.  
 > **Ostatnia merytoryczna zmiana:** 2026-12-01  
-> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Kanoniczne runnery testowe CI
 

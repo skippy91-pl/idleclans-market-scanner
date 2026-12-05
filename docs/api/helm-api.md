@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Techniczny kontrakt prywatnego HTTP API dashboardu HELM.  
 > **Ostatnia merytoryczna zmiana:** 2026-12-05  
-> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM API — specyfikacja techniczna
 

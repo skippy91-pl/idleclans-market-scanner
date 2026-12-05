@@ -4,34 +4,34 @@
 
 **Stan na:** 2026-12-05
 
-**Aktualny `main`:** `22dee82e3eec52b990675de802e504403d4be76b` — PR #181 (HELM D3 Stage 3) scalony 2026-12-05 10:36:20 UTC. Porównanie `main` z tym SHA zwraca `identical` (0 commitów różnicy). Wcześniejsze etapy D3: PR #179 i #180.
+**Aktualny `main`:** `0386815e2d05cce9e33c360d944d0e477840977c` — merge commit PR #186, scalony 2026-12-05 22:59:49 UTC. PR #185 (indeks dokumentacji i bannery) scalony 2026-12-05 22:53:25 UTC. Wcześniejsze etapy D3: PR #179–#181.
 
-**Ostatni potwierdzony CI dla `main`:** workflow #1035, [run #1035](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47510238237), event `push`, `SUCCESS` dla dokładnego SHA `22dee82e3eec52b990675de802e504403d4be76b`. Job „Lint, tests and syntax”: 765 testów i 498 subtestów PASS, combined coverage `idleclans_market_flipper/*` 97% (próg 96%). Ruff, kontrole security/simplification, mypy, vulture, xenon, pip-audit, HELM DOM i py_compile: SUCCESS. Krok baseline Ruff format jest informacyjny; wskazał 59 plików do sformatowania i nie blokuje CI.
+**Ostatni potwierdzony CI dla `main`:** workflow #1079, [run #1079](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47579956644), event `pull_request`, `SUCCESS` dla dokładnego SHA `0386815e2d05cce9e33c360d944d0e477840977c`. Job „Lint, tests and syntax”: 782 testy i 517 subtestów PASS, combined coverage `idleclans_market_flipper/*` 97% (próg 96%). Ruff, kontrole security/simplification, mypy, vulture, xenon, pip-audit, HELM DOM i py_compile: SUCCESS. Krok baseline Ruff format pozostaje informacyjny i nie jest blokującą bramką.
 
-**Deploy i audyty produkcyjne w run #1035:** `Deploy tested main to VPS`, `Safe SSH connectivity test`, `Read-only scanner state audit` oraz `Read-only post-deploy and historical-data audit` zakończyły się `SKIPPED`. Run #1035 potwierdza jakość kodu na `main`, ale nie potwierdza deployu ani stanu VPS.
+**Deploy i audyty produkcyjne w run #1079:** `Deploy tested main to VPS`, `Safe SSH connectivity test`, `Read-only scanner state audit` oraz `Read-only post-deploy and historical-data audit` zakończyły się `SKIPPED`. Run #1079 potwierdza jakość kodu na `main`, ale nie potwierdza deployu ani stanu VPS.
 
 **Ostatni historycznie potwierdzony sukces joba deploy:** workflow #913 dla wcześniejszego SHA `1c90622e34836743993b948f60ea87a7b30a4f07`. Nie jest to dowód wdrożenia aktualnego `main`.
 
 **HELM / VPS:** bieżący stan procesu `helm-dashboard.service`, dostępność dashboardu, stan danych telemetrycznych i konfiguracja runtime pozostają niezweryfikowane. Weryfikacja post-merge była wyłącznie GitHub-side; nie wykonywano SSH, odczytu VPS ani operacji na produkcyjnych bazach.
 
-**Pull Requesty:** 0 otwartych PR w chwili audytu. PR #181, #180 i #179 są scalone; obejmują odpowiednio D3 Stage 3 (manual BUY, reconcile i close guards), transakcyjny ledger BUY Flippera oraz migrację `cost_source` i backfill Craftingu. PR #175 i #171 pozostają scalone. PR #143 pozostaje historycznie zamknięty bez merge.
+**Pull Requesty:** 1 otwarty PR — #187 (trzeci etap reorganizacji dokumentacji, CI SUCCESS). PR #186 i #185 są scalone; wcześniejsze scalenia obejmują PR #181, #180 i #179 (HELM D3). PR #175 i #171 pozostają scalone. PR #143 pozostaje historycznie zamknięty bez merge.
 
 **Otwarte Issues:** 17. Wykaz w sekcji 8 jest snapshotem GitHub z 2026-12-05. Issues #152, #156 i #163 są zamknięte. Issue #172 pozostaje otwarte, ponieważ append-only audyt korekt kosztu po zamknięciu nie jest jeszcze zrealizowany.
 
-**Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/SCRIPT_SPECIFICATIONS.md).
+**Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/specs/script-specifications.md).
 
 ## 1. Bieżący stan repozytorium
 
 | Element | Stan |
 |---|---|
 | Gałąź główna | `main` |
-| Bazowy HEAD `main` | `22dee82e3eec52b990675de802e504403d4be76b` |
-| Ostatni commit | `HELM D3 Stage 3: manual Flipper BUY, reconciliation and close guards (#181)` |
-| Otwarte Pull Requesty | 0 |
-| Ostatni scalony PR | #181 — D3 Stage 3: manual BUY, reconcile i close guards |
-| Poprzednie scalone PR | #180 — transakcyjny ledger BUY Flippera; #179 — migracja `cost_source` i backfill Craftingu |
-| Ostatni potwierdzony CI | run #1035, SUCCESS dla aktualnego SHA `22dee82e...` |
-| Deploy / SSH / audyty produkcyjne w run #1035 | SKIPPED |
+| Bazowy HEAD `main` | `0386815e2d05cce9e33c360d944d0e477840977c` |
+| Ostatni commit | `Move historical reports into reports and archive (#186)` |
+| Otwarte Pull Requesty | 1 — #187 (docs) |
+| Ostatni scalony PR | #186 — migracja raportów historycznych do reports/archive |
+| Poprzednie scalone PR | #185 — indeks dokumentacji i bannery; #181 — HELM D3 Stage 3 |
+| Ostatni potwierdzony CI | run #1079, SUCCESS dla aktualnego SHA `0386815e...` |
+| Deploy / SSH / audyty produkcyjne w run #1079 | SKIPPED |
 | Otwarte Issues | 17 — snapshot GitHub z 2026-12-05, wykaz w sekcji 8 |
 
 ### Ostatnie scalenia
@@ -74,28 +74,30 @@
 | [#179](https://github.com/skippy91-pl/idleclans-market-scanner/pull/179) | HELM D3 Stage 1: migracja `cost_source` i backfill legacy Craftingu | Scalony; `a13efd382c0594b3cc4e7dbf24def3d9d4624577` |
 | [#180](https://github.com/skippy91-pl/idleclans-market-scanner/pull/180) | HELM D3 Stage 2: transakcyjny ledger BUY Flippera | Scalony; `93ede2311b9f5f01c99fc7d6aab10a454c8ec8c8` |
 | [#181](https://github.com/skippy91-pl/idleclans-market-scanner/pull/181) | HELM D3 Stage 3: manual BUY, legacy reconciliation i guards zamknięcia | Scalony; `22dee82e3eec52b990675de802e504403d4be76b` |
+| [#185](https://github.com/skippy91-pl/idleclans-market-scanner/pull/185) | Indeks dokumentacji i ujednolicenie bannerów statusu | Scalony; `efc1fe1e472664f9ec0774325df85ef67d5422b9` |
+| [#186](https://github.com/skippy91-pl/idleclans-market-scanner/pull/186) | Drugi etap Issue #184: migracja raportów historycznych do reports/archive | Scalony; `0386815e2d05cce9e33c360d944d0e477840977c` |
 
 ## 2. CI i wdrożenie
 
 ### Ostatnie potwierdzenia CI i deployu
 
-- **Główny commit:** `22dee82e3eec52b990675de802e504403d4be76b` (PR #181).
-- **CI main:** workflow #1035, [run #1035](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47510238237), event `push`, `SUCCESS` dla dokładnego SHA `22dee82e3eec52b990675de802e504403d4be76b`.
-- Job „Lint, tests and syntax”: `SUCCESS`; Python: **765 passed, 498 subtests passed**; combined coverage `idleclans_market_flipper/*`: **97%** przy progu 96%.
+- **Główny commit:** `0386815e2d05cce9e33c360d944d0e477840977c` (PR #186).
+- **CI main:** workflow #1079, [run #1079](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47579956644), event `pull_request`, `SUCCESS` dla dokładnego SHA `0386815e2d05cce9e33c360d944d0e477840977c`.
+- Job „Lint, tests and syntax”: `SUCCESS`; Python: **782 passed, 517 subtests passed**; combined coverage `idleclans_market_flipper/*`: **97%** przy progu 96%.
 - Ruff, kontrole security/simplification, mypy, vulture, xenon, pip-audit, HELM DOM i py_compile: `SUCCESS`.
-- Krok `Measure Ruff formatting baseline (informational)` zakończył się sukcesem i zgłosił 59 plików do sformatowania; jest informacyjny i nie stanowi blokującej bramki formatowania.
+- Krok `Measure Ruff formatting baseline (informational)` jest informacyjny i nie stanowi blokującej bramki formatowania.
 - Joby „Deploy tested main to VPS”, „Safe SSH connectivity test”, „Read-only scanner state audit” oraz „Read-only post-deploy and historical-data audit” zakończyły się `SKIPPED`.
-- Run #1035 potwierdza jakość kodu na dokładnym SHA `main`. Nie potwierdza wdrożenia, stanu VPS, usługi HELM ani telemetryki produkcyjnej.
+- Run #1079 potwierdza jakość kodu na dokładnym SHA `main`. Nie potwierdza wdrożenia, stanu VPS, usługi HELM ani telemetryki produkcyjnej.
 
 ### Bieżący stan wdrożenia
 
-- `main` zawiera PR #171 (Pakiet A / D1-D2), #175 (Pakiet A2) oraz D3: #179, #180 i #181.
-- W run #1035 job deployu i trzy joby audytowe zostały pominięte (`SKIPPED`).
+- `main` zawiera PR #171 (Pakiet A / D1-D2), #175 (Pakiet A2), D3: #179–#181 oraz dokumentacyjne PR #185–#186.
+- W run #1079 job deployu i trzy joby audytowe zostały pominięte (`SKIPPED`).
 - Stan `systemd`, endpointu HELM, ACL Tailscale, RSS procesu, konfiguracji runtime i danych telemetrycznych pozostaje niezweryfikowany.
 - W tej weryfikacji nie wykonywano SSH, nie uruchamiano deployu ani nie odczytywano lub modyfikowano produkcyjnych baz danych.
 ### Market-depth pilot
 
-Siedmiodniowe okno zbierania danych zakończyło się **2026-11-04 23:17 UTC**. Werdykt pilotażu pozostaje **NO-GO** dla zmian produkcyjnego rankingu i progów; szczegóły są w [raporcie końcowym](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md).
+Siedmiodniowe okno zbierania danych zakończyło się **2026-11-04 23:17 UTC**. Werdykt pilotażu pozostaje **NO-GO** dla zmian produkcyjnego rankingu i progów; szczegóły są w [raporcie końcowym](docs/pilots/market-depth/results-2026-11-05.md).
 
 Przed tym housekeeping PR workflow [run #439](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44918617598) zakończył się statusem SUCCESS, ale bramka czasu pominęła checkout, capture i upload artefaktów. W tym PR pozostawiono wyłącznie ręczny wyzwalacz `workflow_dispatch`; ręczny dispatch jawnie omija historyczną bramkę dat pilota. Harmonogram godzinowy został usunięty. Skrypt `tools/capture_market_depth_snapshot.py` oraz jego testy regresyjne pozostają bez zmian i mogą być uruchamiane ręcznie.
 
@@ -130,7 +132,7 @@ Handel pozostaje ręczny. Żaden moduł nie składa, nie edytuje, nie anuluje an
 - Widoki **Okazje & sizing**, **Ledger cykli**, **Ładownia**, **Status & telemetry**, **Konta & budżety** i **Skarbiec Skippy'ego**.
 - Osobny zapis wyników skanów, budżetów i slotów kont; odczyt telemetryczny cache i historii jest read-only.
 - Ręczne tworzenie i zamykanie cykli z faktycznym przychodem netto oraz kosztem BUY potwierdzonym przez ledger; request zamknięcia nie może nadpisać kosztu źródłowego.
-- HELM D3 (PR #179–#181): wersjonowana migracja schematu do wersji 4, trwałe `cost_source`, osobny append-only ledger BUY Flippera, jawny ręczny BUY i procedura uzgadniania historycznych zakupów Flipper/Crafting. Zamknięcie cyklu wymaga kompletnego, potwierdzonego ledgeru; `actual_cost_gp` z requestu jest wyłącznie asercją. Szczegóły kontraktu: [HELM API](docs/HELM_API.md) i [SQLite storage](docs/SQLITE_STORAGE.md).
+- HELM D3 (PR #179–#181): wersjonowana migracja schematu do wersji 4, trwałe `cost_source`, osobny append-only ledger BUY Flippera, jawny ręczny BUY i procedura uzgadniania historycznych zakupów Flipper/Crafting. Zamknięcie cyklu wymaga kompletnego, potwierdzonego ledgeru; `actual_cost_gp` z requestu jest wyłącznie asercją. Szczegóły kontraktu: [HELM API](docs/api/helm-api.md) i [SQLite storage](docs/specs/sqlite-storage.md).
 - Skarbiec Skippy'ego korzysta z `GET /api/analytics`, filtrów okresu i konta, agreguje zamknięte cykle `CLOSED_FULL` i `CLOSED_PARTIAL`, a stany `ACTIVE` i `SKIPPED` raportuje oddzielnie.
 - Finansowe agregacje endpointu analitycznego używają `Decimal`; wykresy są renderowane lokalnie jako inline SVG.
 - Karty mogą pokazywać `max_qty` (największą ilość mieszczącą się w budżecie i widocznej głębokości) oraz `optimal_qty` (ilość z najwyższym ściśle dodatnim zyskiem netto po podatku). Gdy brak rentownej ilości, optimum wynosi 0 i rezerwacja jest wyłączona.
@@ -164,7 +166,7 @@ Workflow #913 dla SHA `1c90622e...` potwierdza `SUCCESS` joba „Deploy tested m
 
 Kod HELM, Ładowni i wspólnego resolvera historii rynku znajduje się na `main` (`1c90622e...`). Stan procesu `helm-dashboard.service`, konfiguracja hosta, Tailscale ACL, uprawnienia baz, dostępność endpointu i pomiar RSS wymagają odrębnej weryfikacji operacyjnej.
 
-Szczegóły architektury, endpointów i konfiguracji są w [docs/HELM_DASHBOARD.md](docs/HELM_DASHBOARD.md).
+Szczegóły architektury, endpointów i konfiguracji są w [docs/specs/helm-dashboard.md](docs/specs/helm-dashboard.md).
 
 ## 5. Crafting Arbitrage — implementacja na main
 
@@ -182,7 +184,7 @@ Szczegóły architektury, endpointów i konfiguracji są w [docs/HELM_DASHBOARD.
 | ItemCreation | 12 |
 | **Razem** | **168** |
 
-Pochodzenie danych, reguły kwalifikacji i ograniczenia katalogu opisuje [docs/crafting-recipe-catalog.md](docs/crafting-recipe-catalog.md).
+Pochodzenie danych, reguły kwalifikacji i ograniczenia katalogu opisuje [docs/specs/crafting-recipe-catalog.md](docs/specs/crafting-recipe-catalog.md).
 
 ### Model wyceny V3 / V3.1 oraz ścieżki produkcji
 
@@ -211,8 +213,8 @@ Publiczne funkcje `evaluate_recipe(...)` i `evaluate_recipes(...)` udostępniaj�
 
 ## 7. Jakość, testy i konfiguracja
 
-- Ostatni potwierdzony pełny job CI dla `main`: workflow #1035, [run #1035](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47510238237), SHA `22dee82e3eec52b990675de802e504403d4be76b` — `SUCCESS`.
-- Run #1035 wykonał pip-audit, Ruff, kontrole security/simplification, mypy, vulture, xenon, HELM DOM, 765 testów i 498 subtestów; combined coverage `idleclans_market_flipper/*` wyniosło 97% przy progu 96%. Deploy, SSH i audyty produkcyjne były `SKIPPED`.
+- Ostatni potwierdzony pełny job CI dla `main`: workflow #1079, [run #1079](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47579956644), SHA `0386815e2d05cce9e33c360d944d0e477840977c` — `SUCCESS`.
+- Run #1079 wykonał pip-audit, Ruff, kontrole security/simplification, mypy, vulture, xenon, HELM DOM, 782 testy i 517 subtestów; combined coverage `idleclans_market_flipper/*` wyniosło 97% przy progu 96%. Deploy, SSH i audyty produkcyjne były `SKIPPED`.
 - Blokujące narzędzia CI: `pip-audit`, Ruff, Ruff S/SIM/C4, `mypy`, `vulture`, `xenon`, pytest, Coverage.py i `py_compile`.
 - Aktywny workflow `ci-deploy.yml` uruchamia `coverage run --branch -m pytest -q` i egzekwuje `coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96`. To próg combined coverage dla wskazanego pakietu; nie jest osobną bramką procentowego branch coverage.
 - Ruff format check jest raportem informacyjnym; nie uruchamiać globalnego formatowania bez osobnej zgody.
@@ -260,10 +262,10 @@ Najbliższy krok w ramach Feature Freeze: naprawa KPI GP/slot-hour w Issue #151 
 
 - [Kontrakt operacyjny agenta](AGENTS.md)
 - [Plan dalszej realizacji](PLAN_REALIZACJI.md)
-- [Specyfikacja skryptów](docs/SCRIPT_SPECIFICATIONS.md)
-- [HELM — dashboard i operacje](docs/HELM_DASHBOARD.md)
-- [Instrukcja Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md)
-- [Projekt i ograniczenia Market Flipper](docs/MARKET_FLIPPER_DESIGN.md)
-- [Kontrakt API rynku](docs/MARKET_API_CONTRACT.md)
-- [Katalog receptur](docs/crafting-recipe-catalog.md)
-- [Wyniki 7-dniowego pilotażu market-depth](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md)
+- [Specyfikacja skryptów](docs/specs/script-specifications.md)
+- [HELM — dashboard i operacje](docs/specs/helm-dashboard.md)
+- [Instrukcja Market Flipper](docs/specs/market-flipper-quickstart.md)
+- [Projekt i ograniczenia Market Flipper](docs/specs/market-flipper-design.md)
+- [Kontrakt API rynku](docs/api/market-api-contract.md)
+- [Katalog receptur](docs/specs/crafting-recipe-catalog.md)
+- [Wyniki 7-dniowego pilotażu market-depth](docs/pilots/market-depth/results-2026-11-05.md)

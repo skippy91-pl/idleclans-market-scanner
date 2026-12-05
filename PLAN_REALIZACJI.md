@@ -2,7 +2,7 @@
 
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wszystkie propozycje rozwoju funkcjonalnego poniżej są odroczone. W czasie zamrożenia realizujemy wyłącznie `fix/*`, `test/*` i `docs/*` do pełnej stabilizacji, integracji i potwierdzenia usług produkcyjnych. Bieżący stan i warunki freeze: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
 
-Ten dokument opisuje wyłącznie przyszłe zadania. Bieżący stan, wdrożenie, decyzje produkcyjne i metryki znajdują się w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Obowiązujący kontrakt agenta znajduje się w [AGENTS.md](AGENTS.md), a specyfikacje skryptów w [docs/SCRIPT_SPECIFICATIONS.md](docs/SCRIPT_SPECIFICATIONS.md).
+Ten dokument opisuje wyłącznie przyszłe zadania. Bieżący stan, wdrożenie, decyzje produkcyjne i metryki znajdują się w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Obowiązujący kontrakt agenta znajduje się w [AGENTS.md](AGENTS.md), a specyfikacje skryptów w [docs/specs/script-specifications.md](docs/specs/script-specifications.md).
 
 ## 1. HELM — aktywacja i odbiór operacyjny
 
@@ -73,9 +73,9 @@ Audyt z run #455 (2026-11-16) jest historycznym punktem odniesienia i wykazał w
 ## Dokumenty referencyjne
 
 - [Status projektu](STATUS_PROJEKTU.md)
-- [Specyfikacja skryptów](docs/SCRIPT_SPECIFICATIONS.md)
-- [Instrukcja Market Flipper](docs/MARKET_FLIPPER_QUICKSTART.md)
-- [Projekt i ograniczenia Market Flipper](docs/MARKET_FLIPPER_DESIGN.md)
-- [Kontrakt API](docs/MARKET_API_CONTRACT.md)
-- [Katalog receptur Crafting Arbitrage](docs/crafting-recipe-catalog.md)
-- [Wyniki 7-dniowego pilotażu market-depth](docs/MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md)
+- [Specyfikacja skryptów](docs/specs/script-specifications.md)
+- [Instrukcja Market Flipper](docs/specs/market-flipper-quickstart.md)
+- [Projekt i ograniczenia Market Flipper](docs/specs/market-flipper-design.md)
+- [Kontrakt API](docs/api/market-api-contract.md)
+- [Katalog receptur Crafting Arbitrage](docs/specs/crafting-recipe-catalog.md)
+- [Wyniki 7-dniowego pilotażu market-depth](docs/pilots/market-depth/results-2026-11-05.md)

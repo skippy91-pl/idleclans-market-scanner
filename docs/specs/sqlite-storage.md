@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Polityka i kontrakty dostępu do baz SQLite, WAL, migracji i kopii zapasowych.  
 > **Ostatnia merytoryczna zmiana:** 2026-12-05  
-> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # SQLite storage policy
 

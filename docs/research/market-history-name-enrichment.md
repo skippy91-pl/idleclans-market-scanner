@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Instrukcja offline wzbogacania raportów historii rynku o nazwy przedmiotów.  
 > **Ostatnia merytoryczna zmiana:** 2026-10-25  
-> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Wzbogacanie raportów historii rynku o nazwy przedmiotów
 
