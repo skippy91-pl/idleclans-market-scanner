@@ -64,7 +64,12 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             closed_at="2026-12-01T11:00:00Z",
         )
 
-    def create_crafting_cycle(self, cycle_id: str = "crafting-adjustment") -> None:
+    def create_crafting_cycle(
+        self,
+        cycle_id: str = "crafting-adjustment",
+        *,
+        ingredient_b_quantity: int = 1,
+    ) -> None:
         create_helm_cycle(
             db_path=self.database,
             cycle_id=cycle_id,
@@ -119,7 +124,7 @@ class HelmCostAdjustmentTests(unittest.TestCase):
                 connection,
                 row,
                 cycle_id=cycle_id,
-                quantity=1,
+                quantity=ingredient_b_quantity,
                 total_cost=Decimal("20"),
                 ingredient_item_id=102,
                 occurred_at="2026-12-01T10:07:00Z",
@@ -873,9 +878,9 @@ class HelmCostAdjustmentTests(unittest.TestCase):
 
 
     def test_bilby_183_006_legacy_crafting_edit_can_diverge_before_adjustment(self) -> None:
-        self.create_crafting_cycle()
+        self.create_crafting_cycle(ingredient_b_quantity=2)
         original = get_helm_cycle("crafting-adjustment", db_path=self.database)
-        self.assertEqual(original["filled_quantity"], 1)
+        self.assertEqual(original["filled_quantity"], 2)
         self.assertEqual(original["quantity"], 2)
         self.assertEqual(self.adjustment_rows("crafting-adjustment"), [])
 
@@ -883,16 +888,16 @@ class HelmCostAdjustmentTests(unittest.TestCase):
         edited = edit_closed_helm_cycle(
             db_path=self.database,
             cycle_id="crafting-adjustment",
-            changes={"filled_quantity": 2},
+            changes={"filled_quantity": 1},
         )
-        self.assertEqual(edited["filled_quantity"], 2)
+        self.assertEqual(edited["filled_quantity"], 1)
         self.assertEqual(edited["actual_cost_gp"], "120")
         self.assertEqual(self.adjustment_rows("crafting-adjustment"), [])
 
         # The first append-only adjustment must reject the quantity/BUY mismatch.
         with self.assertRaisesRegex(
             ValueError,
-            "Recorded ingredient BUY quantities do not cover produced Crafting output.",
+            "Crafting component BUY quantities do not match the recorded output quantity",
         ):
             adjust_closed_helm_cycle_cost(
                 db_path=self.database,
@@ -904,7 +909,7 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             )
 
         unchanged = get_helm_cycle("crafting-adjustment", db_path=self.database)
-        self.assertEqual(unchanged["filled_quantity"], 2)
+        self.assertEqual(unchanged["filled_quantity"], 1)
         self.assertEqual(unchanged["actual_cost_gp"], "120")
         self.assertEqual(self.adjustment_rows("crafting-adjustment"), [])
 
