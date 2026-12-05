@@ -674,20 +674,22 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             sold_quantity=1,
             max_output_quantity=2,
         )
-        with patch.object(
-            journal_module,
-            "_helm_cost_adjustment_expected_state",
-            side_effect=[expected_snapshot, {}],
+        with (
+            patch.object(
+                journal_module,
+                "_helm_cost_adjustment_expected_state",
+                side_effect=[expected_snapshot, {}],
+            ),
+            self.assertRaisesRegex(CycleConflictError, "expected_state"),
         ):
-            with self.assertRaisesRegex(CycleConflictError, "expected_state"):
-                adjust_closed_helm_cycle_cost(
-                    db_path=self.database,
-                    cycle_id=cycle_id,
-                    expected_actual_cost_gp="100",
-                    new_actual_cost_gp="110",
-                    reason="CAS snapshot mismatch.",
-                    idempotency_key="snapshot-cas-mismatch",
-                )
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id=cycle_id,
+                expected_actual_cost_gp="100",
+                new_actual_cost_gp="110",
+                reason="CAS snapshot mismatch.",
+                idempotency_key="snapshot-cas-mismatch",
+            )
         self.assertEqual(self.adjustment_rows(cycle_id), [])
 
         ignore_cycle = "adjustment-update-ignored"
