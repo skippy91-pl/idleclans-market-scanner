@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from decimal import Decimal
 from pathlib import Path
 
@@ -1084,3 +1085,397 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_flipper_aggregate_validation_rejects_corrupt_ledger_states(self) -> None:
+        cases = (
+            ("declared_without_events", "FLIPPER_BUY_FILLS", 0, None, "provenance declares", RuntimeError),
+            ("legacy_quantity_without_events", "UNKNOWN", 1, None, "reconcile", CycleConflictError),
+            ("legacy_cost_without_events", "UNKNOWN", 0, "1", "reconcile", CycleConflictError),
+        )
+        for cycle_id, source, quantity, cost, message, error_type in cases:
+            with self.subTest(case=cycle_id):
+                self.create_cycle(cycle_id)
+                with sqlite3.connect(self.database) as connection:
+                    connection.execute(
+                        """UPDATE helm_cycles
+                           SET cost_source=?,filled_quantity=?,actual_cost_gp=?
+                           WHERE cycle_id=?""",
+                        (source, quantity, cost, cycle_id),
+                    )
+                with journal_module._connection(self.database) as connection:
+                    row = connection.execute(
+                        "SELECT * FROM helm_cycles WHERE cycle_id=?",
+                        (cycle_id,),
+                    ).fetchone()
+                    with self.assertRaisesRegex(error_type, message):
+                        journal_module._validate_flipper_cycle_aggregates(
+                            connection,
+                            row,
+                            cycle_id=cycle_id,
+                        )
+
+        populated_cases = (
+            ("quantity_mismatch", "2", "10", "FLIPPER_BUY_FILLS", "quantity"),
+            ("missing_cost", "1", None, "FLIPPER_BUY_FILLS", "cost"),
+            ("invalid_decimal", "1", "not-a-decimal", "FLIPPER_BUY_FILLS", "Decimal"),
+            ("wrong_provenance", "1", "10", "MANUAL_BUY", "provenance"),
+        )
+        for cycle_id, filled_quantity, cost, source, message in populated_cases:
+            with self.subTest(case=cycle_id):
+                self.create_cycle(cycle_id)
+                add_helm_cycle_partial_fill(
+                    db_path=self.database,
+                    cycle_id=cycle_id,
+                    quantity=1,
+                    total_cost_gp="10",
+                    idempotency_key=f"{cycle_id}-fill",
+                )
+                with sqlite3.connect(self.database) as connection:
+                    connection.execute(
+                        """UPDATE helm_cycles
+                           SET filled_quantity=?,actual_cost_gp=?,cost_source=?
+                           WHERE cycle_id=?""",
+                        (filled_quantity, cost, source, cycle_id),
+                    )
+                with journal_module._connection(self.database) as connection:
+                    row = connection.execute(
+                        "SELECT * FROM helm_cycles WHERE cycle_id=?",
+                        (cycle_id,),
+                    ).fetchone()
+                    with self.assertRaisesRegex(RuntimeError, message):
+                        journal_module._validate_flipper_cycle_aggregates(
+                            connection,
+                            row,
+                            cycle_id=cycle_id,
+                        )
+
+    def test_v4_migration_rejects_unrecognized_legacy_tranche_schema(self) -> None:
+        self.create_cycle("malformed-migration", scanner="crafting")
+        self.downgrade_to_legacy_schema()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TABLE helm_buy_tranches")
+            connection.execute(
+                """CREATE TABLE helm_buy_tranches (
+                    tranche_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cycle_id TEXT NOT NULL,
+                    ingredient_item_id INTEGER NOT NULL,
+                    quantity INTEGER NOT NULL,
+                    total_cost_gp TEXT NOT NULL
+                )"""
+            )
+
+        with self.assertRaisesRegex(RuntimeError, "schema is not recognized"):
+            init_helm_ledger(self.database)
+
+    def test_current_schema_version_without_cost_source_is_rejected(self) -> None:
+        with journal_module._connection(self.database) as connection:
+            connection.execute("ALTER TABLE helm_cycles DROP COLUMN cost_source")
+            with self.assertRaisesRegex(RuntimeError, "version without cost_source"):
+                journal_module._apply_helm_schema_migrations(
+                    connection,
+                    current_version=journal_module.HELM_SCHEMA_VERSION,
+                )
+
+    def test_migration_version_compare_and_swap_conflict_is_rejected(self) -> None:
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_schema_versions SET version=3
+                   WHERE schema_name='helm_ledger'"""
+            )
+            connection.execute(
+                """CREATE TRIGGER ignore_helm_schema_version_update
+                   BEFORE UPDATE OF version ON helm_schema_versions
+                   WHEN NEW.schema_name='helm_ledger' AND NEW.version=4
+                   BEGIN SELECT RAISE(IGNORE); END"""
+            )
+
+        with journal_module._connection(self.database) as connection:
+            with self.assertRaisesRegex(RuntimeError, "version changed during migration"):
+                journal_module._apply_helm_schema_migrations(
+                    connection,
+                    current_version=3,
+                )
+
+        with sqlite3.connect(self.database) as connection:
+            version = connection.execute(
+                """SELECT version FROM helm_schema_versions
+                   WHERE schema_name='helm_ledger'"""
+            ).fetchone()[0]
+        self.assertEqual(version, 3)
+
+    def test_ledger_integrity_validation_rejects_foreign_key_violations(self) -> None:
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """INSERT INTO helm_buy_tranches (
+                    cycle_id,ingredient_item_id,quantity,total_cost_gp,
+                    bought_at,recorded_at,provenance
+                ) VALUES ('missing-cycle',900,1,'10',NULL,
+                    '2026-12-01T10:00:00Z','OBSERVED_BUY')"""
+            )
+
+        with journal_module._connection(self.database) as connection:
+            with self.assertRaisesRegex(RuntimeError, "foreign-key violations"):
+                journal_module._validate_helm_ledger_integrity(connection)
+
+    def test_crafting_tranche_provenance_rejects_incomplete_records(self) -> None:
+        invalid_tranches = (
+            {
+                "recorded_at": "",
+                "provenance": "OBSERVED_BUY",
+                "reason": None,
+                "evidence": None,
+            },
+            {
+                "recorded_at": "2026-12-01T10:00:00Z",
+                "provenance": "UNRECOGNIZED",
+                "reason": None,
+                "evidence": None,
+            },
+            {
+                "recorded_at": "2026-12-01T10:00:00Z",
+                "provenance": "LEGACY_RECONCILIATION",
+                "reason": "",
+                "evidence": "receipt",
+            },
+            {
+                "recorded_at": "2026-12-01T10:00:00Z",
+                "provenance": "LEGACY_RECONCILIATION",
+                "reason": "operator confirmation",
+                "evidence": " ",
+            },
+        )
+        for tranche in invalid_tranches:
+            with self.subTest(tranche=tranche), self.assertRaisesRegex(
+                ValueError,
+                "provenance is incomplete",
+            ):
+                journal_module._validate_crafting_tranche_provenance([tranche])
+
+    def test_flipper_close_rejects_missing_or_empty_confirmed_ledger(self) -> None:
+        self.create_cycle("close-unknown")
+        with journal_module._connection(self.database) as connection:
+            row = connection.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id='close-unknown'"
+            ).fetchone()
+            with self.assertRaisesRegex(ValueError, "UNKNOWN or incomplete"):
+                journal_module._confirmed_flipper_close_cost(
+                    connection,
+                    row,
+                    cycle_id="close-unknown",
+                    supplied_cost=None,
+                )
+
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles
+                   SET cost_source='MANUAL_BUY'
+                   WHERE cycle_id='close-unknown'"""
+            )
+        with journal_module._connection(self.database) as connection:
+            row = connection.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id='close-unknown'"
+            ).fetchone()
+            with self.assertRaisesRegex(ValueError, "actual BUY cost is missing"):
+                journal_module._confirmed_flipper_close_cost(
+                    connection,
+                    row,
+                    cycle_id="close-unknown",
+                    supplied_cost=None,
+                )
+
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET actual_cost_gp='0'
+                   WHERE cycle_id='close-unknown'"""
+            )
+        with journal_module._connection(self.database) as connection:
+            row = connection.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id='close-unknown'"
+            ).fetchone()
+            with mock.patch.object(
+                journal_module,
+                "_validate_flipper_cycle_aggregates",
+                return_value=(0, Decimal("0"), set()),
+            ):
+                with self.assertRaisesRegex(ValueError, "without confirmed BUY ledger events"):
+                    journal_module._confirmed_flipper_close_cost(
+                        connection,
+                        row,
+                        cycle_id="close-unknown",
+                        supplied_cost=None,
+                    )
+
+    def test_flipper_reconciliation_compare_and_swap_conflict_rolls_back_event(self) -> None:
+        self.create_cycle("flipper-reconcile-cas")
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles
+                   SET filled_quantity=1,actual_cost_gp='10'
+                   WHERE cycle_id='flipper-reconcile-cas'"""
+            )
+            connection.execute(
+                """CREATE TRIGGER ignore_flipper_reconciliation_finalize
+                   BEFORE UPDATE OF cost_source ON helm_cycles
+                   WHEN OLD.cycle_id='flipper-reconcile-cas'
+                   BEGIN SELECT RAISE(IGNORE); END"""
+            )
+
+        with self.assertRaisesRegex(CycleConflictError, "finalizing Flipper reconciliation"):
+            reconcile_helm_cycle_buy(
+                db_path=self.database,
+                cycle_id="flipper-reconcile-cas",
+                quantity=1,
+                total_cost_gp="10",
+                reason="Recovered operator ledger",
+                evidence="Archived transaction record",
+                idempotency_key="flipper-reconcile-cas",
+                complete=True,
+            )
+
+        self.assertEqual(self.rows("flipper-reconcile-cas"), [])
+        cycle = get_helm_cycle("flipper-reconcile-cas", db_path=self.database)
+        self.assertEqual(cycle["cost_source"], "UNKNOWN")
+        self.assertEqual(cycle["filled_quantity"], 1)
+
+    def test_crafting_reconciliation_compare_and_swap_conflict_rolls_back_tranche(self) -> None:
+        self.create_cycle(
+            "crafting-reconcile-cas",
+            scanner="crafting",
+            quantity=1,
+            ingredients=[
+                {
+                    "item_id": 900,
+                    "item_name": "Ingredient",
+                    "required_qty": 1,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": "10",
+                }
+            ],
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles
+                   SET filled_quantity=1,actual_cost_gp='10'
+                   WHERE cycle_id='crafting-reconcile-cas'"""
+            )
+            connection.execute(
+                """CREATE TRIGGER ignore_crafting_reconciliation_finalize
+                   BEFORE UPDATE OF cost_source ON helm_cycles
+                   WHEN OLD.cycle_id='crafting-reconcile-cas'
+                   BEGIN SELECT RAISE(IGNORE); END"""
+            )
+
+        with self.assertRaisesRegex(CycleConflictError, "finalizing Crafting reconciliation"):
+            reconcile_helm_cycle_buy(
+                db_path=self.database,
+                cycle_id="crafting-reconcile-cas",
+                quantity=1,
+                total_cost_gp="10",
+                ingredient_item_id=900,
+                reason="Recovered operator ledger",
+                evidence="Archived component receipt",
+                idempotency_key="crafting-reconcile-cas",
+                complete=True,
+            )
+
+        with journal_module._connection(self.database) as connection:
+            count = connection.execute(
+                """SELECT COUNT(*) FROM helm_buy_tranches
+                   WHERE cycle_id='crafting-reconcile-cas'"""
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+        cycle = get_helm_cycle("crafting-reconcile-cas", db_path=self.database)
+        self.assertEqual(cycle["cost_source"], "UNKNOWN")
+        self.assertEqual(cycle["filled_quantity"], 1)
+
+    def test_crafting_close_cost_uses_tranches_and_rejects_mismatched_aggregate(self) -> None:
+        ingredients = [
+            {
+                "item_id": 900,
+                "item_name": "Ingredient",
+                "required_qty": 10,
+                "qty_per_craft": "1",
+                "est_unit_buy_price_gp": "10",
+            }
+        ]
+        self.create_cycle(
+            "crafting-close-missing",
+            scanner="crafting",
+            ingredients=ingredients,
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET cost_source='CRAFTING_BUY_TRANCHES'
+                   WHERE cycle_id='crafting-close-missing'"""
+            )
+        with journal_module._connection(self.database) as connection:
+            row = connection.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id='crafting-close-missing'"
+            ).fetchone()
+            with self.assertRaisesRegex(ValueError, "actual component BUY cost is missing"):
+                journal_module._confirmed_crafting_close_cost(
+                    connection,
+                    row,
+                    cycle_id="crafting-close-missing",
+                    supplied_cost=None,
+                )
+
+        self.create_cycle(
+            "crafting-close-mismatch",
+            scanner="crafting",
+            ingredients=ingredients,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="crafting-close-mismatch",
+            quantity=1,
+            total_cost_gp="10",
+            ingredient_item_id=900,
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET actual_cost_gp='11'
+                   WHERE cycle_id='crafting-close-mismatch'"""
+            )
+        with journal_module._connection(self.database) as connection:
+            row = connection.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id='crafting-close-mismatch'"
+            ).fetchone()
+            with self.assertRaisesRegex(ValueError, "must match the sum"):
+                journal_module._confirmed_crafting_close_cost(
+                    connection,
+                    row,
+                    cycle_id="crafting-close-mismatch",
+                    supplied_cost=None,
+                )
+
+        self.create_cycle(
+            "crafting-close-null-cache",
+            scanner="crafting",
+            ingredients=ingredients,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="crafting-close-null-cache",
+            quantity=1,
+            total_cost_gp="10",
+            ingredient_item_id=900,
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET actual_cost_gp=NULL
+                   WHERE cycle_id='crafting-close-null-cache'"""
+            )
+        with journal_module._connection(self.database) as connection:
+            row = connection.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id='crafting-close-null-cache'"
+            ).fetchone()
+            cost, progress = journal_module._confirmed_crafting_close_cost(
+                connection,
+                row,
+                cycle_id="crafting-close-null-cache",
+                supplied_cost=None,
+            )
+        self.assertEqual(cost, Decimal("10"))
+        self.assertEqual(progress[900][0], 1)
