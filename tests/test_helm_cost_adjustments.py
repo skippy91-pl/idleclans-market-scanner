@@ -872,5 +872,42 @@ class HelmCostAdjustmentTests(unittest.TestCase):
         self.assertEqual(self.adjustment_rows("flipper-adjustment"), [])
 
 
+    def test_bilby_183_006_legacy_crafting_edit_can_diverge_before_adjustment(self) -> None:
+        self.create_crafting_cycle()
+        original = get_helm_cycle("crafting-adjustment", db_path=self.database)
+        self.assertEqual(original["filled_quantity"], 1)
+        self.assertEqual(original["planned_quantity"], 2)
+        self.assertEqual(self.adjustment_rows("crafting-adjustment"), [])
+
+        # Characterize the existing no-adjustment edit contract identified by Bilby.
+        edited = edit_closed_helm_cycle(
+            db_path=self.database,
+            cycle_id="crafting-adjustment",
+            changes={"filled_quantity": 2},
+        )
+        self.assertEqual(edited["filled_quantity"], 2)
+        self.assertEqual(edited["actual_cost_gp"], "120")
+        self.assertEqual(self.adjustment_rows("crafting-adjustment"), [])
+
+        # The first append-only adjustment must reject the quantity/BUY mismatch.
+        with self.assertRaisesRegex(
+            ValueError,
+            "Crafting component BUY quantities do not match the recorded output quantity",
+        ):
+            adjust_closed_helm_cycle_cost(
+                db_path=self.database,
+                cycle_id="crafting-adjustment",
+                expected_actual_cost_gp="120",
+                new_actual_cost_gp="130",
+                reason="Verify Bilby BILBY-183-006 fail-closed guard.",
+                idempotency_key="bilby-183-006-adjustment",
+            )
+
+        unchanged = get_helm_cycle("crafting-adjustment", db_path=self.database)
+        self.assertEqual(unchanged["filled_quantity"], 2)
+        self.assertEqual(unchanged["actual_cost_gp"], "120")
+        self.assertEqual(self.adjustment_rows("crafting-adjustment"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
