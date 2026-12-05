@@ -211,8 +211,8 @@ Publiczne funkcje `evaluate_recipe(...)` i `evaluate_recipes(...)` udostępniaj�
 
 ## 7. Jakość, testy i konfiguracja
 
-- Ostatni potwierdzony pełny job CI dla `main`: workflow #986, run `46960441689`, SHA `bd301fa16e836be43a53589008c3c94a4abbdf2e` — `SUCCESS`.
-- Run #986 wykonał lint, kontrole zależności i bezpieczeństwa, mypy, vulture, xenon, HELM DOM, pytest, bramkę coverage oraz py_compile. Deploy, SSH i audyty produkcyjne były `SKIPPED`.
+- Ostatni potwierdzony pełny job CI dla `main`: workflow #1035, [run #1035](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47510238237), SHA `22dee82e3eec52b990675de802e504403d4be76b` — `SUCCESS`.
+- Run #1035 wykonał pip-audit, Ruff, kontrole security/simplification, mypy, vulture, xenon, HELM DOM, 765 testów i 498 subtestów; combined coverage `idleclans_market_flipper/*` wyniosło 97% przy progu 96%. Deploy, SSH i audyty produkcyjne były `SKIPPED`.
 - Blokujące narzędzia CI: `pip-audit`, Ruff, Ruff S/SIM/C4, `mypy`, `vulture`, `xenon`, pytest, Coverage.py i `py_compile`.
 - Aktywny workflow `ci-deploy.yml` uruchamia `coverage run --branch -m pytest -q` i egzekwuje `coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96`. To próg combined coverage dla wskazanego pakietu; nie jest osobną bramką procentowego branch coverage.
 - Ruff format check jest raportem informacyjnym; nie uruchamiać globalnego formatowania bez osobnej zgody.
