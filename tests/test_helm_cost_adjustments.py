@@ -412,8 +412,8 @@ class HelmCostAdjustmentTests(unittest.TestCase):
         )
         self.assertEqual(reclosed["status"], "CLOSED_PARTIAL")
         self.assertEqual(reclosed["actual_cost_gp"], "120")
-        self.assertEqual(reclosed["cogs_gp"], "60")
-        self.assertEqual(reclosed["realized_profit_gp"], "20")
+        self.assertEqual(Decimal(reclosed["cogs_gp"]), Decimal("60"))
+        self.assertEqual(Decimal(reclosed["realized_profit_gp"]), Decimal("20"))
 
     def test_adjustment_expected_state_is_validated_when_replaying_history(self) -> None:
         self.create_flipper_cycle()
