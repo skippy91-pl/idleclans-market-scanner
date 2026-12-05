@@ -4427,6 +4427,12 @@ def edit_closed_helm_cycle(
 
         closed_at = _closed_edit_timestamp(row, changes)
         quantity_state = _closed_edit_quantities(row, changes)
+        if adjustment_exists and quantity_state["filled_quantity"] != int(
+            row["filled_quantity"] or 0
+        ):
+            raise CycleConflictError(
+                "filled_quantity is fixed by the immutable BUY ledger after a cost adjustment."
+            )
         money_state = _closed_edit_money_state(
             row,
             changes,

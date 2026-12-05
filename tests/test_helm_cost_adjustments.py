@@ -351,6 +351,13 @@ class HelmCostAdjustmentTests(unittest.TestCase):
                 changes={"actual_cost_gp": "130"},
             )
 
+        with self.assertRaisesRegex(CycleConflictError, "filled_quantity is fixed"):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="flipper-adjustment",
+                changes={"filled_quantity": 1},
+            )
+
         edited = edit_closed_helm_cycle(
             db_path=self.database,
             cycle_id="flipper-adjustment",
