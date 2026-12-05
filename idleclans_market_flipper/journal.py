@@ -3627,6 +3627,58 @@ def _helm_cycle_cost_ratio(
     return max_output_quantity, sold_quantity, ratio
 
 
+def _validate_helm_adjustment_snapshot_quantities(
+    snapshot: dict[str, Any],
+    row: sqlite3.Row,
+    *,
+    sell_units: int,
+) -> None:
+    """Validate the immutable BUY/output quantity dimensions in an adjustment snapshot."""
+    filled_quantity = snapshot["filled_quantity"]
+    sold_quantity = snapshot["sold_quantity"]
+    max_output_quantity = snapshot["max_output_quantity"]
+    if (
+        type(filled_quantity) is not int
+        or type(sold_quantity) is not int
+        or type(max_output_quantity) is not int
+    ):
+        raise RuntimeError("HELM cost adjustment expected_state quantities must be integers.")
+    if filled_quantity != int(row["filled_quantity"] or 0):
+        raise RuntimeError("HELM cost adjustment expected_state BUY quantity is inconsistent.")
+    if max_output_quantity != filled_quantity * sell_units:
+        raise RuntimeError("HELM cost adjustment expected_state output quantity is inconsistent.")
+    if sold_quantity < 0 or sold_quantity > max_output_quantity:
+        raise RuntimeError("HELM cost adjustment expected_state sold quantity is inconsistent.")
+    sell_quantity = snapshot["sell_quantity"]
+    if sell_quantity is not None and (
+        type(sell_quantity) is not int
+        or sell_quantity < sold_quantity
+        or sell_quantity > max_output_quantity
+    ):
+        raise RuntimeError("HELM cost adjustment expected_state SELL target is inconsistent.")
+
+
+def _validate_helm_adjustment_snapshot_metadata(
+    snapshot: dict[str, Any],
+    row: sqlite3.Row,
+) -> None:
+    """Validate the non-quantity fields captured when the adjustment was appended."""
+    status = snapshot["status"]
+    if not isinstance(status, str) or status not in {"CLOSED_FULL", "CLOSED_PARTIAL"}:
+        raise RuntimeError("HELM cost adjustment expected_state status is invalid.")
+    closed_at = snapshot["closed_at"]
+    if not isinstance(closed_at, str) or not closed_at:
+        raise RuntimeError("HELM cost adjustment expected_state closed_at is invalid.")
+    if snapshot["cost_source"] != row["cost_source"] or snapshot["phase"] != row["phase"]:
+        raise RuntimeError("HELM cost adjustment expected_state source or phase is inconsistent.")
+    _closed_edit_decimal(
+        snapshot["actual_received_net_gp"],
+        "expected_state.actual_received_net_gp",
+    )
+    if snapshot["sell_price_gp"] is not None:
+        _closed_edit_decimal(snapshot["sell_price_gp"], "expected_state.sell_price_gp")
+
+
 def _validated_helm_adjustment_snapshot(
     adjustment: sqlite3.Row,
     row: sqlite3.Row,
@@ -3646,43 +3698,12 @@ def _validated_helm_adjustment_snapshot(
     }
     if not isinstance(snapshot, dict) or set(snapshot) != required_fields:
         raise RuntimeError("HELM cost adjustment has an incomplete expected_state snapshot.")
-    filled_quantity = snapshot["filled_quantity"]
-    sold_quantity = snapshot["sold_quantity"]
-    max_output_quantity = snapshot["max_output_quantity"]
-    sell_quantity = snapshot["sell_quantity"]
-    if (
-        type(filled_quantity) is not int
-        or type(sold_quantity) is not int
-        or type(max_output_quantity) is not int
-        or filled_quantity != int(row["filled_quantity"] or 0)
-        or max_output_quantity != filled_quantity * sell_units
-        or sold_quantity < 0
-        or sold_quantity > max_output_quantity
-        or (
-            sell_quantity is not None
-            and (
-                type(sell_quantity) is not int
-                or sell_quantity < sold_quantity
-                or sell_quantity > max_output_quantity
-            )
-        )
-    ):
-        raise RuntimeError("HELM cost adjustment expected_state quantities are inconsistent.")
-    if (
-        not isinstance(snapshot["status"], str)
-        or snapshot["status"] not in {"CLOSED_FULL", "CLOSED_PARTIAL"}
-        or not isinstance(snapshot["closed_at"], str)
-        or not snapshot["closed_at"]
-        or snapshot["cost_source"] != row["cost_source"]
-        or snapshot["phase"] != row["phase"]
-    ):
-        raise RuntimeError("HELM cost adjustment expected_state does not describe a valid closed cycle.")
-    _closed_edit_decimal(
-        snapshot["actual_received_net_gp"],
-        "expected_state.actual_received_net_gp",
+    _validate_helm_adjustment_snapshot_quantities(
+        snapshot,
+        row,
+        sell_units=sell_units,
     )
-    if snapshot["sell_price_gp"] is not None:
-        _closed_edit_decimal(snapshot["sell_price_gp"], "expected_state.sell_price_gp")
+    _validate_helm_adjustment_snapshot_metadata(snapshot, row)
     return snapshot
 
 
