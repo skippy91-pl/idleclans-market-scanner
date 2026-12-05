@@ -19,7 +19,7 @@ Kolejność niezależnych prac:
 4. Przeanalizować dane z dziennika ofert: czas zajęcia slotu, rotację kapitału i wynik netto po podatku.
 5. Porównywać warianty na identycznych, zamrożonych wejściach. Nie interpretować godzinnych snapshotów jako potwierdzenia realizacji w kolejce.
 
-Dokumenty techniczne: [projekt i ograniczenia](../../MARKET_FLIPPER_DESIGN.md), [instrukcja](../../specs/market-flipper-quickstart.md), [eksperyment progów](../../MARKET_FLIPPER_THRESHOLD_EXPERIMENT.md) i [raport wyników eksperymentu](../../MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md).
+Dokumenty techniczne: [projekt i ograniczenia](../specs/market-flipper-design.md), [instrukcja](../specs/market-flipper-quickstart.md), [eksperyment progów](../pilots/flipper-thresholds/experiment.md) i [raport wyników eksperymentu](../pilots/flipper-thresholds/results-2026-11-12.md).
 
 ## 2. Crafting Arbitrage V3 — model offline
 
@@ -51,9 +51,9 @@ V3.1 nie może po cichu zmieniać definicji metryk V3. Każda różnica modelu m
 
 Materiały pozostają archiwum zakończonego badania:
 
-- [Dokument i prerejestracja](../../MARKET_DEPTH_PILOT_7D_2026-10-28.md)
-- [Metodologia i pochodzenie danych](../../MARKET_DEPTH_PILOT_7D_METHODOLOGY_2026-11-05.md)
-- [Raport końcowy](../../MARKET_DEPTH_PILOT_7D_RESULTS_2026-11-05.md)
+- [Dokument i prerejestracja](../pilots/market-depth/pilot-7d-2026-10-28.md)
+- [Metodologia i pochodzenie danych](../pilots/market-depth/methodology-2026-11-05.md)
+- [Raport końcowy](../pilots/market-depth/results-2026-11-05.md)
 
 Wynik i wiążąca decyzja NO-GO są podsumowane wyłącznie w [statusie projektu](../../STATUS_PROJEKTU.md).
 
