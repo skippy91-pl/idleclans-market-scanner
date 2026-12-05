@@ -55,11 +55,10 @@ def extract_link_targets(text: str) -> list[str]:
 
 def _relative_target(source: Path, target: str) -> Path | None:
     """Resolve a local relative target; return None for non-relative URLs."""
-    target = target.strip().replace("\\\\ ", " ")
     if not target or target.startswith("#") or target.startswith("/"):
         return None
     try:
-        parsed = urlsplit(target)
+        parsed = urlsplit(target.strip())
     except ValueError:
         return None
     if parsed.scheme or parsed.netloc or not parsed.path:
