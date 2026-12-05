@@ -7,6 +7,8 @@
 
 **Inwentaryzacja bazowa PR 1:** root zawiera 15 plików Markdown: 6 punktów wejścia/kontraktów i 9 raportów historycznych. Katalog `docs/` zawierał 25 plików (24 Markdown i 1 OpenAPI JSON); po dodaniu tego indeksu ma 26 plików. Nie ma 13 raportów w root ani 27 plików w `docs/`.
 
+**Stan po PR 2:** katalog główny zawiera wyłącznie sześć punktów wejścia i kontraktów Markdown; raporty historyczne znajdują się w `docs/reports/`, a artefakty archiwalne w `docs/archive/`.
+
 ## 1. Punkty wejścia w root
 
 | Plik | Rola |
@@ -87,21 +89,27 @@ Pliki JSON/OpenAPI nie otrzymują bannerów Markdown. Ich status, zakres i data 
 | [MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md](MARKET_FLIPPER_THRESHOLD_EXPERIMENT_RESULTS_2026-11-12.md) | HISTORYCZNY | Wyniki eksperymentu progów ROI; nie ustanawiają progu produkcyjnego. | 2026-11-13 |
 | [MARKET_FLIPPER_DESIGN.md](MARKET_FLIPPER_DESIGN.md) | HISTORYCZNY | Pierwotna specyfikacja projektowa Market Flippera sprzed pełnej implementacji. | 2026-11-21 |
 
-### Raporty historyczne pozostawione w root do PR 2
+### Raporty historyczne
 
-Te pliki pozostają chwilowo w root. PR 2 przeniesie je do katalogu raportów/archiwum i zaktualizuje odnośniki; do tego czasu poniższe ścieżki są obowiązujące.
+Raporty przeniesione z katalogu głównego zachowują status HISTORYCZNY. Daty w bannerach odzwierciedlają ostatnią merytoryczną zmianę, nie datę migracji.
 
 | Dokument | Status | Zakres | Ostatnia merytoryczna zmiana |
 |---|---|---|---|
-| [AUDYT_BAZOWY_2026-10-16.md](../AUDYT_BAZOWY_2026-10-16.md) | HISTORYCZNY | Audyt punktu bazowego projektu i środowiska z 2026-10-16. | 2026-10-16 |
-| [AUDYT_ODCZYTOWY_2026-10-27.md](../AUDYT_ODCZYTOWY_2026-10-27.md) | HISTORYCZNY | Powdrożeniowy audyt VPS wyłącznie do odczytu. | 2026-10-27 |
-| [AUDYT_TESTOW_I_PUNKT_STARTOWY_2026-10-17.md](../AUDYT_TESTOW_I_PUNKT_STARTOWY_2026-10-17.md) | HISTORYCZNY | Audyt testów i punkt startowy ulepszeń skanera. | 2026-10-17 |
-| [AUDYT_UZUPELNIAJACY_2026-10-17.md](../AUDYT_UZUPELNIAJACY_2026-10-17.md) | HISTORYCZNY | Uzupełnienie audytu produkcji dotyczące pliku stanu skanera. | 2026-10-17 |
-| [Diff-v3.md](../Diff-v3.md) | HISTORYCZNY | Zachowany diff historycznych zmian modułu. | 2026-11-22 |
-| [POSTEP_PRAC_2026-10-17.md](../POSTEP_PRAC_2026-10-17.md) | HISTORYCZNY | Raport postępu i punkt przekazania prac z października. | 2026-10-20 |
-| [RAPORT_TESTOW_I_PLAN_REPLAY_2026-10-17.md](../RAPORT_TESTOW_I_PLAN_REPLAY_2026-10-17.md) | HISTORYCZNY | Wyniki testów i plan replay historycznego. | 2026-10-17 |
-| [STRATEGIA_NAPRAWY_2026-10-25.md](../STRATEGIA_NAPRAWY_2026-10-25.md) | HISTORYCZNY | Archiwalna strategia naprawy i punkt przekazania. | 2026-10-25 |
-| [TESTY_IZOLACJI_SKANERA_2026-10-17.md](../TESTY_IZOLACJI_SKANERA_2026-10-17.md) | HISTORYCZNY | Opis testów izolacji przepływu skanera. | 2026-10-17 |
+| [audyt-bazowy-2026-10-16.md](reports/2026-10/audyt-bazowy-2026-10-16.md) | HISTORYCZNY | Audyt punktu bazowego projektu i środowiska z 2026-10-16. | 2026-10-16 |
+| [audyt-testow-i-punkt-startowy-2026-10-17.md](reports/2026-10/audyt-testow-i-punkt-startowy-2026-10-17.md) | HISTORYCZNY | Audyt testów i punkt startowy ulepszeń skanera. | 2026-10-17 |
+| [audyt-uzupelniajacy-2026-10-17.md](reports/2026-10/audyt-uzupelniajacy-2026-10-17.md) | HISTORYCZNY | Uzupełnienie audytu produkcji dotyczące pliku stanu skanera. | 2026-10-17 |
+| [audyt-odczytowy-2026-10-27.md](reports/2026-10/audyt-odczytowy-2026-10-27.md) | HISTORYCZNY | Powdrożeniowy audyt VPS wyłącznie do odczytu. | 2026-10-27 |
+| [postep-prac-2026-10-17.md](reports/2026-10/postep-prac-2026-10-17.md) | HISTORYCZNY | Raport postępu i punkt przekazania prac z października. | 2026-10-20 |
+| [raport-testow-i-plan-replay-2026-10-17.md](reports/2026-10/raport-testow-i-plan-replay-2026-10-17.md) | HISTORYCZNY | Wyniki testów i plan replay historycznego. | 2026-10-17 |
+| [testy-izolacji-skanera-2026-10-17.md](reports/2026-10/testy-izolacji-skanera-2026-10-17.md) | HISTORYCZNY | Opis testów izolacji przepływu skanera. | 2026-10-17 |
+| [strategia-naprawy-2026-10-25.md](reports/2026-10/strategia-naprawy-2026-10-25.md) | HISTORYCZNY | Archiwalna strategia naprawy i punkt przekazania. | 2026-10-25 |
+| [recon-78-impl-stage1.md](reports/2026-11/recon-78-impl-stage1.md) | HISTORYCZNY | Rekonstrukcja realizacji PR #76; katalog miesiąca wynika z daty merge 2026-11-18. | 2026-11-18 |
+
+### Archiwum
+
+| Dokument | Status | Zakres | Ostatnia merytoryczna zmiana |
+|---|---|---|---|
+| [diff-v3-2026-10.md](archive/diff-v3-2026-10.md) | HISTORYCZNY | Zachowany diff historycznych zmian modułu; artefakt archiwalny. | 2026-11-22 |
 
 ## 4. Typowe zadanie → dokument startowy
 

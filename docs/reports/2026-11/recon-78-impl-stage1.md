@@ -1,6 +1,6 @@
 > **Status:** HISTORYCZNY  
 > **Ostatnia merytoryczna zmiana:** 2026-11-18  
-> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../../../STATUS_PROJEKTU.md).
 
 # 78/RECON — Etap 1: depth-first Decimal + C-lite market-settings
 
