@@ -160,8 +160,8 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             idempotency_key="adjustment-1",
         )
         self.assertEqual(first["actual_cost_gp"], "120")
-        self.assertEqual(first["cogs_gp"], "60")
-        self.assertEqual(first["realized_profit_gp"], "20")
+        self.assertEqual(Decimal(first["cogs_gp"]), Decimal("60"))
+        self.assertEqual(Decimal(first["realized_profit_gp"]), Decimal("20"))
 
         second = adjust_closed_helm_cycle_cost(
             db_path=self.database,
@@ -172,8 +172,8 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             idempotency_key="adjustment-2",
         )
         self.assertEqual(second["actual_cost_gp"], "90")
-        self.assertEqual(second["cogs_gp"], "45")
-        self.assertEqual(second["realized_profit_gp"], "35")
+        self.assertEqual(Decimal(second["cogs_gp"]), Decimal("45"))
+        self.assertEqual(Decimal(second["realized_profit_gp"]), Decimal("35"))
 
         retry = adjust_closed_helm_cycle_cost(
             db_path=self.database,
