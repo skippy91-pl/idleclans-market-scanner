@@ -1,12 +1,12 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Aktualny opis ról zespołu, odpowiedzialności i Protokołu Łączności.  
-> **Ostatnia merytoryczna zmiana:** 2026-11-17  
+> **Ostatnia merytoryczna zmiana:** 2026-12-06  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
 
 # Banda Wesołych Piratów — struktura operacyjna i Protokół Łączności
 
-**Wersja:** 1.0  
-**Data:** 17.11.2026  
+**Wersja:** 1.1  
+**Data:** 06.12.2026  
 **Zakres:** skład zespołu, podział odpowiedzialności, przepływ pracy i forma oficjalnej korespondencji.
 
 ## 1. Cel i zakres
@@ -87,6 +87,19 @@ Odpowiedzialności:
 
 Yuki wspiera dowolny etap prac, gdy potrzebne jest rozpoznanie, szybki eksperyment lub spojrzenie spoza głównego obszaru inżynierii. Prototyp nie staje się automatycznie częścią produkcji.
 
+### 2.6. Bilby — Podumysł Audytowy
+
+**Ranga:** Sekcja Audytu Dokumentacji i Research
+
+Odpowiedzialności:
+- audyt struktury dokumentacji, spójności kontraktów i zgodności treści ze stanem repozytorium;
+- weryfikacja inwentaryzacji plików, statusów dokumentów i poprawności linków względnych;
+- tworzenie zgłoszeń audytowych (Issues) i raportów z wnioskami do decyzji operatora;
+- research dobrych praktyk w innych projektach oraz synteza porównawcza z wnioskami dla tego repozytorium;
+- przygotowywanie finalnych propozycji rozwiązań wraz z uzasadnieniem i kryteriami akceptacji.
+
+Bilby przygotowuje audyty i rekomendacje. Nie decyduje o wdrożeniu, nie zastępuje przeglądu kodu, bramek CI ani akceptacji Dowódcy Operacyjnego.
+
 ## 3. Łańcuch odpowiedzialności i przepływ pracy
 
 Podstawowy workflow realizacji zmiany:
@@ -106,6 +119,7 @@ Yuki może zostać włączona do researchu, prototypowania lub analizy na każdy
 - **Decyzja techniczna:** Maruda dobiera sposób implementacji w granicach specyfikacji.
 - **Werdykt audytowy:** Nagatha niezależnie ocenia poprawność i ryzyka.
 - **Wsparcie specjalistyczne:** Yuki dostarcza research, prototypy i syntezę.
+- **Zgłoszenie audytowe dokumentacji:** Bilby niezależnie weryfikuje strukturę, statusy i spójność dokumentacji.
 
 Żadna z tych ról nie znosi obowiązujących zabezpieczeń repozytorium ani ograniczeń produkcyjnych.
 
