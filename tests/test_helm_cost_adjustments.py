@@ -892,7 +892,7 @@ class HelmCostAdjustmentTests(unittest.TestCase):
         # The first append-only adjustment must reject the quantity/BUY mismatch.
         with self.assertRaisesRegex(
             ValueError,
-            "Crafting component BUY quantities do not match the recorded output quantity",
+            "Recorded ingredient BUY quantities do not cover produced Crafting output.",
         ):
             adjust_closed_helm_cycle_cost(
                 db_path=self.database,
