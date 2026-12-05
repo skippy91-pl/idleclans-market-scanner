@@ -580,10 +580,21 @@ class HelmCostAdjustmentTests(unittest.TestCase):
                     idempotency_key=f"{name}-seed",
                 )
                 with journal_module._connection(self.database) as connection:
-                    connection.execute(
-                        f"UPDATE helm_cycles SET {field}=? WHERE cycle_id=?",
-                        (value, cycle_id),
-                    )
+                    if field == "status":
+                        connection.execute(
+                            "UPDATE helm_cycles SET status=? WHERE cycle_id=?",
+                            (value, cycle_id),
+                        )
+                    elif field == "actual_cost_gp":
+                        connection.execute(
+                            "UPDATE helm_cycles SET actual_cost_gp=? WHERE cycle_id=?",
+                            (value, cycle_id),
+                        )
+                    else:
+                        connection.execute(
+                            "UPDATE helm_cycles SET cogs_gp=? WHERE cycle_id=?",
+                            (value, cycle_id),
+                        )
                 with self.assertRaisesRegex(CycleConflictError, message):
                     edit_closed_helm_cycle(
                         db_path=self.database,
@@ -683,10 +694,10 @@ class HelmCostAdjustmentTests(unittest.TestCase):
         self.create_flipper_cycle(ignore_cycle)
         with sqlite3.connect(self.database) as connection:
             connection.execute(
-                f"""CREATE TRIGGER ignore_adjustment_update
-                    BEFORE UPDATE ON helm_cycles
-                    WHEN OLD.cycle_id='{ignore_cycle}'
-                    BEGIN SELECT RAISE(IGNORE); END"""
+                """CREATE TRIGGER ignore_adjustment_update
+                   BEFORE UPDATE ON helm_cycles
+                   WHEN OLD.cycle_id='adjustment-update-ignored'
+                   BEGIN SELECT RAISE(IGNORE); END"""
             )
         with self.assertRaisesRegex(CycleConflictError, "changed during cost adjustment"):
             adjust_closed_helm_cycle_cost(
