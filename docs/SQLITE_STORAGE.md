@@ -78,7 +78,21 @@ default `UNKNOWN` and a CHECK constraint. Version 3 adds the append-only
 Flipper BUY event ledger `helm_flipper_buy_fills`. Version 4 adds
 `helm_flipper_buy_fills.evidence` and rebuilds the Crafting
 `helm_buy_tranches` table with separate event/record timestamps and
-reconciliation provenance. Allowed `cost_source` values are:
+reconciliation provenance. Version 5 adds the append-only, cycle-level
+`helm_cost_adjustments` ledger. Each adjustment records the old/new effective
+cost and COGS, signed cost delta, reason, source, operation identity and the
+serialized `expected_state` compare-and-swap snapshot. Unique
+`(cycle_id, operation_type, operation_id)` identity prevents duplicate
+operations; UPDATE and DELETE triggers make adjustment events immutable.
+Migration and integrity checks verify the foreign key, uniqueness constraint,
+required columns and immutable triggers. During adjustment replay, HELM parses
+each expected_state snapshot and validates its closed status, BUY quantity,
+sold/output quantities, cost source, phase, prior effective cost and prior COGS.
+The stored old/new COGS must match the source BUY allocation plus the cumulative
+adjustment deltas at the snapshot's sold/output ratio. The current cycle
+projection is then checked against the same source-plus-adjustments model;
+inconsistent snapshots or projections fail closed. Version 5 does not change
+SQLite `PRAGMA user_version`. Allowed `cost_source` values are:
 
 - `FLIPPER_BUY_FILLS`
 - `CRAFTING_BUY_TRANCHES`
