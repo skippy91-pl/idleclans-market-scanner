@@ -1,3 +1,8 @@
+> **Status:** AKTUALNY  
+> **Zakres:** Kontrakt danych API rynku obserwowany i konsumowany przez klientów repozytorium.  
+> **Ostatnia merytoryczna zmiana:** 2026-11-21  
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Kontrakt klienta API rynku Idle Clans
 
 **Data:** 2026-10-25 (uzupełniono rzeczywistą próbką API)  

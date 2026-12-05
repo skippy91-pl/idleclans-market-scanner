@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-11-21  
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Idle Clans Market Flipper — propozycja projektu
 
 **Status dokumentu:** pierwotna specyfikacja projektowa v0.1, przygotowana przed pełną implementacją modułu. Pierwsze wdrożenie Market Flipper na VPS zostało odnotowane 2026-11-09; aktualny kod i kontrakty opisują repozytorium oraz [specyfikacja skryptów](SCRIPT_SPECIFICATIONS.md). Bieżący stan wydania znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md). Moduł pozostaje poza krytyczną ścieżką Market Scanner i nie wykonuje transakcji.  

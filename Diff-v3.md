@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-11-22  
+> Artefakt porównawczy historycznego diffu; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
+
 # Diff-v3
 
 <!-- GitHub Compare: e304bd718ddbebe1ae449d87359e04e9db705ba6...bd3a976b7b0a9a2ce37ca59c00379ecbd276dc62 | 17 commits | 5 files -->

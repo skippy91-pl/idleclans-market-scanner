@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-11-13  
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Siedmiodniowy pilot głębokości rynku
 
 **Status:** zakończony; wynik negatywny względem przyjętego celu kwalifikacji okazji. Analiza właściciela wykazała, że żaden przedmiot nie przeszedł przyjętego progu rentowności/kwalifikacji. Pilot nie dostarczył kandydata uzasadniającego rozwój osobnego rankingu Market Scannera.

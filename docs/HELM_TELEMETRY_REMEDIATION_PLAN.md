@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-11-30  
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # HELM telemetry — Etap 0 i plan naprawczy
 
 **Status:** kod diagnostyczny z PR #118 jest scalony, ale sam nie usuwa ograniczenia filesystemu w produkcyjnym sandboxie. Read-only testy z 26.11.2026 zawęziły przyczynę do dostępu SQLite WAL/sidecarów zależnego od lokalizacji. Proponowana poprawka kodu ujednolica `MARKET_HISTORY_DB_PATH` dla writerów i HELM; migracja danych oraz zmiana `.env` wymagają osobnej autoryzacji operatora. Deploy nadal niepotwierdzony.

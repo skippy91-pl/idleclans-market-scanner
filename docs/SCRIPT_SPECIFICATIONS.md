@@ -1,3 +1,8 @@
+> **Status:** AKTUALNY  
+> **Zakres:** Kontrakty wejść, CLI, wyjść i skutków ubocznych skryptów repozytorium.  
+> **Ostatnia merytoryczna zmiana:** 2026-12-03  
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Specyfikacja skryptów — IdleClans Market Suite
 
 **Wersja dokumentacji:** 2026-11-21  

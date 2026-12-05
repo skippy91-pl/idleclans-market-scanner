@@ -1,3 +1,8 @@
+> **Status:** AKTUALNY  
+> **Zakres:** Instrukcja offline wzbogacania raportów historii rynku o nazwy przedmiotów.  
+> **Ostatnia merytoryczna zmiana:** 2026-10-25  
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Wzbogacanie raportów historii rynku o nazwy przedmiotów
 
 Narzędzie **tools/enrich_market_history_names.py** dodaje kolumnę **item_name** do istniejących raportów CSV, dopasowując ją po stabilnym identyfikatorze **item_id**. Obsługuje wejścia CSV oraz CSV.GZ. Nie zmienia źródła i zapisuje nowe pliki z sufiksem **_named.csv**.

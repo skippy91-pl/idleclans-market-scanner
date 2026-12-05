@@ -1,3 +1,8 @@
+> **Status:** AKTUALNY  
+> **Zakres:** Aktualny opis ról zespołu, odpowiedzialności i Protokołu Łączności.  
+> **Ostatnia merytoryczna zmiana:** 2026-11-17  
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Banda Wesołych Piratów — struktura operacyjna i Protokół Łączności
 
 **Wersja:** 1.0  

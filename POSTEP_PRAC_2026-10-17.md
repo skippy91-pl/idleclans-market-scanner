@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-10-20  
+> Raport lub artefakt historyczny; opisuje wyłącznie wskazany okres i nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
+
 > **Raport historyczny ze stanu na 2026-10-17.** Status PR-ów, CI, danych produkcyjnych i plików runtime poniżej opisuje wyłącznie tamten dzień. PR #15 został później scalony, a bieżący status projektu i następne zadania znajdują się w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Nie traktuj tego raportu jako bieżącego monitoringu VPS.
 
 # Raport postępu prac — 2026-10-17

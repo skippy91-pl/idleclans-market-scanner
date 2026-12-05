@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-11-13  
+> Materiał historyczny lub pomocniczy; nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Market Flipper — wyniki eksperymentu progów ROI (2026-11-12)
 
 **Status:** eksperyment zakończony; dokumentacja wyników i plan kolejnego etapu

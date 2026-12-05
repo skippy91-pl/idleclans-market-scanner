@@ -1,3 +1,8 @@
+> **Status:** AKTUALNY  
+> **Zakres:** Instrukcja obsługi CLI Market Flipper, skanu GET-only, powiadomień i dziennika.  
+> **Ostatnia merytoryczna zmiana:** 2026-11-21  
+> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md).
+
 # Market Flipper — instrukcja obsługi
 
 **Wersja instrukcji:** 0.1.0  

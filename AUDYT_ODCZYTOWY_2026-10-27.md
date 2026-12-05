@@ -1,3 +1,7 @@
+> **Status:** HISTORYCZNY  
+> **Ostatnia merytoryczna zmiana:** 2026-10-27  
+> Raport lub artefakt historyczny; opisuje wyłącznie wskazany okres i nie jest źródłem bieżącego statusu projektu. Bieżący stan: [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
+
 # Audyt powdrożeniowy VPS — 2026-10-27
 
 **Rodzaj:** audyt zdalny tylko do odczytu. Nie wdrażano kodu, nie modyfikowano bazy, stanu ani crona.
