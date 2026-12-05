@@ -3934,7 +3934,7 @@ def _helm_cost_adjustment_expected_state(
     return {
         "status": row["status"],
         "closed_at": row["closed_at"],
-        "filled_quantity": row["filled_quantity"],
+        "filled_quantity": int(row["filled_quantity"] or 0),
         "sold_quantity": sold_quantity,
         "actual_cost_gp": row["actual_cost_gp"],
         "cogs_gp": row["cogs_gp"],

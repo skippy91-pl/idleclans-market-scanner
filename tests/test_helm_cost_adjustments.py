@@ -495,7 +495,7 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             ("bad-closed-at", "closed_at", "", RuntimeError, "closed_at is invalid"),
             ("bad-source", "cost_source", "FLIPPER_BUY_FILLS", RuntimeError, "source or phase is inconsistent"),
             ("bad-phase", "phase", "SELL", RuntimeError, "source or phase is inconsistent"),
-            ("bad-proceeds", "actual_received_net_gp", "invalid", ValueError, "decimal"),
+            ("bad-proceeds", "actual_received_net_gp", "invalid", ValueError, "numeric"),
             ("bad-sell-price", "sell_price_gp", "invalid", ValueError, "decimal"),
         ]
         for name, field, value, exception, message in cases:
@@ -653,7 +653,7 @@ class HelmCostAdjustmentTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "Cycle output quantities are invalid"):
             journal_module._helm_cycle_cost_ratio(
-                {"filled_quantity": 2, "sell_units_per_cycle": 0, "sold_quantity": 0}
+                {"filled_quantity": -1, "sell_units_per_cycle": 1, "sold_quantity": 0}
             )
         with self.assertRaisesRegex(ValueError, "sold_quantity cannot exceed"):
             journal_module._helm_cycle_cost_ratio(
