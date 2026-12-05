@@ -222,6 +222,77 @@ Dla Flippera unikalność klucza obejmuje cykl i źródło zdarzenia. Powtórzen
 **Statusy:** 200; 409 — konflikt idempotencji, CAS lub nierozpoznana historia legacy; 422 — nieistniejący cykl, niewłaściwy status/faza, przekroczona ilość, koszt, timestamp lub błędna transza; 500 — nieoczekiwany błąd.  
 **SQLite:** dla Flippera INSERT do `helm_flipper_buy_fills` i CAS UPDATE `helm_cycles` (`filled_quantity`, `actual_cost_gp`, `cost_source`) w jednej transakcji `BEGIN IMMEDIATE`; dla Craftingu INSERT do `helm_buy_tranches` i dotychczasowa aktualizacja agregatu. Każdy błąd wycofuje całą transakcję.
 
+### `POST /api/cycles/{cycle_id}/manual-buy`
+
+Księguje ręcznie potwierdzony zakup wyłącznie w aktywnym cyklu Flippera w fazie BUY.
+
+**Request — `ManualBuy`**
+
+```json
+{
+  "quantity": 2,
+  "total_cost_gp": "0",
+  "occurred_at": "2026-12-01T11:00:00+01:00",
+  "reason": "Recovered receipt confirms the operator-entered BUY.",
+  "idempotency_key": "manual-buy-001"
+}
+```
+
+Wymagane są: strict integer `quantity > 0`, nieujemny decimal string `total_cost_gp` (jawne zero jest prawidłowe), ISO-8601 `occurred_at` z jawnym offsetem, niepusty `reason` i niepusty klucz idempotencji 1–128 znaków. Czas nie może poprzedzać rozpoczęcia cyklu ani być późniejszy niż czas rejestracji. Endpoint odrzuca Crafting, cykle nieaktywne, fazę SELL i ilość przekraczającą pozostałą ilość planu.
+
+Zdarzenie otrzymuje `event_source=MANUAL_ENTRY`. Dla normalnego BUY Flippera czas zdarzenia jest sprawdzany względem startu cyklu i chwili rejestracji. Zapis zdarzenia i CAS agregatów `filled_quantity`, `actual_cost_gp`, `cost_source` są atomowe. Samodzielne wpisy ręczne dają `cost_source=MANUAL_BUY`; połączenie z `OBSERVED_FILL` daje `MIXED`.
+
+Identyczny retry z tym samym kluczem i payloadem jest no-op. Ponowne użycie klucza z innym payloadem zwraca konflikt.
+
+**Response 200:** zaktualizowany obiekt cyklu.  
+**Statusy:** 200; 409 — konflikt idempotencji lub równoległa zmiana cyklu; 422 — nieprawidłowe pola, nie-Flipper, niewłaściwy stan/faza albo przekroczenie ilości; 500 — nieoczekiwany błąd.  
+**SQLite:** INSERT do append-only `helm_flipper_buy_fills` i CAS UPDATE `helm_cycles` w jednej transakcji `BEGIN IMMEDIATE`; błąd wycofuje obie operacje.
+
+### `POST /api/cycles/{cycle_id}/reconcile-buy`
+
+Jest to jawna operacja operatora do odtworzenia historycznego BUY w cyklu o `cost_source=UNKNOWN`. Nie szacuje ani nie uzupełnia danych automatycznie.
+
+**Request — Flipper**
+
+```json
+{
+  "quantity": 2,
+  "total_cost_gp": "175.50",
+  "occurred_at": null,
+  "reason": "Reconstructed from the archived purchase receipt.",
+  "evidence": "receipt archive, document 42",
+  "idempotency_key": "reconcile-flipper-001",
+  "complete": false
+}
+```
+
+**Request — Crafting**
+
+```json
+{
+  "quantity": 4,
+  "total_cost_gp": "30.00",
+  "ingredient_item_id": 8,
+  "occurred_at": null,
+  "reason": "Reconstructed from the ingredient receipt.",
+  "evidence": "receipt archive, document 43",
+  "idempotency_key": "reconcile-crafting-001",
+  "complete": false
+}
+```
+
+Wymagane są strict integer `quantity > 0`, nieujemny decimal string kosztu, niepuste `reason`, `evidence` i `idempotency_key` (1–128 znaków) oraz boolean `complete`. `occurred_at` jest opcjonalny; jeżeli jest znany, musi być ISO-8601 z jawnym offsetem. Brak czasu zdarzenia jest przechowywany jako SQL `NULL`, nigdy zastępowany czasem rejestracji. `recorded_at` nadaje serwer w UTC podczas transakcji. Czas zdarzenia uzgodnienia może poprzedzać `started_at`, ponieważ jest to rekonstrukcja historyczna; nie może jednak wybiegać w przyszłość względem chwili rejestracji.
+
+Dla Flippera `ingredient_item_id` jest zabroniony, a zdarzenie otrzymuje `event_source=LEGACY_RECONCILIATION`. Rekonstrukcja częściowa (`complete=false`) pozostawia agregaty i `cost_source=UNKNOWN`. Przy `complete=true` suma ilości z ledgeru musi dokładnie odpowiadać historycznemu `filled_quantity`; gdy historyczny koszt jest znany, suma Decimal musi być z nim zgodna. Dopiero wtedy operacja atomowo ustawia koszt z ledgeru i wyprowadza źródło kosztu z typów zdarzeń. Operację można wykonać dla aktywnych i wcześniej zamkniętych cykli. Dla zamkniętego cyklu wymagany jest już zapisany `actual_cost_gp` zgodny z ledgerem; reconcile nie zmienia zamkniętych metryk PnL. Zamkniętego cyklu bez zapisanego kosztu nie można tą operacją finalizować.
+
+Dla Craftingu wymagany jest `ingredient_item_id` należący do konkretnej receptury cyklu. Każde żądanie zapisuje osobną transzę z `provenance=LEGACY_RECONCILIATION`, źródłem dowodu, uzasadnieniem, kluczem idempotencji, czasem rejestracji UTC oraz opcjonalnym czasem zdarzenia. Nieprzypisany do składnika koszt nie może zostać zaksięgowany. Przy `complete=true` ilości komponentów muszą wspierać dokładnie historyczną liczbę wyprodukowanych craftów, a suma kosztów — zgadzać się z historycznym agregatem, jeżeli był zapisany. Częściowy reconcile nie odblokowuje zamknięcia.
+
+Identyczny retry jest no-op; ten sam klucz z innymi danymi zdarzenia/transzy zwraca konflikt. Pole `complete` jest dyrektywą finalizacji całego ledgeru, a nie częścią fingerprintu zapisywanego zdarzenia/transzy. Można więc ponowić identyczny wpis pod tym samym kluczem z `complete=true` po dopisaniu pozostałych zdarzeń/transz: retry nie tworzy duplikatu, lecz ponawia walidację i finalizację kompletnego ledgeru. Zmiana danych wpisu przy użytym kluczu nadal powoduje konflikt. Błąd finalizacji lub CAS wycofuje również nową transzę/zdarzenie. Reconcile nie jest ograniczone do fazy BUY; musi jednak pozostać w granicach ilości rzeczywiście zapisanej jako kupiona/wyprodukowana.
+
+**Response 200:** zaktualizowany obiekt cyklu, w Craftingu także szczegóły transz BUY.  
+**Statusy:** 200; 409 — konflikt idempotencji albo źródło kosztu nie jest już UNKNOWN; 422 — niepełne/niezgodne dane, nieznany składnik, nieprzypisywalny koszt lub błędna rekonstrukcja; 500 — nieoczekiwany błąd.  
+**SQLite:** wszystkie wpisy i ewentualna promocja `cost_source` są wykonywane w jednej transakcji `BEGIN IMMEDIATE`.
+
 ### `POST /api/cycles/{cycle_id}/sell`
 
 Przenosi aktywny cykl z fazy BUY do SELL. Zapisuje docelową ilość i cenę SELL; nie zamyka jeszcze cyklu.
@@ -274,13 +345,13 @@ Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego. 
 {"actual_received_net_gp":"245.50","actual_cost_gp":"200.00","status":"FULL","sold_quantity":2}
 ```
 
-`actual_received_net_gp` to wymagany decimal string; `actual_cost_gp` jest decimal string lub null; `sold_quantity` strict integer `ge=0` lub null. Dla cyklu niekomponentowego pominięcie lub `null` użyje wyłącznie zapisanego kosztu BUY; jeśli go brak, API zwraca HTTP 422. Dla Craftingu koszt wynika z zapisanych transz BUY.
+`actual_received_net_gp` to wymagany decimal string; `actual_cost_gp` jest opcjonalnym decimal string/null pełniącym wyłącznie rolę asercji; `sold_quantity` strict integer `ge=0` lub null. Rzeczywisty koszt jest pobierany wyłącznie z potwierdzonego ledgeru: dla Flippera z `helm_flipper_buy_fills`, a dla Craftingu z kompletnych transz `helm_buy_tranches`. Brak potwierdzonego ledgeru, `cost_source=UNKNOWN`, niekompletna proweniencja albo niespójne agregaty blokują zamknięcie HTTP 422. Jeżeli `actual_cost_gp` zostało podane i różni się od sumy ledgeru, API zwraca HTTP 422 i wycofuje całą transakcję.
 
 **Response 200:** zamknięty obiekt cyklu z metrykami zrealizowanymi.
 
 **Statusy:** 200; 422 — cykl nie jest ACTIVE, brak rzeczywistego kosztu BUY, koszt Craftingu różni się od sumy transz albo ilość/status/przychód są niespójne; 500 — nieoczekiwany błąd.
 
-**SQLite:** atomowy UPDATE `helm_cycles` z zamknięciem, kosztem, przychodem, COGS i metrykami. Dla Craftingu koszt jest zakotwiczony w zapisanych transzach BUY. Prognozowany koszt nie jest zapisywany jako `actual_cost_gp`.
+**SQLite:** atomowa transakcja `BEGIN IMMEDIATE`; koszt jest wyliczany wyłącznie z potwierdzonych zdarzeń/transz, a żądany koszt — jeśli podano — jest asercją. Rozbieżność lub błąd walidacji powoduje rollback całej operacji. Prognozowany koszt nigdy nie jest zapisywany jako `actual_cost_gp`.
 
 ### `POST /api/cycles/{cycle_id}/edit-closed`
 

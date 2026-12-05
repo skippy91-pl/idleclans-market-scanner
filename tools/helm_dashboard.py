@@ -42,6 +42,7 @@ from idleclans_market_flipper.journal import (
     CycleConflictError,
     add_helm_cycle_partial_fill,
     add_helm_cycle_partial_sell,
+    add_helm_flipper_manual_buy,
     advance_helm_cycle_to_sell,
     close_helm_cycle,
     create_helm_cycle,
@@ -49,6 +50,7 @@ from idleclans_market_flipper.journal import (
     edit_closed_helm_cycle,
     init_helm_ledger,
     list_helm_cycles,
+    reconcile_helm_cycle_buy,
     skip_helm_cycle,
 )
 from tools.helm_dashboard_storage import (
@@ -817,6 +819,65 @@ class PartialFill(BaseModel):
     ingredient_item_id: int | None = Field(default=None, ge=0, strict=True)
     occurred_at: str | None = Field(default=None, min_length=1, max_length=64)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class ManualBuy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quantity: int = Field(gt=0, strict=True)
+    total_cost_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    occurred_at: str = Field(min_length=1, max_length=64)
+    reason: str = Field(min_length=1, max_length=1000)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+
+    @field_validator("occurred_at")
+    @staticmethod
+    def validate_occurred_at_iso8601(value: str) -> str:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("occurred_at must be a valid ISO-8601 date-time.") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("occurred_at must include a timezone offset.")
+        return value
+
+    @field_validator("reason", "idempotency_key")
+    @staticmethod
+    def validate_nonempty_operator_fields(value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field must not be empty.")
+        return value
+
+
+class ReconcileBuy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quantity: int = Field(gt=0, strict=True)
+    total_cost_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    ingredient_item_id: int | None = Field(default=None, ge=0, strict=True)
+    occurred_at: str | None = Field(default=None, min_length=1, max_length=64)
+    reason: str = Field(min_length=1, max_length=1000)
+    evidence: str = Field(min_length=1, max_length=2000)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+    complete: bool = Field(strict=True)
+
+    @field_validator("occurred_at")
+    @staticmethod
+    def validate_optional_occurred_at_iso8601(value: str | None) -> str | None:
+        if value is None:
+            return value
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("occurred_at must be a valid ISO-8601 date-time.") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("occurred_at must include a timezone offset.")
+        return value
+
+    @field_validator("reason", "evidence", "idempotency_key")
+    @staticmethod
+    def validate_nonempty_reconciliation_fields(value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field must not be empty.")
+        return value
 
 
 class PartialSell(BaseModel):
@@ -1592,11 +1653,25 @@ def _cycle_payload(cycle: dict[str, Any]) -> dict[str, Any]:
         actual_received = _decimal(actual_received_value, "actual received net")
         result["sell_unit_price_gp"] = str(actual_received / Decimal(sold_quantity))
 
-    purchases_total = (
-        _decimal(actual_cost_value, "actual BUY cost")
-        if actual_cost_value is not None
-        else (Decimal("0") if ingredient_cycle else None)
-    )
+    purchases_total: Decimal | None = None
+    if ingredient_cycle and result.get("cost_source") == "CRAFTING_BUY_TRANCHES":
+        tranche_rows = result.get("buy_tranches") or []
+        purchases_total = sum(
+            (
+                _decimal(
+                    tranche["total_cost_gp"],
+                    "actual component BUY tranche cost",
+                )
+                for tranche in tranche_rows
+            ),
+            Decimal("0"),
+        )
+    else:
+        purchases_total = (
+            _decimal(actual_cost_value, "actual BUY cost")
+            if actual_cost_value is not None
+            else None
+        )
     if purchases_total is not None and purchases_total < 0:
         raise ValueError("actual BUY cost cannot be negative.")
     cogs_consumed: Decimal | None = purchases_total
@@ -2207,6 +2282,49 @@ async def partial_fill(cycle_id: str, payload: PartialFill) -> dict[str, Any]:
             ingredient_item_id=payload.ingredient_item_id,
             occurred_at=payload.occurred_at,
             idempotency_key=payload.idempotency_key,
+        )
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/manual-buy")
+async def manual_buy(cycle_id: str, payload: ManualBuy) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = add_helm_flipper_manual_buy(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            quantity=payload.quantity,
+            total_cost_gp=payload.total_cost_gp,
+            occurred_at=payload.occurred_at,
+            reason=payload.reason,
+            idempotency_key=payload.idempotency_key,
+        )
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/reconcile-buy")
+async def reconcile_buy(cycle_id: str, payload: ReconcileBuy) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = reconcile_helm_cycle_buy(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            quantity=payload.quantity,
+            total_cost_gp=payload.total_cost_gp,
+            ingredient_item_id=payload.ingredient_item_id,
+            occurred_at=payload.occurred_at,
+            reason=payload.reason,
+            evidence=payload.evidence,
+            idempotency_key=payload.idempotency_key,
+            complete=payload.complete,
         )
     except CycleConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

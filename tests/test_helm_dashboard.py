@@ -1524,6 +1524,8 @@ class HelmLedgerTests(unittest.TestCase):
                     quantity=1,
                     total_cost=Decimal("1"),
                     ingredient_item_id=None,
+                    occurred_at=None,
+                    recorded_at="2026-11-18T10:00:00Z",
                 )
             journal_module._validate_helm_cycle_sell_transition(
                 connection,
@@ -1972,22 +1974,27 @@ class HelmLedgerTests(unittest.TestCase):
                     total_cost_gp="300",
                 )
 
+                original_close = journal_module._close_helm_cycle_in_transaction
+
                 def mutate_before_close(
-                    *_args: object,
+                    conn: sqlite3.Connection,
+                    row: sqlite3.Row,
+                    *,
                     field: str = changed_field,
                     target_cycle_id: str = cycle_id,
-                ) -> Decimal:
+                    original_close: Any = original_close,
+                    **close_arguments: Any,
+                ) -> None:
                     changed_value = 2 if field == "filled_quantity" else 1
-                    with sqlite3.connect(self.database) as concurrent:
-                        concurrent.execute(
-                            f"UPDATE helm_cycles SET {field}=? WHERE cycle_id=?",
-                            (changed_value, target_cycle_id),
-                        )
-                    return Decimal("1")
+                    conn.execute(
+                        f"UPDATE helm_cycles SET {field}=? WHERE cycle_id=?",
+                        (changed_value, target_cycle_id),
+                    )
+                    original_close(conn, row, **close_arguments)
 
                 with (
                     patch(
-                        "idleclans_market_flipper.journal._elapsed_hours",
+                        "idleclans_market_flipper.journal._close_helm_cycle_in_transaction",
                         side_effect=mutate_before_close,
                     ),
                     self.assertRaisesRegex(ValueError, "Cycle is no longer ACTIVE"),
@@ -2116,6 +2123,15 @@ class HelmLedgerTests(unittest.TestCase):
                 predicted_profit_gp="20",
                 sell_tax_percentage="5",
                 sell_units_per_cycle=1,
+                ingredients=[
+                    {
+                        "item_id": 1043,
+                        "item_name": "Manual partial-close ingredient",
+                        "required_qty": 2,
+                        "qty_per_craft": "1",
+                        "est_unit_buy_price_gp": "100",
+                    }
+                ],
             )
             add_helm_cycle_partial_fill(
                 db_path=self.database,
@@ -2613,6 +2629,15 @@ class HelmLedgerTests(unittest.TestCase):
             started_at="2026-11-20T10:00:00+00:00",
             predicted_sell_price_gp="120",
             sell_units_per_cycle=2,
+            ingredients=[
+                {
+                    "item_id": 1042,
+                    "item_name": "Partial fill ingredient",
+                    "required_qty": 5,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": "100",
+                }
+            ],
         )
         for amount in ("0", "-1"):
             with self.assertRaises(ValueError):
@@ -2638,11 +2663,12 @@ class HelmLedgerTests(unittest.TestCase):
         self.assertEqual(second["filled_quantity"], 3)
         self.assertEqual(second["sell_units_per_cycle"], 2)
         self.assertEqual(Decimal(second["actual_cost_gp"]), Decimal("301.25"))
+        payload = helm_dashboard_module._cycle_payload(second)
+        self.assertIsNone(payload["buy_unit_price_gp"])
         self.assertEqual(
-            Decimal(helm_dashboard_module._cycle_payload(second)["buy_unit_price_gp"]),
+            Decimal(second["ingredients"][0]["avg_unit_buy_price_gp"]),
             Decimal("301.25") / Decimal("3"),
         )
-        payload = helm_dashboard_module._cycle_payload(second)
         self.assertEqual(
             Decimal(payload["break_even_sell_unit_gp"]),
             Decimal("301.25") / Decimal("6") * Decimal("100") / Decimal("95"),
@@ -2665,12 +2691,14 @@ class HelmLedgerTests(unittest.TestCase):
                 cycle_id="partial-fill-cycle",
                 sell_price_gp="121",
                 quantity=7,
+                allow_partial=True,
             )
         moved = advance_helm_cycle_to_sell(
             db_path=self.database,
             cycle_id="partial-fill-cycle",
             sell_price_gp="120.5",
             quantity=2,
+            allow_partial=True,
             phase_changed_at="2026-11-20T11:00:00+00:00",
         )
         self.assertEqual(moved["phase"], "SELL")
@@ -2833,7 +2861,7 @@ class HelmLedgerTests(unittest.TestCase):
             closed_at="2026-11-18T12:00:00+00:00",
         )
         self.assertEqual(closed["predicted_cost_gp"], "1000.00")
-        self.assertEqual(closed["actual_cost_gp"], "1100.00")
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("1100.00"))
         self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("150.00"))
         self.assertEqual(
             Decimal(closed["realized_roi_pct"]),
@@ -2925,15 +2953,21 @@ class HelmLedgerTests(unittest.TestCase):
             db_path=self.database,
             cycle_id="partial-zero",
             account_id="alt2",
-            opportunity_id="crafting:zero",
-            scanner="crafting",
-            item_id=None,
+            opportunity_id="flipper:zero",
+            scanner="flipper",
+            item_id=3,
             item_name="Zero forecast recipe",
             quantity=1,
             predicted_cost_gp="10",
             predicted_profit_gp="0",
             sell_tax_percentage="0",
             started_at="2026-11-20T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-zero",
+            quantity=1,
+            total_cost_gp="0",
         )
         closed = close_helm_cycle(
             db_path=self.database,
@@ -3607,6 +3641,20 @@ class HelmApiIntegrationTests(unittest.TestCase):
             cost: str,
             proceeds: str,
         ) -> None:
+            ingredient_item_id = item_id + 10000 if scanner == "crafting" else None
+            ingredients = (
+                [
+                    {
+                        "item_id": ingredient_item_id,
+                        "item_name": f"{item_name} ingredient",
+                        "required_qty": 1,
+                        "qty_per_craft": "1",
+                        "est_unit_buy_price_gp": cost,
+                    }
+                ]
+                if ingredient_item_id is not None
+                else None
+            )
             create_helm_cycle(
                 db_path=self.journal_db,
                 cycle_id=cycle_id,
@@ -3619,14 +3667,15 @@ class HelmApiIntegrationTests(unittest.TestCase):
                 predicted_cost_gp="1" if Decimal(cost) == 0 else cost,
                 predicted_profit_gp="0",
                 sell_tax_percentage="0",
+                ingredients=ingredients,
             )
-            if Decimal(cost) > 0:
-                add_helm_cycle_partial_fill(
-                    db_path=self.journal_db,
-                    cycle_id=cycle_id,
-                    quantity=1,
-                    total_cost_gp=cost,
-                )
+            add_helm_cycle_partial_fill(
+                db_path=self.journal_db,
+                cycle_id=cycle_id,
+                quantity=1,
+                total_cost_gp=cost,
+                ingredient_item_id=ingredient_item_id,
+            )
             close_helm_cycle(
                 db_path=self.journal_db,
                 cycle_id=cycle_id,
@@ -3923,7 +3972,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             },
         )
         self.assertEqual(rejected.status_code, 422, rejected.text)
-        self.assertIn("must match the cost recorded from BUY fills", rejected.json()["detail"])
+        self.assertIn("must match the cost recorded in the Flipper BUY ledger", rejected.json()["detail"])
         unchanged = get_helm_cycle("a2-cost-override", db_path=self.journal_db)
         self.assertEqual(unchanged["status"], "ACTIVE")
         self.assertEqual(Decimal(unchanged["actual_cost_gp"]), Decimal("100"))
@@ -4021,11 +4070,12 @@ class HelmApiIntegrationTests(unittest.TestCase):
             predicted_profit_gp="0",
             sell_tax_percentage="0",
         )
-        with closing(sqlite3.connect(self.journal_db)) as connection, connection:
-            connection.execute(
-                "UPDATE helm_cycles SET filled_quantity=1,actual_cost_gp='0' WHERE cycle_id=?",
-                ("a2-zero-cogs",),
-            )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="a2-zero-cogs",
+            quantity=1,
+            total_cost_gp="0",
+        )
         close_helm_cycle(
             db_path=self.journal_db,
             cycle_id="a2-zero-cogs",
@@ -4712,6 +4762,162 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(partial_sell.status_code, 403)
 
 
+    def test_manual_buy_api_validates_records_and_retries_idempotently(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-manual-buy",
+            account_id="main",
+            opportunity_id="flipper:api-manual-buy",
+            scanner="flipper",
+            item_id=911,
+            item_name="Manual BUY API",
+            quantity=2,
+            predicted_cost_gp="20",
+            predicted_profit_gp="10",
+            sell_tax_percentage="0",
+            started_at="2026-11-30T10:00:00Z",
+        )
+        payload = {
+            "quantity": 1,
+            "total_cost_gp": "0",
+            "occurred_at": "2026-12-01T11:00:00+01:00",
+            "reason": "Recovered receipt confirms a manual purchase.",
+            "idempotency_key": "api-manual-buy-001",
+        }
+        created = self.client.post(
+            "/api/cycles/api-manual-buy/manual-buy",
+            json=payload,
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        self.assertEqual(created.json()["filled_quantity"], 1)
+        self.assertEqual(created.json()["actual_cost_gp"], "0")
+        self.assertEqual(created.json()["cost_source"], "MANUAL_BUY")
+
+        retried = self.client.post(
+            "/api/cycles/api-manual-buy/manual-buy",
+            json=payload,
+        )
+        self.assertEqual(retried.status_code, 200, retried.text)
+        self.assertEqual(retried.json()["filled_quantity"], 1)
+        with closing(sqlite3.connect(self.journal_db)) as connection:
+            rows = connection.execute(
+                """SELECT event_source,occurred_at,recorded_at,reason
+                   FROM helm_flipper_buy_fills WHERE cycle_id='api-manual-buy'"""
+            ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0], "MANUAL_ENTRY")
+        self.assertEqual(rows[0][1], "2026-12-01T10:00:00Z")
+        self.assertTrue(rows[0][2].endswith("Z"))
+        self.assertEqual(rows[0][3], payload["reason"])
+
+        conflict = self.client.post(
+            "/api/cycles/api-manual-buy/manual-buy",
+            json={**payload, "reason": "Different receipt"},
+        )
+        self.assertEqual(conflict.status_code, 409, conflict.text)
+        invalid = self.client.post(
+            "/api/cycles/api-manual-buy/manual-buy",
+            json={**payload, "occurred_at": "2026-12-01T11:00:00", "idempotency_key": "bad-time"},
+        )
+        self.assertEqual(invalid.status_code, 422, invalid.text)
+
+    def test_reconcile_buy_api_partial_unknown_complete_and_close_assertion(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-reconcile-buy",
+            account_id="main",
+            opportunity_id="flipper:api-reconcile-buy",
+            scanner="flipper",
+            item_id=912,
+            item_name="Reconciliation API",
+            quantity=3,
+            predicted_cost_gp="30",
+            predicted_profit_gp="15",
+            sell_tax_percentage="0",
+        )
+        with closing(sqlite3.connect(self.journal_db)) as connection, connection:
+            connection.execute(
+                """UPDATE helm_cycles SET filled_quantity=2,actual_cost_gp='10',
+                   cost_source='UNKNOWN' WHERE cycle_id='api-reconcile-buy'"""
+            )
+        partial = {
+            "quantity": 1,
+            "total_cost_gp": "4",
+            "reason": "Reconstructed from the archived purchase note.",
+            "evidence": "ledger export 2026-12-01, record 42",
+            "idempotency_key": "api-reconcile-1",
+            "complete": False,
+        }
+        response = self.client.post(
+            "/api/cycles/api-reconcile-buy/reconcile-buy",
+            json=partial,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["cost_source"], "UNKNOWN")
+        with closing(sqlite3.connect(self.journal_db)) as connection:
+            row = connection.execute(
+                """SELECT occurred_at,recorded_at,event_source,evidence
+                   FROM helm_flipper_buy_fills WHERE cycle_id='api-reconcile-buy'"""
+            ).fetchone()
+        self.assertIsNone(row[0])
+        self.assertTrue(row[1].endswith("Z"))
+        self.assertEqual(row[2], "LEGACY_RECONCILIATION")
+        self.assertEqual(row[3], partial["evidence"])
+
+        blocked = self.client.post(
+            "/api/cycles/api-reconcile-buy/close",
+            json={
+                "actual_received_net_gp": "20",
+                "actual_cost_gp": "10",
+                "status": "FULL",
+            },
+        )
+        self.assertEqual(blocked.status_code, 422, blocked.text)
+        self.assertEqual(
+            get_helm_cycle("api-reconcile-buy", db_path=self.journal_db)["status"],
+            "ACTIVE",
+        )
+
+        final = self.client.post(
+            "/api/cycles/api-reconcile-buy/reconcile-buy",
+            json={
+                **partial,
+                "quantity": 1,
+                "total_cost_gp": "6",
+                "idempotency_key": "api-reconcile-2",
+                "complete": True,
+            },
+        )
+        self.assertEqual(final.status_code, 200, final.text)
+        self.assertEqual(final.json()["cost_source"], "FLIPPER_BUY_FILLS")
+        self.assertEqual(final.json()["actual_cost_gp"], "10")
+
+        mismatch = self.client.post(
+            "/api/cycles/api-reconcile-buy/close",
+            json={
+                "actual_received_net_gp": "20",
+                "actual_cost_gp": "11",
+                "status": "FULL",
+            },
+        )
+        self.assertEqual(mismatch.status_code, 422, mismatch.text)
+        self.assertEqual(
+            get_helm_cycle("api-reconcile-buy", db_path=self.journal_db)["status"],
+            "ACTIVE",
+        )
+        closed = self.client.post(
+            "/api/cycles/api-reconcile-buy/close",
+            json={
+                "actual_received_net_gp": "20",
+                "actual_cost_gp": "10",
+                "status": "FULL",
+            },
+        )
+        self.assertEqual(closed.status_code, 200, closed.text)
+        self.assertEqual(closed.json()["status"], "CLOSED_FULL")
+
+
+
 class HelmBindHostTests(unittest.TestCase):
     def test_prefers_tailscale_interface_address(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -4801,6 +5007,20 @@ class HelmAnalyticsApiTests(unittest.TestCase):
     ) -> None:
         closed_at = self.now - timedelta(days=age_days)
         started_at = closed_at - timedelta(hours=elapsed_hours)
+        ingredient_item_id = item_id + 10000 if scanner == "crafting" else None
+        ingredients = (
+            [
+                {
+                    "item_id": ingredient_item_id,
+                    "item_name": f"{item_name} ingredient",
+                    "required_qty": quantity,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": str(Decimal(actual_cost) / Decimal(quantity)),
+                }
+            ]
+            if ingredient_item_id is not None
+            else None
+        )
         create_helm_cycle(
             db_path=self.journal_db,
             cycle_id=cycle_id,
@@ -4815,12 +5035,14 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             sell_tax_percentage="5",
             reserved_slots=reserved_slots,
             started_at=started_at.isoformat(),
+            ingredients=ingredients,
         )
         add_helm_cycle_partial_fill(
             db_path=self.journal_db,
             cycle_id=cycle_id,
             quantity=quantity,
             total_cost_gp=actual_cost,
+            ingredient_item_id=ingredient_item_id,
         )
         close_helm_cycle(
             db_path=self.journal_db,
@@ -4943,17 +5165,18 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         html = response.text
+        self.assertIn("actualCost.readOnly=true;", html)
         self.assertIn(
-            'actualCost.value=draft.actual_cost_gp??String(cycle.actual_cost_gp??"");',
+            'actualCost.value=hasConfirmedActualCost?String(confirmedCostValue):"";',
             html,
         )
-        self.assertIn("Koszt prognozowany:", html)
-        self.assertIn("podpowiedź, nie koszt rzeczywisty", html)
-        self.assertIn("Wpisz potwierdzony koszt BUY", html)
+        self.assertIn("Potwierdzony koszt BUY z ledgeru GP", html)
+        self.assertIn("Brak potwierdzonego kosztu w ledgerze", html)
         self.assertIn(
-            "Wpisz potwierdzony koszt BUY; prognoza nie jest kosztem rzeczywistym.",
+            "Zamknięcie zablokowane: wymagany jest kompletny i potwierdzony ledger BUY.",
             html,
         )
+        self.assertIn("UNKNOWN lub niekompletny ledger blokuje zamknięcie", html)
         self.assertNotIn(
             'cycle.actual_cost_gp??cycle.predicted_cost_gp',
             html,
@@ -4964,7 +5187,7 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         )
         self.assertIn("brak potwierdzonego kosztu BUY", html)
         self.assertIn("Historyczny wynik (poza rzeczywistym PnL)", html)
-        self.assertIn("wyłącznie odniesienie; wpisz potwierdzony koszt BUY", html)
+        self.assertNotIn("podpowiedź, nie koszt rzeczywisty", html)
         self.assertIn("Wpływy bez COGS", html)
         self.assertIn("Bez COGS (poza PnL)", html)
 

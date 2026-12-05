@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 import unittest
 from decimal import Decimal
@@ -22,6 +23,7 @@ from idleclans_market_flipper.journal import (
     close_helm_cycle,
     create_helm_cycle,
     get_helm_cycle,
+    reconcile_helm_cycle_buy,
 )
 from tools.helm_dashboard import _crafting_shopping_list, _cycle_payload
 
@@ -162,6 +164,40 @@ class ComponentBuyLedgerTests(unittest.TestCase):
                 },
             ],
         )
+
+    def test_legacy_crafting_payload_preserves_recorded_cost_without_confirmed_tranches(self) -> None:
+        legacy_cycle = {
+            "ingredients": [
+                {
+                    "item_id": 8,
+                    "required_qty": 8,
+                    "bought_qty": 0,
+                    "realized_buy_cost_gp": "0",
+                },
+                {
+                    "item_id": 36,
+                    "required_qty": 12,
+                    "bought_qty": 0,
+                    "realized_buy_cost_gp": "0",
+                },
+            ],
+            "quantity": 4,
+            "filled_quantity": 0,
+            "actual_cost_gp": "90",
+            "cost_source": "UNKNOWN",
+            "buy_tranches": [],
+            "sold_quantity": 0,
+            "sell_units_per_cycle": 10,
+            "sell_tax_percentage": "5",
+        }
+
+        payload = _cycle_payload(legacy_cycle)
+
+        self.assertEqual(Decimal(payload["purchases_total_gp"]), Decimal("90"))
+        self.assertEqual(Decimal(payload["cogs_consumed_gp"]), Decimal("0"))
+        self.assertEqual(Decimal(payload["component_inventory_gp"]), Decimal("90"))
+        self.assertEqual(Decimal(payload["finished_goods_inventory_gp"]), Decimal("0"))
+        self.assertEqual(Decimal(payload["inventory_left_gp"]), Decimal("90"))
 
     def test_multiple_component_tranches_sum_cogs_and_bound_available_output(self) -> None:
         self.create_component_cycle()
@@ -376,12 +412,6 @@ class ComponentBuyLedgerTests(unittest.TestCase):
 
     def test_component_buy_optimistic_conflict_rolls_back_inserted_tranche(self) -> None:
         self.create_component_cycle()
-        with _connection(self.database) as conn:
-            stale_row = conn.execute(
-                "SELECT * FROM helm_cycles WHERE cycle_id=?",
-                ("multi-cycle",),
-            ).fetchone()
-
         add_helm_cycle_partial_fill(
             db_path=self.database,
             cycle_id="multi-cycle",
@@ -389,6 +419,12 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             total_cost_gp="42",
             ingredient_item_id=8,
         )
+        with _connection(self.database) as conn:
+            stale_row = conn.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id=?",
+                ("multi-cycle",),
+            ).fetchone()
+
         add_helm_cycle_partial_fill(
             db_path=self.database,
             cycle_id="multi-cycle",
@@ -406,6 +442,8 @@ class ComponentBuyLedgerTests(unittest.TestCase):
                 quantity=1,
                 total_cost=Decimal("93"),
                 ingredient_item_id=36,
+                occurred_at=None,
+                recorded_at="2026-11-23T12:00:00Z",
             )
 
         after_conflict = get_helm_cycle("multi-cycle", db_path=self.database)
@@ -743,19 +781,30 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             predicted_cost_gp="20",
             predicted_profit_gp="5",
             sell_tax_percentage="5",
+            ingredients=[
+                {
+                    "item_id": 903,
+                    "item_name": "Legacy ingredient",
+                    "required_qty": 2,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": "10",
+                }
+            ],
         )
-        with self.assertRaisesRegex(ValueError, "outstanding BUY quantity"):
+        with self.assertRaisesRegex(ValueError, "remaining ingredient requirement"):
             add_helm_cycle_partial_fill(
                 db_path=self.database,
                 cycle_id="legacy-guards",
                 quantity=3,
                 total_cost_gp="15",
+                ingredient_item_id=903,
             )
         add_helm_cycle_partial_fill(
             db_path=self.database,
             cycle_id="legacy-guards",
             quantity=2,
             total_cost_gp="20",
+            ingredient_item_id=903,
         )
         advance_helm_cycle_to_sell(
             db_path=self.database,
@@ -776,6 +825,7 @@ class ComponentBuyLedgerTests(unittest.TestCase):
                 cycle_id="legacy-guards",
                 quantity=1,
                 total_cost_gp="5",
+                ingredient_item_id=903,
             )
 
     def test_component_json_parser_rejects_corrupt_metadata(self) -> None:
@@ -785,6 +835,191 @@ class ComponentBuyLedgerTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "invalid ingredients_json"):
                 _parse_cycle_ingredients({"ingredients_json": value})
         self.assertIsNone(_parse_cycle_ingredients({"ingredients_json": None}))
+
+    def test_crafting_reconcile_is_component_scoped_auditable_and_complete_only_when_balanced(self) -> None:
+        self.create_component_cycle()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET filled_quantity=2,actual_cost_gp='90',
+                   cost_source='UNKNOWN' WHERE cycle_id='multi-cycle'"""
+            )
+        common = {
+            "db_path": self.database,
+            "cycle_id": "multi-cycle",
+            "reason": "Reconstructed from archived component purchase receipts.",
+            "evidence": "receipt archive bundle 2026-11-23",
+        }
+        first_arguments = {
+            **common,
+            "quantity": 4,
+            "total_cost_gp": "30",
+            "ingredient_item_id": 8,
+            "idempotency_key": "craft-reconcile-8",
+            "complete": False,
+        }
+        first = reconcile_helm_cycle_buy(**first_arguments)
+        self.assertEqual(first["cost_source"], "UNKNOWN")
+        self.assertEqual(first["filled_quantity"], 2)
+        with self.assertRaisesRegex(ValueError, "UNKNOWN or incomplete"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="multi-cycle",
+                actual_received_net_gp="150",
+                actual_cost_gp="90",
+                status="FULL",
+                closed_at="2026-11-23T12:00:00Z",
+            )
+
+        final_arguments = {
+            **common,
+            "quantity": 6,
+            "total_cost_gp": "60",
+            "ingredient_item_id": 36,
+            "idempotency_key": "craft-reconcile-36",
+            "complete": False,
+        }
+        pending = reconcile_helm_cycle_buy(**final_arguments)
+        self.assertEqual(pending["cost_source"], "UNKNOWN")
+        self.assertEqual(len(pending["buy_tranches"]), 2)
+
+        final = reconcile_helm_cycle_buy(**{**first_arguments, "complete": True})
+        self.assertEqual(final["cost_source"], "CRAFTING_BUY_TRANCHES")
+        self.assertEqual(final["actual_cost_gp"], "90")
+        self.assertEqual(final["filled_quantity"], 2)
+        self.assertEqual(len(final["buy_tranches"]), 2)
+        self.assertEqual(
+            {tranche["provenance"] for tranche in final["buy_tranches"]},
+            {"LEGACY_RECONCILIATION"},
+        )
+        self.assertTrue(all(tranche["bought_at"] is None for tranche in final["buy_tranches"]))
+        self.assertTrue(all(tranche["recorded_at"].endswith("Z") for tranche in final["buy_tranches"]))
+        self.assertTrue(all(tranche["reason"] and tranche["evidence"] for tranche in final["buy_tranches"]))
+        retried = reconcile_helm_cycle_buy(**{**first_arguments, "complete": True})
+        self.assertEqual(retried["cost_source"], "CRAFTING_BUY_TRANCHES")
+        self.assertEqual(len(retried["buy_tranches"]), 2)
+
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            actual_received_net_gp="150",
+            actual_cost_gp="90",
+            status="FULL",
+            closed_at="2026-11-23T12:00:00Z",
+        )
+        self.assertEqual(closed["status"], "CLOSED_FULL")
+        self.assertEqual(closed["actual_cost_gp"], "90")
+
+    def test_crafting_reconcile_rejects_unassigned_component_conflicting_key_and_incomplete_close(self) -> None:
+        self.create_component_cycle()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET filled_quantity=2,actual_cost_gp='90',
+                   cost_source='UNKNOWN' WHERE cycle_id='multi-cycle'"""
+            )
+        common = {
+            "db_path": self.database,
+            "cycle_id": "multi-cycle",
+            "quantity": 1,
+            "total_cost_gp": "10",
+            "reason": "Reconstructed purchase.",
+            "evidence": "archived receipt",
+            "idempotency_key": "partial-component",
+            "complete": False,
+        }
+        with self.assertRaisesRegex(ValueError, "not part of this Crafting cycle"):
+            reconcile_helm_cycle_buy(**{**common, "ingredient_item_id": 999})
+        first = reconcile_helm_cycle_buy(**{**common, "ingredient_item_id": 8})
+        self.assertEqual(first["cost_source"], "UNKNOWN")
+        with self.assertRaisesRegex(ValueError, "different Crafting reconciliation data"):
+            reconcile_helm_cycle_buy(
+                **{**common, "ingredient_item_id": 8, "total_cost_gp": "11"}
+            )
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            reconcile_helm_cycle_buy(
+                **{
+                    **common,
+                    "ingredient_item_id": 36,
+                    "idempotency_key": "premature-complete",
+                    "complete": True,
+                }
+            )
+        unchanged = get_helm_cycle("multi-cycle", db_path=self.database)
+        self.assertEqual(unchanged["cost_source"], "UNKNOWN")
+        self.assertEqual(len(unchanged["buy_tranches"]), 1)
+
+
+    def test_crafting_reconcile_rejects_cost_mismatch_after_quantities_are_complete(self) -> None:
+        self.create_component_cycle()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """UPDATE helm_cycles SET filled_quantity=2,actual_cost_gp='90',
+                   cost_source='UNKNOWN' WHERE cycle_id='multi-cycle'"""
+            )
+        common = {
+            "db_path": self.database,
+            "cycle_id": "multi-cycle",
+            "reason": "Reconstructed from archived receipts.",
+            "evidence": "receipt archive set",
+        }
+        reconcile_helm_cycle_buy(
+            **{
+                **common,
+                "quantity": 4,
+                "total_cost_gp": "30",
+                "ingredient_item_id": 8,
+                "idempotency_key": "craft-mismatch-1",
+                "complete": False,
+            }
+        )
+        with self.assertRaisesRegex(ValueError, "tranche costs do not match"):
+            reconcile_helm_cycle_buy(
+                **{
+                    **common,
+                    "quantity": 6,
+                    "total_cost_gp": "59",
+                    "ingredient_item_id": 36,
+                    "idempotency_key": "craft-mismatch-2",
+                    "complete": True,
+                }
+            )
+        cycle = get_helm_cycle("multi-cycle", db_path=self.database)
+        self.assertEqual(cycle["cost_source"], "UNKNOWN")
+        self.assertEqual(len(cycle["buy_tranches"]), 1)
+
+    def test_observed_crafting_buy_rejects_invalid_chronology_and_records_both_times(self) -> None:
+        self.create_component_cycle()
+        for timestamp in (
+            "2026-11-23T09:00:00Z",
+            "2099-11-23T11:00:00Z",
+        ):
+            with self.subTest(timestamp=timestamp), self.assertRaises(ValueError):
+                add_helm_cycle_partial_fill(
+                    db_path=self.database,
+                    cycle_id="multi-cycle",
+                    quantity=1,
+                    total_cost_gp="10",
+                    ingredient_item_id=8,
+                    occurred_at=timestamp,
+                )
+        with _connection(self.database) as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM helm_buy_tranches WHERE cycle_id='multi-cycle'"
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="multi-cycle",
+            quantity=1,
+            total_cost_gp="10",
+            ingredient_item_id=8,
+            occurred_at="2026-11-23T10:30:00Z",
+        )
+        cycle = get_helm_cycle("multi-cycle", db_path=self.database)
+        tranche = cycle["buy_tranches"][0]
+        self.assertEqual(tranche["bought_at"], "2026-11-23T10:30:00Z")
+        self.assertTrue(tranche["recorded_at"].endswith("Z"))
+        self.assertEqual(tranche["provenance"], "OBSERVED_BUY")
+
 
 
 if __name__ == "__main__":
