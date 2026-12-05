@@ -419,9 +419,11 @@ class JournalGuardCoverageTests(unittest.TestCase):
             ("invalid-source", "unsupported event source"),
         )
         for cycle_id, message in expected_errors:
-            with journal_module._connection(self.database) as connection:
-                with self.assertRaisesRegex(RuntimeError, message):
-                    journal_module._flipper_buy_ledger_snapshot(connection, cycle_id)
+            with (
+                journal_module._connection(self.database) as connection,
+                self.assertRaisesRegex(RuntimeError, message),
+            ):
+                journal_module._flipper_buy_ledger_snapshot(connection, cycle_id)
 
         self.assertEqual(journal_module._flipper_buy_cost_source(set()), "UNKNOWN")
         self.assertEqual(
