@@ -483,20 +483,20 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             )
 
     def test_adjustment_expected_state_rejects_malformed_snapshots(self) -> None:
-        cases: list[tuple[str, str, str | None, type[Exception], str]] = [
+        cases: list[tuple[str, str, object, type[Exception], str]] = [
             ("invalid-json", "", "{", RuntimeError, "invalid expected_state"),
             ("incomplete", "", "{}", RuntimeError, "incomplete expected_state"),
             ("filled-type", "filled_quantity", "2", RuntimeError, "quantities must be integers"),
-            ("filled-mismatch", "filled_quantity", "1", RuntimeError, "BUY quantity is inconsistent"),
-            ("max-output", "max_output_quantity", "3", RuntimeError, "output quantity is inconsistent"),
-            ("sold-over-output", "sold_quantity", "3", RuntimeError, "sold quantity is inconsistent"),
+            ("filled-mismatch", "filled_quantity", 1, RuntimeError, "BUY quantity is inconsistent"),
+            ("max-output", "max_output_quantity", 3, RuntimeError, "output quantity is inconsistent"),
+            ("sold-over-output", "sold_quantity", 3, RuntimeError, "sold quantity is inconsistent"),
             ("sell-target", "sell_quantity", "0", RuntimeError, "SELL target is inconsistent"),
             ("bad-status", "status", "SKIPPED", RuntimeError, "status is invalid"),
             ("bad-closed-at", "closed_at", "", RuntimeError, "closed_at is invalid"),
             ("bad-source", "cost_source", "FLIPPER_BUY_FILLS", RuntimeError, "source or phase is inconsistent"),
             ("bad-phase", "phase", "SELL", RuntimeError, "source or phase is inconsistent"),
             ("bad-proceeds", "actual_received_net_gp", "invalid", ValueError, "numeric"),
-            ("bad-sell-price", "sell_price_gp", "invalid", ValueError, "decimal"),
+            ("bad-sell-price", "sell_price_gp", "invalid", ValueError, "numeric"),
         ]
         for name, field, value, exception, message in cases:
             with self.subTest(case=name):
