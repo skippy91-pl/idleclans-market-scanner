@@ -253,6 +253,30 @@ class HelmCostAdjustmentTests(unittest.TestCase):
             ]
         self.assertEqual(current_tranches, original_tranches)
 
+        with self.assertRaisesRegex(
+            CycleConflictError,
+            "legacy edit-closed is disabled",
+        ):
+            edit_closed_helm_cycle(
+                db_path=self.database,
+                cycle_id="crafting-adjustment",
+                changes={"actual_received_net_gp": "101"},
+            )
+        self.assertEqual(
+            get_helm_cycle("crafting-adjustment", db_path=self.database)["actual_cost_gp"],
+            "100",
+        )
+        with journal_module._connection(self.database) as connection:
+            tranches_after_rejected_edit = [
+                tuple(row)
+                for row in connection.execute(
+                    """SELECT tranche_id,ingredient_item_id,quantity,total_cost_gp
+                       FROM helm_buy_tranches WHERE cycle_id='crafting-adjustment'
+                       ORDER BY tranche_id"""
+                ).fetchall()
+            ]
+        self.assertEqual(tranches_after_rejected_edit, original_tranches)
+
         with self.assertRaisesRegex(ValueError, "COGS negative"):
             adjust_closed_helm_cycle_cost(
                 db_path=self.database,
