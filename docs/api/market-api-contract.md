@@ -79,7 +79,7 @@ Próbka rzeczywista z 2026-10-25 potwierdziła pola najwyższego poziomu: `itemI
 
 ## Suplement OpenAPI po stronie klienta
 
-Plik [`market-api-client-contract.openapi.json`](market-api-client-contract.openapi.json) jest formalnym, uzupełniającym kontraktem **konsumenta**. Dodaje `servers`, `operationId` i jawne schematy danych, których aktualny kod oczekuje. Nie zastępuje oficjalnego `swagger.json`. Dla czterech odpowiedzi PlayerMarket, których schematy nie występują w dostarczonej specyfikacji, wpis `x-upstream-schema-present: false` jawnie sygnalizuje, że pola nadal wymagają weryfikacji z rzeczywistą odpowiedzią.
+Plik [`market-api-client-contract.openapi.json`](../market-api-client-contract.openapi.json) jest formalnym, uzupełniającym kontraktem **konsumenta**. Dodaje `servers`, `operationId` i jawne schematy danych, których aktualny kod oczekuje. Nie zastępuje oficjalnego `swagger.json`. Dla czterech odpowiedzi PlayerMarket, których schematy nie występują w dostarczonej specyfikacji, wpis `x-upstream-schema-present: false` jawnie sygnalizuje, że pola nadal wymagają weryfikacji z rzeczywistą odpowiedzią.
 
 Testy sprawdzają obecność serwera, identyfikatorów operacji, schematów odpowiedzi i oznaczeń niepewności, a także minimalne pola w syntetycznych fixture'ach.
 
