@@ -510,4 +510,4 @@ Jeśli aktywny item nie ma wiarygodnego P75, potencjał i cierpliwość są `nul
 | Niedostępna baza | 503 |
 | Awaria nieoczekiwana | 500 |
 
-W API aktywnych jest 20 tras. Nie ma HTTP PATCH ani DELETE. Pełny kontrakt znajduje się w [HELM_API.md](helm-api.md).
+W API aktywnych jest 20 tras. Nie ma HTTP PATCH ani DELETE. Pełny kontrakt znajduje się w [HELM_API.md](../helm-api.md).

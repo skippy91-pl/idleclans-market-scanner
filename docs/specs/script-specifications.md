@@ -9,7 +9,7 @@
 **Zweryfikowany kod:** bazowy `main` po PR #91–#93 / `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`  
 **Zakres:** wejścia, argumenty CLI, wyjścia, tryb sieciowy i skutki uboczne skryptów dostępnych w repozytorium.
 
-To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment i decyzje produkcyjne opisuje wyłącznie [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md). Oficjalny i kliencki kontrakt API opisuje [MARKET_API_CONTRACT.md](../api/market-api-contract.md).
+To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment i decyzje produkcyjne opisuje wyłącznie [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md). Oficjalny i kliencki kontrakt API opisuje [MARKET_API_CONTRACT.md](../../api/market-api-contract.md).
 
 ## 1. Zasady wykonania i granice bezpieczeństwa
 
@@ -261,7 +261,7 @@ Uruchomienie ręczne z katalogu repozytorium po instalacji zależności:
 python -m tools.helm_dashboard_server
 ```
 
-Serwer wymaga prawidłowego adresu bind należącego do tailnetu Tailscale. Nie używać `0.0.0.0`, loopback ani publicznego adresu. Szczegóły walidacji bindu, wymaganych zmiennych środowiskowych, bazy ledgeru i granic dostępu opisuje [HELM_DASHBOARD.md](helm-dashboard.md).
+Serwer wymaga prawidłowego adresu bind należącego do tailnetu Tailscale. Nie używać `0.0.0.0`, loopback ani publicznego adresu. Szczegóły walidacji bindu, wymaganych zmiennych środowiskowych, bazy ledgeru i granic dostępu opisuje [HELM_DASHBOARD.md](../helm-dashboard.md).
 
 Wewnętrzne endpointy dashboardu obejmują:
 
@@ -318,7 +318,7 @@ Domyślny adres API: `https://query.idleclans.com`. Moduły Market Flipper i skr
 - `GET /api/PlayerMarket/items/prices/latest?includeAveragePrice=true` (w zależności od skryptu);
 - `GET /api/PlayerMarket/items/prices/latest/comprehensive/{itemId}`.
 
-Fakty o oczekiwanych polach, rozróżnieniu braku danych od pustej księgi i ograniczeniach schematu są w [MARKET_API_CONTRACT.md](../api/market-api-contract.md). Przekazany OpenAPI jest specyfikacją upstream, a `market-api-client-contract.openapi.json` jest rozszerzeniem kontraktu konsumenta; nie należy utożsamiać obu dokumentów.
+Fakty o oczekiwanych polach, rozróżnieniu braku danych od pustej księgi i ograniczeniach schematu są w [MARKET_API_CONTRACT.md](../../api/market-api-contract.md). Przekazany OpenAPI jest specyfikacją upstream, a `market-api-client-contract.openapi.json` jest rozszerzeniem kontraktu konsumenta; nie należy utożsamiać obu dokumentów.
 
 ## 7. Konfiguracja środowiska
 

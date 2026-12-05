@@ -9,7 +9,7 @@ HELM jest lekkim, jednoprocesowym panelem FastAPI z jednym dokumentem HTML/CSS/J
 
 Bieżący stan repozytorium i wdrożenia jest prowadzony w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md). Opisane niżej instrukcje nie oznaczają, że usługa systemd jest automatycznie instalowana lub uruchamiana przez pipeline.
 
-Pełny kontrakt HTTP opisuje [specyfikacja HELM API](../api/helm-api.md), a prostsze omówienie tras, JSON i skutków operacji zawiera [wizualny przewodnik Barney'a](../api/helm-api-barney.md).
+Pełny kontrakt HTTP opisuje [specyfikacja HELM API](../../api/helm-api.md), a prostsze omówienie tras, JSON i skutków operacji zawiera [wizualny przewodnik Barney'a](../../api/helm-api-barney.md).
 
 ## Granice bezpieczeństwa
 
@@ -64,7 +64,7 @@ Bez Tailscale lub poprawnego HELM_BIND_HOST serwer nie wystartuje. Domyślny por
 
 Plik wdrożeniowy to `deploy/helm-dashboard.service`. Wskazuje on katalog roboczy projektu, lokalny plik `.env` i interpreter z istniejącego środowiska wirtualnego. Przed instalacją operator musi porównać te ustawienia z rzeczywistym układem hosta; dokumentacja nie powiela prywatnych ścieżek VPS. Pipeline synchronizuje plik jednostki do katalogu projektu, ale **nie instaluje jej do systemd, nie włącza i nie uruchamia**. Instalacja jednostki, konfiguracja hosta i restart serwera pozostają odrębną czynnością operatora. Ten etap nie zmienia UFW, Oracle Security List, cron ani istniejących jednostek.
 
-Jednostka ustawia `WorkingDirectory=/home/ubuntu/my_project`, `StateDirectory=idleclans`, `ProtectSystem=strict` i `ReadOnlyPaths=/home/ubuntu/my_project`. Produkcyjna mapa baz oraz ich granice zapisu są w [docs/SQLITE_STORAGE.md](sqlite-storage.md). Domyślna ścieżka historii jest obliczana względem położenia `tools/helm_dashboard_storage.py`, a nie bieżącego `WorkingDirectory`; `MARKET_HISTORY_DB_PATH` może ją nadpisać.
+Jednostka ustawia `WorkingDirectory=/home/ubuntu/my_project`, `StateDirectory=idleclans`, `ProtectSystem=strict` i `ReadOnlyPaths=/home/ubuntu/my_project`. Produkcyjna mapa baz oraz ich granice zapisu są w [docs/SQLITE_STORAGE.md](../sqlite-storage.md). Domyślna ścieżka historii jest obliczana względem położenia `tools/helm_dashboard_storage.py`, a nie bieżącego `WorkingDirectory`; `MARKET_HISTORY_DB_PATH` może ją nadpisać.
 
 ## Widoki i API
 
@@ -144,7 +144,7 @@ Proces jest jednokrotny (jeden worker), bez front-endowego bundlera i bez import
 - Jeśli historia jest w WAL, SQLite wymaga dostępnych plików `-wal` / `-shm` albo możliwości ich utworzenia (względnie trybu immutable); sandbox `ReadOnlyPaths` może więc powodować błąd mimo poprawnego `mode=ro`. Najpierw trzeba potwierdzić journal mode, obecność i prawa plików sidecar oraz dokładny wyjątek.
 - `systemd_unit_status()` pobiera obecnie wyłącznie `ActiveState` jednostek z `HELM_SYSTEMD_UNITS`. Dla okresowego `Type=oneshot` `inactive` pomiędzy uruchomieniami nie jest samo w sobie awarią; obecna warstwa nie odczytuje powiązanego timera ani wyniku ostatniego wykonania.
 
-Konkretny plan diagnostyki i kryteria rozróżnienia `WAITING / OK` od `FAILED` są w [docs/HELM_TELEMETRY_REMEDIATION_PLAN.md](helm-telemetry-remediation-plan.md). Opis jest analizą, nie zmianą kodu aplikacji ani potwierdzeniem stanu VPS.
+Konkretny plan diagnostyki i kryteria rozróżnienia `WAITING / OK` od `FAILED` są w [docs/HELM_TELEMETRY_REMEDIATION_PLAN.md](../helm-telemetry-remediation-plan.md). Opis jest analizą, nie zmianą kodu aplikacji ani potwierdzeniem stanu VPS.
 
 ## Testy
 
