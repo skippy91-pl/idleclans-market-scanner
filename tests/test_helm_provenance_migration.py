@@ -571,6 +571,9 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
     def test_cost_adjustment_ledger_migrates_from_v4_and_is_append_only(self) -> None:
         self.create_cycle("adjustment-cycle", "flipper")
         with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TRIGGER trg_helm_cost_adjustments_no_update")
+            connection.execute("DROP TRIGGER trg_helm_cost_adjustments_no_delete")
+            connection.execute("DROP TABLE helm_cost_adjustments")
             connection.execute(
                 """UPDATE helm_schema_versions SET version=4
                    WHERE schema_name='helm_ledger'"""
@@ -628,6 +631,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             count = connection.execute(
                 "SELECT COUNT(*) FROM helm_cost_adjustments"
             ).fetchone()[0]
+            ledger_ready = journal_module._helm_cost_adjustments_ready(connection)
 
         self.assertEqual(version, 5)
         self.assertTrue(
@@ -656,7 +660,7 @@ class HelmCostSourceMigrationTests(unittest.TestCase):
             )
         )
         self.assertEqual(count, 1)
-        self.assertTrue(journal_module._helm_cost_adjustments_ready(connection))
+        self.assertTrue(ledger_ready)
 
 
 if __name__ == "__main__":
