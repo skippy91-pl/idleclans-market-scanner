@@ -3,13 +3,13 @@
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wstrzymujemy inicjowanie i implementację nowych modułów funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych i potwierdzenia działania istniejących usług w produkcji. Dozwolone są wyłącznie `fix/*` (błędy, telemetria, połączenia read-only), `test/*` (integracja cross-module) i `docs/*` (synchronizacja dokumentacji).
 
 **Stan na:** 2026-12-06
-**Snapshot GitHub:** PR #191 i #192 są scalone; PR #193 jest otwarty dla Issue #173; Issue #151 jest zamknięte. `main` wskazuje SHA `a18d60e635136abb29891855406c5817ba5a353f` (merge PR #192, 2026-12-06 09:39:47 UTC).
+**Snapshot GitHub:** PR #191 i #192 są scalone; PR #193 jest otwarty dla Issue #173. CI #1114 i Documentation integrity #30 przeszły dla kodowego SHA `f556e5bd7d6a7b87df935d51a0d13c26adbbdfe0`. Issue #151 jest zamknięte; `main` pozostaje na SHA `a18d60e635136abb29891855406c5817ba5a353f`.
 
 **Aktualny `main`:** `a18d60e635136abb29891855406c5817ba5a353f` — merge commit PR #192 (GP/slot-hour), scalony 2026-12-06 09:39:47 UTC. Poprzedni HEAD `6d45ce03666515bae07980122bddd30d7f561098` zawiera merge PR #191; PR #190 domknął macierz regresji D3. Wcześniejsze etapy D3: PR #179–#181.
 
 **Ostatni potwierdzony CI dla `main`:** workflow #1102 zakończył się `SUCCESS` dla SHA `a18d60e635136abb29891855406c5817ba5a353f`; Documentation integrity #18 również `SUCCESS`. Szczegóły jobów i kroków należy odczytywać z GitHub Actions dla dokładnego SHA. Joby SSH, audytów produkcyjnych i deployu były `SKIPPED`. Krok baseline Ruff format pozostaje informacyjny i nie jest blokującą bramką.
 
-**Deploy i audyty produkcyjne w run #1079:** `Deploy tested main to VPS`, `Safe SSH connectivity test`, `Read-only scanner state audit` oraz `Read-only post-deploy and historical-data audit` zakończyły się `SKIPPED`. Run #1079 potwierdza jakość kodu na `main`, ale nie potwierdza deployu ani stanu VPS.
+**Deploy i audyty produkcyjne w run #1102:** joby SSH, audytów produkcyjnych i deployu zakończyły się `SKIPPED`. Run #1102 potwierdza jakość kodu na `main`, ale nie potwierdza deployu ani stanu VPS.
 
 **Ostatni historycznie potwierdzony sukces joba deploy:** workflow #913 dla wcześniejszego SHA `1c90622e34836743993b948f60ea87a7b30a4f07`. Nie jest to dowód wdrożenia aktualnego `main`.
 
@@ -32,7 +32,7 @@
 | Ostatni scalony PR | #192 — poprawka GP/slot-hour |
 | Poprzednie scalone PR | #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
 | Ostatni potwierdzony CI dla `main` | workflow #1102 SUCCESS; Documentation integrity #18 SUCCESS dla SHA `a18d60e...` |
-| CI otwartych PR | #193: Documentation integrity SUCCESS; Lint/tests/syntax IN_PROGRESS w chwili snapshotu |
+| CI otwartych PR | #193: workflow #1114 SUCCESS (804 testy, coverage 97%); Documentation integrity #30 SUCCESS dla kodowego SHA `f556e5b...` |
 | Deploy / SSH / audyty produkcyjne w run #1102 | SKIPPED |
 | Otwarte Issues | Issue #173 OPEN; pozostałe pozycje zgodnie z wykazem sekcji 8 |
 
@@ -215,8 +215,8 @@ Publiczne funkcje `evaluate_recipe(...)` i `evaluate_recipes(...)` udostępniaj�
 
 ## 7. Jakość, testy i konfiguracja
 
-- Ostatni potwierdzony pełny job CI dla `main`: workflow #1093, [run #1093](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47627321411), SHA `3c0c96cc57f06588deee41fb911b95cb1fa9c155` — `SUCCESS`.
-- Run #1093 wykonał pip-audit, Ruff, kontrole security/simplification, mypy, vulture, xenon, HELM DOM, Python suite/branch coverage i py_compile. Documentation integrity #9 również zakończył się `SUCCESS`.
+- Ostatni potwierdzony pełny job CI dla `main`: workflow #1102 — `SUCCESS` dla SHA `a18d60e635136abb29891855406c5817ba5a353f`.
+- Run #1102 wykonał kontrole CI dla `main`; Documentation integrity #18 również zakończył się `SUCCESS`. Dla PR #193 workflow #1114 wykonał pip-audit, Ruff, kontrole security/simplification, mypy, vulture, xenon, HELM DOM, Python suite/branch coverage i py_compile; Documentation integrity #30 zakończył się `SUCCESS`.
 - Deploy, SSH i audyty produkcyjne były `SKIPPED`; CI nie potwierdza wdrożenia ani stanu VPS.
 - Blokujące narzędzia CI: `pip-audit`, Ruff, Ruff S/SIM/C4, `mypy`, `vulture`, `xenon`, pytest, Coverage.py i `py_compile`.
 - Aktywny workflow `ci-deploy.yml` uruchamia `coverage run --branch -m pytest -q` i egzekwuje `coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96`. To próg combined coverage dla wskazanego pakietu; nie jest osobną bramką procentowego branch coverage.
@@ -259,7 +259,7 @@ Dozwolone prace w tym okresie:
 | [#113](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) | OPEN | Potwierdzić produkcyjną ścieżkę bazy historii i telemetrykę; wymaga osobnej diagnostyki read-only. |
 | [#112](https://github.com/skippy91-pl/idleclans-market-scanner/issues/112) | OPEN | Potwierdzić odbiór poprawki korekty ilości BUY z PR #145 i formalnie zamknąć Issue. |
 
-Najbliższy krok w ramach Feature Freeze: realizacja Pakietu C / Issue #173 w gałęzi `fix/issue-173-decimal-regression-hardening`; po zakończeniu audytu i CI przygotować PR bez merge. Zależności D1/D2 i D3 są zintegrowane. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
+Najbliższy krok w ramach Feature Freeze: przegląd PR #193 i niezależny audyt Nagathy oraz Yuki. CI i dokumentacja przechodzą; PR pozostaje otwarty. Nie scalać ani nie zamykać Issue #173 bez wymaganych audytów i akceptacji operatora. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
 ## 9. Dokumenty referencyjne
 
 - [Kontrakt operacyjny agenta](AGENTS.md)

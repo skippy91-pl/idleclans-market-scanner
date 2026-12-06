@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY
 > **Zakres:** Crosswalk 40 wymagań integracyjnych Issue #173, kontrakt Decimal i uzasadnione wyjątki względem D3.
 > **Ostatnia merytoryczna zmiana:** 2026-12-06
-> **Weryfikacja:** wyniki testów i CI wymagają potwierdzenia na końcowym SHA gałęzi realizacyjnej.
+> **Weryfikacja:** GitHub Actions #1114 SUCCESS i Documentation integrity #30 SUCCESS dla SHA `f556e5bd7d6a7b87df935d51a0d13c26adbbdfe0`.
 
 # HELM — Issue #173: macierz integracyjna i kontrakt Decimal
 
@@ -13,7 +13,7 @@
 2. Dokumentacja kontraktu rynku wskazuje, że odpowiedzi cenowe nie mają pełnych schematów HTTP 200. Fixture'y w tests/fixtures/market_api/ są syntetyczne, a nie surowymi próbkami z serwera.
 3. Kod HELM parsuje wartości ledgeru przez Decimal(str(value)), przechowuje kwoty jako tekst i serializuje Decimal do JSON string.
 4. Krytyczna ścieżka kosztu HELM nie konwertuje kwot Decimal do float. Konwersje float w journal.py dotyczą starszego dziennika ofert, a nie ledgeru kosztów HELM. compute_gp_per_hour() zwraca float dla historycznego interfejsu GP/hour, nie dla kwot COGS.
-5. Pythonowy kontekst Decimal używany przez runtime ma 28 cyfr znaczących i ROUND_HALF_EVEN. Dzielenie może więc zwrócić skończone przybliżenie dla ilorazu okresowego. To zachowanie arytmetyki Decimal, nie dowód na skalę GP.
+5. Moduły journal/Dashboard używają kontekstu Decimal 28 cyfr znaczących i ROUND_HALF_EVEN; crafting_arbitrage.py jawnie ustawia te same wartości przez getcontext(). Dzielenie może więc zwrócić skończone przybliżenie dla ilorazu okresowego. To zachowanie arytmetyki Decimal, nie dowód na skalę GP.
 
 ### Decyzja kontraktowa
 
@@ -30,7 +30,7 @@ source_buy_cost = sold_cogs + remaining_inventory_cost
 
 source_crafting_cost = component_inventory_cost + finished_goods_inventory_cost + sold_cogs
 
-Dla korekt kosztu: suma źródłowego BUY pozostaje niezmienna; projekcja kosztu efektywnego jest równa kosztowi źródłowemu plus zatwierdzone delty append-only. Nie zmieniać źródłowych transz BUY.
+Dla korekt kosztu: suma źródłowego BUY pozostaje niezmienna; projekcja kosztu efektywnego jest równa kosztowi źródłowemu plus zatwierdzone delty append-only. Nie zmieniać źródłowych transz BUY. Przy pełnej sprzedaży COGS zwraca dokładnie pełny koszt źródłowy/zużyty; nie wykonuje mnożenia i dzielenia przez tę samą ilość.
 
 ## 2. Macierz 40 wymagań Issue #173
 
@@ -85,7 +85,10 @@ Macierz D3 B01–B20 oraz A01–A20 pozostaje odrębnym zestawem 40 przypadków 
 
 ## 4. Zakres zmian i weryfikacja
 
-- Testy dodane dla precyzji wejścia/serializacji, domyślnego kontekstu Decimal, alokacji okresowej Flipper/Crafting, legacy Crafting bez COGS, addytywności agregacji, izolacji uncosted KPI i kompatybilności kluczy.
+- Testy dodane dla precyzji wejścia/serializacji, kontekstu Decimal, alokacji okresowej i pełnej alokacji Flipper/Crafting, legacy Crafting bez COGS, addytywności agregacji, izolacji uncosted KPI i kompatybilności kluczy. Naprawiono rzeczywistą utratę ostatnich cyfr przy pełnej alokacji COGS.
 - Dokumentacja API i Dashboardu opisuje brak potwierdzonego quantum GP, bieżący kontekst arytmetyczny, osobne reguły prezentacji oraz immutable BUY tranches / append-only cost adjustments.
 - Nie zmieniano definicji COGS, PnL, ROI, źródeł kosztu, schematu SQLite ani workflow CI.
-- Wyniki pełnego CI i finalny SHA należy dopisać po zakończeniu weryfikacji GitHub Actions. Brak wyniku oznacza NIEZWERYFIKOWANE.
+- **Wynik CI:** 804 testy Python PASS, 517 subtestów PASS, 89.33 s. Coverage całego pakietu idleclans_market_flipper: 97% (4229 statements, 98 missed, 1710 branches, 94 partial); crafting_depth.py: 97%; journal.py: 95%. Próg CI 96% dla pakietu spełniony.
+- **Kontrole PASS:** pip-audit, Ruff, Ruff Security/Simplification, mypy, vulture, xenon, HELM DOM, py_compile oraz Documentation integrity #30.
+- **Macierz:** 40 wymagań; 39 COVERED, 1 NOT APPLICABLE (B17: dawny rescale transz zastąpiony architekturą D3 append-only).
+- **Audyt niezależny:** Nagatha i Yuki nie zostały wykonane ani potwierdzone w dostępnych narzędziach. PR pozostaje otwarty; brak merge i zamknięcia Issue.
