@@ -4,36 +4,30 @@ from __future__ import annotations
 
 import json
 import unittest
-from decimal import Decimal, getcontext, ROUND_HALF_EVEN
+import decimal
+import json
+import unittest
 
-from idleclans_market_flipper.journal import (
-    _allocate_helm_close_cost,
-    _component_cogs_consumed,
-    _decimal as journal_decimal,
-)
-from tools.helm_dashboard import (
-    _build_analytics,
-    _decimal as dashboard_decimal,
-    _safe_json,
-)
+from idleclans_market_flipper import journal as journal_module
+from tools import helm_dashboard as helm_dashboard_module
 
 
 class HelmDecimalContractTests(unittest.TestCase):
     def test_decimal_inputs_preserve_all_supplied_digits_and_json_strings(self) -> None:
         raw = "123456789012345678901234567890.123456789012345678901234567890"
-        expected = Decimal(raw)
-        self.assertEqual(journal_decimal(raw, field="cost"), expected)
-        self.assertEqual(dashboard_decimal(raw, "cost"), expected)
-        self.assertEqual(_safe_json({"cost": expected}), {"cost": raw})
+        expected = decimal.Decimal(raw)
+        self.assertEqual(journal_module._decimal(raw, field="cost"), expected)
+        self.assertEqual(helm_dashboard_module._decimal(raw, "cost"), expected)
+        self.assertEqual(helm_dashboard_module._safe_json({"cost": expected}), {"cost": raw})
 
     def test_runtime_decimal_context_is_explicitly_documented_default(self) -> None:
-        self.assertEqual(getcontext().prec, 28)
-        self.assertEqual(getcontext().rounding, ROUND_HALF_EVEN)
+        self.assertEqual(decimal.getcontext().prec, 28)
+        self.assertEqual(getcontext().rounding, decimal.ROUND_HALF_EVEN)
 
     def test_flipper_sold_and_remaining_cost_reconcile_for_periodic_ratio(self) -> None:
         source_cost = Decimal("10")
         row = {"ingredients_json": None}
-        sold_cost = _allocate_helm_close_cost(
+        sold_cost = journal_module._allocate_helm_close_cost(
             row, source_cost, sold_quantity=1, max_output_quantity=3
         )
         remaining_cost = source_cost - sold_cost
@@ -55,7 +49,7 @@ class HelmDecimalContractTests(unittest.TestCase):
         }
         progress = {7: (3, Decimal("10"))}
         source_cost = Decimal("10")
-        consumed_cost = _component_cogs_consumed(row, progress)
+        consumed_cost = journal_module._component_cogs_consumed(row, progress)
         sold_cost = _allocate_helm_close_cost(
             row,
             consumed_cost,
@@ -119,7 +113,7 @@ class HelmAnalyticsContractTests(unittest.TestCase):
         }
 
     def build(self, rows: list[dict[str, object]]) -> dict[str, object]:
-        return _build_analytics(
+        return helm_dashboard_module._build_analytics(
             rows=rows,  # type: ignore[arg-type]
             accounts=self.accounts,
             period="all",
