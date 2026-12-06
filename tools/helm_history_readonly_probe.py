@@ -66,7 +66,7 @@ def _systemd_properties() -> dict[str, str]:
     if systemctl is None:
         return {}
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603
             [
                 systemctl,
                 "show",
@@ -78,7 +78,7 @@ def _systemd_properties() -> dict[str, str]:
             capture_output=True,
             text=True,
             timeout=3,
-        )  # noqa: S603
+        )
     except (OSError, subprocess.SubprocessError):
         return {}
     if completed.returncode != 0:
