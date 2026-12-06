@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY
 > **Zakres:** Macierz odbioru regresji HELM D3 / Issue #172 — 20 przypadków bazowych i 20 przypadków aneksu.
 > **Ostatnia merytoryczna zmiana:** 2026-12-06
-> **Uwaga:** To jest dowód mapowania wymagań na testy; zielony CI musi być potwierdzony dla HEAD PR zawierającego tę macierz i nową regresję Craftingu.
+> **Weryfikacja:** [GitHub Actions #1091](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47624633680) zakończył się SUCCESS dla HEAD `bfeda486052e4fc1ec36916deb2415ff24e31aba`, w tym nowej regresji Craftingu.
 
 # HELM D3 — Etap 5: macierz regresji
 
@@ -61,7 +61,7 @@ Każdy przypadek ma wskazany test regresyjny. Nie ma pozycji `NOT APPLICABLE`.
 | A10 | Brak znanego historycznego czasu zakupu pozostaje jawny; czas rejestracji nadal istnieje. | [test_flipper_reconcile_promotes_known_zero_but_preserves_null_before_completion](../../tests/test_helm_flipper_buy_ledger.py); [test_crafting_reconcile_is_component_scoped_auditable_and_complete_only_when_balanced](../../tests/test_helm_multicomponent.py) | COVERED |
 | A11 | UNKNOWN bez kompletnego reconcile nie przechodzi close; zamknięty legacy rekord bez actual cost nie może zostać sfinalizowany reconcile. | [test_flipper_close_rejects_missing_or_empty_confirmed_ledger](../../tests/test_helm_flipper_buy_ledger.py); [test_closed_legacy_cycle_without_cost_cannot_be_finalized_by_reconcile](../../tests/test_helm_flipper_buy_ledger.py) | COVERED |
 | A12 | Korekta Craftingu nie zmienia źródłowych transz BUY i poprawnie przelicza COGS. | [test_crafting_adjustment_preserves_component_cogs_and_buy_tranches](../../tests/test_helm_cost_adjustments.py) | COVERED |
-| A13 | Wielokrotne korekty Craftingu budują ciąg old/new/delta/COGS, odtwarzają efektywny koszt i nie zmieniają transz BUY. | [test_crafting_multiple_adjustments_rebuild_effective_cost_and_preserve_buy_tranches](../../tests/test_helm_cost_adjustments.py) | ADDED IN THIS PR — CI PENDING |
+| A13 | Wielokrotne korekty Craftingu budują ciąg old/new/delta/COGS, odtwarzają efektywny koszt i nie zmieniają transz BUY. | [test_crafting_multiple_adjustments_rebuild_effective_cost_and_preserve_buy_tranches](../../tests/test_helm_cost_adjustments.py) | ADDED IN THIS PR — CI #1091 SUCCESS |
 | A14 | Korekta nie może wprowadzić ujemnego kosztu ani ujemnego COGS. | [test_adjustment_validation_and_audit_insert_failure_roll_back](../../tests/test_helm_cost_adjustments.py); [test_crafting_adjustment_preserves_component_cogs_and_buy_tranches](../../tests/test_helm_cost_adjustments.py) | COVERED |
 | A15 | Brak reason blokuje korektę. | [test_adjustment_validation_and_audit_insert_failure_roll_back](../../tests/test_helm_cost_adjustments.py) | COVERED |
 | A16 | Błąd INSERT wpisu audytowego wycofuje całą korektę oraz projekcję cyklu. | [test_adjustment_validation_and_audit_insert_failure_roll_back](../../tests/test_helm_cost_adjustments.py) | COVERED |
