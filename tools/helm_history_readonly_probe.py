@@ -17,13 +17,11 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 from tools.helm_dashboard_storage import (
     DEFAULT_MARKET_HISTORY_DB_PATH,
-    connect_read_only,
     market_history_status,
 )
 
@@ -139,8 +137,9 @@ def inspect_service_context() -> dict[str, Any]:
             properties.get("RestrictAddressFamilies", "").split()
         )
         == {"AF_UNIX", "AF_INET", "AF_INET6"},
-        "capabilities_empty": not properties.get("CapabilityBoundingSet", "").strip()
-        and not properties.get("AmbientCapabilities", "").strip(),
+        "capabilities_empty": properties.get("CapabilityBoundingSet", "").strip()
+        in {"", "~"}
+        and properties.get("AmbientCapabilities", "").strip() in {"", "~"},
         "native_syscall_architecture": properties.get("SystemCallArchitectures") == "native",
         "umask_restricted": properties.get("UMask", "").lower() in {"0077", "0o077"},
         "no_drop_ins": not properties.get("DropInPaths", "").strip(),
@@ -181,7 +180,6 @@ def inspect_database(database: Path) -> dict[str, Any]:
         "wal": _file_metadata(resolved.with_name(resolved.name + "-wal")),
         "shm": _file_metadata(resolved.with_name(resolved.name + "-shm")),
         "read_only_open": False,
-        "journal_mode": None,
         "tables": [],
         "price_history_rows": None,
         "last_price_at": None,
@@ -195,114 +193,26 @@ def inspect_database(database: Path) -> dict[str, Any]:
         report["status"] = "missing"
         return report
 
-    try:
-        with closing(connect_read_only(resolved)) as connection:
-            report["journal_mode"] = str(
-                connection.execute("PRAGMA journal_mode").fetchone()[0]
-            ).lower()
-            tables = {
-                str(row[0])
-                for row in connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                ).fetchall()
-            }
-            report["tables"] = sorted(tables)
-            if "price_history" in tables:
-                row = connection.execute(
-                    "SELECT COUNT(*), MAX(timestamp) FROM price_history"
-                ).fetchone()
-                report["price_history_rows"] = int(row[0])
-                report["last_price_at"] = row[1]
-            if "market_depth_snapshots" in tables:
-                row = connection.execute(
-                    "SELECT COUNT(*), MAX(observed_at_utc) FROM market_depth_snapshots"
-                ).fetchone()
-                report["market_depth_rows"] = int(row[0])
-                report["last_depth_at"] = row[1]
-            report["read_only_open"] = True
-    except (OSError, sqlite3.Error) as exc:
-        report["error_type"] = type(exc).__name__
-        if isinstance(exc, sqlite3.Error):
-            report["sqlite_errorcode"] = getattr(exc, "sqlite_errorcode", None)
-            report["sqlite_errorname"] = getattr(exc, "sqlite_errorname", None)
-        report["status"] = "unavailable"
-        return report
+    # Use the exact read-only path exercised by HELM telemetry. Do not issue
+    # PRAGMA journal_mode or any statement that can alter database state.
+    status = market_history_status(resolved)
+    report["status"] = status.get("status", "unavailable")
+    report["read_only_open"] = report["status"] == "ok"
+    for key in (
+        "tables",
+        "price_history_rows",
+        "last_price_at",
+        "market_depth_rows",
+        "last_depth_at",
+        "error_type",
+        "sqlite_errorcode",
+        "sqlite_errorname",
+    ):
+        report[key] = status.get(key)
 
     required = {"price_history", "market_depth_snapshots"}
-    report["status"] = (
-        "ok" if required.issubset(set(report["tables"])) else "schema_incomplete"
-    )
+    if report["status"] == "ok" and not required.issubset(
+        set(report["tables"] or [])
+    ):
+        report["status"] = "schema_incomplete"
     return report
-
-
-def build_report() -> dict[str, Any]:
-    database = Path(DEFAULT_MARKET_HISTORY_DB_PATH).expanduser()
-    try:
-        username = pwd.getpwuid(os.geteuid()).pw_name
-    except KeyError:
-        username = "unknown"
-    try:
-        groupname = grp.getgrgid(os.getegid()).gr_name
-    except KeyError:
-        groupname = "unknown"
-
-    database_report = inspect_database(database)
-    helm_status = market_history_status(database)
-    return {
-        "probe": "helm_market_history_readonly",
-        "systemd_invocation_present": bool(os.environ.get("INVOCATION_ID")),
-        "identity": {
-            "uid": os.geteuid(),
-            "gid": os.getegid(),
-            "user": username,
-            "group": groupname,
-            "python": platform.python_version(),
-            "sqlite": sqlite3.sqlite_version,
-        },
-        "market_history_path": {
-            "configured_by_environment": bool(
-                os.environ.get("MARKET_HISTORY_DB_PATH", "").strip()
-            ),
-            "location_role": (
-                "project"
-                if database.resolve().is_relative_to(PROJECT_DIR)
-                else "external"
-            ),
-        },
-        "service_context": inspect_service_context(),
-        "database": database_report,
-        "helm_market_history_status": {
-            key: helm_status.get(key)
-            for key in (
-                "status",
-                "price_history_rows",
-                "last_price_at",
-                "market_depth_rows",
-                "last_depth_at",
-                "error_type",
-                "sqlite_errorcode",
-                "sqlite_errorname",
-            )
-        },
-    }
-
-
-def main() -> int:
-    report = build_report()
-    print(json.dumps(report, ensure_ascii=False, sort_keys=True))
-    service = report["service_context"]
-    database = report["database"]
-    if not report["systemd_invocation_present"]:
-        return 2
-    if not service.get("available") or not service.get("matches_expected"):
-        return 2
-    if database.get("status") != "ok" or not database.get("read_only_open"):
-        return 1
-    helm_status = report["helm_market_history_status"]
-    if helm_status.get("status") != "ok":
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
