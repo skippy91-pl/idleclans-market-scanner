@@ -7,7 +7,7 @@
 
 | Obszar | Objaw | Powiązane zgłoszenie |
 |---|---|---|
-| HELM — telemetry `market_history.db` | PR #122 wprowadził wspólny resolver `MARKET_HISTORY_DB_PATH`. PR #123 przygotowuje usunięcie blokady workflow CI: audyt i backup mają korzystać ze ścieżki z `.env`, domyślnej `/var/lib/idleclans/market_history.db` i fallbacku do legacy lokalizacji, a spójny backup wykonuje SQLite Backup API. Po scaleniu #123 do zamknięcia #113 pozostanie jednorazowa migracja pliku bazy na VPS, ustawienie zgodnej wartości `.env`, uruchomienie autoryzowanego deployu i potwierdzenie telemetryki. | [#113 — market_history.db raportuje UNAVAILABLE](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) |
+| HELM — telemetry `market_history.db` | PR #122 (wspólny resolver `MARKET_HISTORY_DB_PATH`) i PR #123 (resolver dla audytu/deployu oraz backup przez SQLite Backup API) są scalone. Issue #113 pozostaje OPEN: do odbioru nadal wymagają osobnej, autoryzowanej weryfikacji migracja pliku bazy na VPS, zgodność wartości `.env` i telemetryka. Nie traktować historycznego merge ani sukcesu CI jako potwierdzenia aktualnego stanu produkcji. | [#113 — market_history.db raportuje UNAVAILABLE](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) |
 
 ## 🟡 Średni — UI i ergonomia mobile (360–412 px)
 
