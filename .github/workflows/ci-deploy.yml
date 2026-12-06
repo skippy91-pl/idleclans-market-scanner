@@ -939,6 +939,8 @@ jobs:
 
           if not project.is_dir() or not tools.is_dir():
               raise SystemExit("Expected project/tools directory is unavailable.")
+          if not os.access(tools, os.W_OK):
+              raise SystemExit("Project tools directory is not writable by the deployment user.")
           if not runtime_python.is_file() or not os.access(runtime_python, os.X_OK):
               raise SystemExit("Expected project virtualenv interpreter is unavailable.")
           if not storage.is_file():
@@ -1017,3 +1019,9 @@ jobs:
           print("Verified deployed helm_dashboard_storage.py matches the tested main revision.")
           print("No HELM restart, systemd unit change, database access or probe execution was performed.")
           PY
+      - name: Remove temporary staged payload
+        if: always()
+        run: |
+          remote_stage="/tmp/helm-history-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+            "rm -rf -- '$remote_stage'" || true
