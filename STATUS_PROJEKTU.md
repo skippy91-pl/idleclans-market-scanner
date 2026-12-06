@@ -3,7 +3,7 @@
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wstrzymujemy inicjowanie i implementację nowych modułów funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych i potwierdzenia działania istniejących usług w produkcji. Dozwolone są wyłącznie `fix/*` (błędy, telemetria, połączenia read-only), `test/*` (integracja cross-module) i `docs/*` (synchronizacja dokumentacji).
 
 **Stan na:** 2026-12-06
-**Snapshot GitHub:** PR #191 i #192 są scalone; PR #193 jest otwarty dla Issue #173. CI #1114 i Documentation integrity #30 przeszły dla kodowego SHA `f556e5bd7d6a7b87df935d51a0d13c26adbbdfe0`. Issue #151 jest zamknięte; `main` pozostaje na SHA `a18d60e635136abb29891855406c5817ba5a353f`.
+**Snapshot GitHub:** PR #191 i #192 są scalone; PR #193 pozostaje otwarty dla Issue #173. Niezależne audyty Nagathy i Yuki zatwierdziły dokładny SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`. CI #1115 i Documentation integrity #31 zakończyły się `SUCCESS` dla tego SHA; wcześniejsze #1114 / #30 dotyczyły superseded SHA `f556e5bd7d6a7b87df935d51a0d13c26adbbdfe0`. Issue #151 jest zamknięte; `main` pozostaje na SHA `a18d60e635136abb29891855406c5817ba5a353f`.
 
 **Aktualny `main`:** `a18d60e635136abb29891855406c5817ba5a353f` — merge commit PR #192 (GP/slot-hour), scalony 2026-12-06 09:39:47 UTC. Poprzedni HEAD `6d45ce03666515bae07980122bddd30d7f561098` zawiera merge PR #191; PR #190 domknął macierz regresji D3. Wcześniejsze etapy D3: PR #179–#181.
 
@@ -32,7 +32,7 @@
 | Ostatni scalony PR | #192 — poprawka GP/slot-hour |
 | Poprzednie scalone PR | #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
 | Ostatni potwierdzony CI dla `main` | workflow #1102 SUCCESS; Documentation integrity #18 SUCCESS dla SHA `a18d60e...` |
-| CI otwartych PR | #193: workflow #1114 SUCCESS (804 testy, coverage 97%); Documentation integrity #30 SUCCESS dla kodowego SHA `f556e5b...` |
+| CI otwartych PR | #193: workflow #1115 SUCCESS (804 testy, 517 subtestów, coverage 97%); Documentation integrity #31 SUCCESS dla SHA `8d30a71...`. #1114 / #30 to wcześniejsze, superseded wyniki dla `f556e5b...` |
 | Deploy / SSH / audyty produkcyjne w run #1102 | SKIPPED |
 | Otwarte Issues | Issue #173 OPEN; pozostałe pozycje zgodnie z wykazem sekcji 8 |
 
@@ -216,7 +216,7 @@ Publiczne funkcje `evaluate_recipe(...)` i `evaluate_recipes(...)` udostępniaj�
 ## 7. Jakość, testy i konfiguracja
 
 - Ostatni potwierdzony pełny job CI dla `main`: workflow #1102 — `SUCCESS` dla SHA `a18d60e635136abb29891855406c5817ba5a353f`.
-- Run #1102 wykonał kontrole CI dla `main`; Documentation integrity #18 również zakończył się `SUCCESS`. Dla PR #193 workflow #1114 wykonał pip-audit, Ruff, kontrole security/simplification, mypy, vulture, xenon, HELM DOM, Python suite/branch coverage i py_compile; Documentation integrity #30 zakończył się `SUCCESS`.
+- Run #1102 wykonał kontrole CI dla `main`; Documentation integrity #18 również zakończył się `SUCCESS`. Dla audytowanego SHA PR #193 (`8d30a71...`) workflow #1115 i Documentation integrity #31 zakończyły się `SUCCESS`; wcześniejsze #1114 / #30 dotyczą SHA `f556e5b...` i nie są aktualną bramką.
 - Deploy, SSH i audyty produkcyjne były `SKIPPED`; CI nie potwierdza wdrożenia ani stanu VPS.
 - Blokujące narzędzia CI: `pip-audit`, Ruff, Ruff S/SIM/C4, `mypy`, `vulture`, `xenon`, pytest, Coverage.py i `py_compile`.
 - Aktywny workflow `ci-deploy.yml` uruchamia `coverage run --branch -m pytest -q` i egzekwuje `coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96`. To próg combined coverage dla wskazanego pakietu; nie jest osobną bramką procentowego branch coverage.
@@ -259,7 +259,7 @@ Dozwolone prace w tym okresie:
 | [#113](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) | OPEN | Potwierdzić produkcyjną ścieżkę bazy historii i telemetrykę; wymaga osobnej diagnostyki read-only. |
 | [#112](https://github.com/skippy91-pl/idleclans-market-scanner/issues/112) | OPEN | Potwierdzić odbiór poprawki korekty ilości BUY z PR #145 i formalnie zamknąć Issue. |
 
-Najbliższy krok w ramach Feature Freeze: przegląd PR #193 i niezależny audyt Nagathy oraz Yuki. CI i dokumentacja przechodzą; PR pozostaje otwarty. Nie scalać ani nie zamykać Issue #173 bez wymaganych audytów i akceptacji operatora. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
+Audyt PR #193: Nagatha i Yuki wydały APPROVE dla SHA `8d30a71...`. Uwaga o zerowej sprzedaży i dodatnich proceeds jest już pokryta testem API `test_partial_close_rejects_zero_sold_quantity_with_positive_proceeds`; asercje rozszerzono o brak zapisu proceeds/COGS/PnL. Dodano test ścieżki częściowej sprzedaży Flippera przez `/api/cycles`, który sprawdza `cogs_sold_gp + inventory_left_gp = purchases_total_gp`. Zmiany follow-up wymagają pełnego CI przed scaleniem. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
 ## 9. Dokumenty referencyjne
 
 - [Kontrakt operacyjny agenta](AGENTS.md)
