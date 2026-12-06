@@ -113,6 +113,7 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 | [testy-izolacji-skanera-2026-10-17.md](reports/2026-10/testy-izolacji-skanera-2026-10-17.md) | HISTORYCZNY | Testy izolacji przepływu skanera. | 2026-10-17 |
 | [recon-78-impl-stage1.md](reports/2026-11/recon-78-impl-stage1.md) | HISTORYCZNY | Rekonstrukcja realizacji PR #76. | 2026-11-18 |
 | [2026-12-06-helm-d3-stage-5-regression-matrix.md](reports/2026-12-06-helm-d3-stage-5-regression-matrix.md) | AKTUALNY | Macierz 40 przypadków regresji HELM D3 / Issue #172; mapowanie wymagań do testów i ujawnionych luk. | 2026-12-06 |
+| [2026-12-06-helm-issue-173-regression-matrix.md](reports/2026-12-06-helm-issue-173-regression-matrix.md) | AKTUALNY | Crosswalk 40 wymagań integracyjnych Issue #173, kontrakt Decimal i uzasadnione wyjątki względem D3. | 2026-12-06 |
 
 ### Archiwum
 
