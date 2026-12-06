@@ -231,15 +231,6 @@ def inspect_database(database: Path) -> dict[str, Any]:
 
 def build_report() -> dict[str, Any]:
     database = Path(DEFAULT_MARKET_HISTORY_DB_PATH).expanduser()
-    try:
-        username = pwd.getpwuid(os.geteuid()).pw_name
-    except KeyError:
-        username = "unknown"
-    try:
-        groupname = grp.getgrgid(os.getegid()).gr_name
-    except KeyError:
-        groupname = "unknown"
-
     database_report = inspect_database(database)
     return {
         "probe": "helm_market_history_readonly",
