@@ -82,3 +82,15 @@ def test_inspect_database_redacts_sqlite_open_error_details(tmp_path: Path) -> N
     assert report["sqlite_errorcode"] is not None
     assert report["sqlite_errorname"] is not None
     assert str(database) not in repr(report)
+
+
+def test_launcher_uses_system_state_directory_root() -> None:
+    launcher = (
+        Path(__file__).resolve().parents[1]
+        / "tools"
+        / "run_helm_history_readonly_probe.sh"
+    )
+    content = launcher.read_text(encoding="utf-8")
+
+    assert 'STATE_ROOT="/var/lib"' in content
+    assert "systemd-path state" not in content

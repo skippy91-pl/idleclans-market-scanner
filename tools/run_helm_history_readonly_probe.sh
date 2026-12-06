@@ -39,7 +39,8 @@ ENVIRONMENT_FILES="$(show_property EnvironmentFiles)"
 STATE_DIRECTORIES="$(show_property StateDirectory)"
 READ_ONLY_PATHS="$(show_property ReadOnlyPaths)"
 READ_WRITE_PATHS="$(show_property ReadWritePaths)"
-STATE_ROOT="$(systemd-path state)"
+# systemd StateDirectory= for system services is rooted under /var/lib.
+STATE_ROOT="/var/lib"
 
 test "$WORKING_DIRECTORY" = "$PROJECT_DIR" || {
     printf '%s\n' "ERROR: effective HELM working directory differs from this checkout."
