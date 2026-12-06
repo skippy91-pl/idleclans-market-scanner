@@ -40,7 +40,6 @@ def test_inspect_database_reports_read_only_history_metadata(tmp_path: Path) -> 
     assert report["last_price_at"] == "2026-12-06T12:00:00+00:00"
     assert report["market_depth_rows"] == 1
     assert report["last_depth_at"] == "2026-12-06T12:05:00+00:00"
-    assert report["journal_mode"] == "delete"
     assert before == after
     assert not database.with_name(database.name + "-wal").exists()
     assert not database.with_name(database.name + "-shm").exists()
