@@ -78,7 +78,7 @@ def _systemd_properties() -> dict[str, str]:
             capture_output=True,
             text=True,
             timeout=3,
-        )
+        )  # noqa: S603
     except (OSError, subprocess.SubprocessError):
         return {}
     if completed.returncode != 0:
