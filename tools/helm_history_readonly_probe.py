@@ -115,7 +115,7 @@ def inspect_service_context() -> dict[str, Any]:
         "unit_active": properties.get("ActiveState") == "active",
         "unit_running": properties.get("SubState") == "running",
         "state_directory_mode": properties.get("StateDirectoryMode", "").lower()
-        in {"0750", "0750".lstrip("0"), "0o750"},
+        in {"0750", "750", "0o750"},
         "user_matches": properties.get("User") == username and bool(username),
         "group_matches": properties.get("Group") == groupname and bool(groupname),
         "working_directory_matches": properties.get("WorkingDirectory")
