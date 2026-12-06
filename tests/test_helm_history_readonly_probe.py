@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from tools.helm_history_readonly_probe import inspect_database
 
 
 def _create_history_database(path: Path) -> None:
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.executescript(
             """
             CREATE TABLE price_history (
@@ -59,7 +60,7 @@ def test_inspect_database_reports_missing_database_without_creating_it(
 
 def test_inspect_database_fails_closed_for_incomplete_schema(tmp_path: Path) -> None:
     database = tmp_path / "incomplete.db"
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection, connection:
         connection.execute("CREATE TABLE unrelated (value TEXT)")
 
     report = inspect_database(database)
