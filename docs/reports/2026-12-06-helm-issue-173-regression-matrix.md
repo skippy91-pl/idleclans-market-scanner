@@ -1,7 +1,7 @@
-> Status: AKTUALNY
-> Zakres: Crosswalk 40 wymagań integracyjnych Issue #173, kontrakt Decimal i uzasadnione wyjątki względem D3.
-> Ostatnia merytoryczna zmiana: 2026-12-06
-> Weryfikacja: wyniki testów i CI wymagają potwierdzenia na końcowym SHA gałęzi realizacyjnej.
+> **Status:** AKTUALNY
+> **Zakres:** Crosswalk 40 wymagań integracyjnych Issue #173, kontrakt Decimal i uzasadnione wyjątki względem D3.
+> **Ostatnia merytoryczna zmiana:** 2026-12-06
+> **Weryfikacja:** wyniki testów i CI wymagają potwierdzenia na końcowym SHA gałęzi realizacyjnej.
 
 # HELM — Issue #173: macierz integracyjna i kontrakt Decimal
 
