@@ -23,7 +23,7 @@ class HelmDecimalContractTests(unittest.TestCase):
         self.assertEqual(decimal.getcontext().rounding, decimal.ROUND_HALF_EVEN)
 
     def test_flipper_sold_and_remaining_cost_reconcile_for_periodic_ratio(self) -> None:
-        source_cost = decimal.Decimal("10")
+        source_cost = decimal.Decimal("10.12345678901234567890123456789")
         row = {"ingredients_json": None}
         sold_cost = journal_module._allocate_helm_close_cost(
             row, source_cost, sold_quantity=1, max_output_quantity=3
