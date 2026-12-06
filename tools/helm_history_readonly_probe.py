@@ -111,6 +111,10 @@ def inspect_service_context() -> dict[str, Any]:
 
     expected = {
         "load_state_loaded": properties.get("LoadState") == "loaded",
+        "unit_active": properties.get("ActiveState") == "active",
+        "unit_running": properties.get("SubState") == "running",
+        "state_directory_mode": properties.get("StateDirectoryMode", "").lower()
+        in {"0750", "0o750"},
         "user_matches": properties.get("User") == username and bool(username),
         "group_matches": properties.get("Group") == groupname and bool(groupname),
         "working_directory_matches": properties.get("WorkingDirectory")
