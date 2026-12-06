@@ -3,21 +3,21 @@
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wstrzymujemy inicjowanie i implementację nowych modułów funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych i potwierdzenia działania istniejących usług w produkcji. Dozwolone są wyłącznie `fix/*` (błędy, telemetria, połączenia read-only), `test/*` (integracja cross-module) i `docs/*` (synchronizacja dokumentacji).
 
 **Stan na:** 2026-12-06
-**Snapshot GitHub:** PR #191 i #192 są scalone; PR #193 pozostaje otwarty dla Issue #173. Niezależne audyty Nagathy i Yuki zatwierdziły dokładny SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`. CI #1115 i Documentation integrity #31 zakończyły się `SUCCESS` dla tego SHA; wcześniejsze #1114 / #30 dotyczyły superseded SHA `f556e5bd7d6a7b87df935d51a0d13c26adbbdfe0`. Issue #151 jest zamknięte; `main` pozostaje na SHA `a18d60e635136abb29891855406c5817ba5a353f`.
+**Snapshot GitHub:** PR #193 scalony merge commitem `f971a96093872db97cd8e86c8e684feed75ce2d8`; PR #194 zawiera synchronizację dokumentacji po tym merge. Issue #173 zostało zamknięte jako `completed` 2026-12-06 po formalnym odbiorze operatora. PR #194 pozostaje OPEN i niescalony do przeglądu dokumentacji. Nagatha i Yuki: APPROVE dla audytowanego SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`. Końcowy PR HEAD #193 `49d4d5fd0bc78fcbec380f5f6ac9e2fc0ff44e6b`: CI #1117 i Documentation integrity #33 SUCCESS. Post-merge `main` `f971a96093872db97cd8e86c8e684feed75ce2d8`: CI #1118 i Documentation integrity #34 SUCCESS.
 
-**Aktualny `main`:** `a18d60e635136abb29891855406c5817ba5a353f` — merge commit PR #192 (GP/slot-hour), scalony 2026-12-06 09:39:47 UTC. Poprzedni HEAD `6d45ce03666515bae07980122bddd30d7f561098` zawiera merge PR #191; PR #190 domknął macierz regresji D3. Wcześniejsze etapy D3: PR #179–#181.
+**Aktualny `main`:** `f971a96093872db97cd8e86c8e684feed75ce2d8` — merge commit PR #193 (HELM Decimal / Issue #173), scalony 2026-12-06 13:55:38 UTC. Poprzedni merge commit PR #192: `a18d60e635136abb29891855406c5817ba5a353f`. Wcześniejsze etapy D3: PR #179–#181.
 
-**Ostatni potwierdzony CI dla `main`:** workflow #1102 zakończył się `SUCCESS` dla SHA `a18d60e635136abb29891855406c5817ba5a353f`; Documentation integrity #18 również `SUCCESS`. Szczegóły jobów i kroków należy odczytywać z GitHub Actions dla dokładnego SHA. Joby SSH, audytów produkcyjnych i deployu były `SKIPPED`. Krok baseline Ruff format pozostaje informacyjny i nie jest blokującą bramką.
+**Ostatni potwierdzony CI dla `main`:** workflow #1118 zakończył się `SUCCESS` dla SHA `f971a96093872db97cd8e86c8e684feed75ce2d8`; Documentation integrity #34 również `SUCCESS`. Joby SSH, audytów produkcyjnych i deployu były `SKIPPED`. Krok baseline Ruff format pozostaje informacyjny i nie jest blokującą bramką.
 
-**Deploy i audyty produkcyjne w run #1102:** joby SSH, audytów produkcyjnych i deployu zakończyły się `SKIPPED`. Run #1102 potwierdza jakość kodu na `main`, ale nie potwierdza deployu ani stanu VPS.
+**Deploy i audyty produkcyjne w run #1118:** joby SSH, audytów produkcyjnych i deployu zakończyły się `SKIPPED`. Run #1118 potwierdza jakość kodu na `main`, ale nie potwierdza deployu ani stanu VPS.
 
 **Ostatni historycznie potwierdzony sukces joba deploy:** workflow #913 dla wcześniejszego SHA `1c90622e34836743993b948f60ea87a7b30a4f07`. Nie jest to dowód wdrożenia aktualnego `main`.
 
 **HELM / VPS:** bieżący stan procesu `helm-dashboard.service`, dostępność dashboardu, stan danych telemetrycznych i konfiguracja runtime pozostają niezweryfikowane. Weryfikacja post-merge była wyłącznie GitHub-side; nie wykonywano SSH, odczytu VPS ani operacji na produkcyjnych bazach.
 
-**Pull Requesty:** 1 otwarty PR — #193 (Issue #173, Decimal i regresje). PR #191 (synchronizacja statusu) i #192 (Issue #151) są scalone. PR #190 (HELM D3 Stage 5) jest scalony; PR #188 i #187 domknęły reorganizację dokumentacji. PR #186 i #185 oraz wcześniejsze etapy D3 #181–#179 również są scalone. PR #143 pozostaje historycznie zamknięty bez merge.
+**Pull Requesty:** 1 otwarty PR — #194 (synchronizacja STATUS_PROJEKTU.md po merge PR #193). PR #193 (HELM Decimal / Issue #173) jest scalony. PR #191 (synchronizacja statusu) i #192 (Issue #151) są scalone. PR #190 (HELM D3 Stage 5) jest scalony; PR #188 i #187 domknęły reorganizację dokumentacji. PR #186 i #185 oraz wcześniejsze etapy D3 #181–#179 również są scalone. PR #143 pozostaje historycznie zamknięty bez merge.
 
-**Otwarte Issues:** wykaz w sekcji 8 jest snapshotem GitHub z 2026-12-06. Issues #151, #152, #156, #163 i #172 są zamknięte. Issue #173 pozostaje OPEN i jest przedmiotem bieżącej gałęzi hardeningowej.
+**Otwarte Issues:** wykaz w sekcji 8 jest snapshotem GitHub z 2026-12-06. Issues #151, #152, #156, #163 i #172 są zamknięte. Issue #173: CLOSED (`completed`) od 2026-12-06 po scaleniu PR #193 i odbiorze Pakietu C.
 
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/specs/script-specifications.md).
 
@@ -26,15 +26,15 @@
 | Element | Stan |
 |---|---|
 | Gałąź główna | `main` |
-| Bazowy HEAD `main` | `a18d60e635136abb29891855406c5817ba5a353f` |
-| Ostatni commit | `fix(helm): exclude missing slot hours from productivity KPI (#192)` |
-| Otwarte Pull Requesty | 1 — #193 (Issue #173) |
-| Ostatni scalony PR | #192 — poprawka GP/slot-hour |
-| Poprzednie scalone PR | #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
-| Ostatni potwierdzony CI dla `main` | workflow #1102 SUCCESS; Documentation integrity #18 SUCCESS dla SHA `a18d60e...` |
-| CI otwartych PR | #193: workflow #1115 SUCCESS (804 testy, 517 subtestów, coverage 97%); Documentation integrity #31 SUCCESS dla SHA `8d30a71...`. #1114 / #30 to wcześniejsze, superseded wyniki dla `f556e5b...` |
-| Deploy / SSH / audyty produkcyjne w run #1102 | SKIPPED |
-| Otwarte Issues | Issue #173 OPEN; pozostałe pozycje zgodnie z wykazem sekcji 8 |
+| Bazowy HEAD `main` | `f971a96093872db97cd8e86c8e684feed75ce2d8` |
+| Ostatni commit | `Merge pull request #193 from skippy91-pl/fix/issue-173-decimal-regression-hardening` |
+| Otwarte Pull Requesty | 1 — #194 (synchronizacja statusu po PR #193) |
+| Ostatni scalony PR | #193 — HELM Decimal / Issue #173 regression hardening |
+| Poprzednie scalone PR | #192 — poprawka GP/slot-hour; #191 — synchronizacja statusu; #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
+| Ostatni potwierdzony CI dla `main` | workflow #1118 SUCCESS; Documentation integrity #34 SUCCESS dla SHA `f971a96...` |
+| Ostatni PR dokumentacyjny | #194: synchronizacja statusu, planu realizacji, rejestru Known Issues i raportu HELM #173; aktualny wynik walidacji sprawdzaj na karcie PR dla bieżącego HEAD |
+| Deploy / SSH / audyty produkcyjne w run #1118 | SKIPPED |
+| Otwarte Issues | Issue #173 CLOSED; pozostałe pozycje zgodnie z wykazem sekcji 8 |
 
 ### Ostatnie scalenia
 
@@ -83,18 +83,18 @@
 
 ### Ostatnie potwierdzenia CI i deployu
 
-- **Główny commit:** `a18d60e635136abb29891855406c5817ba5a353f` (PR #192).
-- **CI main:** workflow #1102 `SUCCESS` dla dokładnego SHA `a18d60e635136abb29891855406c5817ba5a353f`.
+- **Główny commit:** `f971a96093872db97cd8e86c8e684feed75ce2d8` (merge PR #193).
+- **CI main:** workflow #1118 `SUCCESS` dla dokładnego SHA `f971a96093872db97cd8e86c8e684feed75ce2d8`.
 - Job „Lint, tests and syntax” oraz wszystkie kroki jakościowe zakończyły się `SUCCESS`, w tym Python suite/branch coverage, Ruff, mypy, vulture, xenon, pip-audit, HELM DOM i py_compile.
-- Documentation integrity #18 zakończył się `SUCCESS` dla SHA `a18d60e635136abb29891855406c5817ba5a353f`.
+- Documentation integrity #34 zakończył się `SUCCESS` dla SHA `f971a96093872db97cd8e86c8e684feed75ce2d8`.
 - Krok `Measure Ruff formatting baseline (informational)` jest informacyjny i nie stanowi blokującej bramki formatowania.
 - Joby „Deploy tested main to VPS”, „Safe SSH connectivity test”, „Read-only scanner state audit” oraz „Read-only post-deploy and historical-data audit” zakończyły się `SKIPPED`.
-- Run #1102 potwierdza jakość kodu na dokładnym SHA `main`. Nie potwierdza wdrożenia, stanu VPS, usługi HELM ani telemetryki produkcyjnej.
+- Run #1118 potwierdza jakość kodu na dokładnym SHA `main`. Nie potwierdza wdrożenia, stanu VPS, usługi HELM ani telemetryki produkcyjnej.
 
 ### Bieżący stan wdrożenia
 
-- `main` zawiera PR #171 (Pakiet A / D1-D2), #175 (Pakiet A2), D3: #179–#181 i #190, dokumentacyjne PR #185–#188 oraz PR #191 i #192.
-- W run #1102 joby SSH, audytów produkcyjnych i deployu zostały pominięte (`SKIPPED`).
+- `main` zawiera PR #171 (Pakiet A / D1-D2), #175 (Pakiet A2), D3: #179–#181 i #190, dokumentacyjne PR #185–#188 oraz PR #191, #192 i #193.
+- W run #1118 joby SSH, audytów produkcyjnych i deployu zostały pominięte (`SKIPPED`).
 - Stan `systemd`, endpointu HELM, ACL Tailscale, RSS procesu, konfiguracji runtime i danych telemetrycznych pozostaje niezweryfikowany.
 - W tej weryfikacji nie wykonywano SSH, nie uruchamiano deployu ani nie odczytywano lub modyfikowano produkcyjnych baz danych.
 ### Market-depth pilot
@@ -166,7 +166,7 @@ Workflow #913 dla SHA `1c90622e...` potwierdza `SUCCESS` joba „Deploy tested m
 
 **Issue #113 pozostaje OPEN.** Nie zamykać go wyłącznie na podstawie sukcesu joba deploy. Potrzebne jest potwierdzenie read-only na hoście i poprawnej telemetrii po wdrożeniu, w ramach osobno autoryzowanej operacji.
 
-Kod HELM, Ładowni i wspólnego resolvera historii rynku znajduje się na `main` (`1c90622e...`). Stan procesu `helm-dashboard.service`, konfiguracja hosta, Tailscale ACL, uprawnienia baz, dostępność endpointu i pomiar RSS wymagają odrębnej weryfikacji operacyjnej.
+Kod HELM, Ładowni i wspólnego resolvera historii rynku znajduje się na `main` (`f971a96093872db97cd8e86c8e684feed75ce2d8`). Ten SHA potwierdza stan repozytorium, nie wdrożenie. Stan procesu `helm-dashboard.service`, konfiguracja hosta, Tailscale ACL, uprawnienia baz, dostępność endpointu i pomiar RSS wymagają odrębnej, autoryzowanej weryfikacji operacyjnej.
 
 Szczegóły architektury, endpointów i konfiguracji są w [docs/specs/helm-dashboard.md](docs/specs/helm-dashboard.md).
 
@@ -215,8 +215,8 @@ Publiczne funkcje `evaluate_recipe(...)` i `evaluate_recipes(...)` udostępniaj�
 
 ## 7. Jakość, testy i konfiguracja
 
-- Ostatni potwierdzony pełny job CI dla `main`: workflow #1102 — `SUCCESS` dla SHA `a18d60e635136abb29891855406c5817ba5a353f`.
-- Run #1102 wykonał kontrole CI dla `main`; Documentation integrity #18 również zakończył się `SUCCESS`. Dla audytowanego SHA PR #193 (`8d30a71...`) workflow #1115 i Documentation integrity #31 zakończyły się `SUCCESS`; wcześniejsze #1114 / #30 dotyczą SHA `f556e5b...` i nie są aktualną bramką.
+- Ostatni potwierdzony pełny job CI dla `main`: workflow #1118 — `SUCCESS` dla SHA `f971a96093872db97cd8e86c8e684feed75ce2d8`.
+- Run #1118 wykonał kontrole CI dla `main`; Documentation integrity #34 również zakończył się `SUCCESS`. PR #193 został scalony po CI #1117 i Documentation integrity #33, oba `SUCCESS` dla końcowego PR HEAD `49d4d5f...`.
 - Deploy, SSH i audyty produkcyjne były `SKIPPED`; CI nie potwierdza wdrożenia ani stanu VPS.
 - Blokujące narzędzia CI: `pip-audit`, Ruff, Ruff S/SIM/C4, `mypy`, `vulture`, `xenon`, pytest, Coverage.py i `py_compile`.
 - Aktywny workflow `ci-deploy.yml` uruchamia `coverage run --branch -m pytest -q` i egzekwuje `coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96`. To próg combined coverage dla wskazanego pakietu; nie jest osobną bramką procentowego branch coverage.
@@ -242,7 +242,6 @@ Dozwolone prace w tym okresie:
 
 | Issue | Stan | Następny warunek |
 |---|---|---|
-| [#173](https://github.com/skippy91-pl/idleclans-market-scanner/issues/173) | OPEN / IN PROGRESS | Pakiet C realizowany w gałęzi `fix/issue-173-decimal-regression-hardening`; bazowy SHA `a18d60e...`. |
 | [#162](https://github.com/skippy91-pl/idleclans-market-scanner/issues/162) | OPEN | Osobny raport i próg branch coverage; zmiana workflow wymaga osobnej zgody. |
 | [#160](https://github.com/skippy91-pl/idleclans-market-scanner/issues/160) | OPEN | Zmierzyć baseline coverage i przygotować bramki dla pozostałych krytycznych modułów; zmiana workflow wymaga zgody. |
 | [#157](https://github.com/skippy91-pl/idleclans-market-scanner/issues/157) | OPEN | Oznaczać księgi z odrzuconymi poziomami jako niekompletne. |
@@ -259,7 +258,7 @@ Dozwolone prace w tym okresie:
 | [#113](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) | OPEN | Potwierdzić produkcyjną ścieżkę bazy historii i telemetrykę; wymaga osobnej diagnostyki read-only. |
 | [#112](https://github.com/skippy91-pl/idleclans-market-scanner/issues/112) | OPEN | Potwierdzić odbiór poprawki korekty ilości BUY z PR #145 i formalnie zamknąć Issue. |
 
-Audyt PR #193: Nagatha i Yuki wydały APPROVE dla SHA `8d30a71...`. Uwaga o zerowej sprzedaży i dodatnich proceeds jest już pokryta testem API `test_partial_close_rejects_zero_sold_quantity_with_positive_proceeds`; asercje rozszerzono o brak zapisu proceeds/COGS/PnL. Dodano test ścieżki częściowej sprzedaży Flippera przez `/api/cycles`, który sprawdza `cogs_sold_gp + inventory_left_gp = purchases_total_gp`. Zmiany follow-up wymagają pełnego CI przed scaleniem. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
+PR #193 scalony po dwóch niezależnych werdyktach APPROVE i zielonych bramkach CI. Uwagi NOTE Nagathy obsłużone: zero-sale / positive proceeds ma wzmocniony test API, a pozostały koszt Flippera jest sprawdzany przez endpoint `/api/cycles`. Issue #173 zamknięte jako `completed` 2026-12-06 po odbiorze operatora. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Issue #113 nadal wymaga osobnej diagnostyki produkcyjnej read-only; zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
 ## 9. Dokumenty referencyjne
 
 - [Kontrakt operacyjny agenta](AGENTS.md)
