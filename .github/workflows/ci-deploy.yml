@@ -27,6 +27,11 @@ on:
         required: true
         type: boolean
         default: false
+      confirm_helm_probe_tool_deploy:
+        description: "Zezwalam na instalację wyłącznie narzędzia diagnostycznego HELM read-only na VPS"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -845,3 +850,178 @@ jobs:
               # Keep backups for manual recovery/audit; remove only the staged temporary release.
               shutil.rmtree(release, ignore_errors=True)
           PY
+
+  deploy-helm-probe-tool:
+    name: Deploy HELM read-only probe tool only
+    concurrency:
+      group: idleclans-production-deploy
+      cancel-in-progress: false
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.confirm_helm_probe_tool_deploy == true &&
+      inputs.confirm_production_deploy == false
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Validate deployment secrets
+        run: |
+          test -n "$VPS_HOST" || { echo "Missing GitHub Actions secret VPS_HOST"; exit 1; }
+          test -n "$VPS_USER" || { echo "Missing GitHub Actions secret VPS_USER"; exit 1; }
+          test -n "$VPS_SSH_KEY" || { echo "Missing GitHub Actions secret VPS_SSH_KEY"; exit 1; }
+          test -n "$VPS_KNOWN_HOSTS" || { echo "Missing GitHub Actions secret VPS_KNOWN_HOSTS"; exit 1; }
+      - name: Validate deployment payload
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          source = Path("tools/helm_history_readonly_probe.py")
+          wrapper = Path("tools/run_helm_history_readonly_probe.sh")
+          compile(source.read_text(encoding="utf-8"), str(source), "exec")
+          if not wrapper.is_file():
+              raise SystemExit("Missing HELM probe launcher.")
+          PY
+          bash -n tools/run_helm_history_readonly_probe.sh
+      - name: Configure SSH
+        uses: webfactory/ssh-agent@v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Install pinned VPS host key
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Stage and atomically install only the probe tools
+        run: |
+          set -euo pipefail
+          project_dir="/home/ubuntu/my_project"
+          remote_stage="/tmp/helm-history-probe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          probe_sha="$(sha256sum tools/helm_history_readonly_probe.py | awk '{print $1}')"
+          launcher_sha="$(sha256sum tools/run_helm_history_readonly_probe.sh | awk '{print $1}')"
+          storage_sha="$(sha256sum tools/helm_dashboard_storage.py | awk '{print $1}')"
+
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+            "umask 077; mkdir '$remote_stage'"
+          scp -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            tools/helm_history_readonly_probe.py \
+            tools/run_helm_history_readonly_probe.sh \
+            "$VPS_USER@$VPS_HOST:$remote_stage/"
+
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+            "python3 - '$remote_stage' '$probe_sha' '$launcher_sha' '$storage_sha' '$GITHUB_SHA'" <<'PY'
+          import hashlib
+          import os
+          import shutil
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          stage = Path(sys.argv[1])
+          expected = {
+              "helm_history_readonly_probe.py": sys.argv[2],
+              "run_helm_history_readonly_probe.sh": sys.argv[3],
+          }
+          expected_storage = sys.argv[4]
+          release_sha = sys.argv[5]
+          project = Path("/home/ubuntu/my_project")
+          tools = project / "tools"
+          storage = tools / "helm_dashboard_storage.py"
+          runtime_python = project / "venv" / "bin" / "python"
+
+          if not project.is_dir() or not tools.is_dir():
+              raise SystemExit("Expected project/tools directory is unavailable.")
+          if not os.access(tools, os.W_OK):
+              raise SystemExit("Project tools directory is not writable by the deployment user.")
+          if not runtime_python.is_file() or not os.access(runtime_python, os.X_OK):
+              raise SystemExit("Expected project virtualenv interpreter is unavailable.")
+          if not storage.is_file():
+              raise SystemExit("HELM storage dependency is missing; refusing partial install.")
+          actual_storage = hashlib.sha256(storage.read_bytes()).hexdigest()
+          if actual_storage != expected_storage:
+              raise SystemExit(
+                  "Installed HELM storage dependency differs from the tested main revision; "
+                  "refusing to install an incompatible probe."
+              )
+
+          payloads = {}
+          for name, digest in expected.items():
+              source = stage / name
+              if not source.is_file():
+                  raise SystemExit(f"Staged file is missing: {name}")
+              data = source.read_bytes()
+              if hashlib.sha256(data).hexdigest() != digest:
+                  raise SystemExit(f"Staged checksum mismatch: {name}")
+              payloads[name] = data
+
+          previous = {}
+          temporary = {}
+          installed = []
+          try:
+              for name, data in payloads.items():
+                  target = tools / name
+                  previous[name] = (
+                      (target.read_bytes(), target.stat().st_mode & 0o777)
+                      if target.exists()
+                      else None
+                  )
+                  descriptor, temp_name = tempfile.mkstemp(
+                      prefix=f".{name}.", suffix=".new", dir=tools
+                  )
+                  temporary[name] = Path(temp_name)
+                  with os.fdopen(descriptor, "wb") as handle:
+                      handle.write(data)
+                      handle.flush()
+                      os.fsync(handle.fileno())
+                  os.chmod(temporary[name], 0o644)
+
+              for name in payloads:
+                  os.replace(temporary[name], tools / name)
+                  installed.append(name)
+
+              for name, digest in expected.items():
+                  actual = hashlib.sha256((tools / name).read_bytes()).hexdigest()
+                  if actual != digest:
+                      raise RuntimeError(f"Post-install checksum mismatch: {name}")
+          except Exception:
+              for name in reversed(installed):
+                  target = tools / name
+                  old = previous[name]
+                  if old is None:
+                      target.unlink(missing_ok=True)
+                  else:
+                      old_data, old_mode = old
+                      descriptor, temp_name = tempfile.mkstemp(
+                          prefix=f".{name}.", suffix=".rollback", dir=tools
+                      )
+                      with os.fdopen(descriptor, "wb") as handle:
+                          handle.write(old_data)
+                          handle.flush()
+                          os.fsync(handle.fileno())
+                      os.chmod(temp_name, old_mode)
+                      os.replace(temp_name, target)
+              raise
+          finally:
+              for path in temporary.values():
+                  path.unlink(missing_ok=True)
+              shutil.rmtree(stage, ignore_errors=True)
+
+          print(f"Installed HELM probe tools from commit {release_sha}.")
+          print("Verified both installed SHA-256 checksums.")
+          print("Verified deployed helm_dashboard_storage.py matches the tested main revision.")
+          print("No HELM restart, systemd unit change, database access or probe execution was performed.")
+          PY
+      - name: Remove temporary staged payload
+        if: always()
+        run: |
+          remote_stage="/tmp/helm-history-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+            "rm -rf -- '$remote_stage'" || true
