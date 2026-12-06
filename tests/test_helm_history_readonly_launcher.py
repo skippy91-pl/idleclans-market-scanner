@@ -1,3 +1,5 @@
+"""Regression tests for the HELM read-only probe launcher."""
+
 from __future__ import annotations
 
 from pathlib import Path
