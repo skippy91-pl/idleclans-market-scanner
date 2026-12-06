@@ -3,7 +3,7 @@
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wstrzymujemy inicjowanie i implementację nowych modułów funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych i potwierdzenia działania istniejących usług w produkcji. Dozwolone są wyłącznie `fix/*` (błędy, telemetria, połączenia read-only), `test/*` (integracja cross-module) i `docs/*` (synchronizacja dokumentacji).
 
 **Stan na:** 2026-12-06
-**Snapshot GitHub:** PR #193 scalony merge commitem `f971a96093872db97cd8e86c8e684feed75ce2d8`; PR #194 zawiera synchronizację dokumentacji po tym merge. Issue #173 pozostaje OPEN do formalnego odbioru. Nagatha i Yuki: APPROVE dla audytowanego SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`. Końcowy PR HEAD #193 `49d4d5fd0bc78fcbec380f5f6ac9e2fc0ff44e6b`: CI #1117 i Documentation integrity #33 SUCCESS. Post-merge `main` `f971a96093872db97cd8e86c8e684feed75ce2d8`: CI #1118 i Documentation integrity #34 SUCCESS.
+**Snapshot GitHub:** PR #193 scalony merge commitem `f971a96093872db97cd8e86c8e684feed75ce2d8`; PR #194 zawiera synchronizację dokumentacji po tym merge. Issue #173 zostało zamknięte jako `completed` 2026-12-06 po formalnym odbiorze operatora. PR #194 pozostaje OPEN i niescalony do przeglądu dokumentacji. Nagatha i Yuki: APPROVE dla audytowanego SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`. Końcowy PR HEAD #193 `49d4d5fd0bc78fcbec380f5f6ac9e2fc0ff44e6b`: CI #1117 i Documentation integrity #33 SUCCESS. Post-merge `main` `f971a96093872db97cd8e86c8e684feed75ce2d8`: CI #1118 i Documentation integrity #34 SUCCESS.
 
 **Aktualny `main`:** `f971a96093872db97cd8e86c8e684feed75ce2d8` — merge commit PR #193 (HELM Decimal / Issue #173), scalony 2026-12-06 13:55:38 UTC. Poprzedni merge commit PR #192: `a18d60e635136abb29891855406c5817ba5a353f`. Wcześniejsze etapy D3: PR #179–#181.
 
@@ -17,7 +17,7 @@
 
 **Pull Requesty:** 1 otwarty PR — #194 (synchronizacja STATUS_PROJEKTU.md po merge PR #193). PR #193 (HELM Decimal / Issue #173) jest scalony. PR #191 (synchronizacja statusu) i #192 (Issue #151) są scalone. PR #190 (HELM D3 Stage 5) jest scalony; PR #188 i #187 domknęły reorganizację dokumentacji. PR #186 i #185 oraz wcześniejsze etapy D3 #181–#179 również są scalone. PR #143 pozostaje historycznie zamknięty bez merge.
 
-**Otwarte Issues:** wykaz w sekcji 8 jest snapshotem GitHub z 2026-12-06. Issues #151, #152, #156, #163 i #172 są zamknięte. Issue #173 pozostaje OPEN do formalnego odbioru po scaleniu PR #193.
+**Otwarte Issues:** wykaz w sekcji 8 jest snapshotem GitHub z 2026-12-06. Issues #151, #152, #156, #163 i #172 są zamknięte. Issue #173: CLOSED (`completed`) od 2026-12-06 po scaleniu PR #193 i odbiorze Pakietu C.
 
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/specs/script-specifications.md).
 
@@ -34,7 +34,7 @@
 | Ostatni potwierdzony CI dla `main` | workflow #1118 SUCCESS; Documentation integrity #34 SUCCESS dla SHA `f971a96...` |
 | Ostatni PR dokumentacyjny | #194: synchronizacja statusu, planu realizacji, rejestru Known Issues i raportu HELM #173; aktualny wynik walidacji sprawdzaj na karcie PR dla bieżącego HEAD |
 | Deploy / SSH / audyty produkcyjne w run #1118 | SKIPPED |
-| Otwarte Issues | Issue #173 OPEN; pozostałe pozycje zgodnie z wykazem sekcji 8 |
+| Otwarte Issues | Issue #173 CLOSED; pozostałe pozycje zgodnie z wykazem sekcji 8 |
 
 ### Ostatnie scalenia
 
@@ -242,7 +242,6 @@ Dozwolone prace w tym okresie:
 
 | Issue | Stan | Następny warunek |
 |---|---|---|
-| [#173](https://github.com/skippy91-pl/idleclans-market-scanner/issues/173) | OPEN / AWAITING ACCEPTANCE | Pakiet C zintegrowany przez PR #193 (merge commit `f971a96...`); oczekuje formalnego odbioru operatora i decyzji o zamknięciu Issue. |
 | [#162](https://github.com/skippy91-pl/idleclans-market-scanner/issues/162) | OPEN | Osobny raport i próg branch coverage; zmiana workflow wymaga osobnej zgody. |
 | [#160](https://github.com/skippy91-pl/idleclans-market-scanner/issues/160) | OPEN | Zmierzyć baseline coverage i przygotować bramki dla pozostałych krytycznych modułów; zmiana workflow wymaga zgody. |
 | [#157](https://github.com/skippy91-pl/idleclans-market-scanner/issues/157) | OPEN | Oznaczać księgi z odrzuconymi poziomami jako niekompletne. |
@@ -259,7 +258,7 @@ Dozwolone prace w tym okresie:
 | [#113](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) | OPEN | Potwierdzić produkcyjną ścieżkę bazy historii i telemetrykę; wymaga osobnej diagnostyki read-only. |
 | [#112](https://github.com/skippy91-pl/idleclans-market-scanner/issues/112) | OPEN | Potwierdzić odbiór poprawki korekty ilości BUY z PR #145 i formalnie zamknąć Issue. |
 
-PR #193 scalony po dwóch niezależnych werdyktach APPROVE i zielonych bramkach CI. Uwagi NOTE Nagathy obsłużone: zero-sale / positive proceeds ma wzmocniony test API, a pozostały koszt Flippera jest sprawdzany przez endpoint `/api/cycles`. Issue #173 pozostaje OPEN do formalnego odbioru operatora. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
+PR #193 scalony po dwóch niezależnych werdyktach APPROVE i zielonych bramkach CI. Uwagi NOTE Nagathy obsłużone: zero-sale / positive proceeds ma wzmocniony test API, a pozostały koszt Flippera jest sprawdzany przez endpoint `/api/cycles`. Issue #173 zamknięte jako `completed` 2026-12-06 po odbiorze operatora. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Issue #113 nadal wymaga osobnej diagnostyki produkcyjnej read-only; zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
 ## 9. Dokumenty referencyjne
 
 - [Kontrakt operacyjny agenta](AGENTS.md)
