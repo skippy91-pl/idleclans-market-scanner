@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY
 > **Zakres:** Crosswalk 40 wymagań integracyjnych Issue #173, kontrakt Decimal i uzasadnione wyjątki względem D3.
 > **Ostatnia merytoryczna zmiana:** 2026-12-06
-> **Weryfikacja:** GitHub Actions #1114 SUCCESS i Documentation integrity #30 SUCCESS dla SHA `f556e5bd7d6a7b87df935d51a0d13c26adbbdfe0`.
+> **Weryfikacja audytowanego baseline:** GitHub Actions #1115 SUCCESS i Documentation integrity #31 SUCCESS dla SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`. Wcześniejsze runy #1114 / #30 zakończyły się SUCCESS dla superseded SHA `f556e5bd7d6a7b87df935d51a0d13c26adbbdfe0`.
 
 # HELM — Issue #173: macierz integracyjna i kontrakt Decimal
 
@@ -39,8 +39,8 @@ Statusy: COVERED = istnieje test z asercjami; ADAPTED = zachowanie zastąpiono a
 | ID | Wymagane zachowanie | Lokalizacja testu | Status | Działanie / uwaga |
 |---|---|---|---|---|
 | A01 | BUY 10/100, SELL 10 → COGS 100 | test_two_click_cycle_uses_decimal_and_slot_hours; test_actual_purchase_cost_recalculates_profit_roi_and_slot_hour | COVERED | Pełny koszt BUY i COGS |
-| A02 | BUY 10/100, SELL 4 → COGS 40, zapas 60 | test_partial_sell_auto_close_allocates_cost_for_partial_output; test_multiple_component_tranches_sum_cogs_and_bound_available_output | COVERED | Sold COGS i pozostały koszt |
-| A03 | SELL 0/proceeds 0 → COGS 0 bez fikcyjnej straty | test_ledger_partial_close_zero_elapsed_and_zero_forecast; test_analytics_weighted_roi_excludes_zero_cogs_profit_but_keeps_realized_pnl | COVERED | Zero jest znaną wartością |
+| A02 | BUY 10/100, SELL 4 → COGS 40, zapas 60 | test_partial_sell_auto_close_allocates_cost_for_partial_output; test_multiple_component_tranches_sum_cogs_and_bound_available_output; test_partial_flipper_close_exposes_remaining_inventory_through_cycles_api | COVERED | Sold COGS i pozostały koszt potwierdzone także przez endpoint `/api/cycles` |
+| A03 | SELL 0/proceeds 0 → COGS 0 bez fikcyjnej straty; dodatnie proceeds przy SELL 0 są odrzucane | test_ledger_partial_close_zero_elapsed_and_zero_forecast; test_analytics_weighted_roi_excludes_zero_cogs_profit_but_keeps_realized_pnl; test_partial_close_rejects_zero_sold_quantity_with_positive_proceeds | COVERED | Zero jest znaną wartością; API fail-closed dla proceeds bez sprzedanej ilości |
 | A04 | Partial BUY i SELL proporcjonalnie do rzeczywistej ilości | test_partial_buy_cogs_uses_actual_filled_quantity_not_planned_quantity | COVERED | Ilość planowana nie zastępuje fill |
 | A05 | Faza BUY/SELL nie zmienia alokacji | test_flipper_manual_close_allocates_cogs_in_buy_and_sell_phases | COVERED | Obie ścieżki fazowe |
 | A06 | Sprzedaż powyżej ilości kupionej jest odrzucana | test_partial_manual_close_quantity_contract; test_sell_transition_validation_and_zero_output_protection | COVERED | Fail closed |
@@ -88,7 +88,7 @@ Macierz D3 B01–B20 oraz A01–A20 pozostaje odrębnym zestawem 40 przypadków 
 - Testy dodane dla precyzji wejścia/serializacji, kontekstu Decimal, alokacji okresowej i pełnej alokacji Flipper/Crafting, legacy Crafting bez COGS, addytywności agregacji, izolacji uncosted KPI i kompatybilności kluczy. Naprawiono rzeczywistą utratę ostatnich cyfr przy pełnej alokacji COGS.
 - Dokumentacja API i Dashboardu opisuje brak potwierdzonego quantum GP, bieżący kontekst arytmetyczny, osobne reguły prezentacji oraz immutable BUY tranches / append-only cost adjustments.
 - Nie zmieniano definicji COGS, PnL, ROI, źródeł kosztu, schematu SQLite ani workflow CI.
-- **Wynik CI:** 804 testy Python PASS, 517 subtestów PASS, 89.33 s. Coverage całego pakietu idleclans_market_flipper: 97% (4229 statements, 98 missed, 1710 branches, 94 partial); crafting_depth.py: 97%; journal.py: 95%. Próg CI 96% dla pakietu spełniony.
-- **Kontrole PASS:** pip-audit, Ruff, Ruff Security/Simplification, mypy, vulture, xenon, HELM DOM, py_compile oraz Documentation integrity #30.
+- **Wynik CI audytowanego baseline:** 804 testy Python PASS, 517 subtestów PASS, 103.19 s. Coverage całego pakietu idleclans_market_flipper: 97% (4229 statements, 98 missed, 1710 branches, 94 partial); crafting_depth.py: 97%; journal.py: 95%. Próg CI 96% dla pakietu spełniony.
+- **Kontrole PASS:** pip-audit, Ruff, Ruff Security/Simplification, mypy, vulture, xenon, HELM DOM, py_compile oraz Documentation integrity #31 dla audytowanego baseline.
 - **Macierz:** 40 wymagań; 39 COVERED, 1 NOT APPLICABLE (B17: dawny rescale transz zastąpiony architekturą D3 append-only).
-- **Audyt niezależny:** Nagatha i Yuki nie zostały wykonane ani potwierdzone w dostępnych narzędziach. PR pozostaje otwarty; brak merge i zamknięcia Issue.
+- **Audyt niezależny:** Nagatha i Yuki wydały `APPROVE` dla dokładnego SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`; bez ustaleń BLOCKER/MAJOR. Nagatha zgłosiła dwie uwagi NOTE. Pierwsza była już pokryta istniejącym testem API `test_partial_close_rejects_zero_sold_quantity_with_positive_proceeds`; rozszerzono asercje o brak zapisu danych finansowych. Druga została zaadresowana nowym testem `test_partial_flipper_close_exposes_remaining_inventory_through_cycles_api`, sprawdzającym rzeczywisty wynik `/api/cycles`. Follow-up wymaga zielonego CI dla nowego HEAD. PR pozostaje otwarty do zakończenia tej weryfikacji i decyzji o merge.
