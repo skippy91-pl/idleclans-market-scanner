@@ -1,7 +1,7 @@
 > **Status:** AKTUALNY
 > **Zakres:** Crosswalk 40 wymagań integracyjnych Issue #173, kontrakt Decimal i uzasadnione wyjątki względem D3.
 > **Ostatnia merytoryczna zmiana:** 2026-12-06
-> **Weryfikacja audytowanego baseline:** GitHub Actions #1115 SUCCESS i Documentation integrity #31 SUCCESS dla SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`. Wcześniejsze runy #1114 / #30 zakończyły się SUCCESS dla superseded SHA `f556e5bd7d6a7b87df935d51a0d13c26adbbdfe0`.
+> **Weryfikacja końcowego PR HEAD:** GitHub Actions #1117 SUCCESS i Documentation integrity #33 SUCCESS dla SHA `49d4d5fd0bc78fcbec380f5f6ac9e2fc0ff44e6b`. Post-merge main CI #1118 i Documentation integrity #34 SUCCESS dla merge commit `f971a96093872db97cd8e86c8e684feed75ce2d8`. Wcześniejsze #1114/#30 i #1115/#31 odnoszą się do wcześniejszych SHA.
 
 # HELM — Issue #173: macierz integracyjna i kontrakt Decimal
 
@@ -88,7 +88,7 @@ Macierz D3 B01–B20 oraz A01–A20 pozostaje odrębnym zestawem 40 przypadków 
 - Testy dodane dla precyzji wejścia/serializacji, kontekstu Decimal, alokacji okresowej i pełnej alokacji Flipper/Crafting, legacy Crafting bez COGS, addytywności agregacji, izolacji uncosted KPI i kompatybilności kluczy. Naprawiono rzeczywistą utratę ostatnich cyfr przy pełnej alokacji COGS.
 - Dokumentacja API i Dashboardu opisuje brak potwierdzonego quantum GP, bieżący kontekst arytmetyczny, osobne reguły prezentacji oraz immutable BUY tranches / append-only cost adjustments.
 - Nie zmieniano definicji COGS, PnL, ROI, źródeł kosztu, schematu SQLite ani workflow CI.
-- **Wynik CI audytowanego baseline:** 804 testy Python PASS, 517 subtestów PASS, 103.19 s. Coverage całego pakietu idleclans_market_flipper: 97% (4229 statements, 98 missed, 1710 branches, 94 partial); crafting_depth.py: 97%; journal.py: 95%. Próg CI 96% dla pakietu spełniony.
-- **Kontrole PASS:** pip-audit, Ruff, Ruff Security/Simplification, mypy, vulture, xenon, HELM DOM, py_compile oraz Documentation integrity #31 dla audytowanego baseline.
+- **Wynik CI końcowego PR HEAD:** 805 testów Python PASS, 517 subtestów PASS, 85.10 s. Coverage całego pakietu idleclans_market_flipper: 97% (4229 statements, 98 missed, 1710 branches, 94 partial); crafting_depth.py: 97%; journal.py: 95%. Próg CI 96% dla pakietu spełniony.
+- **Kontrole PASS:** pip-audit, Ruff, Ruff Security/Simplification, mypy, vulture, xenon, HELM DOM, py_compile oraz Documentation integrity #33 dla końcowego PR HEAD. Post-merge main CI #1118 i Documentation integrity #34 również SUCCESS.
 - **Macierz:** 40 wymagań; 39 COVERED, 1 NOT APPLICABLE (B17: dawny rescale transz zastąpiony architekturą D3 append-only).
-- **Audyt niezależny:** Nagatha i Yuki wydały `APPROVE` dla dokładnego SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`; bez ustaleń BLOCKER/MAJOR. Nagatha zgłosiła dwie uwagi NOTE. Pierwsza była już pokryta istniejącym testem API `test_partial_close_rejects_zero_sold_quantity_with_positive_proceeds`; rozszerzono asercje o brak zapisu danych finansowych. Druga została zaadresowana nowym testem `test_partial_flipper_close_exposes_remaining_inventory_through_cycles_api`, sprawdzającym rzeczywisty wynik `/api/cycles`. Follow-up wymaga zielonego CI dla nowego HEAD. PR pozostaje otwarty do zakończenia tej weryfikacji i decyzji o merge.
+- **Audyt niezależny:** Nagatha i Yuki wydały `APPROVE` dla dokładnego SHA `8d30a71e2ffa087c02cd5a6719997d229c26cfe6`; bez ustaleń BLOCKER/MAJOR. Obie uwagi NOTE obsłużono: test API zero-sale / positive proceeds rozszerzono o brak zapisu proceeds, COGS i PnL, a nowy test `test_partial_flipper_close_exposes_remaining_inventory_through_cycles_api` weryfikuje pozostały koszt przez GET `/api/cycles`. Follow-up przeszedł CI #1117 i Documentation integrity #33. PR #193 scalony merge commitem `f971a96093872db97cd8e86c8e684feed75ce2d8`; Issue #173 pozostaje OPEN do formalnego odbioru operatora.
