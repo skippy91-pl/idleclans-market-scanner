@@ -29,11 +29,11 @@
 | Bazowy HEAD `main` | `a18d60e635136abb29891855406c5817ba5a353f` |
 | Ostatni commit | `fix(helm): exclude missing slot hours from productivity KPI (#192)` |
 | Otwarte Pull Requesty | 0 w snapshotcie 2026-12-06 |
-| Ostatni scalony PR | #190 — HELM D3 Stage 5, macierz regresji |
+| Ostatni scalony PR | #192 — poprawka GP/slot-hour |
 | Poprzednie scalone PR | #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
 | Ostatni potwierdzony CI dla `main` | workflow #1102 SUCCESS; Documentation integrity #18 SUCCESS dla SHA `a18d60e...` |
 | CI otwartych PR | Brak otwartych PR w snapshotcie; CI #1102 i Documentation integrity #18 SUCCESS na `main` |
-| Deploy / SSH / audyty produkcyjne w run #1093 | SKIPPED |
+| Deploy / SSH / audyty produkcyjne w run #1102 | SKIPPED |
 | Otwarte Issues | Issue #173 OPEN; pozostałe pozycje zgodnie z wykazem sekcji 8 |
 
 ### Ostatnie scalenia
@@ -83,18 +83,18 @@
 
 ### Ostatnie potwierdzenia CI i deployu
 
-- **Główny commit:** `3c0c96cc57f06588deee41fb911b95cb1fa9c155` (PR #190).
-- **CI main:** workflow #1093, [run #1093](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47627321411), `SUCCESS` dla dokładnego SHA `3c0c96cc57f06588deee41fb911b95cb1fa9c155`.
+- **Główny commit:** `a18d60e635136abb29891855406c5817ba5a353f` (PR #192).
+- **CI main:** workflow #1102 `SUCCESS` dla dokładnego SHA `a18d60e635136abb29891855406c5817ba5a353f`.
 - Job „Lint, tests and syntax” oraz wszystkie kroki jakościowe zakończyły się `SUCCESS`, w tym Python suite/branch coverage, Ruff, mypy, vulture, xenon, pip-audit, HELM DOM i py_compile.
-- Documentation integrity #9, [run #9](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/47627321428), zakończył się `SUCCESS`.
+- Documentation integrity #18 zakończył się `SUCCESS` dla SHA `a18d60e635136abb29891855406c5817ba5a353f`.
 - Krok `Measure Ruff formatting baseline (informational)` jest informacyjny i nie stanowi blokującej bramki formatowania.
 - Joby „Deploy tested main to VPS”, „Safe SSH connectivity test”, „Read-only scanner state audit” oraz „Read-only post-deploy and historical-data audit” zakończyły się `SKIPPED`.
-- Run #1093 potwierdza jakość kodu na dokładnym SHA `main`. Nie potwierdza wdrożenia, stanu VPS, usługi HELM ani telemetryki produkcyjnej.
+- Run #1102 potwierdza jakość kodu na dokładnym SHA `main`. Nie potwierdza wdrożenia, stanu VPS, usługi HELM ani telemetryki produkcyjnej.
 
 ### Bieżący stan wdrożenia
 
-- `main` zawiera PR #171 (Pakiet A / D1-D2), #175 (Pakiet A2), D3: #179–#181 i #190 oraz dokumentacyjne PR #185–#188.
-- W run #1079 job deployu i trzy joby audytowe zostały pominięte (`SKIPPED`).
+- `main` zawiera PR #171 (Pakiet A / D1-D2), #175 (Pakiet A2), D3: #179–#181 i #190, dokumentacyjne PR #185–#188 oraz PR #191 i #192.
+- W run #1102 joby SSH, audytów produkcyjnych i deployu zostały pominięte (`SKIPPED`).
 - Stan `systemd`, endpointu HELM, ACL Tailscale, RSS procesu, konfiguracji runtime i danych telemetrycznych pozostaje niezweryfikowany.
 - W tej weryfikacji nie wykonywano SSH, nie uruchamiano deployu ani nie odczytywano lub modyfikowano produkcyjnych baz danych.
 ### Market-depth pilot
