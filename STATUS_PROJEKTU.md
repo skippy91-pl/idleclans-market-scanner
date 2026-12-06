@@ -33,7 +33,7 @@
 | Poprzednie scalone PR | #192 — poprawka GP/slot-hour; #191 — synchronizacja statusu; #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
 | Ostatni potwierdzony CI dla `main` | workflow #1118 SUCCESS; Documentation integrity #34 SUCCESS dla SHA `f971a96...` |
 | CI otwartych PR | #194: synchronizacja dokumentacji stanu po scaleniu #193; walidacja CI oczekuje. Ostatni scalony PR #193: CI #1117 SUCCESS (805 testów, 517 subtestów, coverage 97%); Documentation integrity #33 SUCCESS dla HEAD `49d4d5f...` |
-| Deploy / SSH / audyty produkcyjne w run #1102 | SKIPPED |
+| Deploy / SSH / audyty produkcyjne w run #1118 | SKIPPED |
 | Otwarte Issues | Issue #173 OPEN; pozostałe pozycje zgodnie z wykazem sekcji 8 |
 
 ### Ostatnie scalenia
