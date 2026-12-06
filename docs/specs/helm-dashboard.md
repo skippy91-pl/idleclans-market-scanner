@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Opis architektury, widoków, operacji i granic bezpieczeństwa dashboardu HELM.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-05  
+> **Ostatnia merytoryczna zmiana:** 2026-12-06  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM — prywatny dashboard IdleClans
@@ -86,6 +86,8 @@ Wszystkie endpointy są dostępne tylko klientom, których adres źródłowy nal
 Zakładka korzysta z `GET /api/analytics` z parametrami `period=7d|30d|90d|all` (domyślnie `30d`) oraz `account_id=all|main|alt1|alt2`. Endpoint czyta tabelę `helm_cycles` z `HELM_JOURNAL_DB_PATH` w trybie SQLite `mode=ro`; konto i filtry nie zmieniają zapisu danych. W tym repozytorium ledger cykli znajduje się w bazie dziennika, a nie w `HELM_DB_PATH`, który przechowuje konta oraz snapshoty skanów.
 
 Statusy zamknięte to `CLOSED_FULL` i `CLOSED_PARTIAL`. Do rzeczywistego PnL wchodzą wyłącznie rekordy z nie-null `actual_received_net_gp` i nie-null `cogs_gp`; `cogs_gp="0"` jest prawidłową, znaną wartością. `actual_cost_gp` opisuje koszt nabycia i nie jest fallbackiem dla COGS. Rekordy bez COGS, ale ze znanym wpływem netto, pozostają widoczne w wpływach i są zliczane jako `uncosted_cycles_count`; nie wchodzą do PnL, ROI, win rate ani GP / slot-hour. Rekordy bez znanego wpływu trafiają do `missing_proceeds_count`. `ACTIVE` i `SKIPPED` pozostają poza realizowanymi KPI.
+
+Metryka GP / slot-hour zachowuje `slot_hours=NULL` jako brak danych. Do licznika i mianownika trafiają te same kosztowane cykle, których czas nie jest `NULL`; zysk cyklu bez czasu nie jest doliczany do tej metryki, ale pozostaje w pozostałych KPI PnL/ROI. Znane `slot_hours=0` jest prawidłową, kwalifikującą się wartością: cykl zwiększa licznik cykli z dostępnym czasem i wnosi swój zysk do licznika GP/slot-hour, dodając zero do sumy czasu. Gdy łączna suma czasu nie jest dodatnia, wskaźnik pozostaje nieokreślony (`null`), nawet jeśli próba jest kompletna. API ujawnia `slot_hours_eligible_cycles_count`, `slot_hours_missing_cycles_count` i `gp_per_slot_hour_sample_complete` dla agregatu, źródła, konta i przedmiotu. Dashboard rozróżnia brak próby, próbę niekompletną oraz kompletną próbę bez dodatniego mianownika; przy brakujących czasach pokazuje liczbę wyłączonych cykli.
 
 Wszystkie obliczenia finansowe endpointu wykonuje przy użyciu `Decimal`. `total_net_proceeds_gp` obejmuje wszystkie znane faktyczne wpływy `actual_received_net_gp`. Historyczne `total_revenue_gp` zachowuje dotychczasową semantykę costed-only i jest równoważne `costed_net_proceeds_gp`; nowa suma nie zmienia po cichu istniejącego pola. `uncosted_net_proceeds_gp` pokazuje wpływy z cykli bez COGS, a suma obu populacji uzgadnia się z `total_net_proceeds_gp`. `total_net_profit_gp`, `total_cost_gp`, ROI, win rate, GP / slot-hour, średni czas cyklu i forecast accuracy są liczone wyłącznie dla cykli kosztowanych. `closed_count` zachowuje dotychczasową semantykę liczby kosztowanych cykli; `total_closed_count` liczy wszystkie zamknięte cykle. Coverage po liczbie cykli i po wpływach używa jawnych mianowników i zwraca null przy zerowym mianowniku. `operational_counts.forecast_only_count` pozostaje aliasem zgodności dla `uncosted_cycles_count`.
 

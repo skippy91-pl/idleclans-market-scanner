@@ -869,6 +869,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     if(dataSignature===lastVaultDataSignature)return;
     const root=$("#vaultContent");if(!root)return;root.replaceChildren();
     const kpi=data.kpi||{},operational=data.operational_counts||{};
+    const missingSlotHours=Number(kpi.slot_hours_missing_cycles_count||0);
+    const eligibleSlotHours=Number(kpi.slot_hours_eligible_cycles_count||0);
+    const sampleCycles=Number(kpi.costed_cycles_count??kpi.closed_count??0);
+    const sampleComplete=kpi.gp_per_slot_hour_sample_complete===true;
+    const rateAvailable=kpi.avg_gp_per_slot_hour!==null&&kpi.avg_gp_per_slot_hour!==undefined;
+    const slotHoursNote=sampleCycles===0
+      ?"GP/slot-hour: brak kwalifikujących się cykli; brak próby."
+      :missingSlotHours>0
+        ?"GP/slot-hour: próba niepełna. Wyłączone cykle: "+fmt(missingSlotHours)+"; cykle z dostępnym czasem: "+fmt(eligibleSlotHours)+"."
+        :!sampleComplete
+          ?"GP/slot-hour: nie można potwierdzić kompletności próby."
+          :!rateAvailable
+            ?"GP/slot-hour: próba kompletna, ale łączny czas slotów nie jest dodatni; wskaźnik nieokreślony."
+            :"GP/slot-hour liczone z kompletnej próby ("+fmt(eligibleSlotHours)+" cykli).";
     const metrics=[
       ["Netto zysk",fmt2(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
       ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Suma COGS cykli kosztowanych"],
@@ -876,7 +890,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       ["Wpływy bez COGS",fmt2(kpi.uncosted_net_proceeds_gp)+" GP","Faktyczne wpływy z cykli bez potwierdzonego COGS"],
       ["Pokrycie kosztów",fmt2(kpi.cost_coverage_by_count_pct)+"%","Udział zamkniętych cykli z COGS i znanym wpływem"],
       ["ROI ważone",fmt2(kpi.weighted_roi_pct)+"%","Zysk / łączny COGS"],
-      ["GP / godz. slotu",fmt2(kpi.avg_gp_per_slot_hour),"Średni wynik na slot-godzinę"],
+      ["GP / godz. slotu",fmt2(kpi.avg_gp_per_slot_hour),slotHoursNote],
       ["Śr. czas cyklu",fmt2(kpi.avg_cycle_hours)+" h","Czas zegarowy cyklu"],
       ["Kosztowane",fmt(kpi.costed_cycles_count??kpi.closed_count),"Cykle z COGS i znanym wpływem"],
       ["Zamknięte łącznie",fmt(kpi.total_closed_count),"Wszystkie cykle CLOSED_FULL + CLOSED_PARTIAL"],
@@ -928,6 +942,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     add(operations,"span","pill","Pominięte (SKIPPED): "+fmt(operational.skipped_count));
     add(operations,"span","pill","Bez COGS (poza PnL): "+fmt(kpi.uncosted_cycles_count??operational.forecast_only_count));
     add(operations,"span","pill","Brak wpływu netto: "+fmt(kpi.missing_proceeds_count));
+    if(missingSlotHours>0)add(operations,"span","pill","Brak czasu slotów: "+fmt(missingSlotHours)+" (wyłączone z GP/slot-hour)");
     if(Number(kpi.total_closed_count??kpi.closed_count??0)===0){
       add(root,"div","empty","Skarbiec jest jeszcze pusty. Wykresy i ranking wypełnią się po zamknięciu pierwszego cyklu w Ledger cykli.");
       lastVaultDataSignature=dataSignature;
@@ -946,6 +961,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       kv(card,"Wpływy bez COGS",fmt2(values.uncosted_net_proceeds_gp)+" GP");
       kv(card,"Zysk netto",fmt2(values.net_profit_gp)+" GP");kv(card,"ROI ważone",fmt2(values.weighted_roi_pct)+"%");
       add(card,"div","small","GP / godz. slotu");add(card,"div","vault-rate",fmt2(values.avg_gp_per_slot_hour));
+      if(Number(values.slot_hours_missing_cycles_count||0)>0)add(card,"div","small","Wyłączone z GP/slot-hour (brak czasu): "+fmt(values.slot_hours_missing_cycles_count));
     }
     const accountTitle=add(root,"h2","section-heading","Konta 1–3");
     const accountGrid=add(root,"div","grid");
@@ -964,6 +980,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       kv(card,"Cykle bez COGS",fmt(account.uncosted_cycles_count));
       kv(card,"Brak wpływu netto",fmt(account.missing_proceeds_count));
       add(card,"div","small","GP / godz. slotu");add(card,"div","vault-rate",fmt2(account.avg_gp_per_slot_hour));
+      if(Number(account.slot_hours_missing_cycles_count||0)>0)add(card,"div","small","Wyłączone z GP/slot-hour (brak czasu): "+fmt(account.slot_hours_missing_cycles_count));
     }
     const itemsTitle=add(root,"h2","section-heading","Ranking TOP przedmiotów");
     const itemsCard=add(root,"article","card"),tableWrap=add(itemsCard,"div","vault-table-wrap");
@@ -990,6 +1007,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const profitCell=add(row,"td","",fmt2(item.net_profit_gp)+" GP");profitCell.setAttribute("data-label","Zysk netto");
       const roiCell=add(row,"td","",fmt2(item.weighted_roi_pct)+"%");roiCell.setAttribute("data-label","ROI");
       const rateCell=add(row,"td","vault-rate",fmt2(item.avg_gp_per_slot_hour));rateCell.setAttribute("data-label","GP / godz. slotu");
+      if(Number(item.slot_hours_missing_cycles_count||0)>0){
+        rateCell.title="Wyłączone z GP/slot-hour (brak czasu): "+fmt(item.slot_hours_missing_cycles_count);
+        add(rateCell,"div","small","Wyłączono: "+fmt(item.slot_hours_missing_cycles_count));
+      }
     }
     if(!(data.top_items||[]).length){
       const row=add(tbody,"tr");const emptyCell=add(row,"td","","Brak danych przedmiotów");

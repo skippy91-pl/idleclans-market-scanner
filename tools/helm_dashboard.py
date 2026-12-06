@@ -1065,6 +1065,9 @@ def _analytics_empty_group() -> dict[str, Any]:
         "zero_cogs_cycles_count": 0,
         "forecast": Decimal("0"),
         "slot_hours": Decimal("0"),
+        "slot_hours_profit": Decimal("0"),
+        "slot_hours_eligible_cycles_count": 0,
+        "slot_hours_missing_cycles_count": 0,
         "cycle_hours": Decimal("0"),
         "cycles_count": 0,
         "wins": 0,
@@ -1103,7 +1106,7 @@ def _analytics_add_cycle(
     revenue: Decimal,
     profit: Decimal,
     forecast: Decimal,
-    slot_hours: Decimal,
+    slot_hours: Decimal | None,
     cycle_hours: Decimal,
     quantity: int,
 ) -> None:
@@ -1111,7 +1114,12 @@ def _analytics_add_cycle(
     group["revenue"] += revenue
     group["profit"] += profit
     group["forecast"] += forecast
-    group["slot_hours"] += slot_hours
+    if slot_hours is None:
+        group["slot_hours_missing_cycles_count"] += 1
+    else:
+        group["slot_hours"] += slot_hours
+        group["slot_hours_profit"] += profit
+        group["slot_hours_eligible_cycles_count"] += 1
     group["cycle_hours"] += cycle_hours
     group["cycles_count"] += 1
     group["wins"] += int(profit > 0)
@@ -1143,7 +1151,7 @@ def _analytics_gp_per_slot_hour(group: dict[str, Any]) -> str | None:
     slot_hours = group["slot_hours"]
     if slot_hours <= 0:
         return None
-    return str((group["profit"] / slot_hours).quantize(Decimal("0.01")))
+    return str((group["slot_hours_profit"] / slot_hours).quantize(Decimal("0.01")))
 
 
 def _analytics_group_result(
@@ -1162,6 +1170,11 @@ def _analytics_group_result(
         "costed_net_proceeds_gp": str(group["costed_net_proceeds"]),
         "uncosted_net_proceeds_gp": str(group["uncosted_net_proceeds"]),
         "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(group),
+        "slot_hours_eligible_cycles_count": group["slot_hours_eligible_cycles_count"],
+        "slot_hours_missing_cycles_count": group["slot_hours_missing_cycles_count"],
+        "gp_per_slot_hour_sample_complete": (
+            group["cycles_count"] > 0 and group["slot_hours_missing_cycles_count"] == 0
+        ),
     }
     if include_roi:
         result["weighted_roi_pct"] = _analytics_percent(
@@ -1339,7 +1352,7 @@ def _build_analytics(
         slot_hours = (
             _decimal(row["slot_hours"], "ledger slot hours")
             if row["slot_hours"] is not None
-            else Decimal("0")
+            else None
         )
         cycle_hours = _analytics_elapsed_hours(row["started_at"], row["closed_at"])
         quantity = int(row["quantity"])
@@ -1494,6 +1507,11 @@ def _build_analytics(
             "roi_eligible_cycles_count": totals["roi_eligible_cycles_count"],
             "zero_cogs_cycles_count": totals["zero_cogs_cycles_count"],
             "avg_gp_per_slot_hour": _analytics_gp_per_slot_hour(totals),
+            "slot_hours_eligible_cycles_count": totals["slot_hours_eligible_cycles_count"],
+            "slot_hours_missing_cycles_count": totals["slot_hours_missing_cycles_count"],
+            "gp_per_slot_hour_sample_complete": (
+                totals["cycles_count"] > 0 and totals["slot_hours_missing_cycles_count"] == 0
+            ),
             "avg_cycle_hours": (
                 str((totals["cycle_hours"] / Decimal(totals["cycles_count"])).quantize(Decimal("0.01")))
                 if totals["cycles_count"]
