@@ -31,7 +31,7 @@ class HelmDecimalContractTests(unittest.TestCase):
         remaining_cost = source_cost - sold_cost
         self.assertEqual(sold_cost + remaining_cost, source_cost)
         self.assertEqual(
-            _allocate_helm_close_cost(
+            journal_module._allocate_helm_close_cost(
                 row, source_cost, sold_quantity=3, max_output_quantity=3
             ),
             source_cost,
@@ -48,7 +48,7 @@ class HelmDecimalContractTests(unittest.TestCase):
         progress = {7: (3, decimal.Decimal("10"))}
         source_cost = decimal.Decimal("10")
         consumed_cost = journal_module._component_cogs_consumed(row, progress)
-        sold_cost = _allocate_helm_close_cost(
+        sold_cost = journal_module._allocate_helm_close_cost(
             row,
             consumed_cost,
             sold_quantity=1,
@@ -62,7 +62,7 @@ class HelmDecimalContractTests(unittest.TestCase):
             source_cost,
         )
         self.assertEqual(
-            _allocate_helm_close_cost(
+            journal_module._allocate_helm_close_cost(
                 row,
                 consumed_cost,
                 sold_quantity=2,
