@@ -35,6 +35,7 @@ SYSTEMD_PROPERTIES = (
     "Group",
     "WorkingDirectory",
     "EnvironmentFiles",
+    "Environment",
     "StateDirectory",
     "ReadOnlyPaths",
     "ReadWritePaths",
@@ -114,7 +115,11 @@ def inspect_service_context() -> dict[str, Any]:
         "group_matches": properties.get("Group") == groupname and bool(groupname),
         "working_directory_matches": properties.get("WorkingDirectory")
         == str(PROJECT_DIR),
-        "environment_file_configured": ".env" in properties.get("EnvironmentFiles", ""),
+        "environment_file_configured": str(PROJECT_DIR / ".env")
+        in properties.get("EnvironmentFiles", "")
+        and properties.get("EnvironmentFiles", "").count("path=") == 1,
+        "no_database_environment_override": "MARKET_HISTORY_DB_PATH="
+        not in properties.get("Environment", ""),
         "state_directory_configured": "idleclans" in properties.get("StateDirectory", "").split(),
         "project_is_read_only": _path_list_contains(
             properties.get("ReadOnlyPaths", ""), str(PROJECT_DIR)
