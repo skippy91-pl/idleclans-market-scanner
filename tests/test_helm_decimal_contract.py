@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import unittest
 import decimal
 import json
 import unittest
@@ -22,10 +20,10 @@ class HelmDecimalContractTests(unittest.TestCase):
 
     def test_runtime_decimal_context_is_explicitly_documented_default(self) -> None:
         self.assertEqual(decimal.getcontext().prec, 28)
-        self.assertEqual(getcontext().rounding, decimal.ROUND_HALF_EVEN)
+        self.assertEqual(decimal.getcontext().rounding, decimal.ROUND_HALF_EVEN)
 
     def test_flipper_sold_and_remaining_cost_reconcile_for_periodic_ratio(self) -> None:
-        source_cost = Decimal("10")
+        source_cost = decimal.Decimal("10")
         row = {"ingredients_json": None}
         sold_cost = journal_module._allocate_helm_close_cost(
             row, source_cost, sold_quantity=1, max_output_quantity=3
@@ -47,8 +45,8 @@ class HelmDecimalContractTests(unittest.TestCase):
             "quantity": 3,
             "filled_quantity": 2,
         }
-        progress = {7: (3, Decimal("10"))}
-        source_cost = Decimal("10")
+        progress = {7: (3, decimal.Decimal("10"))}
+        source_cost = decimal.Decimal("10")
         consumed_cost = journal_module._component_cogs_consumed(row, progress)
         sold_cost = _allocate_helm_close_cost(
             row,
@@ -139,9 +137,9 @@ class HelmAnalyticsContractTests(unittest.TestCase):
         self.assertEqual(kpi["total_closed_count"], 1)
         self.assertEqual(kpi["costed_cycles_count"], 0)
         self.assertEqual(kpi["uncosted_cycles_count"], 1)
-        self.assertEqual(Decimal(kpi["total_net_proceeds_gp"]), Decimal("120"))
-        self.assertEqual(Decimal(kpi["total_net_profit_gp"]), Decimal("0"))
-        self.assertEqual(Decimal(kpi["total_cost_gp"]), Decimal("0"))
+        self.assertEqual(decimal.Decimal(kpi["total_net_proceeds_gp"]), decimal.Decimal("120"))
+        self.assertEqual(decimal.Decimal(kpi["total_net_profit_gp"]), decimal.Decimal("0"))
+        self.assertEqual(decimal.Decimal(kpi["total_cost_gp"]), decimal.Decimal("0"))
 
     def test_analytics_aggregates_are_additive_across_sources_accounts_items_and_days(self) -> None:
         data = self.build(
@@ -171,26 +169,26 @@ class HelmAnalyticsContractTests(unittest.TestCase):
             ]
         )
         kpi = data["kpi"]
-        total_proceeds = Decimal(kpi["total_net_proceeds_gp"])
-        total_profit = Decimal(kpi["total_net_profit_gp"])
+        total_proceeds = decimal.Decimal(kpi["total_net_proceeds_gp"])
+        total_profit = decimal.Decimal(kpi["total_net_profit_gp"])
         self.assertEqual(
-            sum((Decimal(g["total_net_proceeds_gp"]) for g in data["by_source"].values()), Decimal("0")),
+            sum((decimal.Decimal(g["total_net_proceeds_gp"]) for g in data["by_source"].values()), decimal.Decimal("0")),
             total_proceeds,
         )
         self.assertEqual(
-            sum((Decimal(g["total_net_proceeds_gp"]) for g in data["by_account"]), Decimal("0")),
+            sum((decimal.Decimal(g["total_net_proceeds_gp"]) for g in data["by_account"]), decimal.Decimal("0")),
             total_proceeds,
         )
         self.assertEqual(
-            sum((Decimal(i["total_net_proceeds_gp"]) for i in data["top_items"]), Decimal("0")),
+            sum((decimal.Decimal(i["total_net_proceeds_gp"]) for i in data["top_items"]), decimal.Decimal("0")),
             total_proceeds,
         )
         self.assertEqual(
-            sum((Decimal(g["net_profit_gp"]) for g in data["by_source"].values()), Decimal("0")),
+            sum((decimal.Decimal(g["net_profit_gp"]) for g in data["by_source"].values()), decimal.Decimal("0")),
             total_profit,
         )
         self.assertEqual(
-            Decimal(data["daily_series"][-1]["cumulative_net_proceeds_gp"]),
+            decimal.Decimal(data["daily_series"][-1]["cumulative_net_proceeds_gp"]),
             total_proceeds,
         )
 
@@ -222,13 +220,13 @@ class HelmAnalyticsContractTests(unittest.TestCase):
             ]
         )
         kpi = data["kpi"]
-        self.assertEqual(Decimal(kpi["total_net_proceeds_gp"]), Decimal("1020"))
-        self.assertEqual(Decimal(kpi["total_net_profit_gp"]), Decimal("10"))
-        self.assertEqual(Decimal(kpi["total_cost_gp"]), Decimal("10"))
-        self.assertEqual(Decimal(kpi["weighted_roi_pct"]), Decimal("100.00"))
-        self.assertEqual(Decimal(kpi["avg_gp_per_slot_hour"]), Decimal("5.00"))
-        self.assertEqual(Decimal(kpi["win_rate_pct"]), Decimal("100.00"))
-        self.assertEqual(Decimal(kpi["forecast_accuracy_pct"]), Decimal("200.00"))
+        self.assertEqual(decimal.Decimal(kpi["total_net_proceeds_gp"]), decimal.Decimal("1020"))
+        self.assertEqual(decimal.Decimal(kpi["total_net_profit_gp"]), decimal.Decimal("10"))
+        self.assertEqual(decimal.Decimal(kpi["total_cost_gp"]), decimal.Decimal("10"))
+        self.assertEqual(decimal.Decimal(kpi["weighted_roi_pct"]), decimal.Decimal("100.00"))
+        self.assertEqual(decimal.Decimal(kpi["avg_gp_per_slot_hour"]), decimal.Decimal("5.00"))
+        self.assertEqual(decimal.Decimal(kpi["win_rate_pct"]), decimal.Decimal("100.00"))
+        self.assertEqual(decimal.Decimal(kpi["forecast_accuracy_pct"]), decimal.Decimal("200.00"))
         self.assertEqual(kpi["uncosted_cycles_count"], 1)
 
     def test_existing_analytics_response_keys_remain_available(self) -> None:
