@@ -5424,6 +5424,31 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertTrue(kpi["gp_per_slot_hour_sample_complete"])
         self.assertEqual(Decimal(kpi["avg_gp_per_slot_hour"]), Decimal("29.17"))
 
+    def test_analytics_gp_per_slot_hour_known_zero_is_complete_and_adds_profit(self) -> None:
+        self._seed_analytics()
+        with closing(sqlite3.connect(self.journal_db)) as connection, connection:
+            connection.execute(
+                "UPDATE helm_cycles SET slot_hours='0' WHERE cycle_id=?",
+                ("crafting-main",),
+            )
+
+        response = self.client.get("/api/analytics?period=all")
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        kpi = data["kpi"]
+
+        self.assertEqual(Decimal(kpi["total_net_profit_gp"]), Decimal("175"))
+        self.assertEqual(Decimal(kpi["avg_gp_per_slot_hour"]), Decimal("87.50"))
+        self.assertEqual(kpi["slot_hours_eligible_cycles_count"], 3)
+        self.assertEqual(kpi["slot_hours_missing_cycles_count"], 0)
+        self.assertTrue(kpi["gp_per_slot_hour_sample_complete"])
+
+        crafting = data["by_source"]["CRAFTING"]
+        self.assertEqual(crafting["slot_hours_eligible_cycles_count"], 1)
+        self.assertEqual(crafting["slot_hours_missing_cycles_count"], 0)
+        self.assertTrue(crafting["gp_per_slot_hour_sample_complete"])
+        self.assertIsNone(crafting["avg_gp_per_slot_hour"])
+
     def test_analytics_gp_per_slot_hour_all_missing_sample(self) -> None:
         self._seed_analytics()
         with closing(sqlite3.connect(self.journal_db)) as connection, connection:

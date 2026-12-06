@@ -871,9 +871,18 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const kpi=data.kpi||{},operational=data.operational_counts||{};
     const missingSlotHours=Number(kpi.slot_hours_missing_cycles_count||0);
     const eligibleSlotHours=Number(kpi.slot_hours_eligible_cycles_count||0);
-    const slotHoursNote=missingSlotHours>0
-      ?"GP/slot-hour: próba niepełna. Wyłączone cykle: "+fmt(missingSlotHours)+"; cykle z dostępnym czasem: "+fmt(eligibleSlotHours)+"."
-      :"GP/slot-hour liczone z kompletnych danych czasu slotów.";
+    const sampleCycles=Number(kpi.costed_cycles_count??kpi.closed_count??0);
+    const sampleComplete=kpi.gp_per_slot_hour_sample_complete===true;
+    const rateAvailable=kpi.avg_gp_per_slot_hour!==null&&kpi.avg_gp_per_slot_hour!==undefined;
+    const slotHoursNote=sampleCycles===0
+      ?"GP/slot-hour: brak kwalifikujących się cykli; brak próby."
+      :missingSlotHours>0
+        ?"GP/slot-hour: próba niepełna. Wyłączone cykle: "+fmt(missingSlotHours)+"; cykle z dostępnym czasem: "+fmt(eligibleSlotHours)+"."
+        :!sampleComplete
+          ?"GP/slot-hour: nie można potwierdzić kompletności próby."
+          :!rateAvailable
+            ?"GP/slot-hour: próba kompletna, ale łączny czas slotów nie jest dodatni; wskaźnik nieokreślony."
+            :"GP/slot-hour liczone z kompletnej próby ("+fmt(eligibleSlotHours)+" cykli).";
     const metrics=[
       ["Netto zysk",fmt2(kpi.total_net_profit_gp)+" GP","Zrealizowany PnL"],
       ["Koszt",fmt2(kpi.total_cost_gp)+" GP","Suma COGS cykli kosztowanych"],

@@ -59,7 +59,7 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 
 | Dokument | Status | Zakres | Ostatnia merytoryczna zmiana |
 |---|---|---|---|
-| [helm-api.md](api/helm-api.md) | AKTUALNY | Techniczny kontrakt prywatnego HTTP API HELM. | 2026-12-05 |
+| [helm-api.md](api/helm-api.md) | AKTUALNY | Techniczny kontrakt prywatnego HTTP API HELM. | 2026-12-06 |
 | [helm-api-barney.md](api/helm-api-barney.md) | HISTORYCZNY | Przystępny przewodnik po prywatnym API HELM; szczegóły w kontrakcie technicznym. | 2026-12-03 |
 | [market-api-contract.md](api/market-api-contract.md) | AKTUALNY | Kontrakt danych API rynku konsumowanych przez klientów repozytorium. | 2026-11-21 |
 | [market-api-client-contract.openapi.json](market-api-client-contract.openapi.json) | AKTUALNY | Formalny, uzupełniający kontrakt konsumenta API; bez bannera Markdown. | 2026-11-21 |
@@ -70,7 +70,7 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 |---|---|---|---|
 | [ci-test-runners.md](specs/ci-test-runners.md) | AKTUALNY | Kanoniczne runnery i podział odpowiedzialności zestawów testowych CI. | 2026-12-01 |
 | [crafting-recipe-catalog.md](specs/crafting-recipe-catalog.md) | AKTUALNY | Źródła i reguły włączania receptur do katalogu Crafting Arbitrage. | 2026-11-15 |
-| [helm-dashboard.md](specs/helm-dashboard.md) | AKTUALNY | Architektura, widoki, operacje i granice bezpieczeństwa HELM. | 2026-12-05 |
+| [helm-dashboard.md](specs/helm-dashboard.md) | AKTUALNY | Architektura, widoki, operacje i granice bezpieczeństwa HELM. | 2026-12-06 |
 | [helm-telemetry-remediation-plan.md](specs/helm-telemetry-remediation-plan.md) | HISTORYCZNY | Diagnoza i plan naprawczy telemetrii HELM. | 2026-11-30 |
 | [market-flipper-design.md](specs/market-flipper-design.md) | HISTORYCZNY | Pierwotna specyfikacja projektowa Market Flippera. | 2026-11-21 |
 | [market-flipper-quickstart.md](specs/market-flipper-quickstart.md) | AKTUALNY | Obsługa CLI Market Flippera, skanu GET-only, powiadomień i dziennika. | 2026-11-21 |

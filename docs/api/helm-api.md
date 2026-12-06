@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Techniczny kontrakt prywatnego HTTP API dashboardu HELM.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-05  
+> **Ostatnia merytoryczna zmiana:** 2026-12-06  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM API — specyfikacja techniczna
@@ -687,7 +687,7 @@ Parametry query:
 }
 ```
 
-`avg_gp_per_slot_hour` jest liczone wyłącznie z cykli mających nie-null `slot_hours`; ich zysk i czas tworzą wspólny mianownik/numerator próby. `slot_hours_missing_cycles_count` zlicza cykle kosztowane z nieznanym czasem i wyłączone z tej metryki, a `slot_hours_eligible_cycles_count` zlicza cykle z podanym czasem. `gp_per_slot_hour_sample_complete` jest `true` wyłącznie dla niepustej próby bez brakujących czasów. Te same trzy pola są dostępne w `by_source`, `by_account` i `top_items`. Pozostałe KPI zysku/ROI nadal obejmują cykle kosztowane niezależnie od kompletności `slot_hours`.
+`avg_gp_per_slot_hour` jest liczone wyłącznie z cykli mających nie-null `slot_hours`: zysk tych samych cykli tworzy licznik, a ich czasy tworzą mianownik. `slot_hours=NULL` oznacza brak danych; zysk takiego cyklu nie trafia do GP/slot-hour, ale pozostaje w pozostałych KPI PnL/ROI. Znane `slot_hours=0` jest wartością kwalifikującą się, a nie brakiem: cykl zwiększa `slot_hours_eligible_cycles_count` i jego zysk trafia do licznika, natomiast do sumy czasu wnosi zero. Jeżeli łączna suma `slot_hours` jest nie-dodatnia, `avg_gp_per_slot_hour` pozostaje `null`, nawet gdy próba jest kompletna. `slot_hours_missing_cycles_count` zlicza kosztowane cykle z nieznanym czasem, a `slot_hours_eligible_cycles_count` zlicza cykle z nie-null czasem. `gp_per_slot_hour_sample_complete` jest `true` wyłącznie dla niepustej próby bez brakujących czasów. Te same trzy pola są dostępne w `by_source`, `by_account` i `top_items`. Pozostałe KPI zysku/ROI nadal obejmują cykle kosztowane niezależnie od kompletności `slot_hours`.
 
 Kwoty i wskaźniki dziesiętne to stringi; pola coverage i ROI mogą być null, gdy ich mianownik wynosi zero; liczniki są integerami; kolekcje mogą być puste. `roi_eligible_cycles_count` liczy cykle z dodatnim COGS uwzględniane w ważonym ROI, a `zero_cogs_cycles_count` liczy cykle z potwierdzonym COGS równym zero. Zerowy COGS pozostaje znanym kosztem dla coverage i PnL, ale nie wnosi zysku do licznika ROI ani kosztu do jego mianownika. `daily_series[].date` to kalendarzowa data Europe/Warsaw. Czas trwania cyklu nadal liczony jest na timestampach UTC.
 

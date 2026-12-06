@@ -256,6 +256,69 @@ test('renderVault renders charts and exactly three unique account cards from dup
 });
 
 
+
+test('vault distinguishes an empty slot-hour sample from a complete sample with a zero denominator', () => {
+  const renderWithPayload = sample => {
+    const vaultRoot = new TestElement('div');
+    const source = [
+      extractBetween('  const fmt = value => {', '  const add = (parent, tag, cls, value) => {'),
+      extractBetween('  const add = (parent, tag, cls, value) => {', '  const kv = (parent, key, value) => {'),
+      extractBetween('  const kv = (parent, key, value) => {', '  const setState ='),
+      extractBetween('  const svgNamespace=', '  function svgElement('),
+      extractBetween('  function svgElement(parent,name,attributes={},value) {', '  function renderVaultFilters()'),
+      extractBetween('  function vaultSvgFrame(title,description) {', '  function renderCumulativeChart(series) {'),
+      extractBetween('  function renderCumulativeChart(series) {', '  function renderDailyChart(series) {'),
+      extractBetween('  function renderDailyChart(series) {', '  function renderVault(data) {'),
+      'let vaultPeriod="30d"; let vaultAccount="all";',
+      extractBetween('  function renderVault(data) {', '  async function loadVault() {'),
+      'renderVault(sample);',
+    ].join('\n\n');
+    vm.runInNewContext(
+      source,
+      { document, sample, $: selector => selector === '#vaultContent' ? vaultRoot : null },
+      { filename: 'tools/helm.html' },
+    );
+    return vaultRoot;
+  };
+
+  const emptyRoot = renderWithPayload({
+    ...payload,
+    kpi: {
+      ...payload.kpi,
+      costed_cycles_count: 0,
+      closed_count: 0,
+      total_closed_count: 0,
+      slot_hours_eligible_cycles_count: 0,
+      slot_hours_missing_cycles_count: 0,
+      gp_per_slot_hour_sample_complete: false,
+      avg_gp_per_slot_hour: null,
+    },
+  });
+  const emptyRate = findByClass(emptyRoot, 'vault-kpi').find(
+    node => node.children[0]?.textContent === 'GP / godz. slotu',
+  );
+  assert.ok(emptyRate?.title.includes('brak próby'));
+
+  const zeroDenominatorRoot = renderWithPayload({
+    ...payload,
+    kpi: {
+      ...payload.kpi,
+      costed_cycles_count: 1,
+      closed_count: 1,
+      total_closed_count: 1,
+      slot_hours_eligible_cycles_count: 1,
+      slot_hours_missing_cycles_count: 0,
+      gp_per_slot_hour_sample_complete: true,
+      avg_gp_per_slot_hour: null,
+    },
+  });
+  const zeroDenominatorRate = findByClass(zeroDenominatorRoot, 'vault-kpi').find(
+    node => node.children[0]?.textContent === 'GP / godz. slotu',
+  );
+  assert.ok(zeroDenominatorRate?.title.includes('próba kompletna'));
+  assert.ok(zeroDenominatorRate?.title.includes('wskaźnik nieokreślony'));
+});
+
 function findByClass(root, className) {
   const matches = [];
   const visit = node => {
