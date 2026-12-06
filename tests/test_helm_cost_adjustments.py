@@ -914,5 +914,84 @@ class HelmCostAdjustmentTests(unittest.TestCase):
         self.assertEqual(self.adjustment_rows("crafting-adjustment"), [])
 
 
+
+    def test_crafting_multiple_adjustments_rebuild_effective_cost_and_preserve_buy_tranches(self) -> None:
+        self.create_crafting_cycle()
+        with journal_module._connection(self.database) as connection:
+            original_tranches = [
+                tuple(row)
+                for row in connection.execute(
+                    """SELECT tranche_id,ingredient_item_id,quantity,total_cost_gp
+                       FROM helm_buy_tranches WHERE cycle_id='crafting-adjustment'
+                       ORDER BY tranche_id"""
+                ).fetchall()
+            ]
+
+        first = adjust_closed_helm_cycle_cost(
+            db_path=self.database,
+            cycle_id="crafting-adjustment",
+            expected_actual_cost_gp="120",
+            new_actual_cost_gp="100",
+            reason="First cycle-wide correction.",
+            idempotency_key="crafting-multiple-adjustment-1",
+        )
+        self.assertEqual(first["actual_cost_gp"], "100")
+        self.assertEqual(first["cogs_gp"], "50")
+
+        second = adjust_closed_helm_cycle_cost(
+            db_path=self.database,
+            cycle_id="crafting-adjustment",
+            expected_actual_cost_gp="100",
+            new_actual_cost_gp="80",
+            reason="Second cycle-wide correction.",
+            idempotency_key="crafting-multiple-adjustment-2",
+        )
+        self.assertEqual(second["actual_cost_gp"], "80")
+        self.assertEqual(second["cogs_gp"], "30")
+        self.assertEqual(second["realized_profit_gp"], "70")
+
+        adjustments = self.adjustment_rows("crafting-adjustment")
+        self.assertEqual(len(adjustments), 2)
+        self.assertEqual(
+            [
+                (
+                    Decimal(row["old_actual_cost_gp"]),
+                    Decimal(row["new_actual_cost_gp"]),
+                    Decimal(row["cost_delta_gp"]),
+                    Decimal(row["old_cogs_gp"]),
+                    Decimal(row["new_cogs_gp"]),
+                )
+                for row in adjustments
+            ],
+            [
+                (
+                    Decimal("120"),
+                    Decimal("100"),
+                    Decimal("-20"),
+                    Decimal("70"),
+                    Decimal("50"),
+                ),
+                (
+                    Decimal("100"),
+                    Decimal("80"),
+                    Decimal("-20"),
+                    Decimal("50"),
+                    Decimal("30"),
+                ),
+            ],
+        )
+
+        with journal_module._connection(self.database) as connection:
+            current_tranches = [
+                tuple(row)
+                for row in connection.execute(
+                    """SELECT tranche_id,ingredient_item_id,quantity,total_cost_gp
+                       FROM helm_buy_tranches WHERE cycle_id='crafting-adjustment'
+                       ORDER BY tranche_id"""
+                ).fetchall()
+            ]
+        self.assertEqual(current_tranches, original_tranches)
+
+
 if __name__ == "__main__":
     unittest.main()
