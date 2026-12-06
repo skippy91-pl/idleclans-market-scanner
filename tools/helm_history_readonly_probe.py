@@ -37,6 +37,7 @@ SYSTEMD_PROPERTIES = (
     "EnvironmentFiles",
     "Environment",
     "StateDirectory",
+    "StateDirectoryMode",
     "ReadOnlyPaths",
     "ReadWritePaths",
     "ProtectSystem",
@@ -225,3 +226,73 @@ def inspect_database(database: Path) -> dict[str, Any]:
     ):
         report["status"] = "schema_incomplete"
     return report
+
+
+
+def build_report() -> dict[str, Any]:
+    database = Path(DEFAULT_MARKET_HISTORY_DB_PATH).expanduser()
+    try:
+        username = pwd.getpwuid(os.geteuid()).pw_name
+    except KeyError:
+        username = "unknown"
+    try:
+        groupname = grp.getgrgid(os.getegid()).gr_name
+    except KeyError:
+        groupname = "unknown"
+
+    database_report = inspect_database(database)
+    return {
+        "probe": "helm_market_history_readonly",
+        "systemd_invocation_present": bool(os.environ.get("INVOCATION_ID")),
+        "identity": {
+            "uid": os.geteuid(),
+            "gid": os.getegid(),
+            "user": username,
+            "group": groupname,
+            "python": platform.python_version(),
+            "sqlite": sqlite3.sqlite_version,
+        },
+        "market_history_path": {
+            "configured_by_environment": bool(
+                os.environ.get("MARKET_HISTORY_DB_PATH", "").strip()
+            ),
+            "location_role": (
+                "project"
+                if database.resolve().is_relative_to(PROJECT_DIR)
+                else "external"
+            ),
+        },
+        "service_context": inspect_service_context(),
+        "database": database_report,
+        "helm_market_history_status": {
+            key: database_report.get(key)
+            for key in (
+                "status",
+                "price_history_rows",
+                "last_price_at",
+                "market_depth_rows",
+                "last_depth_at",
+                "error_type",
+                "sqlite_errorcode",
+                "sqlite_errorname",
+            )
+        },
+    }
+
+
+def main() -> int:
+    report = build_report()
+    print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    service = report["service_context"]
+    database = report["database"]
+    if not report["systemd_invocation_present"]:
+        return 2
+    if not service.get("available") or not service.get("matches_expected"):
+        return 2
+    if database.get("status") != "ok" or not database.get("read_only_open"):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
