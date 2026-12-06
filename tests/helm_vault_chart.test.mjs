@@ -250,8 +250,8 @@ test('renderVault renders charts and exactly three unique account cards from dup
     node.textContent.startsWith('Brak czasu slotów:'),
   );
   assert.equal(missingSlotHoursPill?.textContent, 'Brak czasu slotów: 1 (wyłączone z GP/slot-hour)');
-  assert.ok(findByClass(root, 'vault-kpi').some(node => node.title.includes('wyłączono 1 cykli bez danych slot_hours')));
-  assert.ok(findByClass(accountGrid, 'small').some(node => node.textContent.includes('Wyłączono z GP/slot-hour: 1 cykli bez czasu')));
+  assert.ok(findByClass(root, 'vault-kpi').some(node => node.title.includes('próba niepełna. Wyłączone cykle: 1; cykle z dostępnym czasem: 2.')));
+  assert.ok(findByClass(accountGrid, 'small').some(node => node.textContent.includes('Wyłączone z GP/slot-hour (brak czasu): 1')));
   assert.ok(findByClass(root, 'vault-kpi').some(node => node.textContent.includes('Wpływy bez COGS')));
 });
 
