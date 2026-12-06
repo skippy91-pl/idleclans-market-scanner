@@ -3,6 +3,7 @@
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wstrzymujemy inicjowanie i implementację nowych modułów funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych i potwierdzenia działania istniejących usług w produkcji. Dozwolone są wyłącznie `fix/*` (błędy, telemetria, połączenia read-only), `test/*` (integracja cross-module) i `docs/*` (synchronizacja dokumentacji).
 
 **Stan na:** 2026-12-06
+**Snapshot PR:** #191 (status projektu) i #192 (Issue #151) są otwarte; oba mają zielone CI. `main` pozostaje na SHA `3c0c96cc57f06588deee41fb911b95cb1fa9c155` do czasu decyzji o merge.
 
 **Aktualny `main`:** `3c0c96cc57f06588deee41fb911b95cb1fa9c155` — merge commit PR #190 (HELM D3 Stage 5), scalony 2026-12-06 08:19:58 UTC. PR #188 i #187 (reorganizacja dokumentacji) są scalone; PR #190 domknął macierz regresji D3. Wcześniejsze etapy D3: PR #179–#181.
 
@@ -14,7 +15,7 @@
 
 **HELM / VPS:** bieżący stan procesu `helm-dashboard.service`, dostępność dashboardu, stan danych telemetrycznych i konfiguracja runtime pozostają niezweryfikowane. Weryfikacja post-merge była wyłącznie GitHub-side; nie wykonywano SSH, odczytu VPS ani operacji na produkcyjnych bazach.
 
-**Pull Requesty:** 0 otwartych PR. PR #190 (HELM D3 Stage 5) jest scalony; PR #188 i #187 domknęły reorganizację dokumentacji. PR #186 i #185 oraz wcześniejsze etapy D3 #181–#179 również są scalone. PR #143 pozostaje historycznie zamknięty bez merge.
+**Pull Requesty:** 2 otwarte PR: #191 synchronizuje ten dokument, a #192 realizuje poprawkę Issue #151. Oba przebiegi CI są zielone; #192 wymaga jeszcze niezależnego audytu Nagathy i Yuki. PR #190 (HELM D3 Stage 5) jest scalony; PR #188 i #187 domknęły reorganizację dokumentacji. PR #186 i #185 oraz wcześniejsze etapy D3 #181–#179 również są scalone. PR #143 pozostaje historycznie zamknięty bez merge.
 
 **Otwarte Issues:** 16. Wykaz w sekcji 8 jest snapshotem GitHub z 2026-12-06. Issues #152, #156, #163 i #172 są zamknięte. Issue #172 zamknięto po scaleniu PR #190, który dostarczył macierz regresji D3; zakres append-only audytu korekt nie jest już otwartym blockerem.
 
@@ -27,10 +28,11 @@
 | Gałąź główna | `main` |
 | Bazowy HEAD `main` | `3c0c96cc57f06588deee41fb911b95cb1fa9c155` |
 | Ostatni commit | `Complete Stage 5 regression matrix (#190)` |
-| Otwarte Pull Requesty | 0 |
+| Otwarte Pull Requesty | 2 — #191 (status), #192 (Issue #151) |
 | Ostatni scalony PR | #190 — HELM D3 Stage 5, macierz regresji |
 | Poprzednie scalone PR | #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
-| Ostatni potwierdzony CI | run #1093, SUCCESS dla aktualnego SHA `3c0c96cc...`; Documentation integrity #9 SUCCESS |
+| Ostatni potwierdzony CI dla `main` | run #1093, SUCCESS dla SHA `3c0c96cc...`; Documentation integrity #9 SUCCESS |
+| CI otwartych PR | #191: run #1094 + Documentation integrity #10 SUCCESS; #192: run #1098 + Documentation integrity #14 SUCCESS |
 | Deploy / SSH / audyty produkcyjne w run #1093 | SKIPPED |
 | Otwarte Issues | 16 — snapshot GitHub z 2026-12-06, wykaz w sekcji 8 |
 
@@ -246,7 +248,7 @@ Dozwolone prace w tym okresie:
 | [#157](https://github.com/skippy91-pl/idleclans-market-scanner/issues/157) | OPEN | Oznaczać księgi z odrzuconymi poziomami jako niekompletne. |
 | [#154](https://github.com/skippy91-pl/idleclans-market-scanner/issues/154) | OPEN | Zweryfikować jednostkę tradeVolume przed użyciem w C-lite sizing. |
 | [#153](https://github.com/skippy91-pl/idleclans-market-scanner/issues/153) | OPEN | Ujednolicić regułę zaokrąglania podatku między V3 i V3.1. |
-| [#151](https://github.com/skippy91-pl/idleclans-market-scanner/issues/151) | OPEN | Naprawić GP/slot-hour: brak slot_hours pozostaje brakiem danych, nie zerem. |
+| [#151](https://github.com/skippy91-pl/idleclans-market-scanner/issues/151) | OPEN / PR #192 OPEN | Poprawka GP/slot-hour gotowa; CI #1098 i Documentation integrity #14 SUCCESS. Przed merge wymagany niezależny audyt Nagathy i Yuki. |
 | [#148](https://github.com/skippy91-pl/idleclans-market-scanner/issues/148) | OPEN | Badanie publicznej historii transakcji rynku IdleClans i narzędzi społeczności. |
 | [#147](https://github.com/skippy91-pl/idleclans-market-scanner/issues/147) | OPEN | Automatyczny import własnej historii transakcji; funkcjonalność odroczona przez Feature Freeze. |
 | [#135](https://github.com/skippy91-pl/idleclans-market-scanner/issues/135) | OPEN | Audyt bezpieczeństwa deployu i odzyskiwania usługi systemd po restarcie. |
@@ -257,7 +259,7 @@ Dozwolone prace w tym okresie:
 | [#113](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) | OPEN | Potwierdzić produkcyjną ścieżkę bazy historii i telemetrykę; wymaga osobnej diagnostyki read-only. |
 | [#112](https://github.com/skippy91-pl/idleclans-market-scanner/issues/112) | OPEN | Potwierdzić odbiór poprawki korekty ilości BUY z PR #145 i formalnie zamknąć Issue. |
 
-Najbliższy krok w ramach Feature Freeze: naprawa KPI GP/slot-hour w Issue #151 (dozwolony zakres `fix/*`). Następnie można podjąć Pakiet C (#173), którego zależności D1/D2 i D3 są już zintegrowane z `main`. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
+Najbliższy krok w ramach Feature Freeze: niezależny audyt i odbiór PR #192 dla Issue #151, następnie decyzja operatora o merge. Pakiet C (#173) ma już zintegrowane zależności D1/D2 i D3, więc może być kolejnym zadaniem po domknięciu #151. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
 ## 9. Dokumenty referencyjne
 
 - [Kontrakt operacyjny agenta](AGENTS.md)
