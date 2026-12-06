@@ -3538,6 +3538,62 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(unchanged["status"], "ACTIVE")
         self.assertEqual(unchanged["sold_quantity"], 0)
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+        self.assertIsNone(unchanged["cogs_gp"])
+        self.assertIsNone(unchanged["realized_profit_gp"])
+
+    def test_partial_flipper_close_exposes_remaining_inventory_through_cycles_api(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="decimal-partial-inventory",
+            account_id="main",
+            opportunity_id="flipper:decimal-partial-inventory",
+            scanner="flipper",
+            item_id=943,
+            item_name="Decimal partial inventory",
+            quantity=3,
+            predicted_cost_gp="10",
+            predicted_profit_gp="1",
+            sell_tax_percentage="0",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="decimal-partial-inventory",
+            quantity=3,
+            total_cost_gp="10",
+        )
+        closed = close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="decimal-partial-inventory",
+            actual_received_net_gp="4",
+            status="PARTIAL",
+            sold_quantity=1,
+        )
+        self.assertEqual(
+            Decimal(closed["cogs_gp"]),
+            Decimal("3.333333333333333333333333333"),
+        )
+
+        response = self.client.get("/api/cycles")
+        self.assertEqual(response.status_code, 200, response.text)
+        cycle = next(
+            item
+            for item in response.json()["cycles"]
+            if item["cycle_id"] == "decimal-partial-inventory"
+        )
+        self.assertEqual(Decimal(cycle["purchases_total_gp"]), Decimal("10"))
+        self.assertEqual(
+            Decimal(cycle["cogs_sold_gp"]),
+            Decimal("3.333333333333333333333333333"),
+        )
+        self.assertEqual(
+            Decimal(cycle["inventory_left_gp"]),
+            Decimal("6.666666666666666666666666667"),
+        )
+        self.assertEqual(
+            Decimal(cycle["cogs_sold_gp"]) + Decimal(cycle["inventory_left_gp"]),
+            Decimal(cycle["purchases_total_gp"]),
+        )
 
     def test_partial_close_analytics_uses_allocated_actual_cogs(self) -> None:
         create_helm_cycle(

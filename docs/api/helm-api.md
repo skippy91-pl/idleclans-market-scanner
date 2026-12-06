@@ -37,6 +37,16 @@ Bazy są odrębne. Nie należy traktować Ładowni jako części Ledgera ani odw
 
 Każdy model Pydantic ustawia `ConfigDict(extra="forbid")`. Nieznany klucz requestu kończy się HTTP 422.
 
+### 1.2.1. Polityka precyzji Decimal i kwot GP
+
+- Kwoty GP w HELM są parsowane do Decimal z tekstowej reprezentacji wejścia i przechowywane/serializowane jako decimal string. API nie konwertuje pól kosztu, COGS, wpływów ani zapasu do JSON number.
+- Audyt kontraktu upstream nie ustalił najmniejszej jednostki GP ani kwantum pieniężnego. Swagger deklaruje sellTaxPercentage jako number/float i ItemMetadata.baseValue jako integer/int32; odpowiedzi cenowe nie mają pełnych schematów 200. Fixture'y kontraktowe są syntetyczne. Żadne z tych źródeł nie uzasadnia kwantyzacji GP do dwóch miejsc ani innej skali.
+- Nie kwantyzować kwot GP przy wejściu, zapisie BUY, alokacji COGS, korektach kosztu ani agregacji. Dzielenie proporcjonalne może dać okresowy wynik Decimal; zachowujemy bieżącą arytmetykę bez wymyślania jednostki pieniężnej. Pozostały koszt jest różnicą między potwierdzonym kosztem źródłowym a przypisanym COGS. Dla sold_quantity = 0 alokacja zwraca dokładne Decimal(0); dla sold_quantity = max_output_quantity zwraca dokładnie koszt źródłowy/zużyty, bez mnożenia i dzielenia. Tylko częściowa sprzedaż używa proporcji.
+- Moduły journal/Dashboard korzystają z kontekstu Decimal Pythona: 28 cyfr znaczących i ROUND_HALF_EVEN dla operacji wymagających zaokrąglenia kontekstowego (np. dzielenia). crafting_arbitrage.py jawnie ustawia te same wartości przez getcontext().prec i getcontext().rounding. To precyzja obliczeniowa, nie reguła zaokrąglania waluty ani potwierdzona skala GP. Test kontraktowy pilnuje tych ustawień środowiska.
+- Kwantyzacja do 0.01 dotyczy wyłącznie wskaźników prezentacyjnych/API, m.in. procentów, GP/slot-hour i średniego czasu cyklu. tools/helm.html pokazuje wartości pieniężne do dwóch miejsc w formatterze UI; to prezentacja, nie zmiana wartości ledgeru.
+- Podatek Crafting pozostaje osobnym kontraktem: crafting_depth.tax() stosuje ROUND_HALF_UP do całych GP w trybie aggregate/per_level. Ujednolicenie podatku V3/V3.1 należy do odrębnego Issue #153 i nie jest zmieniane przez #173.
+- compute_gp_per_hour() w module wyceny Craftingu zwraca historyczny typ float dla GP/hour; nie jest to kwota ledgeru ani pole COGS. Nie rozszerzać tej granicy kompatybilności w ramach hardeningu.
+
 ### 1.3. Pola integer po audycie
 
 | Model / pole | Typ JSON | Walidacja |
