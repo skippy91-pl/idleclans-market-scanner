@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from decimal import ROUND_HALF_EVEN, Decimal, getcontext
+from decimal import Decimal, ROUND_HALF_EVEN, getcontext
 
 from idleclans_market_flipper.journal import (
     _allocate_helm_close_cost,
