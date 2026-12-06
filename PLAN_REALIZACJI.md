@@ -6,7 +6,7 @@ Ten dokument opisuje wyłącznie przyszłe zadania. Bieżący stan, wdrożenie, 
 
 ## 1. HELM — aktywacja i odbiór operacyjny
 
-Kod dashboardu, zakładka Skarbiec Skippy'ego i endpoint analityczny są scalone na `main` oraz uwzględnione w wdrożeniu run #647. Plik jednostki systemd został jednak tylko przygotowany w katalogu projektu; workflow nie instalował go ani nie uruchamiał.
+Kod dashboardu, zakładka Skarbiec Skippy'ego i endpoint analityczny są częścią repozytorium. Numery runów #647 i #913 są wyłącznie historycznymi punktami odniesienia; aktualny, ostatni potwierdzony stan CI i wdrożenia znajduje się wyłącznie w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md). Obecność kodu lub jednostki systemd w repozytorium nie potwierdza instalacji, uruchomienia ani dostępności usługi.
 
 - Zweryfikować docelowy plik środowiskowy i wszystkie wymagane zmienne HELM bez ujawniania wartości sekretów.
 - Potwierdzić prawa zapisu do katalogów baz i read-only dostęp do historii/cache zgodnie z dokumentacją.
@@ -29,7 +29,7 @@ Prace pozostają analityczne; składanie ofert jest ręczne.
 
 ## 3. Crafting Arbitrage — propozycje odroczone
 
-V3, V3.1, 168-recepturowy katalog, porównanie ścieżek `expanded`/ `direct` i CLI są już scalone na `main` oraz wdrożone. Dalsze prace powinny rozwijać czytelność raportów i walidację założeń, bez automatycznego handlu.
+V3, V3.1, katalog 168 receptur, porównanie ścieżek `expanded`/`direct` i CLI znajdują się w repozytorium. Stan ich wdrożenia należy ustalać wyłącznie na podstawie [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md), nie z samej obecności kodu na `main`. Dalsze propozycje pozostają odroczone przez FEATURE FREEZE; handel nie jest automatyzowany.
 
 ### A. Bogatszy raport Discord
 
@@ -54,9 +54,9 @@ V3, V3.1, 168-recepturowy katalog, porównanie ścieżek `expanded`/ `direct` i 
 
 ## 4. Uptime Kuma — obserwacja łączności
 
-Audyt z run #455 (2026-11-16) jest historycznym punktem odniesienia i wykazał wcześniejsze wpisy PUSH/timeout. Nie stanowi to dowodu bieżącej awarii. Ostatni audyt read-only z deployu #647 również zakończył się sukcesem; monitorowanie należy kontynuować na kolejnych logach.
+Audyt z run #455 (2026-11-16) i audyt read-only powiązany z run #647 są historycznymi punktami odniesienia. Nie opisują bieżącej dostępności Uptime Kuma ani nie stanowią dowodu obecnej awarii. Aktualny status operacyjny i ostatnie potwierdzone wyniki znajdują się w [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md).
 
-- Sprawdzić kolejne logi po wdrożeniu #647 i odróżniać nowe wpisy od historycznych zdarzeń.
+- Przy kolejnej osobno autoryzowanej kontroli read-only sprawdzić nowe logi i odróżniać je od historycznych zdarzeń; nie uruchamiać diagnostyki produkcyjnej w ramach samej pracy dokumentacyjnej.
 - Zweryfikować dostępność endpointów push przez autoryzowane środowisko operacyjne.
 - Nie zapisywać wartości URL ani tokenów w dokumentacji, Issue, logach lub raportach.
 - Nie zmieniać konfiguracji produkcyjnej ani workflow bez osobnego polecenia operatora.
