@@ -9,7 +9,7 @@
 
 **Ostatni potwierdzony CI dla `main`:** workflow #1118 zakończył się `SUCCESS` dla SHA `f971a96093872db97cd8e86c8e684feed75ce2d8`; Documentation integrity #34 również `SUCCESS`. Joby SSH, audytów produkcyjnych i deployu były `SKIPPED`. Krok baseline Ruff format pozostaje informacyjny i nie jest blokującą bramką.
 
-**Deploy i audyty produkcyjne w run #1102:** joby SSH, audytów produkcyjnych i deployu zakończyły się `SKIPPED`. Run #1102 potwierdza jakość kodu na `main`, ale nie potwierdza deployu ani stanu VPS.
+**Deploy i audyty produkcyjne w run #1118:** joby SSH, audytów produkcyjnych i deployu zakończyły się `SKIPPED`. Run #1118 potwierdza jakość kodu na `main`, ale nie potwierdza deployu ani stanu VPS.
 
 **Ostatni historycznie potwierdzony sukces joba deploy:** workflow #913 dla wcześniejszego SHA `1c90622e34836743993b948f60ea87a7b30a4f07`. Nie jest to dowód wdrożenia aktualnego `main`.
 
@@ -27,10 +27,10 @@
 |---|---|
 | Gałąź główna | `main` |
 | Bazowy HEAD `main` | `f971a96093872db97cd8e86c8e684feed75ce2d8` |
-| Ostatni commit | `fix(helm): exclude missing slot hours from productivity KPI (#192)` |
+| Ostatni commit | `Merge pull request #193 from skippy91-pl/fix/issue-173-decimal-regression-hardening` |
 | Otwarte Pull Requesty | 1 — #194 (synchronizacja statusu po PR #193) |
-| Ostatni scalony PR | #192 — poprawka GP/slot-hour |
-| Poprzednie scalone PR | #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
+| Ostatni scalony PR | #193 — HELM Decimal / Issue #173 regression hardening |
+| Poprzednie scalone PR | #192 — poprawka GP/slot-hour; #191 — synchronizacja statusu; #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
 | Ostatni potwierdzony CI dla `main` | workflow #1118 SUCCESS; Documentation integrity #34 SUCCESS dla SHA `f971a96...` |
 | CI otwartych PR | #194: synchronizacja dokumentacji stanu po scaleniu #193; walidacja CI oczekuje. Ostatni scalony PR #193: CI #1117 SUCCESS (805 testów, 517 subtestów, coverage 97%); Documentation integrity #33 SUCCESS dla HEAD `49d4d5f...` |
 | Deploy / SSH / audyty produkcyjne w run #1102 | SKIPPED |
