@@ -3151,6 +3151,10 @@ def _allocate_helm_close_cost(
             return Decimal("0")
         if sold_quantity > max_output_quantity:
             raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
+        if sold_quantity == 0:
+            return Decimal("0")
+        if sold_quantity == max_output_quantity:
+            return consumed_cost
         return consumed_cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
 
     if max_output_quantity <= 0:
@@ -3159,6 +3163,10 @@ def _allocate_helm_close_cost(
         return Decimal("0")
     if sold_quantity > max_output_quantity:
         raise ValueError("Sold quantity cannot exceed the actual BUY output quantity.")
+    if sold_quantity == 0:
+        return Decimal("0")
+    if sold_quantity == max_output_quantity:
+        return cost
     return cost * Decimal(sold_quantity) / Decimal(max_output_quantity)
 
 
