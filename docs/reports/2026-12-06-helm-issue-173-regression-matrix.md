@@ -1,7 +1,7 @@
-> **Status:** AKTUALNY
-> **Zakres:** Crosswalk 40 wymagań integracyjnych Issue #173, kontrakt Decimal i uzasadnione wyjątki względem D3.
-> **Ostatnia merytoryczna zmiana:** 2026-12-06
-> **Weryfikacja:** wyniki testów i CI wymagają potwierdzenia na końcowym SHA gałęzi realizacyjnej.
+> Status: AKTUALNY
+> Zakres: Crosswalk 40 wymagań integracyjnych Issue #173, kontrakt Decimal i uzasadnione wyjątki względem D3.
+> Ostatnia merytoryczna zmiana: 2026-12-06
+> Weryfikacja: wyniki testów i CI wymagają potwierdzenia na końcowym SHA gałęzi realizacyjnej.
 
 # HELM — Issue #173: macierz integracyjna i kontrakt Decimal
 
@@ -54,7 +54,7 @@ Statusy: COVERED = istnieje test z asercjami; ADAPTED = zachowanie zastąpiono a
 | B14 | Partial SELL i pozostały output | test_multiple_component_tranches_sum_cogs_and_bound_available_output | COVERED | Sold COGS i finished goods |
 | B15 | NULL cache przy kompletnych transzach | test_component_close_uses_recorded_tranches_when_cost_cache_is_missing | COVERED | Odtworzenie agregatu z ledgeru |
 | B16 | Cache niezgodny z sumą transz powoduje rollback | test_crafting_close_cost_uses_tranches_and_rejects_mismatched_aggregate; test_crafting_reconcile_rejects_cost_mismatch_after_quantities_are_complete | COVERED | Brak cichej naprawy |
-| B17 | Rescale jednej/wielu transz, przypadki zerowe i rollback | test_crafting_multiple_adjustments_rebuild_effective_cost_and_preserve_buy_tranches; test_legacy_edit_cannot_rescale_crafting_buy_tranches | NOT APPLICABLE | Funkcja rescale nie istnieje w D3; testy zastępcze potwierdzają append-only korekty i niezmienność transz. Nie odtwarzać usuniętej funkcji. |
+| B17 | Rescale jednej/wielu transz, przypadki zerowe i rollback | test_crafting_multiple_adjustments_rebuild_effective_cost_and_preserve_buy_tranches; test_legacy_edit_cannot_rescale_crafting_buy_tranches | ADAPTED | D3 nie mutuje transz; append-only korekty zastąpiły dawny rescale. Nie odtwarzać usuniętej funkcji. |
 | B18 | Brak transz blokuje realizowane zamknięcie | test_component_close_rejects_missing_actual_buy_cost; test_flipper_close_rejects_missing_or_empty_confirmed_ledger | COVERED | Brak źródła nie jest zerem |
 | C19 | Znane proceeds + COGS trafiają do PnL | test_analytics_aggregates_realized_values_and_operational_counts | COVERED | KPI i stare klucze |
 | C20 | Znane proceeds + brak COGS trafiają do uncosted | test_analytics_separates_costed_uncosted_and_missing_proceeds; test_analytics_legacy_actual_cost_without_cogs_remains_uncosted | COVERED | Bez PnL/ROI |

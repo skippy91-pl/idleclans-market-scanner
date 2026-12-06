@@ -3,7 +3,7 @@
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wstrzymujemy inicjowanie i implementację nowych modułów funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych i potwierdzenia działania istniejących usług w produkcji. Dozwolone są wyłącznie `fix/*` (błędy, telemetria, połączenia read-only), `test/*` (integracja cross-module) i `docs/*` (synchronizacja dokumentacji).
 
 **Stan na:** 2026-12-06
-**Snapshot GitHub:** PR #191 i #192 są scalone; Issue #151 jest zamknięte. `main` wskazuje SHA `a18d60e635136abb29891855406c5817ba5a353f` (merge PR #192, 2026-12-06 09:39:47 UTC).
+**Snapshot GitHub:** PR #191 i #192 są scalone; PR #193 jest otwarty dla Issue #173; Issue #151 jest zamknięte. `main` wskazuje SHA `a18d60e635136abb29891855406c5817ba5a353f` (merge PR #192, 2026-12-06 09:39:47 UTC).
 
 **Aktualny `main`:** `a18d60e635136abb29891855406c5817ba5a353f` — merge commit PR #192 (GP/slot-hour), scalony 2026-12-06 09:39:47 UTC. Poprzedni HEAD `6d45ce03666515bae07980122bddd30d7f561098` zawiera merge PR #191; PR #190 domknął macierz regresji D3. Wcześniejsze etapy D3: PR #179–#181.
 
@@ -15,7 +15,7 @@
 
 **HELM / VPS:** bieżący stan procesu `helm-dashboard.service`, dostępność dashboardu, stan danych telemetrycznych i konfiguracja runtime pozostają niezweryfikowane. Weryfikacja post-merge była wyłącznie GitHub-side; nie wykonywano SSH, odczytu VPS ani operacji na produkcyjnych bazach.
 
-**Pull Requesty:** brak otwartych PR w snapshotcie z 2026-12-06. PR #191 (synchronizacja statusu) i #192 (Issue #151) są scalone. PR #190 (HELM D3 Stage 5) jest scalony; PR #188 i #187 domknęły reorganizację dokumentacji. PR #186 i #185 oraz wcześniejsze etapy D3 #181–#179 również są scalone. PR #143 pozostaje historycznie zamknięty bez merge.
+**Pull Requesty:** 1 otwarty PR — #193 (Issue #173, Decimal i regresje). PR #191 (synchronizacja statusu) i #192 (Issue #151) są scalone. PR #190 (HELM D3 Stage 5) jest scalony; PR #188 i #187 domknęły reorganizację dokumentacji. PR #186 i #185 oraz wcześniejsze etapy D3 #181–#179 również są scalone. PR #143 pozostaje historycznie zamknięty bez merge.
 
 **Otwarte Issues:** wykaz w sekcji 8 jest snapshotem GitHub z 2026-12-06. Issues #151, #152, #156, #163 i #172 są zamknięte. Issue #173 pozostaje OPEN i jest przedmiotem bieżącej gałęzi hardeningowej.
 
@@ -28,11 +28,11 @@
 | Gałąź główna | `main` |
 | Bazowy HEAD `main` | `a18d60e635136abb29891855406c5817ba5a353f` |
 | Ostatni commit | `fix(helm): exclude missing slot hours from productivity KPI (#192)` |
-| Otwarte Pull Requesty | 0 w snapshotcie 2026-12-06 |
+| Otwarte Pull Requesty | 1 — #193 (Issue #173) |
 | Ostatni scalony PR | #192 — poprawka GP/slot-hour |
 | Poprzednie scalone PR | #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
 | Ostatni potwierdzony CI dla `main` | workflow #1102 SUCCESS; Documentation integrity #18 SUCCESS dla SHA `a18d60e...` |
-| CI otwartych PR | Brak otwartych PR w snapshotcie; CI #1102 i Documentation integrity #18 SUCCESS na `main` |
+| CI otwartych PR | #193: Documentation integrity SUCCESS; Lint/tests/syntax IN_PROGRESS w chwili snapshotu |
 | Deploy / SSH / audyty produkcyjne w run #1102 | SKIPPED |
 | Otwarte Issues | Issue #173 OPEN; pozostałe pozycje zgodnie z wykazem sekcji 8 |
 
