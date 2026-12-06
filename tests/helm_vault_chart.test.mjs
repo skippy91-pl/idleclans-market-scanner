@@ -97,6 +97,8 @@ const payload = {
     total_net_profit_gp: '50', total_cost_gp: '100', total_revenue_gp: '150',
     total_net_proceeds_gp: '150', costed_net_proceeds_gp: '150', uncosted_net_proceeds_gp: '0',
     weighted_roi_pct: '50', avg_gp_per_slot_hour: '25', avg_cycle_hours: '2',
+    slot_hours_eligible_cycles_count: 2, slot_hours_missing_cycles_count: 1,
+    gp_per_slot_hour_sample_complete: false,
     closed_count: 2, costed_cycles_count: 2, uncosted_cycles_count: 0,
     missing_proceeds_count: 0, total_closed_count: 2,
     cost_coverage_by_count_pct: '100.00', cost_coverage_by_proceeds_pct: '100.00',
@@ -108,13 +110,13 @@ const payload = {
     { date: '2026-11-21', daily_net_gp: '30', cumulative_net_gp: '50', cumulative_expected_gp: '40', daily_net_proceeds_gp: '90', cumulative_net_proceeds_gp: '150', daily_costed_net_proceeds_gp: '90', cumulative_costed_net_proceeds_gp: '150', daily_uncosted_net_proceeds_gp: '0', cumulative_uncosted_net_proceeds_gp: '0' },
   ],
   by_source: {
-    CRAFTING: { cycles_count: 1, net_profit_gp: '30', weighted_roi_pct: '30', avg_gp_per_slot_hour: '15' },
-    FLIPPER: { cycles_count: 1, net_profit_gp: '20', weighted_roi_pct: '20', avg_gp_per_slot_hour: '10' },
+    CRAFTING: { cycles_count: 1, net_profit_gp: '30', weighted_roi_pct: '30', avg_gp_per_slot_hour: '15', slot_hours_missing_cycles_count: 1 },
+    FLIPPER: { cycles_count: 1, net_profit_gp: '20', weighted_roi_pct: '20', avg_gp_per_slot_hour: '10', slot_hours_missing_cycles_count: 0 },
   },
   by_account: [
     {
       account_id: 'main', label: 'Konto 1 — Premium',
-      net_profit_gp: '100', cycles_count: 4, avg_gp_per_slot_hour: '25',
+      net_profit_gp: '100', cycles_count: 4, avg_gp_per_slot_hour: '25', slot_hours_missing_cycles_count: 1,
     },
     {
       account_id: 'alt1', label: 'Konto 2 — Free',
@@ -244,6 +246,12 @@ test('renderVault renders charts and exactly three unique account cards from dup
     node.textContent.startsWith('Brak wpływu netto:'),
   );
   assert.equal(missingProceedsPill?.textContent, 'Brak wpływu netto: 0');
+  const missingSlotHoursPill = findByClass(root, 'pill').find(node =>
+    node.textContent.startsWith('Brak czasu slotów:'),
+  );
+  assert.equal(missingSlotHoursPill?.textContent, 'Brak czasu slotów: 1 (wyłączone z GP/slot-hour)');
+  assert.ok(findByClass(root, 'vault-kpi').some(node => node.title.includes('wyłączono 1 cykli bez danych slot_hours')));
+  assert.ok(findByClass(accountGrid, 'small').some(node => node.textContent.includes('Wyłączono z GP/slot-hour: 1 cykli bez czasu')));
   assert.ok(findByClass(root, 'vault-kpi').some(node => node.textContent.includes('Wpływy bez COGS')));
 });
 
