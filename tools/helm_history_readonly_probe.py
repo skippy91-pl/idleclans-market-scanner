@@ -98,6 +98,15 @@ def _path_list_contains(value: str, expected: str) -> bool:
     )
 
 
+def _environment_file_configured(value: str, expected: str) -> bool:
+    """Match systemd EnvironmentFiles entries formatted as path plus options."""
+    return any(
+        line.partition(" (")[0].strip() == expected
+        for line in value.splitlines()
+        if line.strip()
+    )
+
+
 def inspect_service_context() -> dict[str, Any]:
     properties = _systemd_properties()
     if not properties:
@@ -120,9 +129,9 @@ def inspect_service_context() -> dict[str, Any]:
         "group_matches": properties.get("Group") == groupname and bool(groupname),
         "working_directory_matches": properties.get("WorkingDirectory")
         == str(PROJECT_DIR),
-        "environment_file_configured": str(PROJECT_DIR / ".env")
-        in properties.get("EnvironmentFiles", "")
-        and properties.get("EnvironmentFiles", "").count("path=") == 1,
+        "environment_file_configured": _environment_file_configured(
+            properties.get("EnvironmentFiles", ""), str(PROJECT_DIR / ".env")
+        ),
         "no_database_environment_override": "MARKET_HISTORY_DB_PATH="
         not in properties.get("Environment", ""),
         "state_directory_configured": "idleclans" in properties.get("StateDirectory", "").split(),
