@@ -25,7 +25,7 @@ def test_environment_file_parser_rejects_different_path() -> None:
 
 def test_environment_file_parser_handles_multiple_entries() -> None:
     value = (
-        "/etc/default/helm (ignore_errors=yes)\\n"
+        "/etc/default/helm (ignore_errors=yes)\n"
         "/home/ubuntu/my_project/.env (ignore_errors=no)"
     )
 
