@@ -22,6 +22,7 @@ VIEWPORT_WIDTHS = (360, 390, 559, 760, 1280)
 
 BROWSER_SCRIPT = r"""
 (() => {
+  /* INVENTORY_COMBOBOX_SOURCE */
   const fixture = document.createElement("div");
   fixture.id = "touch-target-test-fixture";
   fixture.innerHTML = [
@@ -201,6 +202,96 @@ BROWSER_SCRIPT = r"""
       collisions
     }))
   );
+  const inventoryInput = document.querySelector("#inventoryItem");
+  const inventoryListbox = document.querySelector("#inventorySuggestions");
+  const inventoryStatus = document.querySelector("#inventorySuggestionStatus");
+  const inventoryItemId = document.querySelector("#inventoryItemId");
+  const inventorySelection = {item: null};
+  const inventoryCatalog = [
+    {item_id: 123, item_name: "Bronze Sword", tradeable: 1},
+    {item_id: 456, item_name: "Iron Sword", tradeable: 1},
+    {item_id: 789, item_name: "Swordfish", tradeable: null}
+  ];
+  initializeInventoryCombobox({
+    input: inventoryInput,
+    listbox: inventoryListbox,
+    status: inventoryStatus,
+    itemIdInput: inventoryItemId,
+    getCatalog: () => inventoryCatalog,
+    onQueryChange: () => {inventorySelection.item = null;},
+    onSelect: item => {inventorySelection.item = item;}
+  });
+  const inventoryKey = key => {
+    const event = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true});
+    inventoryInput.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const inventorySearch = value => {
+    inventoryInput.value = value;
+    inventoryInput.dispatchEvent(new Event("input", {bubbles: true}));
+  };
+  const inventorySemantics = {
+    role: inventoryInput.getAttribute("role"),
+    autocomplete: inventoryInput.getAttribute("aria-autocomplete"),
+    controlsMatch: inventoryInput.getAttribute("aria-controls") === inventoryListbox.id,
+    listboxRole: inventoryListbox.getAttribute("role"),
+    expandedInitially: inventoryInput.getAttribute("aria-expanded"),
+    hiddenInitially: inventoryListbox.hidden,
+    statusRole: inventoryStatus.getAttribute("role"),
+    live: inventoryStatus.getAttribute("aria-live")
+  };
+  inventorySearch("sword");
+  const arrowDownPrevented = inventoryKey("ArrowDown");
+  const activeOption = inventoryInput.getAttribute("aria-activedescendant");
+  const activeOptionSelected = inventoryListbox.querySelector('[aria-selected="true"]')?.id;
+  const enterPrevented = inventoryKey("Enter");
+  const keyboardSelection = {
+    arrowDownPrevented,
+    activeOption,
+    activeOptionSelected,
+    enterPrevented,
+    selectedItemId: inventorySelection.item?.item_id ?? null,
+    hiddenItemId: inventoryItemId.value,
+    expandedAfterEnter: inventoryInput.getAttribute("aria-expanded")
+  };
+  inventorySearch("sword");
+  const unavailableOption = inventoryListbox.children[2];
+  const unavailableVisible = unavailableOption.classList.contains("inventory-untradeable");
+  unavailableOption.click();
+  const pointerSelection = {
+    unavailableVisible,
+    selectedItemId: inventorySelection.item?.item_id ?? null,
+    hiddenItemId: inventoryItemId.value
+  };
+  inventorySearch("sword");
+  inventoryKey("ArrowDown");
+  const escapePrevented = inventoryKey("Escape");
+  const escapeState = {
+    escapePrevented,
+    expanded: inventoryInput.getAttribute("aria-expanded"),
+    hidden: inventoryListbox.hidden,
+    activeDescendant: inventoryInput.getAttribute("aria-activedescendant"),
+    selectedItemId: inventorySelection.item?.item_id ?? null,
+    query: inventoryInput.value
+  };
+  inventorySearch("no-such-item");
+  const noResultsState = {
+    expanded: inventoryInput.getAttribute("aria-expanded"),
+    hidden: inventoryListbox.hidden,
+    optionCount: inventoryListbox.children.length,
+    status: inventoryStatus.textContent
+  };
+  document.documentElement.setAttribute(
+    "data-combobox-results",
+    encodeURIComponent(JSON.stringify({
+      semantics: inventorySemantics,
+      keyboard: keyboardSelection,
+      pointer: pointerSelection,
+      escape: escapeState,
+      noResults: noResultsState
+    }))
+  );
+
 })();
 """
 
@@ -230,6 +321,24 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             )
 
         source = HELM_HTML.read_text(encoding="utf-8")
+        script_match = re.search(
+            r"<script\b[^>]*>(.*?)</script\s*>",
+            source,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        if script_match is None:
+            raise AssertionError("HELM page must contain its inline script.")
+        app_script = script_match.group(1)
+        function_start = app_script.index("  function initializeInventoryCombobox({")
+        function_end = app_script.index(
+            "\n  let inventoryLoadInFlight=false;", function_start
+        )
+        combobox_source = app_script[function_start:function_end]
+        browser_script = BROWSER_SCRIPT.replace(
+            "/* INVENTORY_COMBOBOX_SOURCE */", combobox_source, 1
+        )
+        if "/* INVENTORY_COMBOBOX_SOURCE */" in browser_script:
+            raise AssertionError("Inventory combobox browser fixture was not initialized.")
         source = re.sub(
             r"<script\b[^>]*>.*?</script\s*>",
             "",
@@ -242,7 +351,7 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
         cls._temporary_directory = tempfile.TemporaryDirectory()
         cls.fixture_path = pathlib.Path(cls._temporary_directory.name) / "helm-touch-targets.html"
         cls.fixture_path.write_text(
-            source.replace("</body>", f"<script>{BROWSER_SCRIPT}</script></body>", 1),
+            source.replace("</body>", f"<script>{browser_script}</script></body>", 1),
             encoding="utf-8",
         )
         cls._measurements_by_width: dict[int, dict[str, object]] = {}
@@ -462,6 +571,29 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
                 )
 
             measurements = json.loads(urllib.parse.unquote(value))
+            combobox_evaluation = cls._send_devtools_command(
+                connection,
+                5,
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        "document.documentElement.getAttribute('data-combobox-results')"
+                    ),
+                    "returnByValue": True,
+                },
+            )
+            combobox_value = (
+                combobox_evaluation.get("result", {})
+                .get("result", {})
+                .get("value")
+            )
+            if not isinstance(combobox_value, str):
+                raise AssertionError(
+                    f"Chromium did not return combobox state at viewport {width}px."
+                )
+            measurements["combobox"] = json.loads(
+                urllib.parse.unquote(combobox_value)
+            )
             cls._measurements_by_width[width] = measurements
             return measurements
         finally:
@@ -498,6 +630,46 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
                     [],
                     f"Targets obscured at {width}px: {blocked}",
                 )
+
+    def test_inventory_combobox_exposes_accessible_keyboard_and_pointer_states(self) -> None:
+        result = self.measure_viewport(390)
+        combobox = result["combobox"]
+        semantics = combobox["semantics"]
+        self.assertEqual(semantics["role"], "combobox")
+        self.assertEqual(semantics["autocomplete"], "list")
+        self.assertTrue(semantics["controlsMatch"])
+        self.assertEqual(semantics["listboxRole"], "listbox")
+        self.assertEqual(semantics["expandedInitially"], "false")
+        self.assertTrue(semantics["hiddenInitially"])
+        self.assertEqual(semantics["statusRole"], "status")
+        self.assertEqual(semantics["live"], "polite")
+
+        keyboard = combobox["keyboard"]
+        self.assertTrue(keyboard["arrowDownPrevented"])
+        self.assertEqual(keyboard["activeOption"], keyboard["activeOptionSelected"])
+        self.assertTrue(keyboard["enterPrevented"])
+        self.assertEqual(keyboard["selectedItemId"], 123)
+        self.assertEqual(keyboard["hiddenItemId"], "123")
+        self.assertEqual(keyboard["expandedAfterEnter"], "false")
+
+        pointer = combobox["pointer"]
+        self.assertTrue(pointer["unavailableVisible"])
+        self.assertEqual(pointer["selectedItemId"], 789)
+        self.assertEqual(pointer["hiddenItemId"], "789")
+
+        escape = combobox["escape"]
+        self.assertTrue(escape["escapePrevented"])
+        self.assertEqual(escape["expanded"], "false")
+        self.assertTrue(escape["hidden"])
+        self.assertIsNone(escape["activeDescendant"])
+        self.assertIsNone(escape["selectedItemId"])
+        self.assertEqual(escape["query"], "sword")
+
+        no_results = combobox["noResults"]
+        self.assertEqual(no_results["expanded"], "false")
+        self.assertTrue(no_results["hidden"])
+        self.assertEqual(no_results["optionCount"], 0)
+        self.assertEqual(no_results["status"], "Brak pasujących przedmiotów.")
 
     def test_interactive_groups_keep_eight_pixel_gaps_without_overlap(self) -> None:
         for width in VIEWPORT_WIDTHS:
