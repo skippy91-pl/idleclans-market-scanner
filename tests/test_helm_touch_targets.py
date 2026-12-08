@@ -23,7 +23,9 @@ BROWSER_SCRIPT = r"""
     '<div class="opportunity-price-chips">',
     '<button type="button" class="price-chip">BUY 12 GP</button>',
     '<button type="button" class="price-chip">SELL 18 GP</button>',
-    '<button type="button" class="price-chip">PROFIT 6 GP</button>',
+    '<button type="button" class="price-chip">PROFIT 6 GP</button>,
+    '<button type="button" class="price-chip">AVERAGE 15 GP</button>',
+    '<button type="button" class="price-chip">LIMIT 20 GP</button>'',
     '</div>',
     '<div class="quantity-stepper">',
     '<button type="button" aria-label="Decrease">−</button>',
@@ -33,12 +35,14 @@ BROWSER_SCRIPT = r"""
     '<div class="opportunity-actions">',
     '<button type="button" class="primary">Action one</button>',
     '<button type="button" class="secondary">Action two</button>',
-    '<button type="button" class="secondary">Action three</button>',
+    '<button type="button" class="secondary">Action three</button>,
+    '<button type="button" class="secondary">Action four</button>'',
     '</div>',
     '<div class="inventory-actions">',
     '<button type="button" class="secondary">Copy name</button>',
     '<button type="button" class="secondary">Copy batch</button>',
-    '<button type="button" class="primary">Sell</button>',
+    '<button type="button" class="primary">Sell</button>,
+    '<button type="button" class="secondary">More</button>'',
     '</div>',
     '<button type="button" class="account-slot-status">Available slots</button>',
     '<button type="button" class="copy-action">Copy action</button>',
@@ -62,7 +66,7 @@ BROWSER_SCRIPT = r"""
   const fleet = document.querySelector("#fleetBar");
   if (fleet) {
     fleet.replaceChildren(
-      ...["Account one", "Account two", "Account three"].map((label) => {
+      ...["Account one", "Account two", "Account three", "Account four"].map((label) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "fleet-pill";
@@ -75,7 +79,7 @@ BROWSER_SCRIPT = r"""
   const filters = document.querySelector("#opportunityFilters");
   if (filters) {
     filters.replaceChildren(
-      ...["All", "Crafting", "Flipper"].map((label) => {
+      ...["All", "Crafting", "Flipper", "Other"].map((label) => {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = label;
@@ -105,7 +109,6 @@ BROWSER_SCRIPT = r"""
     "button",
     "summary",
     'input:not([type="checkbox"]):not([type="hidden"])',
-    "select"
   ];
 
   const measurements = [];
