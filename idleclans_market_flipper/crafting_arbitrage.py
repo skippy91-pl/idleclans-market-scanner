@@ -57,6 +57,7 @@ class _EvaluationCache:
     """Per-evaluation caches for normalized order levels and recipe inputs."""
 
     levels: dict[tuple[str, str], tuple[PriceLevel, ...]] = field(default_factory=dict)
+    level_quality: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     requirements: dict[tuple[str, int, bool], dict[str, int]] = field(default_factory=dict)
 
 
@@ -91,6 +92,7 @@ class _PathEvaluation:
     instant: CraftingVariantResult
     passive: CraftingVariantResult
     total_craft_time_seconds: Decimal
+    book_level_quality: dict[str, dict[str, dict[str, Any]]]
 
 
 @dataclass(frozen=True)
@@ -150,6 +152,8 @@ class CraftingArbitrageResult:
     direct_total_time_seconds: float | None = None
     expanded_total_time_seconds: float | None = None
     expanded_leaf_requirements: dict[str, int] | None = None
+    book_quality_status: Literal["complete", "incomplete", "unknown"] = "unknown"
+    book_level_quality: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -185,20 +189,59 @@ def _levels(
         return cache.levels[cache_key]
     depth = books.get(item)
     if depth is None:
+        raw: Any = ()
+        quality: dict[str, Any] = {
+            "input_count": 0, "accepted_count": 0, "rejected_count": 0,
+            "invalid_shape": False,
+        }
+    elif not isinstance(depth, Mapping):
+        raw = None
+        quality = {
+            "input_count": None, "accepted_count": 0, "rejected_count": None,
+            "invalid_shape": True,
+        }
+    else:
+        raw = depth.get(side, ())
+        quality = {
+            "input_count": None, "accepted_count": 0, "rejected_count": None,
+            "invalid_shape": False,
+        }
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        if raw is not None:
+            quality["invalid_shape"] = True
+        cache.level_quality[cache_key] = quality
         cache.levels[cache_key] = ()
         return ()
-    levels = [
-        (_decimal(row.get("price")), _decimal(row.get("quantity")))
-        for row in depth.get(side, ())
-    ]
-    valid = [
-        (price, quantity)
-        for price, quantity in levels
-        if price is not None and price > 0 and quantity is not None
-    ]
-    result = tuple(
-        sorted(valid, key=lambda level: level[0], reverse=side == "buy_levels")
+    quality["input_count"] = len(raw)
+    quality["rejected_count"] = 0
+    levels: list[PriceLevel] = []
+    for row in raw:
+        if not isinstance(row, Mapping):
+            quality["rejected_count"] += 1
+            continue
+        price = _decimal(row.get("price"))
+        quantity = _decimal(row.get("quantity"))
+        if price is None or price <= 0 or quantity is None or quantity <= 0:
+            quality["rejected_count"] += 1
+            continue
+        levels.append((price, quantity))
+        quality["accepted_count"] += 1
+    reported = (
+        depth.get("level_quality") if isinstance(depth, Mapping) else None
     )
+    if isinstance(reported, Mapping):
+        reported_side = reported.get(side)
+        if isinstance(reported_side, Mapping):
+            for key in ("input_count", "accepted_count", "rejected_count"):
+                if key in reported_side:
+                    quality[key] = reported_side[key]
+            quality["invalid_shape"] = bool(
+                reported_side.get("invalid_shape", quality["invalid_shape"])
+            )
+    result = tuple(
+        sorted(levels, key=lambda level: level[0], reverse=side == "buy_levels")
+    )
+    cache.level_quality[cache_key] = quality
     cache.levels[cache_key] = result
     return result
 
@@ -477,7 +520,63 @@ def _evaluate_path(
     passive = _passive_quote(
         recipe, needed, books, target, tax, ticks, cache, fee, total_time,
     )
-    return _PathEvaluation(maximum, bottleneck, instant, passive, total_time)
+    quality_items = tuple(dict.fromkeys((*needed.keys(), recipe.output_name)))
+    for item in quality_items:
+        for side in ("sell_levels", "buy_levels"):
+            _levels(books, item, side, cache)
+    quality = {
+        item: {
+            side: dict(cache.level_quality[(item, side)])
+            for side in ("sell_levels", "buy_levels")
+        }
+        for item in quality_items
+    }
+    invalid_item = next(
+        (
+            item for item, sides in quality.items()
+            if any(
+                side_quality["invalid_shape"]
+                or side_quality["rejected_count"] is None
+                or side_quality["rejected_count"] > 0
+                for side_quality in sides.values()
+            )
+        ),
+        None,
+    )
+    if invalid_item is not None:
+        reason = f"invalid_book:{invalid_item}"
+        instant = replace(
+            instant,
+            ingredient_cost=None,
+            gross_revenue=None,
+            tax_cost=None,
+            net_revenue=None,
+            net_profit=None,
+            roi_pct=None,
+            gp_per_hour=None,
+            average_buy_price=None,
+            sale_price=None,
+            feasible=False,
+            reason=reason,
+        )
+        passive = replace(
+            passive,
+            ingredient_cost=None,
+            gross_revenue=None,
+            tax_cost=None,
+            net_revenue=None,
+            net_profit=None,
+            roi_pct=None,
+            gp_per_hour=None,
+            average_buy_price=None,
+            sale_price=None,
+            feasible=False,
+            reason=reason,
+        )
+        maximum, bottleneck = 0, invalid_item
+    return _PathEvaluation(
+        maximum, bottleneck, instant, passive, total_time, quality
+    )
 
 
 def _path_score(path: _PathEvaluation) -> tuple[float, float]:
@@ -528,6 +627,18 @@ def _build_arbitrage_result(
         instant.feasible, instant.reason, best_path,
         float(total_time) if total_time is not None else None,
         expanded_instant, direct_instant,
+        book_quality_status=(
+            "incomplete"
+            if any(
+                side_quality["invalid_shape"]
+                or side_quality["rejected_count"] is None
+                or side_quality["rejected_count"] > 0
+                for sides in selected.book_level_quality.values()
+                for side_quality in sides.values()
+            )
+            else "complete"
+        ),
+        book_level_quality=selected.book_level_quality,
     )
 
 
@@ -709,8 +820,20 @@ def _attach_selected_path(
         q_max_buy=selected.q_max_buy,
         q_max_sell=selected.q_max_sell,
         q_max_instant=selected.q_max_instant,
-        gross_instant=float(selected.gross_instant),
+        gross_instant=_as_float(selected.gross_instant),
         net_profit_instant=_as_float(selected.net_profit_instant),
+        book_quality_status=(
+            "incomplete"
+            if any(
+                side_quality["invalid_shape"]
+                or side_quality["rejected_count"] is None
+                or side_quality["rejected_count"] > 0
+                for sides in selected.book_level_quality.values()
+                for side_quality in sides.values()
+            )
+            else "complete"
+        ),
+        book_level_quality=selected.book_level_quality,
         depth_cost=_as_float(selected.cost_depth),
         top1_cost=_as_float(selected.cost_top1),
         delta_pct=_as_float(selected.delta_pct),

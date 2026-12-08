@@ -120,13 +120,21 @@ def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
     return activity
 
 
-def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
-    """Validate and sort price/quantity levels in best-price-first order."""
+def _normalize_offer_levels_with_quality(
+    raw: Any, *, side: str
+) -> tuple[list[dict[str, float]], dict[str, int]]:
+    """Normalize levels and count every accepted or rejected input row."""
     if not isinstance(raw, list):
         raise ValueError(f"{side} offer levels must be a JSON array.")
+    quality = {
+        "input_count": len(raw),
+        "accepted_count": 0,
+        "rejected_count": 0,
+    }
     levels: list[dict[str, float]] = []
     for row in raw:
         if not isinstance(row, dict):
+            quality["rejected_count"] += 1
             continue
         price = row.get("key")
         quantity = row.get("value")
@@ -136,13 +144,21 @@ def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
             or not positive_number(price)
             or not positive_number(quantity)
         ):
+            quality["rejected_count"] += 1
             continue
         levels.append({"price": float(price), "quantity": float(quantity)})
+        quality["accepted_count"] += 1
     levels.sort(key=lambda item: item["price"], reverse=(side == "buy"))
     if raw and not levels:
         raise ValueError(
             f"{side} offer levels are non-empty but contain no valid price/quantity pairs."
         )
+    return levels, quality
+
+
+def normalize_offer_levels(raw: Any, *, side: str) -> list[dict[str, float]]:
+    """Validate and sort price/quantity levels in best-price-first order."""
+    levels, _ = _normalize_offer_levels_with_quality(raw, side=side)
     return levels
 
 
@@ -160,15 +176,25 @@ def parse_depth_payload(payload: Any, *, expected_item_id: int) -> dict[str, Any
         raise ValueError(
             f"Comprehensive-depth response itemId {response_item_id} does not match requested {expected_item_id}."
         )
-    sells = normalize_offer_levels(payload["lowestSellPricesWithVolume"], side="sell")
-    buys = normalize_offer_levels(payload["highestBuyPricesWithVolume"], side="buy")
+    sells, sell_quality = _normalize_offer_levels_with_quality(
+        payload["lowestSellPricesWithVolume"], side="sell"
+    )
+    buys, buy_quality = _normalize_offer_levels_with_quality(
+        payload["highestBuyPricesWithVolume"], side="buy"
+    )
+    rejected_levels = (
+        sell_quality["rejected_count"] + buy_quality["rejected_count"]
+    )
     return {
         "item_id": expected_item_id,
-        "depth_status": "ok"
+        "depth_status": "incomplete"
+        if rejected_levels
+        else "ok"
         if sells and buys
         else "partial"
         if sells or buys
         else "empty",
+        "level_quality": {"sell": sell_quality, "buy": buy_quality},
         "sell_levels": sells,
         "buy_levels": buys,
         "average_price_1d": (
@@ -299,6 +325,58 @@ def _priority_passive(
     return result
 
 
+def _execution_liquidity_status(
+    *,
+    depth_status: str,
+    has_asks: bool,
+    has_bids: bool,
+    entry_complete: bool,
+    exit_complete: bool,
+) -> str:
+    if depth_status == "incomplete" or not has_asks or not has_bids:
+        return "incomplete_book"
+    if entry_complete and exit_complete:
+        return "sufficient_visible_liquidity"
+    return "liquidity_limited"
+
+
+def _execution_opportunity_classification(
+    liquidity_status: str,
+    opportunity_status: str,
+) -> str:
+    if liquidity_status == "incomplete_book":
+        return "incomplete_book"
+    if opportunity_status == "positive_after_tax":
+        if liquidity_status == "sufficient_visible_liquidity":
+            return "positive_reference_with_sufficient_visible_liquidity"
+        return "positive_reference_liquidity_limited"
+    if liquidity_status == "sufficient_visible_liquidity":
+        return "non_positive_reference_with_sufficient_visible_liquidity"
+    return "non_positive_reference_liquidity_limited"
+
+
+def _execution_net_result(
+    *,
+    depth_status: str,
+    entry_complete: bool,
+    exit_complete: bool,
+    buy_sweep: dict[str, Any],
+    sell_sweep: dict[str, Any],
+    sell_tax_percentage: float,
+) -> tuple[float | None, float | None]:
+    if depth_status == "incomplete" or not entry_complete or not exit_complete:
+        return None, None
+
+    entry_cost = Decimal(str(buy_sweep["gross_value_for_visible_fill"]))
+    exit_proceeds = Decimal(str(sell_sweep["gross_value_for_visible_fill"]))
+    tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
+    net_pnl_decimal = exit_proceeds * (Decimal("1") - tax_fraction) - entry_cost
+    return (
+        float(net_pnl_decimal),
+        float(net_pnl_decimal / entry_cost * Decimal("100")),
+    )
+
+
 def _execution_feasibility(
     *,
     quantity: int,
@@ -320,37 +398,24 @@ def _execution_feasibility(
     if not has_bids or not exit_complete:
         limiting_sides.append("exit")
 
-    if not has_asks or not has_bids:
-        liquidity_status = "incomplete_book"
-    elif entry_complete and exit_complete:
-        liquidity_status = "sufficient_visible_liquidity"
-    else:
-        liquidity_status = "liquidity_limited"
-
-    if liquidity_status == "incomplete_book":
-        classification = "incomplete_book"
-    elif opportunity_status == "positive_after_tax":
-        classification = (
-            "positive_reference_with_sufficient_visible_liquidity"
-            if liquidity_status == "sufficient_visible_liquidity"
-            else "positive_reference_liquidity_limited"
-        )
-    else:
-        classification = (
-            "non_positive_reference_with_sufficient_visible_liquidity"
-            if liquidity_status == "sufficient_visible_liquidity"
-            else "non_positive_reference_liquidity_limited"
-        )
-
-    net_pnl = None
-    net_margin = None
-    if entry_complete and exit_complete:
-        entry_cost = Decimal(str(buy_sweep["gross_value_for_visible_fill"]))
-        exit_proceeds = Decimal(str(sell_sweep["gross_value_for_visible_fill"]))
-        tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
-        net_pnl_decimal = exit_proceeds * (Decimal("1") - tax_fraction) - entry_cost
-        net_pnl = float(net_pnl_decimal)
-        net_margin = float(net_pnl_decimal / entry_cost * Decimal("100"))
+    liquidity_status = _execution_liquidity_status(
+        depth_status=depth_status,
+        has_asks=has_asks,
+        has_bids=has_bids,
+        entry_complete=entry_complete,
+        exit_complete=exit_complete,
+    )
+    classification = _execution_opportunity_classification(
+        liquidity_status, opportunity_status
+    )
+    net_pnl, net_margin = _execution_net_result(
+        depth_status=depth_status,
+        entry_complete=entry_complete,
+        exit_complete=exit_complete,
+        buy_sweep=buy_sweep,
+        sell_sweep=sell_sweep,
+        sell_tax_percentage=sell_tax_percentage,
+    )
 
     return {
         "liquidity_status": liquidity_status,
@@ -367,7 +432,9 @@ def _execution_feasibility(
         "execution_mode": "immediate_marketable_sweep",
         "fill_basis": "visible_levels_in_one_point_in_time_snapshot",
         "visible_depth_covers_requested_quantity": (
-            entry_complete and exit_complete if has_asks and has_bids else None
+            entry_complete and exit_complete
+            if depth_status != "incomplete" and has_asks and has_bids
+            else None
         ),
         "is_fill_probability": False,
         "is_realized_trade": False,
@@ -428,6 +495,7 @@ def _initial_order_book_result(
         "item_id": item_id,
         "name": name,
         "depth_status": depth["depth_status"],
+        "level_quality": depth.get("level_quality"),
         "best_ask_price": _level_value(best_ask, "price"),
         "best_ask_quantity": _level_value(best_ask, "quantity"),
         "best_bid_price": _level_value(best_bid, "price"),
@@ -469,6 +537,15 @@ def _apply_reference_price_metrics(
     best_ask: dict[str, float] | None,
     sell_tax_percentage: float,
 ) -> tuple[str, Decimal | None, float | None]:
+    if result["depth_status"] == "incomplete":
+        result.update(
+            {
+                "spread_pct": None,
+                "net_profit_per_unit": None,
+                "net_margin_pct": None,
+            }
+        )
+        return "incomplete_book", None, None
     if best_ask is None or best_bid is None:
         result.update(
             {
@@ -557,7 +634,8 @@ def _analyze_quantity_scenario(
     buy_sweep = _sweep_levels(sells, quantity)
     sell_sweep = _sweep_levels(buys, quantity)
     complete = (
-        buy_sweep["complete_for_requested_quantity"]
+        depth["depth_status"] != "incomplete"
+        and buy_sweep["complete_for_requested_quantity"]
         and sell_sweep["complete_for_requested_quantity"]
     )
     feasibility = _execution_feasibility(
@@ -584,15 +662,17 @@ def _analyze_quantity_scenario(
             "buy_through_asks": buy_sweep,
             "sell_through_bids": sell_sweep,
             "complete_for_requested_quantity": complete,
-            "potential_net_pnl_after_tax": _sweep_net_profit(
-                buy_sweep, sell_sweep, sell_tax_percentage
+            "potential_net_pnl_after_tax": (
+                _sweep_net_profit(buy_sweep, sell_sweep, sell_tax_percentage)
+                if depth["depth_status"] != "incomplete"
+                else None
             ),
             "is_realized_trade": False,
         },
         "execution_feasibility": feasibility,
         "priority_passive": _priority_passive(
-            best_bid=best_bid,
-            best_ask=best_ask,
+            best_bid=None if depth["depth_status"] == "incomplete" else best_bid,
+            best_ask=None if depth["depth_status"] == "incomplete" else best_ask,
             quantity=quantity,
             sell_tax_percentage=sell_tax_percentage,
             undercut_ticks=undercut_ticks,

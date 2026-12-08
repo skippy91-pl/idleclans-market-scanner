@@ -87,6 +87,36 @@ class MarketFlipperCoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing offer-level arrays"):
             parse_depth_payload({"itemId": 42}, expected_item_id=42)
 
+    def test_mixed_depth_rows_are_reported_as_incomplete_and_never_valued(self):
+        depth = parse_depth_payload(
+            {
+                "itemId": 99,
+                "lowestSellPricesWithVolume": [
+                    {"key": 10, "value": 5},
+                    {"key": "invalid", "value": 2},
+                ],
+                "highestBuyPricesWithVolume": [{"key": 12, "value": 5}],
+            },
+            expected_item_id=99,
+        )
+        self.assertEqual(depth["depth_status"], "incomplete")
+        self.assertEqual(
+            depth["level_quality"]["sell"],
+            {"input_count": 2, "accepted_count": 1, "rejected_count": 1},
+        )
+        row = analyze_order_book(
+            item_id=99, name="Mixed book", depth=depth,
+            sell_tax_percentage=10, quantities=(1,),
+        )
+        self.assertEqual(row["opportunity_status"], "incomplete_book")
+        scenario = row["quantity_scenarios"]["1"]
+        self.assertEqual(
+            scenario["execution_feasibility"]["liquidity_status"], "incomplete_book"
+        )
+        self.assertIsNone(scenario["immediate_book_sweep"]["potential_net_pnl_after_tax"])
+        self.assertIsNone(scenario["execution_feasibility"]["estimated_net_pnl_after_tax"])
+        self.assertIsNone(scenario["priority_passive"]["priority_sell_price"])
+
     def test_passive_net_profit_and_quantity_coverage_are_distinguished(self):
         depth = parse_depth_payload(self.sample["depth"]["42"], expected_item_id=42)
         row = analyze_order_book(

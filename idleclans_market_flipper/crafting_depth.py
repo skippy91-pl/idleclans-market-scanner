@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
 
@@ -35,8 +35,8 @@ class DepthPathEvaluation:
     cost_top1: Decimal | None
     delta_pct: Decimal | None
     gross_full: Decimal | None
-    gross_instant: Decimal
-    sold: int
+    gross_instant: Decimal | None
+    sold: int | None
     net_profit: Decimal | None
     net_profit_instant: Decimal | None
     roi_pct: Decimal | None
@@ -44,6 +44,9 @@ class DepthPathEvaluation:
     gp_per_hour_status: Literal["ok", "instant_craft"] | None
     fee: Decimal
     total_time: Decimal
+    book_level_quality: dict[str, dict[str, dict[str, int | None | bool]]] = field(
+        default_factory=dict
+    )
 
 
 def _as_decimal(value: object, field: str) -> Decimal:
@@ -65,6 +68,8 @@ def _book_levels(
     book = books.get(item)
     if book is None:
         return ()
+    if not isinstance(book, Mapping):
+        raise ValueError(f"{item} book must be an object")
     raw = book.get(side, ())
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         raise ValueError(f"{side} for {item} must be a sequence")
@@ -78,11 +83,70 @@ def _book_levels(
         quantity = _as_decimal(row.get("quantity"), f"{item}.{side}.quantity")
         if quantity != quantity.to_integral_value():
             raise ValueError(f"{item}.{side}.quantity must be an integer")
+        if quantity <= 0:
+            raise ValueError(f"{item}.{side}.quantity must be greater than zero")
         units = int(quantity)
-        if units:
-            levels.append((price, units))
+        levels.append((price, units))
     levels.sort(key=lambda level: level[0], reverse=side == "buy_levels")
     return tuple(levels)
+
+
+def _book_quality(
+    items: Sequence[str], books: Mapping[str, Mapping[str, Any]]
+) -> dict[str, dict[str, dict[str, int | None | bool]]]:
+    """Count accepted and rejected rows for both sides of every required book."""
+    quality: dict[str, dict[str, dict[str, int | None | bool]]] = {}
+    for item in items:
+        book = books.get(item)
+        quality[item] = {}
+        for side in ("sell_levels", "buy_levels"):
+            raw = (
+                book.get(side, ())
+                if isinstance(book, Mapping)
+                else None if book is not None else ()
+            )
+            if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+                quality[item][side] = {
+                    "input_count": None, "accepted_count": 0,
+                    "rejected_count": None, "invalid_shape": True,
+                }
+                continue
+            accepted = rejected = 0
+            for row in raw:
+                if not isinstance(row, Mapping):
+                    rejected += 1
+                    continue
+                try:
+                    price = _as_decimal(row.get("price"), f"{item}.{side}.price")
+                    quantity = _as_decimal(
+                        row.get("quantity"), f"{item}.{side}.quantity"
+                    )
+                    if (
+                        price <= 0
+                        or quantity <= 0
+                        or quantity != quantity.to_integral_value()
+                    ):
+                        rejected += 1
+                    else:
+                        accepted += 1
+                except ValueError:
+                    rejected += 1
+            side_quality: dict[str, int | None | bool] = {
+                "input_count": len(raw), "accepted_count": accepted,
+                "rejected_count": rejected, "invalid_shape": False,
+            }
+            reported = book.get("level_quality") if isinstance(book, Mapping) else None
+            if isinstance(reported, Mapping):
+                reported_side = reported.get(side)
+                if isinstance(reported_side, Mapping):
+                    for key in ("input_count", "accepted_count", "rejected_count"):
+                        if key in reported_side:
+                            side_quality[key] = reported_side[key]
+                    side_quality["invalid_shape"] = bool(
+                        reported_side.get("invalid_shape", False)
+                    )
+            quality[item][side] = side_quality
+    return quality
 
 
 def _depth(item: str, books: Mapping[str, Mapping[str, Any]], side: str) -> int:
@@ -118,7 +182,9 @@ def _book_reason(
 ) -> str | None:
     for item in items:
         book = books.get(item)
-        if book is not None and book.get("tradeable") is False:
+        if book is not None and not isinstance(book, Mapping):
+            return f"invalid_book:{item}"
+        if isinstance(book, Mapping) and book.get("tradeable") is False:
             return f"nontradeable:{item}"
     for item in items:
         book = books.get(item)
@@ -132,7 +198,17 @@ def _book_reason(
 def _well_defined(
     items: Sequence[str], books: Mapping[str, Mapping[str, Any]]
 ) -> str | None:
+    quality = _book_quality(items, books)
     for item in items:
+        for side in ("sell_levels", "buy_levels"):
+            side_quality = quality[item][side]
+            rejected = side_quality["rejected_count"]
+            if (
+                side_quality["invalid_shape"]
+                or rejected is None
+                or rejected > 0
+            ):
+                return f"invalid_book:{item}"
         try:
             _book_levels(item, books, "sell_levels")
             _book_levels(item, books, "buy_levels")
@@ -477,6 +553,8 @@ def evaluate_depth_path(
     if isinstance(q, bool) or not isinstance(q, int) or q < 1:
         raise ValueError("q must be a positive integer")
     requirements = _required_items(R, G, q, path)
+    items = tuple(dict.fromkeys((*requirements.keys(), R.output_name)))
+    book_quality = _book_quality(items, books)
     (
         flag, reason, q_buy, q_sell, q_instant, bottleneck, bottleneck_side
     ) = _path_limits_and_flag(R, G, books, q, path, requirements)
@@ -495,8 +573,8 @@ def evaluate_depth_path(
             cost_top1=None,
             delta_pct=None,
             gross_full=None,
-            gross_instant=Decimal("0"),
-            sold=0,
+            gross_instant=None,
+            sold=None,
             net_profit=None,
             net_profit_instant=None,
             roi_pct=None,
@@ -504,6 +582,7 @@ def evaluate_depth_path(
             gp_per_hour_status=None,
             fee=fee,
             total_time=duration,
+            book_level_quality=book_quality,
         )
     fee, duration = _fees_and_time(R, G, q, path)
     cost_depth, top1, delta, buy_complete = _cost_metrics(requirements, books)
@@ -537,4 +616,5 @@ def evaluate_depth_path(
         gp_per_hour_status=hourly_status,
         fee=fee,
         total_time=duration,
+        book_level_quality=book_quality,
     )

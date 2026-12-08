@@ -159,6 +159,57 @@ class CraftingArbitrageTests(unittest.TestCase):
         self.assertEqual(positive.instant.ingredient_cost, 1.0)
         self.assertEqual(positive.instant.gross_revenue, 100.0)
 
+    def test_mixed_book_levels_invalidate_v3_valuation_and_expose_counts(self):
+        recipe = make_recipe()
+        books = {
+            "Raw item": {
+                "sell_levels": [
+                    {"price": 10, "quantity": 5},
+                    {"price": "invalid", "quantity": 2},
+                ],
+                "buy_levels": [{"price": 8, "quantity": 5}],
+            },
+            "Finished item": make_book([(30, 5)], [(25, 5)]),
+        }
+        result = evaluate_recipe("sample", {"sample": recipe}, books, 1)
+        self.assertFalse(result.feasible)
+        self.assertFalse(result.instant.feasible)
+        self.assertEqual(result.reason, "invalid_book:Raw item")
+        self.assertEqual(result.book_quality_status, "incomplete")
+        self.assertEqual(
+            result.book_level_quality["Raw item"]["sell_levels"],
+            {
+                "input_count": 2, "accepted_count": 1,
+                "rejected_count": 1, "invalid_shape": False,
+            },
+        )
+        self.assertIsNone(result.net_profit)
+        self.assertIsNone(result.instant.ingredient_cost)
+        self.assertIsNone(result.instant.gross_revenue)
+
+    def test_decimalized_book_preserves_rejections_for_v3_valuation(self):
+        from idleclans_market_flipper.crafting_fast_scan import decimalize_book
+
+        recipe = make_recipe()
+        books = {
+            "Raw item": decimalize_book({
+                "sell_levels": [
+                    {"price": "10", "quantity": "5"},
+                    {"price": "invalid", "quantity": "2"},
+                ],
+                "buy_levels": [{"price": "8", "quantity": "5"}],
+            }),
+            "Finished item": make_book([(30, 5)], [(25, 5)]),
+        }
+        result = evaluate_recipe("sample", {"sample": recipe}, books, 1)
+        self.assertFalse(result.feasible)
+        self.assertEqual(result.reason, "invalid_book:Raw item")
+        self.assertEqual(result.book_quality_status, "incomplete")
+        self.assertEqual(
+            result.book_level_quality["Raw item"]["sell_levels"]["rejected_count"],
+            1,
+        )
+
     def test_passive_plus_minus_one_is_profitable_for_wide_spreads(self):
         recipe = make_recipe(crafting_fee=1)
         books = {

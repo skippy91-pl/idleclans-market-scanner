@@ -51,28 +51,52 @@ def as_decimal(value: object) -> Decimal | None:
 
 
 def decimalize_book(book: Mapping[str, Any]) -> dict[str, Any]:
-    """Normalize book prices to Decimal before valuation."""
+    """Normalize valid levels and retain counters for every discarded input row."""
     normalized: dict[str, Any] = {}
+    level_quality: dict[str, dict[str, Any]] = {}
     for side in ("sell_levels", "buy_levels"):
         rows = book.get(side, [])
         if not isinstance(rows, list):
             normalized[side] = []
+            level_quality[side] = {
+                "input_count": None,
+                "accepted_count": 0,
+                "rejected_count": None,
+                "invalid_shape": True,
+            }
             continue
+        quality = {
+            "input_count": len(rows),
+            "accepted_count": 0,
+            "rejected_count": 0,
+            "invalid_shape": False,
+        }
         levels: list[dict[str, Any]] = []
         for row in rows:
             if not isinstance(row, Mapping):
+                quality["rejected_count"] += 1
                 continue
             price = as_decimal(row.get("price"))
-            quantity = row.get("quantity")
-            if price is None or quantity is None or isinstance(quantity, bool):
+            units = _positive_int(row.get("quantity"))
+            if price is None or units is None:
+                quality["rejected_count"] += 1
                 continue
-            try:
-                units = int(quantity)
-            except (TypeError, ValueError, OverflowError):
-                continue
-            if units > 0:
-                levels.append({"price": price, "quantity": units})
+            levels.append({"price": price, "quantity": units})
+            quality["accepted_count"] += 1
         normalized[side] = levels
+        previous_quality = book.get("level_quality")
+        previous_side = (
+            previous_quality.get(side)
+            if isinstance(previous_quality, Mapping)
+            else None
+        )
+        if isinstance(previous_side, Mapping):
+            quality = {
+                key: previous_side.get(key, value)
+                for key, value in quality.items()
+            }
+        level_quality[side] = quality
+    normalized["level_quality"] = level_quality
     for key, value in book.items():
         if key not in normalized and key != "fetched_at":
             normalized[key] = value
