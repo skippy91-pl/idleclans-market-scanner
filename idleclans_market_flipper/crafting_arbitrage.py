@@ -226,6 +226,16 @@ def _levels(
             continue
         levels.append((price, quantity))
         quality["accepted_count"] += 1
+    reported = depth.get("level_quality")
+    if isinstance(reported, Mapping):
+        reported_side = reported.get(side)
+        if isinstance(reported_side, Mapping):
+            for key in ("input_count", "accepted_count", "rejected_count"):
+                if key in reported_side:
+                    quality[key] = reported_side[key]
+            quality["invalid_shape"] = bool(
+                reported_side.get("invalid_shape", quality["invalid_shape"])
+            )
     result = tuple(
         sorted(levels, key=lambda level: level[0], reverse=side == "buy_levels")
     )

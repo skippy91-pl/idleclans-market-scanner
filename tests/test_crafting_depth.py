@@ -356,6 +356,27 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
         self.assertIsNone(quote.sold)
         self.assertIsNone(quote.net_profit)
 
+    def test_decimalized_book_preserves_rejections_for_v31_valuation(self) -> None:
+        from idleclans_market_flipper.crafting_fast_scan import decimalize_book
+
+        recipe = sample_recipe()
+        books = {
+            "Raw": decimalize_book({
+                "sell_levels": [
+                    {"price": "10", "quantity": "5"},
+                    {"price": "11", "quantity": "-2"},
+                ],
+                "buy_levels": [{"price": "8", "quantity": "5"}],
+            }),
+            "Finished": make_book(),
+        }
+        quote = evaluate_depth_path(
+            recipe, {"sample": recipe}, books, 1, "direct", Decimal("0.01")
+        )
+        self.assertEqual(quote.reason, "invalid_book:Raw")
+        self.assertEqual(quote.book_level_quality["Raw"]["sell_levels"]["rejected_count"], 1)
+        self.assertIsNone(quote.gross_instant)
+
     def test_decimal_and_book_level_invalid_inputs_are_rejected(self) -> None:
         for value in (True, "not-a-number", Decimal("-1"), Decimal("NaN")):
             with self.subTest(value=value), self.assertRaises(ValueError):

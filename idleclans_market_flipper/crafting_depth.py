@@ -44,7 +44,7 @@ class DepthPathEvaluation:
     gp_per_hour_status: Literal["ok", "instant_craft"] | None
     fee: Decimal
     total_time: Decimal
-    book_level_quality: dict[str, dict[str, int | None | bool]] = field(
+    book_level_quality: dict[str, dict[str, dict[str, int | None | bool]]] = field(
         default_factory=dict
     )
 
@@ -120,10 +120,21 @@ def _book_quality(
                         accepted += 1
                 except ValueError:
                     rejected += 1
-            quality[item][side] = {
+            side_quality: dict[str, int | None | bool] = {
                 "input_count": len(raw), "accepted_count": accepted,
                 "rejected_count": rejected, "invalid_shape": False,
             }
+            reported = book.get("level_quality") if isinstance(book, Mapping) else None
+            if isinstance(reported, Mapping):
+                reported_side = reported.get(side)
+                if isinstance(reported_side, Mapping):
+                    for key in ("input_count", "accepted_count", "rejected_count"):
+                        if key in reported_side:
+                            side_quality[key] = reported_side[key]
+                    side_quality["invalid_shape"] = bool(
+                        reported_side.get("invalid_shape", False)
+                    )
+            quality[item][side] = side_quality
     return quality
 
 

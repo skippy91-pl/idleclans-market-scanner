@@ -362,6 +362,20 @@ class SQLiteMarketCacheTests(unittest.TestCase):
             normalized["buy_levels"],
             [{"price": Decimal("2.5"), "quantity": 3}],
         )
+        self.assertEqual(
+            normalized["level_quality"]["sell_levels"],
+            {
+                "input_count": None, "accepted_count": 0,
+                "rejected_count": None, "invalid_shape": True,
+            },
+        )
+        self.assertEqual(
+            normalized["level_quality"]["buy_levels"],
+            {
+                "input_count": 7, "accepted_count": 1,
+                "rejected_count": 6, "invalid_shape": False,
+            },
+        )
         self.assertEqual(normalized["metadata"], "preserved")
         self.assertEqual(as_decimal(1.25), Decimal("1.25"))
 
