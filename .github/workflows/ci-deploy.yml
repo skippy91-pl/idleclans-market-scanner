@@ -88,11 +88,13 @@ jobs:
           exit "$format_status"
       - name: Run HELM DOM regression suite
         run: node --test tests/helm_vault_chart.test.mjs
-      - name: Run Python suite and enforce branch coverage
+      - name: Run Python suite and report statement and branch coverage
         run: |
           coverage run --branch -m pytest -q
           coverage report --include="idleclans_market_flipper/crafting_depth.py" -m
           coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96
+          coverage json --include="idleclans_market_flipper/*" --pretty-print -o "$RUNNER_TEMP/coverage.json"
+          python tools/check_branch_coverage.py "$RUNNER_TEMP/coverage.json" --report-only
       - name: Compile production modules
         run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py tools/helm_inventory.py idleclans_market_flipper/*.py
 
