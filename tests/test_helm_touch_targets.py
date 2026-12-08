@@ -1,14 +1,20 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import pathlib
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import tempfile
+import time
 import unittest
 import urllib.parse
+import urllib.request
 
 REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[1]
 HELM_HTML = REPOSITORY_ROOT / "tools" / "helm.html"
@@ -244,12 +250,114 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls._temporary_directory.cleanup()
 
+    @staticmethod
+    def _read_exact(connection: socket.socket, size: int) -> bytes:
+        chunks = bytearray()
+        while len(chunks) < size:
+            chunk = connection.recv(size - len(chunks))
+            if not chunk:
+                raise AssertionError("Chromium DevTools WebSocket closed unexpectedly.")
+            chunks.extend(chunk)
+        return bytes(chunks)
+
+    @classmethod
+    def _send_websocket_frame(
+        cls, connection: socket.socket, opcode: int, payload: bytes
+    ) -> None:
+        mask = os.urandom(4)
+        length = len(payload)
+        if length < 126:
+            header = bytes((0x80 | opcode, 0x80 | length))
+        elif length <= 65535:
+            header = bytes((0x80 | opcode, 0x80 | 126)) + struct.pack("!H", length)
+        else:
+            header = bytes((0x80 | opcode, 0x80 | 127)) + struct.pack("!Q", length)
+        masked = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+        connection.sendall(header + mask + masked)
+
+    @classmethod
+    def _receive_devtools_message(cls, connection: socket.socket) -> dict[str, object]:
+        while True:
+            first, second = cls._read_exact(connection, 2)
+            opcode = first & 0x0F
+            length = second & 0x7F
+            if length == 126:
+                length = struct.unpack("!H", cls._read_exact(connection, 2))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", cls._read_exact(connection, 8))[0]
+            mask = cls._read_exact(connection, 4) if second & 0x80 else b""
+            payload = cls._read_exact(connection, length)
+            if mask:
+                payload = bytes(
+                    value ^ mask[index % 4] for index, value in enumerate(payload)
+                )
+            if opcode == 0x8:
+                raise AssertionError("Chromium DevTools WebSocket closed.")
+            if opcode == 0x9:
+                cls._send_websocket_frame(connection, 0xA, payload)
+                continue
+            if opcode == 0x1:
+                return json.loads(payload.decode("utf-8"))
+            if opcode not in (0x0, 0xA):
+                raise AssertionError(f"Unexpected DevTools WebSocket opcode: {opcode}")
+
+    @classmethod
+    def _connect_devtools(cls, websocket_url: str) -> socket.socket:
+        parsed = urllib.parse.urlsplit(websocket_url)
+        connection = socket.create_connection((parsed.hostname, parsed.port), timeout=10)
+        connection.settimeout(30)
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        request = (
+            f"GET {parsed.path}?{parsed.query} HTTP/1.1\r\n"
+            f"Host: {parsed.hostname}:{parsed.port}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            "Origin: http://localhost\r\n\r\n"
+        )
+        connection.sendall(request.encode("ascii"))
+        response = bytearray()
+        while b"\r\n\r\n" not in response:
+            chunk = connection.recv(4096)
+            if not chunk:
+                connection.close()
+                raise AssertionError("Chromium rejected the DevTools WebSocket handshake.")
+            response.extend(chunk)
+        if b" 101 " not in response:
+            connection.close()
+            raise AssertionError(
+                f"Chromium DevTools WebSocket handshake failed: {response[:500]!r}"
+            )
+        return connection
+
+    @classmethod
+    def _send_devtools_command(
+        cls,
+        connection: socket.socket,
+        command_id: int,
+        method: str,
+        params: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        message = {"id": command_id, "method": method, "params": params or {}}
+        cls._send_websocket_frame(
+            connection, 0x1, json.dumps(message).encode("utf-8")
+        )
+        while True:
+            response = cls._receive_devtools_message(connection)
+            if response.get("id") != command_id:
+                continue
+            if "error" in response:
+                raise AssertionError(f"DevTools {method} failed: {response['error']}")
+            return response
+
     @classmethod
     def measure_viewport(cls, width: int) -> dict[str, object]:
         cached = cls._measurements_by_width.get(width)
         if cached is not None:
             return cached
 
+        profile = pathlib.Path(cls._temporary_directory.name) / f"chrome-{width}"
         command = [
             cls.browser,
             "--headless=new",
@@ -258,39 +366,106 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             "--disable-dev-shm-usage",
             "--disable-background-networking",
             "--disable-extensions",
-            "--hide-scrollbars",
-            # Headless Chromium enforces a 500px minimum physical window width.
-            # A 2x device scale factor maps the physical window back to CSS pixels.
-            "--force-device-scale-factor=2",
-            f"--window-size={width * 2},{2000}",
-            "--virtual-time-budget=2000",
-            "--dump-dom",
-            cls.fixture_path.as_uri(),
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--remote-allow-origins=*",
+            "--remote-debugging-port=0",
+            f"--user-data-dir={profile}",
+            "about:blank",
         ]
-        result = subprocess.run(
+        process = subprocess.Popen(
             command,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=45,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
-        if result.returncode != 0:
-            raise AssertionError(
-                f"Chromium failed at viewport {width}px: {result.stderr[-2000:]}"
+        connection: socket.socket | None = None
+        try:
+            active_port = profile / "DevToolsActivePort"
+            deadline = time.monotonic() + 15
+            while not active_port.is_file():
+                if process.poll() is not None:
+                    raise AssertionError(
+                        f"Chromium exited before DevTools started at {width}px."
+                    )
+                if time.monotonic() >= deadline:
+                    raise AssertionError("Timed out waiting for Chromium DevTools.")
+                time.sleep(0.05)
+
+            port = int(active_port.read_text(encoding="utf-8").splitlines()[0])
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/json/list", timeout=10
+            ) as response:
+                targets = json.load(response)
+            page = next(
+                (target for target in targets if target.get("type") == "page"),
+                None,
+            )
+            if page is None:
+                raise AssertionError("Chromium did not expose a page target.")
+
+            connection = cls._connect_devtools(page["webSocketDebuggerUrl"])
+            cls._send_devtools_command(connection, 1, "Page.enable")
+            cls._send_devtools_command(
+                connection,
+                2,
+                "Emulation.setDeviceMetricsOverride",
+                {
+                    "width": width,
+                    "height": 1000,
+                    "deviceScaleFactor": 1,
+                    "mobile": True,
+                },
+            )
+            cls._send_devtools_command(
+                connection,
+                3,
+                "Page.navigate",
+                {"url": cls.fixture_path.as_uri()},
             )
 
-        match = re.search(
-            r'data-touch-results="([^"]+)"',
-            result.stdout,
-        )
-        if match is None:
-            raise AssertionError(
-                f"Chromium did not return geometry data at viewport {width}px."
-            )
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                event = cls._receive_devtools_message(connection)
+                if event.get("method") == "Page.loadEventFired":
+                    break
+            else:
+                raise AssertionError(
+                    f"Timed out loading HELM fixture at viewport {width}px."
+                )
 
-        measurements = json.loads(urllib.parse.unquote(match.group(1)))
-        cls._measurements_by_width[width] = measurements
-        return measurements
+            evaluation = cls._send_devtools_command(
+                connection,
+                4,
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        "document.documentElement.getAttribute('data-touch-results')"
+                    ),
+                    "returnByValue": True,
+                },
+            )
+            value = (
+                evaluation.get("result", {})
+                .get("result", {})
+                .get("value")
+            )
+            if not isinstance(value, str):
+                raise AssertionError(
+                    f"Chromium did not return geometry data at viewport {width}px."
+                )
+
+            measurements = json.loads(urllib.parse.unquote(value))
+            cls._measurements_by_width[width] = measurements
+            return measurements
+        finally:
+            if connection is not None:
+                connection.close()
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
 
     def test_interactive_targets_are_at_least_44_by_44_css_pixels(self) -> None:
         for width in VIEWPORT_WIDTHS:
