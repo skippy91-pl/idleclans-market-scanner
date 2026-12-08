@@ -64,6 +64,10 @@ class CraftingArbitrageTests(unittest.TestCase):
             depth_module.TAX_ROUNDING_MODE = previous_rounding
 
         self.assertEqual(values[1], decimal.Decimal("1"))
+        self.assertEqual(
+            values[1],
+            depth_module.tax(decimal.Decimal("150"), decimal.Decimal("0.01")),
+        )
         self.assertEqual(values[3], 49.0)
 
     def test_instant_sweeps_single_and_multiple_levels_for_larger_batches(self):
