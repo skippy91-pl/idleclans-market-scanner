@@ -214,7 +214,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .vault-table th{color:var(--text);background:var(--surface-elevated);font-size:11px;letter-spacing:.02em}
     .vault-table tbody tr:nth-child(even){background:rgba(167,186,204,.045)}
     .vault-table tbody tr:hover{background:rgba(89,209,255,.07)}
-    .inventory-stats{display:flex;gap:9px;overflow:auto;scroll-snap-type:x mandatory;padding:8px 2px;margin:8px 0}.inventory-stat{flex:0 0 min(82vw,250px);scroll-snap-align:center;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);min-height:74px;display:flex;flex-direction:column;gap:6px}.inventory-stat strong{display:block;font-size:17px;font-variant-numeric:tabular-nums}.inventory-form{display:grid;gap:10px}.inventory-form label{display:grid;gap:6px}.inventory-form button{min-height:48px}.inventory-card{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:10px}.inventory-actions{display:grid;gap:8px}.inventory-actions button{min-height:44px;min-width:44px;padding:4px;font-size:11px}.inventory-card .muted{line-height:1.45}.inventory-untradeable{opacity:.62}.inventory-edit{grid-column:1/-1;margin-top:8px;border-top:1px solid var(--border);padding-top:7px}.inventory-edit>summary{display:flex;align-items:center;min-height:44px;padding:4px 2px;color:var(--action);font-weight:800;cursor:pointer;list-style:none}.inventory-edit>summary::-webkit-details-marker{display:none}.inventory-edit-fields{display:grid;gap:8px;padding:4px 0 2px}.inventory-edit-fields label{display:grid;gap:6px;color:var(--muted);font-size:12px}.inventory-edit-input{width:100%;min-height:44px;padding:9px 11px;font-variant-numeric:tabular-nums}.inventory-edit-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.inventory-edit-actions button{min-width:0;min-height:48px;white-space:normal}.inventory-suggestion{display:block;width:100%;min-height:48px;text-align:left;padding:8px;touch-action:manipulation}.inventory-suggestion[aria-disabled="true"]{opacity:.6}.toast.interactive{pointer-events:auto;display:flex;align-items:center;gap:9px;flex-wrap:wrap}.toast.interactive button{min-height:44px;padding:7px 11px}.toast-undo{background:var(--action);color:var(--ink);font-weight:900}
+    .inventory-stats{display:flex;gap:9px;overflow:auto;scroll-snap-type:x mandatory;padding:8px 2px;margin:8px 0}.inventory-stat{flex:0 0 min(82vw,250px);scroll-snap-align:center;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);min-height:74px;display:flex;flex-direction:column;gap:6px}.inventory-stat strong{display:block;font-size:17px;font-variant-numeric:tabular-nums}.inventory-form{display:grid;gap:10px}.inventory-form label{display:grid;gap:6px}.inventory-form button{min-height:48px}.inventory-card{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:10px}.inventory-actions{display:grid;gap:8px}.inventory-actions button{min-height:44px;min-width:44px;padding:4px;font-size:11px}.inventory-card .muted{line-height:1.45}.inventory-untradeable{opacity:.62}.inventory-edit{grid-column:1/-1;margin-top:8px;border-top:1px solid var(--border);padding-top:7px}.inventory-edit>summary{display:flex;align-items:center;min-height:44px;padding:4px 2px;color:var(--action);font-weight:800;cursor:pointer;list-style:none}.inventory-edit>summary::-webkit-details-marker{display:none}.inventory-edit-fields{display:grid;gap:8px;padding:4px 0 2px}.inventory-edit-fields label{display:grid;gap:6px;color:var(--muted);font-size:12px}.inventory-edit-input{width:100%;min-height:44px;padding:9px 11px;font-variant-numeric:tabular-nums}.inventory-edit-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.inventory-edit-actions button{min-width:0;min-height:48px;white-space:normal}.inventory-suggestion{display:block;width:100%;min-height:48px;text-align:left;padding:8px;touch-action:manipulation;cursor:pointer}.inventory-suggestion[aria-selected="true"]{outline:2px solid var(--action);outline-offset:-2px;background:#31485c}.inventory-suggestion[aria-disabled="true"]{opacity:.6}#inventorySuggestions[hidden]{display:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.toast.interactive{pointer-events:auto;display:flex;align-items:center;gap:9px;flex-wrap:wrap}.toast.interactive button{min-height:44px;padding:7px 11px}.toast-undo{background:var(--action);color:var(--ink);font-weight:900}
     .cycle-status--active{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.12)}
     .cycle-status{white-space:nowrap}
     .cycle-age{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
@@ -376,7 +376,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     <div id="inventoryStats" class="inventory-stats" aria-label="Statystyki ładowni"></div>
     <p class="muted">Obserwowane ceny ofertowe 7d/14d; nie są to ceny zrealizowanych transakcji. Podatek: <span id="inventoryTax">n/d</span>.</p>
     <form id="inventoryForm" class="card inventory-form">
-      <label>Przedmiot <input id="inventoryItem" autocomplete="off" placeholder="Wpisz nazwę lub ID" required><div id="inventorySuggestions" role="listbox"></div></label>
+      <label for="inventoryItem">Przedmiot</label>
+      <input id="inventoryItem" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="inventorySuggestions" autocomplete="off" placeholder="Wpisz nazwę lub ID" required>
+      <div id="inventorySuggestions" role="listbox" aria-label="Sugestie przedmiotów" hidden></div>
+      <div id="inventorySuggestionStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
       <input id="inventoryItemId" type="hidden"><label>Ilość <div class="quantity-stepper"><button type="button" id="inventoryMinus" class="secondary" aria-label="Zmniejsz">−</button><input id="inventoryQuantity" inputmode="numeric" value="1"><button type="button" id="inventoryPlus" class="secondary" aria-label="Zwiększ">+</button><button class="primary" id="inventorySubmit">+ Dodaj do ładowni</button></div></label>
     </form>
     <div id="inventoryList" class="grid"></div>
@@ -2504,6 +2507,100 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   let latestInventoryData=null;
   let inventoryDirty=false;
   let inventorySelected=null;
+  function initializeInventoryCombobox({input,listbox,status,itemIdInput,getCatalog,onQueryChange,onSelect}) {
+    let suggestions=[];
+    let activeIndex=-1;
+    const close=()=>{
+      listbox.hidden=true;
+      input.setAttribute("aria-expanded","false");
+      input.removeAttribute("aria-activedescendant");
+      activeIndex=-1;
+      for(const option of Array.from(listbox.children))option.setAttribute("aria-selected","false");
+    };
+    const updateActiveOption=()=>{
+      const options=Array.from(listbox.children);
+      for(const [index,option] of options.entries())option.setAttribute("aria-selected",String(index===activeIndex));
+      if(activeIndex>=0&&options[activeIndex])input.setAttribute("aria-activedescendant",options[activeIndex].id);
+      else input.removeAttribute("aria-activedescendant");
+    };
+    const select=(item)=>{
+      onSelect(item);
+      input.value=item.item_name;
+      itemIdInput.value=String(item.item_id);
+      close();
+      status.textContent="Wybrano "+item.item_name+".";
+    };
+    const render=()=>{
+      listbox.replaceChildren();
+      suggestions=[];
+      activeIndex=-1;
+      input.removeAttribute("aria-activedescendant");
+      listbox.hidden=true;
+      input.setAttribute("aria-expanded","false");
+      const term=input.value.trim().toLocaleLowerCase();
+      if(term.length<2){status.textContent="";return;}
+      const catalog=getCatalog();
+      if(!Array.isArray(catalog)){status.textContent="Katalog przedmiotów niedostępny.";return;}
+      suggestions=catalog.filter(item=>String(item.item_id).includes(term)||item.item_name.toLocaleLowerCase().includes(term)).slice(0,5);
+      if(!suggestions.length){status.textContent="Brak pasujących przedmiotów.";return;}
+      for(const [index,item] of suggestions.entries()){
+        const unavailable=item.tradeable===0||item.tradeable===null||item.tradeable===undefined;
+        const option=document.createElement("div");
+        option.id="inventory-suggestion-"+index;
+        option.className="secondary inventory-suggestion"+(unavailable?" inventory-untradeable":"");
+        option.textContent=(unavailable?"📦 ":"")+item.item_name+" · #"+item.item_id;
+        option.setAttribute("role","option");
+        option.setAttribute("aria-selected","false");
+        option.addEventListener("mousedown",event=>event.preventDefault());
+        option.addEventListener("click",()=>select(item));
+        listbox.append(option);
+      }
+      listbox.hidden=false;
+      input.setAttribute("aria-expanded","true");
+      status.textContent=suggestions.length+" "+(suggestions.length===1?"sugestia.":"sugestie.");
+    };
+    input.addEventListener("input",()=>{
+      onQueryChange();
+      itemIdInput.value="";
+      render();
+    });
+    input.addEventListener("keydown",event=>{
+      if(event.key==="ArrowDown"||event.key==="ArrowUp"){
+        if(!suggestions.length)return;
+        event.preventDefault();
+        if(listbox.hidden){
+          listbox.hidden=false;
+          input.setAttribute("aria-expanded","true");
+          activeIndex=event.key==="ArrowDown"?0:suggestions.length-1;
+        }else if(activeIndex<0){
+          activeIndex=event.key==="ArrowDown"?0:suggestions.length-1;
+        }else{
+          const delta=event.key==="ArrowDown"?1:-1;
+          activeIndex=Math.max(0,Math.min(suggestions.length-1,activeIndex+delta));
+        }
+        updateActiveOption();
+      }else if(event.key==="Enter"&&!listbox.hidden&&activeIndex>=0){
+        event.preventDefault();
+        select(suggestions[activeIndex]);
+      }else if(event.key==="Escape"&&!listbox.hidden){
+        event.preventDefault();
+        close();
+        status.textContent="Sugestie zamknięte.";
+      }else if(event.key==="Tab"){
+        close();
+      }
+    });
+    return {
+      close,
+      reset:()=>{
+        close();
+        suggestions=[];
+        listbox.replaceChildren();
+        status.textContent="";
+        itemIdInput.value="";
+      },
+    };
+  }
   let inventoryLoadInFlight=false;
   let inventoryLoadQueued=false;
   const inventoryEditDrafts = new Map();
@@ -2661,20 +2758,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     close.addEventListener("click",dismiss);undo.addEventListener("click",async()=>{try{await api("/api/inventory/undo-sale",{method:"POST",body:JSON.stringify({sale_id:saleId})});dismiss();inventoryDirty=false;await loadInventory();showToast("Sprzedaż cofnięta");}catch(error){showToast(error.message,"error");}});
     window.setTimeout(dismiss,5000);
   }
-  $("#inventoryItem")?.addEventListener("input",()=>{
-    inventoryDirty=true;inventorySelected=null;$("#inventoryItemId").value="";
-    const term=$("#inventoryItem").value.trim().toLocaleLowerCase();const root=$("#inventorySuggestions");root.replaceChildren();
-    if(term.length<2||!latestInventoryData)return;
-    for(const item of (latestInventoryData.catalog||[]).filter(row=>String(row.item_id).includes(term)||row.item_name.toLocaleLowerCase().includes(term)).slice(0,5)){
-      const unavailable=item.tradeable===0||item.tradeable===null||item.tradeable===undefined;
-      const option=add(root,"button","secondary inventory-suggestion"+(unavailable?" inventory-untradeable":""),(unavailable?"📦 ":"")+item.item_name+" · #"+item.item_id);option.type="button";option.setAttribute("role","option");option.setAttribute("aria-selected","false");option.addEventListener("click",()=>{inventorySelected=item;$("#inventoryItem").value=item.item_name;$("#inventoryItemId").value=String(item.item_id);$("#inventorySubmit").textContent="Ustaw stan";root.replaceChildren();});
-    }
+  const inventoryCombobox=initializeInventoryCombobox({
+    input:$("#inventoryItem"),
+    listbox:$("#inventorySuggestions"),
+    status:$("#inventorySuggestionStatus"),
+    itemIdInput:$("#inventoryItemId"),
+    getCatalog:()=>latestInventoryData?.catalog??null,
+    onQueryChange:()=>{inventoryDirty=true;inventorySelected=null;},
+    onSelect:item=>{inventorySelected=item;$("#inventorySubmit").textContent="Ustaw stan";},
   });
   $("#inventoryQuantity")?.addEventListener("input",event=>{inventoryDirty=true;const input=event.target;const caret=input.selectionStart??input.value.length;const digitCount=input.value.slice(0,caret).replace(/\D/g,"").length;const digits=input.value.replace(/\D/g,"");input.value=digits.replace(/\B(?=(\d{3})+(?!\d))/g,"\u00a0");let position=0,seen=0;while(position<input.value.length&&seen<digitCount){if(/\d/.test(input.value[position]))seen++;position++;}input.setSelectionRange(position,position);});
   $("#inventoryQuantity")?.addEventListener("blur",event=>{event.target.value=groupNumericInput(event.target.value);});
   $("#inventoryMinus")?.addEventListener("click",()=>{$("#inventoryQuantity").value=String(Math.max(0,(parseInt($("#inventoryQuantity").value.replace(/\s/g,""),10)||0)-1));inventoryDirty=true;});
   $("#inventoryPlus")?.addEventListener("click",()=>{$("#inventoryQuantity").value=String((parseInt($("#inventoryQuantity").value.replace(/\s/g,""),10)||0)+1);inventoryDirty=true;});
-  $("#inventoryForm")?.addEventListener("submit",async event=>{event.preventDefault();if(!inventorySelected)return showToast("Wybierz przedmiot z katalogu","warning");try{await api("/api/inventory/upsert",{method:"POST",body:JSON.stringify({item_id:inventorySelected.item_id,item_name:inventorySelected.item_name,quantity:Number($("#inventoryQuantity").value.replace(/\s/g,""))})});inventoryDirty=false;inventorySelected=null;$("#inventoryForm").reset();$("#inventorySubmit").textContent="+ Dodaj do ładowni";await loadInventory();}catch(error){showToast(error.message,"error");}});
+  $("#inventoryForm")?.addEventListener("submit",async event=>{event.preventDefault();if(!inventorySelected||String(inventorySelected.item_id)!==$("#inventoryItemId").value)return showToast("Wybierz przedmiot z katalogu","warning");try{await api("/api/inventory/upsert",{method:"POST",body:JSON.stringify({item_id:inventorySelected.item_id,item_name:inventorySelected.item_name,quantity:Number($("#inventoryQuantity").value.replace(/\s/g,""))})});inventoryDirty=false;inventorySelected=null;$("#inventoryForm").reset();inventoryCombobox.reset();$("#inventorySubmit").textContent="+ Dodaj do ładowni";await loadInventory();}catch(error){showToast(error.message,"error");}});
 
   let dashboardLoadInFlight=false;
   let dashboardLoadQueued=false;
