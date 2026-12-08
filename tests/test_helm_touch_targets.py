@@ -2,17 +2,16 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import re
 import shutil
 import subprocess
 import tempfile
 import unittest
-
-from pathlib import Path
-from urllib.parse import unquote
+import urllib.parse
 
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[1]
 HELM_HTML = REPOSITORY_ROOT / "tools" / "helm.html"
 VIEWPORT_WIDTHS = (360, 390, 559, 760, 1280)
 
@@ -211,7 +210,7 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
         ]
         cls.browser = next(
             (candidate for candidate in candidates if candidate and (
-                Path(candidate).is_file() if os.path.isabs(candidate)
+                pathlib.Path(candidate).is_file() if os.path.isabs(candidate)
                 else shutil.which(candidate)
             )),
             None,
@@ -232,7 +231,7 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             raise AssertionError("HELM fixture must contain one closing body tag.")
 
         cls._temporary_directory = tempfile.TemporaryDirectory()
-        cls.fixture_path = Path(cls._temporary_directory.name) / "helm-touch-targets.html"
+        cls.fixture_path = pathlib.Path(cls._temporary_directory.name) / "helm-touch-targets.html"
         cls.fixture_path.write_text(
             source.replace("</body>", f"<script>{BROWSER_SCRIPT}</script></body>", 1),
             encoding="utf-8",
@@ -285,7 +284,7 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
                 f"Chromium did not return geometry data at viewport {width}px."
             )
 
-        measurements = json.loads(unquote(match.group(1)))
+        measurements = json.loads(urllib.parse.unquote(match.group(1)))
         cls._measurements_by_width[width] = measurements
         return measurements
 
