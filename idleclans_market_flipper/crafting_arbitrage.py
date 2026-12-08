@@ -15,7 +15,7 @@ from idleclans_market_flipper.crafting_depth import (
     q_max_buy_expanded,
     q_max_sell,
     revenue_instant,
-    tax,
+    tax as calculate_tax,
 )
 from idleclans_market_flipper.crafting_recipes import (
     CraftingRecipe,
@@ -364,7 +364,7 @@ def _metrics(
     total_craft_time_seconds: Decimal | float,
 ) -> tuple[Decimal, Decimal, Decimal | None, float, float | None]:
     """Calculate tax, net profit, ROI and GP/hour for the complete path."""
-    tax_cost = gross * tax
+    tax_cost = calculate_tax(gross, tax)
     profit = gross - tax_cost - cost - fee
     capital = cost + fee
     roi = profit / capital * Decimal("100") if capital > 0 else None

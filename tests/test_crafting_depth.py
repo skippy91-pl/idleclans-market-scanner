@@ -146,8 +146,24 @@ class DecimalSweepTests(unittest.TestCase):
         levels = (Decimal("50.5"), Decimal("50.5"))
         self.assertEqual(tax(sum(levels), Decimal("0.01")), Decimal("1"))
         self.assertEqual(
-            tax(levels, Decimal("0.01"), mode="per_level"),
+            tax(levels, Decimal("0.01"), mode="per_level", rounding=ROUND_HALF_UP),
             Decimal("2"),
+        )
+
+    def test_tax_defaults_match_observed_game_rounding(self) -> None:
+        self.assertEqual(tax(Decimal("147"), Decimal("0.01")), Decimal("1"))
+        self.assertEqual(tax(Decimal("150"), Decimal("0.01")), Decimal("1"))
+        self.assertEqual(
+            tax((Decimal("50"), Decimal("50"), Decimal("50")), Decimal("0.01")),
+            Decimal("1"),
+        )
+        self.assertEqual(
+            tax(
+                (Decimal("50"), Decimal("50"), Decimal("50")),
+                Decimal("0.01"),
+                mode="per_level",
+            ),
+            Decimal("0"),
         )
 
     def test_tax_rounding_mode_can_be_overridden(self) -> None:

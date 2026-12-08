@@ -44,6 +44,28 @@ def make_book(
 
 
 class CraftingArbitrageTests(unittest.TestCase):
+    def test_v3_uses_shared_aggregate_round_down_tax(self):
+        import idleclans_market_flipper.crafting_depth as depth_module
+
+        previous_mode = depth_module.TAX_AGGREGATION_MODE
+        previous_rounding = depth_module.TAX_ROUNDING_MODE
+        try:
+            depth_module.TAX_AGGREGATION_MODE = "aggregate"
+            depth_module.TAX_ROUNDING_MODE = decimal.ROUND_DOWN
+            values = crafting_arbitrage._metrics(
+                decimal.Decimal("100"),
+                decimal.Decimal("150"),
+                decimal.Decimal("0.01"),
+                decimal.Decimal("0"),
+                decimal.Decimal("1"),
+            )
+        finally:
+            depth_module.TAX_AGGREGATION_MODE = previous_mode
+            depth_module.TAX_ROUNDING_MODE = previous_rounding
+
+        self.assertEqual(values[1], decimal.Decimal("1"))
+        self.assertEqual(values[3], 49.0)
+
     def test_instant_sweeps_single_and_multiple_levels_for_larger_batches(self):
         recipe = make_recipe(craft_time_seconds=2, crafting_fee=1)
         books = {
