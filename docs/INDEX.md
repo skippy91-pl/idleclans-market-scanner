@@ -2,7 +2,7 @@
 
 > **Status:** AKTUALNY  
 > **Zakres:** jedyna mapa nawigacyjna dokumentacji repozytorium, jej kategorii, statusów i punktów wejścia.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-06  
+> **Ostatnia merytoryczna zmiana:** 2026-12-08  
 > **Uwaga:** indeks służy nawigacji, nie zastępuje źródeł prawdy. Bieżący stan projektu opisuje [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md), a zasady pracy agentów [AGENTS.md](../AGENTS.md).
 
 ## 1. Punkty wejścia w root
@@ -72,6 +72,7 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 | [crafting-recipe-catalog.md](specs/crafting-recipe-catalog.md) | AKTUALNY | Źródła i reguły włączania receptur do katalogu Crafting Arbitrage. | 2026-11-15 |
 | [helm-dashboard.md](specs/helm-dashboard.md) | AKTUALNY | Architektura, widoki, operacje i granice bezpieczeństwa HELM. | 2026-12-06 |
 | [helm-telemetry-remediation-plan.md](specs/helm-telemetry-remediation-plan.md) | HISTORYCZNY | Diagnoza i plan naprawczy telemetrii HELM. | 2026-11-30 |
+| [github-issue-management.md](specs/github-issue-management.md) | AKTUALNY | Zasady tworzenia, klasyfikowania, etykietowania i odbioru GitHub Issues. | 2026-12-08 |
 | [market-flipper-design.md](specs/market-flipper-design.md) | HISTORYCZNY | Pierwotna specyfikacja projektowa Market Flippera. | 2026-11-21 |
 | [market-flipper-quickstart.md](specs/market-flipper-quickstart.md) | AKTUALNY | Obsługa CLI Market Flippera, skanu GET-only, powiadomień i dziennika. | 2026-11-21 |
 | [script-specifications.md](specs/script-specifications.md) | AKTUALNY | Wejścia, argumenty CLI, wyjścia i skutki uboczne skryptów repozytorium. | 2026-12-03 |
@@ -132,6 +133,7 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 | Prywatnym API HELM | [helm-api.md](api/helm-api.md) |
 | Architekturze i obsłudze HELM | [helm-dashboard.md](specs/helm-dashboard.md) |
 | Obsłudze CLI Market Flippera | [market-flipper-quickstart.md](specs/market-flipper-quickstart.md) |
+| Tworzeniu Issues i przypisywaniu etykiet GitHub | [github-issue-management.md](specs/github-issue-management.md) |
 | Bazach SQLite, WAL i migracjach | [sqlite-storage.md](specs/sqlite-storage.md) |
 | Test runnerach i bramkach CI | [ci-test-runners.md](specs/ci-test-runners.md) |
 | Analizie historii cen | [market-history-trend-analysis.md](research/market-history-trend-analysis.md) |
