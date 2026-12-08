@@ -15,7 +15,33 @@ Każdy logiczny zestaw regresyjny ma jeden kanoniczny punkt uruchomienia. CI nie
 |---|---|---|
 | HELM DOM | `node --test tests/helm_vault_chart.test.mjs` | Testy Vault DOM oraz importowane przez entrypoint zestawy Ledger polling i systemd status. |
 | Python | `coverage run --branch -m pytest -q` | Wszystkie pliki `tests/test_*.py`, w tym klasy `unittest.TestCase` zbierane przez pytest oraz testy natywne pytest. |
-| Branch coverage Market Flipper | Raporty Coverage.py po tym samym przebiegu Python | Raport szczegółowy `crafting_depth.py` oraz twardy próg co najmniej 96% dla `idleclans_market_flipper/*`. |
+| Statement i branch coverage Market Flipper | Raport Coverage.py JSON po tym samym przebiegu Python | Niezależne procenty statement i branch coverage, liczba brakujących i częściowo pokrytych gałęzi; osobny próg branch coverage 93%. |
+
+## Niezależna polityka coverage
+
+CI uruchamia jeden pełny przebieg `coverage run --branch -m pytest -q`. Z tego samego pomiaru generowany jest raport JSON ograniczony do `idleclans_market_flipper/*`; nie uruchamiamy testów ponownie dla poszczególnych metryk.
+
+- **Statement coverage:** procent pokrytych instrukcji (`covered_lines / num_statements`), raportowany niezależnie.
+- **Branch coverage:** procent pokrytych gałęzi (`covered_branches / num_branches`), raportowany niezależnie.
+- **Brakujące gałęzie:** liczba niepokrytych wyjść gałęzi.
+- **Częściowo pokryte gałęzie:** liczba instrukcji rozgałęziających, dla których nie wykonano wszystkich wyjść.
+- **Combined coverage:** dotychczasowy próg co najmniej **96%** pozostaje niezależną, obowiązującą bramką.
+
+### Baseline i próg branch coverage
+
+Pomiar baseline wykonany na kodzie pakietu z `main` SHA `32ca26918e87bdb7fcd4b092bd557b1e7d241996` w przebiegu CI PR #211:
+
+| Metryka | Baseline |
+|---|---:|
+| Statement coverage | 97,68% |
+| Branch coverage | 94,15% (1610/1710) |
+| Brakujące gałęzie | 100 |
+| Częściowo pokryte gałęzie | 94 |
+| Combined coverage | 97% |
+
+Niezależna bramka branch coverage wynosi **93,00%**. To 1,15 punktu procentowego poniżej zmierzonego baseline, co daje ograniczony margines na zmiany struktury kodu bez akceptowania istotnej regresji. Próg jest egzekwowany przez `tools/check_branch_coverage.py` na podstawie pól Coverage.py JSON. Test regresyjny potwierdza niezerowy kod wyjścia dla wyniku poniżej progu oraz sukces na granicy 93,00%.
+
+Statement coverage jest raportowany osobno, ale nie otrzymuje nowego progu; istniejąca bramka 96% combined coverage pozostaje aktywna i nie jest zastępowana przez próg branch coverage.
 
 ## Zasady utrzymania
 
