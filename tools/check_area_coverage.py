@@ -43,7 +43,7 @@ def calculate_area_metrics(
     if not isinstance(file_reports, dict):
         raise ValueError("Coverage JSON does not contain a files object.")
 
-    totals = {field: 0 for field in METRIC_FIELDS}
+    totals = dict.fromkeys(METRIC_FIELDS, 0)
     for path in area_files:
         report = file_reports.get(path)
         if not isinstance(report, dict) or not isinstance(report.get("summary"), dict):
