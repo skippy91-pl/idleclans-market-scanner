@@ -266,8 +266,21 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
             for book in snapshot["books"].values():
                 self.assertEqual(
                     set(book),
-                    {"sell_levels", "buy_levels", "item_id", "tradeable", "discontinued", "fetched_at"},
+                    {
+                        "sell_levels", "buy_levels", "level_quality", "item_id",
+                        "tradeable", "discontinued", "fetched_at",
+                    },
                 )
+                self.assertEqual(
+                    set(book["level_quality"]),
+                    {"sell_levels", "buy_levels"},
+                )
+                for side_quality in book["level_quality"].values():
+                    self.assertEqual(
+                        side_quality["input_count"],
+                        side_quality["accepted_count"] + side_quality["rejected_count"],
+                    )
+                    self.assertFalse(side_quality["invalid_shape"])
                 self.assertEqual(
                     set(book["sell_levels"][0]),
                     {"price", "quantity"},
