@@ -44,6 +44,32 @@ def make_book(
 
 
 class CraftingArbitrageTests(unittest.TestCase):
+    def test_v3_uses_shared_aggregate_round_down_tax(self):
+        import idleclans_market_flipper.crafting_depth as depth_module
+
+        previous_mode = depth_module.TAX_AGGREGATION_MODE
+        previous_rounding = depth_module.TAX_ROUNDING_MODE
+        try:
+            depth_module.TAX_AGGREGATION_MODE = "aggregate"
+            depth_module.TAX_ROUNDING_MODE = decimal.ROUND_DOWN
+            values = crafting_arbitrage._metrics(
+                decimal.Decimal("100"),
+                decimal.Decimal("150"),
+                decimal.Decimal("0.01"),
+                decimal.Decimal("0"),
+                decimal.Decimal("1"),
+            )
+        finally:
+            depth_module.TAX_AGGREGATION_MODE = previous_mode
+            depth_module.TAX_ROUNDING_MODE = previous_rounding
+
+        self.assertEqual(values[1], decimal.Decimal("1"))
+        self.assertEqual(
+            values[1],
+            depth_module.tax(decimal.Decimal("150"), decimal.Decimal("0.01")),
+        )
+        self.assertEqual(values[3], 49.0)
+
     def test_instant_sweeps_single_and_multiple_levels_for_larger_batches(self):
         recipe = make_recipe(craft_time_seconds=2, crafting_fee=1)
         books = {
@@ -222,7 +248,7 @@ class CraftingArbitrageTests(unittest.TestCase):
         self.assertTrue(result.passive.feasible)
         self.assertEqual(result.passive.average_buy_price, 11.0)
         self.assertEqual(result.passive.sale_price, 49.0)
-        self.assertAlmostEqual(result.passive.net_profit or 0, 36.51)
+        self.assertAlmostEqual(result.passive.net_profit or 0, 37.0)
 
     def test_passive_rejects_spread_crossing_for_component_or_output(self):
         recipe = make_recipe()
@@ -265,9 +291,9 @@ class CraftingArbitrageTests(unittest.TestCase):
             "Finished item": make_book([(20, 10)], [(15, 6)]),
         }
         result = evaluate_recipe("sample", {"sample": recipe}, books, 3)
-        self.assertAlmostEqual(result.net_profit or 0, 53.1)
-        self.assertAlmostEqual(result.gp_per_hour or 0, 5310.0)
-        self.assertAlmostEqual(result.roi_pct or 0, 147.5)
+        self.assertAlmostEqual(result.net_profit or 0, 54.0)
+        self.assertAlmostEqual(result.gp_per_hour or 0, 5400.0)
+        self.assertAlmostEqual(result.roi_pct or 0, 150.0)
 
     def test_intermediate_expansion_changes_purchased_item_and_cost(self):
         board = make_recipe(

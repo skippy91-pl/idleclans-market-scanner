@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from typing import Any, Literal
 
 from idleclans_market_flipper.crafting_recipes import (
@@ -14,7 +14,7 @@ from idleclans_market_flipper.crafting_recipes import (
 
 PathMode = Literal["direct", "expanded"]
 FeasibilityFlag = Literal["GREEN", "YELLOW", "RED"]
-TAX_ROUNDING_MODE = ROUND_HALF_UP
+TAX_ROUNDING_MODE = ROUND_DOWN
 TAX_AGGREGATION_MODE: Literal["aggregate", "per_level"] = "aggregate"
 MAX_UNBOUNDED_CRAFTS = 2**63 - 1
 

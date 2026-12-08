@@ -360,11 +360,11 @@ def _capacity(
 
 
 def _metrics(
-    cost: Decimal, gross: Decimal, tax: Decimal, fee: Decimal,
+    cost: Decimal, gross: Decimal, tax_rate: Decimal, fee: Decimal,
     total_craft_time_seconds: Decimal | float,
 ) -> tuple[Decimal, Decimal, Decimal | None, float, float | None]:
     """Calculate tax, net profit, ROI and GP/hour for the complete path."""
-    tax_cost = gross * tax
+    tax_cost = tax(gross, tax_rate)
     profit = gross - tax_cost - cost - fee
     capital = cost + fee
     roi = profit / capital * Decimal("100") if capital > 0 else None
