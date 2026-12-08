@@ -342,6 +342,19 @@ BROWSER_SCRIPT = r"""
     activePanelCount: navigationPanels.filter(panel => panel.classList.contains("active")).length,
     loadCount: window.__helmNavigationLoads.inventory
   };
+  document.documentElement.setAttribute(
+    "data-navigation-results",
+    encodeURIComponent(JSON.stringify({
+      initial: initialNavigation,
+      arrowRight,
+      endFocus,
+      homeFocus,
+      arrowLeftWrap,
+      vaultActivation,
+      inventoryActivation
+    }))
+  );
+
   (() => {
     const ledgerRoot = document.createElement("div");
     ledgerRoot.id = "ledger-focus-test-fixture";
