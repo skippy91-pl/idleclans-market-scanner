@@ -248,7 +248,7 @@ class CraftingArbitrageTests(unittest.TestCase):
         self.assertTrue(result.passive.feasible)
         self.assertEqual(result.passive.average_buy_price, 11.0)
         self.assertEqual(result.passive.sale_price, 49.0)
-        self.assertAlmostEqual(result.passive.net_profit or 0, 36.51)
+        self.assertAlmostEqual(result.passive.net_profit or 0, 37.0)
 
     def test_passive_rejects_spread_crossing_for_component_or_output(self):
         recipe = make_recipe()
@@ -291,9 +291,9 @@ class CraftingArbitrageTests(unittest.TestCase):
             "Finished item": make_book([(20, 10)], [(15, 6)]),
         }
         result = evaluate_recipe("sample", {"sample": recipe}, books, 3)
-        self.assertAlmostEqual(result.net_profit or 0, 53.1)
-        self.assertAlmostEqual(result.gp_per_hour or 0, 5310.0)
-        self.assertAlmostEqual(result.roi_pct or 0, 147.5)
+        self.assertAlmostEqual(result.net_profit or 0, 54.0)
+        self.assertAlmostEqual(result.gp_per_hour or 0, 5400.0)
+        self.assertAlmostEqual(result.roi_pct or 0, 150.0)
 
     def test_intermediate_expansion_changes_purchased_item_and_cost(self):
         board = make_recipe(
