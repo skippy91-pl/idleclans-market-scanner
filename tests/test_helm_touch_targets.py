@@ -138,10 +138,10 @@ BROWSER_SCRIPT = r"""
 
   const groupSpecs = [
     ["fleet-bar", "#fleetBar", ".fleet-pill"],
-    ["opportunity-price-chips", ".opportunity-price-chips", ".price-chip"],
-    ["quantity-stepper", ".quantity-stepper", ":scope > *"],
-    ["opportunity-actions", ".opportunity-actions", "button"],
-    ["inventory-actions", ".inventory-actions", "button"],
+    ["opportunity-price-chips", "#touch-target-test-fixture .opportunity-price-chips", ".price-chip"],
+    ["quantity-stepper", "#touch-target-test-fixture .quantity-stepper", ":scope > *"],
+    ["opportunity-actions", "#touch-target-test-fixture .opportunity-actions", "button"],
+    ["inventory-actions", "#touch-target-test-fixture .inventory-actions", "button"],
     ["vault-filter-row", "#opportunityFilters", "button"],
     ["toast-actions", "#touch-target-test-fixture .toast.interactive", "button"]
   ];
