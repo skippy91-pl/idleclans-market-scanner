@@ -5,7 +5,31 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from tools.helm_history_readonly_probe import inspect_database
+from tools.helm_history_readonly_probe import (
+    _environment_file_configured,
+    inspect_database,
+)
+
+
+def test_environment_file_parser_matches_systemd_show_output() -> None:
+    value = "/home/ubuntu/my_project/.env (ignore_errors=no)"
+
+    assert _environment_file_configured(value, "/home/ubuntu/my_project/.env")
+
+
+def test_environment_file_parser_rejects_different_path() -> None:
+    value = "/home/ubuntu/other/.env (ignore_errors=no)"
+
+    assert not _environment_file_configured(value, "/home/ubuntu/my_project/.env")
+
+
+def test_environment_file_parser_handles_multiple_entries() -> None:
+    value = (
+        "/etc/default/helm (ignore_errors=yes)\n"
+        "/home/ubuntu/my_project/.env (ignore_errors=no)"
+    )
+
+    assert _environment_file_configured(value, "/home/ubuntu/my_project/.env")
 
 
 def _create_history_database(path: Path) -> None:
