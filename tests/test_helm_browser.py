@@ -199,7 +199,9 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
                 ) as initial_inventory_response:
                     page.goto(fixture_url, wait_until="domcontentloaded")
                 assert initial_inventory_response.value.status == 200
-                page.locator("#cycleList .cycle-accordion").wait_for(state="attached")
+                page.locator(
+                    '#cycleList .accordion-toggle[data-accordion-key="edit-buy-plan"]'
+                ).wait_for(state="attached")
 
                 opportunities_tab = page.locator("#tab-opportunities")
                 opportunities_tab.focus()
