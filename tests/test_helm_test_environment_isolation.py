@@ -15,6 +15,19 @@ HELM_TEST_MODULES = (
     "tests/test_helm_decimal_contract.py",
     "tests/test_helm_multicomponent.py",
 )
+REVERSE_COLLECTION_RUNNER = """
+import sys
+
+import pytest
+
+
+class ReverseCollection:
+    def pytest_collection_modifyitems(self, session, config, items):
+        items.reverse()
+
+
+raise SystemExit(pytest.main(sys.argv[1:], plugins=[ReverseCollection()]))
+"""
 
 
 def test_helm_tests_are_independent_of_timezone_order_and_working_directory(
@@ -22,11 +35,15 @@ def test_helm_tests_are_independent_of_timezone_order_and_working_directory(
 ) -> None:
     repository_root = Path(__file__).resolve().parents[1]
     scenarios = (
-        ("UTC", HELM_TEST_MODULES),
-        ("America/Los_Angeles", tuple(reversed(HELM_TEST_MODULES))),
+        ("UTC", HELM_TEST_MODULES, False),
+        (
+            "America/Los_Angeles",
+            tuple(reversed(HELM_TEST_MODULES)),
+            True,
+        ),
     )
 
-    for timezone, modules in scenarios:
+    for timezone, modules, reverse_items in scenarios:
         environment = os.environ.copy()
         environment["TZ"] = timezone
         environment["PYTHONPATH"] = os.pathsep.join(
@@ -38,15 +55,27 @@ def test_helm_tests_are_independent_of_timezone_order_and_working_directory(
                 ),
             )
         )
-        command = [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-q",
-            "-W",
-            "error",
-            *(str(repository_root / module) for module in modules),
-        ]
+        test_paths = [str(repository_root / module) for module in modules]
+        if reverse_items:
+            command = [
+                sys.executable,
+                "-c",
+                REVERSE_COLLECTION_RUNNER,
+                "-q",
+                "-W",
+                "error",
+                *test_paths,
+            ]
+        else:
+            command = [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "-W",
+                "error",
+                *test_paths,
+            ]
         result = subprocess.run(
             command,
             cwd=tmp_path,
