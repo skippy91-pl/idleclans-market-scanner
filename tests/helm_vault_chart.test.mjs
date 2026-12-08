@@ -694,7 +694,7 @@ function createInventoryComboboxHarness(catalog) {
   });
   const source = extractBetween(
     '  function initializeInventoryCombobox({',
-    '\\n  let inventoryLoadInFlight=false;',
+    '\n  let inventoryLoadInFlight=false;',
   );
   vm.runInContext(source, comboboxContext, { filename: 'tools/helm.html' });
   const combobox = vm.runInContext(
