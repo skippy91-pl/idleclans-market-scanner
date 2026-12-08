@@ -1,0 +1,533 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+import unittest
+import urllib.parse
+import urllib.request
+
+REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[1]
+HELM_HTML = REPOSITORY_ROOT / "tools" / "helm.html"
+VIEWPORT_WIDTHS = (360, 390, 559, 760, 1280)
+
+BROWSER_SCRIPT = r"""
+(() => {
+  const fixture = document.createElement("div");
+  fixture.id = "touch-target-test-fixture";
+  fixture.innerHTML = [
+    '<div class="opportunity-price-chips">',
+    '<button type="button" class="price-chip">BUY 12 GP</button>',
+    '<button type="button" class="price-chip">SELL 18 GP</button>',
+    '<button type="button" class="price-chip">PROFIT 6 GP</button>',
+    '<button type="button" class="price-chip">AVERAGE 15 GP</button>',
+    '<button type="button" class="price-chip">LIMIT 20 GP</button>',
+    '</div>',
+    '<div class="quantity-stepper">',
+    '<button type="button" aria-label="Decrease">−</button>',
+    '<input type="number" value="1" aria-label="Quantity">',
+    '<button type="button" aria-label="Increase">+</button>',
+    '</div>',
+    '<div class="opportunity-actions">',
+    '<button type="button" class="primary">Action one</button>',
+    '<button type="button" class="secondary">Action two</button>',
+    '<button type="button" class="secondary">Action three</button>',
+    '<button type="button" class="secondary">Action four</button>',
+    '</div>',
+    '<div class="inventory-actions">',
+    '<button type="button" class="secondary">Copy name</button>',
+    '<button type="button" class="secondary">Copy batch</button>',
+    '<button type="button" class="primary">Sell</button>',
+    '<button type="button" class="secondary">More</button>',
+    '</div>',
+    '<button type="button" class="account-slot-status">Available slots</button>',
+    '<button type="button" class="copy-action">Copy action</button>',
+    '<button type="button" class="primary copy-plan">Copy plan</button>',
+    '<div class="cycle-accordion">',
+    '<button type="button" class="secondary accordion-toggle">Expand cycle</button>',
+    '</div>',
+    '<div class="tab-meta"><details><summary>Information</summary></details></div>',
+    '<details class="details"><summary>Details</summary></details>',
+    '<details class="ledger-note"><summary>Ledger note</summary></details>',
+    '<details class="cycle-details"><summary>Cycle details</summary></details>',
+    '<details class="closed-cycles"><summary>Closed cycles</summary></details>',
+    '<details class="opportunity-shopping-list"><summary>Shopping list</summary></details>',
+    '<div class="toast visible interactive">',
+    '<button type="button" class="toast-undo">Undo</button>',
+    '<button type="button" class="secondary">Close</button>',
+    '</div>'
+  ].join("");
+  document.body.append(fixture);
+  // Keep the transient toast in normal flow so it cannot cover unrelated controls.
+  fixture.querySelector(".toast").style.setProperty("position", "static", "important");
+  fixture.querySelector(".toast").style.setProperty("inset", "auto", "important");
+  fixture.querySelector(".toast").style.setProperty("transform", "none", "important");
+
+  const fleet = document.querySelector("#fleetBar");
+  if (fleet) {
+    fleet.replaceChildren(
+      ...["Account one", "Account two", "Account three", "Account four"].map((label) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "fleet-pill";
+        button.textContent = label;
+        return button;
+      })
+    );
+  }
+
+  const filters = document.querySelector("#opportunityFilters");
+  if (filters) {
+    filters.replaceChildren(
+      ...["All", "Crafting", "Flipper", "Other"].map((label) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        return button;
+      })
+    );
+  }
+
+  const selectors = [
+    "#skippyModeBtn",
+    "#dataFreshness",
+    "nav button",
+    ".fleet-pill",
+    ".accordion-toggle",
+    ".account-slot-status",
+    ".copy-action",
+    ".copy-plan",
+    ".price-chip",
+    ".vault-filter-row button",
+    ".toast.interactive button",
+    ".tab-meta summary",
+    ".details > summary",
+    ".ledger-note summary",
+    ".cycle-details summary",
+    ".closed-cycles > summary",
+    ".opportunity-shopping-list summary",
+    "button",
+    "summary",
+    'input:not([type="checkbox"]):not([type="hidden"])',
+  ];
+
+  const measurements = [];
+  const missing = [];
+  for (const selector of selectors) {
+    const elements = [...document.querySelectorAll(selector)].filter(
+      (element) => element.getClientRects().length > 0
+    );
+    if (elements.length === 0) {
+      missing.push(selector);
+      continue;
+    }
+    for (const element of elements) {
+      element.scrollIntoView({block: "center", inline: "nearest"});
+      const rect = element.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const hit = document.elementFromPoint(centerX, centerY);
+      measurements.push({
+        selector,
+        label: (element.getAttribute("aria-label") || element.textContent || "")
+          .trim()
+          .slice(0, 48),
+        width: rect.width,
+        height: rect.height,
+        hitTest: Boolean(hit && (hit === element || element.contains(hit)))
+      });
+    }
+  }
+
+  const groupSpecs = [
+    ["fleet-bar", "#fleetBar", ".fleet-pill"],
+    ["opportunity-price-chips", "#touch-target-test-fixture .opportunity-price-chips", ".price-chip"],
+    ["quantity-stepper", "#touch-target-test-fixture .quantity-stepper", ":scope > *"],
+    ["opportunity-actions", "#touch-target-test-fixture .opportunity-actions", "button"],
+    ["inventory-actions", "#touch-target-test-fixture .inventory-actions", "button"],
+    ["vault-filter-row", "#opportunityFilters", "button"],
+    ["toast-actions", "#touch-target-test-fixture .toast.interactive", "button"]
+  ];
+  const groups = [];
+  const collisions = [];
+  for (const [name, containerSelector, childSelector] of groupSpecs) {
+    const container = document.querySelector(containerSelector);
+    const elements = container ? [...container.querySelectorAll(childSelector)] : [];
+    if (!container || elements.length < 2) {
+      groups.push({name, gaps: [], missing: true});
+      continue;
+    }
+    container.scrollIntoView({block: "center", inline: "nearest"});
+    const rects = elements.map((element) => element.getBoundingClientRect());
+    const gaps = [];
+    for (let index = 0; index < rects.length - 1; index += 1) {
+      const current = rects[index];
+      const next = rects[index + 1];
+      const sameRow = Math.abs(current.top - next.top) < 1;
+      gaps.push(sameRow ? next.left - current.right : next.top - current.bottom);
+    }
+    for (let left = 0; left < rects.length; left += 1) {
+      for (let right = left + 1; right < rects.length; right += 1) {
+        const a = rects[left];
+        const b = rects[right];
+        if (
+          Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
+          Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
+        ) {
+          collisions.push({group: name, left, right});
+        }
+      }
+    }
+    groups.push({name, gaps, missing: false});
+  }
+
+  document.documentElement.setAttribute(
+    "data-touch-results",
+    encodeURIComponent(JSON.stringify({
+      viewportWidth: window.innerWidth,
+      clientWidth: document.documentElement.clientWidth,
+      measurements,
+      missing,
+      groups,
+      collisions
+    }))
+  );
+})();
+"""
+
+
+class HelmTouchTargetBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        configured_browser = os.environ.get("CHROME_BIN")
+        candidates = (
+            [configured_browser] if configured_browser else []
+        ) + [
+            "chromium",
+            "chromium-browser",
+            "google-chrome",
+            "google-chrome-stable",
+        ]
+        cls.browser = next(
+            (candidate for candidate in candidates if candidate and (
+                pathlib.Path(candidate).is_file() if os.path.isabs(candidate)
+                else shutil.which(candidate)
+            )),
+            None,
+        )
+        if cls.browser is None:
+            raise RuntimeError(
+                "A Chromium-compatible browser is required for HELM geometry tests."
+            )
+
+        source = HELM_HTML.read_text(encoding="utf-8")
+        source = re.sub(
+            r"<script\b[^>]*>.*?</script\s*>",
+            "",
+            source,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        if source.count("</body>") != 1:
+            raise AssertionError("HELM fixture must contain one closing body tag.")
+
+        cls._temporary_directory = tempfile.TemporaryDirectory()
+        cls.fixture_path = pathlib.Path(cls._temporary_directory.name) / "helm-touch-targets.html"
+        cls.fixture_path.write_text(
+            source.replace("</body>", f"<script>{BROWSER_SCRIPT}</script></body>", 1),
+            encoding="utf-8",
+        )
+        cls._measurements_by_width: dict[int, dict[str, object]] = {}
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._temporary_directory.cleanup()
+
+    @staticmethod
+    def _read_exact(connection: socket.socket, size: int) -> bytes:
+        chunks = bytearray()
+        while len(chunks) < size:
+            chunk = connection.recv(size - len(chunks))
+            if not chunk:
+                raise AssertionError("Chromium DevTools WebSocket closed unexpectedly.")
+            chunks.extend(chunk)
+        return bytes(chunks)
+
+    @classmethod
+    def _send_websocket_frame(
+        cls, connection: socket.socket, opcode: int, payload: bytes
+    ) -> None:
+        mask = os.urandom(4)
+        length = len(payload)
+        if length < 126:
+            header = bytes((0x80 | opcode, 0x80 | length))
+        elif length <= 65535:
+            header = bytes((0x80 | opcode, 0x80 | 126)) + struct.pack("!H", length)
+        else:
+            header = bytes((0x80 | opcode, 0x80 | 127)) + struct.pack("!Q", length)
+        masked = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+        connection.sendall(header + mask + masked)
+
+    @classmethod
+    def _receive_devtools_message(cls, connection: socket.socket) -> dict[str, object]:
+        while True:
+            first, second = cls._read_exact(connection, 2)
+            opcode = first & 0x0F
+            length = second & 0x7F
+            if length == 126:
+                length = struct.unpack("!H", cls._read_exact(connection, 2))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", cls._read_exact(connection, 8))[0]
+            mask = cls._read_exact(connection, 4) if second & 0x80 else b""
+            payload = cls._read_exact(connection, length)
+            if mask:
+                payload = bytes(
+                    value ^ mask[index % 4] for index, value in enumerate(payload)
+                )
+            if opcode == 0x8:
+                raise AssertionError("Chromium DevTools WebSocket closed.")
+            if opcode == 0x9:
+                cls._send_websocket_frame(connection, 0xA, payload)
+                continue
+            if opcode == 0x1:
+                return json.loads(payload.decode("utf-8"))
+            if opcode not in (0x0, 0xA):
+                raise AssertionError(f"Unexpected DevTools WebSocket opcode: {opcode}")
+
+    @classmethod
+    def _connect_devtools(cls, websocket_url: str) -> socket.socket:
+        parsed = urllib.parse.urlsplit(websocket_url)
+        connection = socket.create_connection((parsed.hostname, parsed.port), timeout=10)
+        connection.settimeout(30)
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        request_target = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        request = (
+            f"GET {request_target} HTTP/1.1\r\n"
+            f"Host: {parsed.hostname}:{parsed.port}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            "Origin: http://localhost\r\n\r\n"
+        )
+        connection.sendall(request.encode("ascii"))
+        response = bytearray()
+        while b"\r\n\r\n" not in response:
+            chunk = connection.recv(4096)
+            if not chunk:
+                connection.close()
+                raise AssertionError("Chromium rejected the DevTools WebSocket handshake.")
+            response.extend(chunk)
+        expected_accept = base64.b64encode(
+            hashlib.sha1(
+                (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")
+            ).digest()
+        )
+        if b" 101 " not in response or expected_accept not in response:
+            connection.close()
+            raise AssertionError(
+                f"Chromium DevTools WebSocket handshake failed: {response[:500]!r}"
+            )
+        return connection
+
+    @classmethod
+    def _send_devtools_command(
+        cls,
+        connection: socket.socket,
+        command_id: int,
+        method: str,
+        params: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        message = {"id": command_id, "method": method, "params": params or {}}
+        cls._send_websocket_frame(
+            connection, 0x1, json.dumps(message).encode("utf-8")
+        )
+        while True:
+            response = cls._receive_devtools_message(connection)
+            if response.get("id") != command_id:
+                continue
+            if "error" in response:
+                raise AssertionError(f"DevTools {method} failed: {response['error']}")
+            return response
+
+    @classmethod
+    def measure_viewport(cls, width: int) -> dict[str, object]:
+        cached = cls._measurements_by_width.get(width)
+        if cached is not None:
+            return cached
+
+        profile = pathlib.Path(cls._temporary_directory.name) / f"chrome-{width}"
+        command = [
+            cls.browser,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--disable-dev-shm-usage",
+            "--disable-background-networking",
+            "--disable-extensions",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--remote-allow-origins=*",
+            "--remote-debugging-port=0",
+            f"--user-data-dir={profile}",
+            "about:blank",
+        ]
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        connection: socket.socket | None = None
+        try:
+            active_port = profile / "DevToolsActivePort"
+            deadline = time.monotonic() + 15
+            while not active_port.is_file():
+                if process.poll() is not None:
+                    raise AssertionError(
+                        f"Chromium exited before DevTools started at {width}px."
+                    )
+                if time.monotonic() >= deadline:
+                    raise AssertionError("Timed out waiting for Chromium DevTools.")
+                time.sleep(0.05)
+
+            port = int(active_port.read_text(encoding="utf-8").splitlines()[0])
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/json/list", timeout=10
+            ) as response:
+                targets = json.load(response)
+            page = next(
+                (target for target in targets if target.get("type") == "page"),
+                None,
+            )
+            if page is None:
+                raise AssertionError("Chromium did not expose a page target.")
+
+            connection = cls._connect_devtools(page["webSocketDebuggerUrl"])
+            cls._send_devtools_command(connection, 1, "Page.enable")
+            cls._send_devtools_command(
+                connection,
+                2,
+                "Emulation.setDeviceMetricsOverride",
+                {
+                    "width": width,
+                    "height": 1000,
+                    "deviceScaleFactor": 1,
+                    "mobile": True,
+                },
+            )
+            cls._send_devtools_command(
+                connection,
+                3,
+                "Page.navigate",
+                {"url": cls.fixture_path.as_uri()},
+            )
+
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                event = cls._receive_devtools_message(connection)
+                if event.get("method") == "Page.loadEventFired":
+                    break
+            else:
+                raise AssertionError(
+                    f"Timed out loading HELM fixture at viewport {width}px."
+                )
+
+            evaluation = cls._send_devtools_command(
+                connection,
+                4,
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        "document.documentElement.getAttribute('data-touch-results')"
+                    ),
+                    "returnByValue": True,
+                },
+            )
+            value = (
+                evaluation.get("result", {})
+                .get("result", {})
+                .get("value")
+            )
+            if not isinstance(value, str):
+                raise AssertionError(
+                    f"Chromium did not return geometry data at viewport {width}px."
+                )
+
+            measurements = json.loads(urllib.parse.unquote(value))
+            cls._measurements_by_width[width] = measurements
+            return measurements
+        finally:
+            if connection is not None:
+                connection.close()
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+    def test_interactive_targets_are_at_least_44_by_44_css_pixels(self) -> None:
+        for width in VIEWPORT_WIDTHS:
+            with self.subTest(viewport_width=width):
+                result = self.measure_viewport(width)
+                self.assertEqual(result["viewportWidth"], width)
+                self.assertEqual(result["clientWidth"], width)
+                self.assertEqual(result["missing"], [])
+
+                measurements = result["measurements"]
+                undersized = [
+                    item for item in measurements
+                    if item["width"] < 44 or item["height"] < 44
+                ]
+                self.assertEqual(
+                    undersized,
+                    [],
+                    f"Undersized targets at {width}px: {undersized}",
+                )
+                blocked = [item for item in measurements if not item["hitTest"]]
+                self.assertEqual(
+                    blocked,
+                    [],
+                    f"Targets obscured at {width}px: {blocked}",
+                )
+
+    def test_interactive_groups_keep_eight_pixel_gaps_without_overlap(self) -> None:
+        for width in VIEWPORT_WIDTHS:
+            with self.subTest(viewport_width=width):
+                result = self.measure_viewport(width)
+                missing_groups = [
+                    group["name"] for group in result["groups"] if group["missing"]
+                ]
+                self.assertEqual(missing_groups, [])
+                underspaced = [
+                    {
+                        "group": group["name"],
+                        "gaps": [
+                            round(gap, 2) for gap in group["gaps"] if gap < 8
+                        ],
+                    }
+                    for group in result["groups"]
+                    if any(gap < 8 for gap in group["gaps"])
+                ]
+                self.assertEqual(
+                    underspaced,
+                    [],
+                    f"Touch target spacing below 8px at {width}px: {underspaced}",
+                )
+                self.assertEqual(
+                    result["collisions"],
+                    [],
+                    f"Overlapping touch targets at {width}px: {result['collisions']}",
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
