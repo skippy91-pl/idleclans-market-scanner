@@ -2,7 +2,7 @@
 
 > **Status:** AKTUALNY  
 > **Zakres:** jedyna mapa nawigacyjna dokumentacji repozytorium, jej kategorii, statusów i punktów wejścia.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-06  
+> **Ostatnia merytoryczna zmiana:** 2026-12-08  
 > **Uwaga:** indeks służy nawigacji, nie zastępuje źródeł prawdy. Bieżący stan projektu opisuje [STATUS_PROJEKTU.md](../STATUS_PROJEKTU.md), a zasady pracy agentów [AGENTS.md](../AGENTS.md).
 
 ## 1. Punkty wejścia w root
