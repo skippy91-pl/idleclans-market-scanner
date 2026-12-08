@@ -281,14 +281,9 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
                         side_quality["accepted_count"] + side_quality["rejected_count"],
                     )
                     self.assertFalse(side_quality["invalid_shape"])
-                self.assertEqual(
-                    set(book["sell_levels"][0]),
-                    {"price", "quantity"},
-                )
-                self.assertEqual(
-                    set(book["buy_levels"][0]),
-                    {"price", "quantity"},
-                )
+                for side in ("sell_levels", "buy_levels"):
+                    for level in book[side]:
+                        self.assertEqual(set(level), {"price", "quantity"})
 
             books = crafting_arbitrage._load_snapshot(output_path)
             valuations = evaluate_recipes(
