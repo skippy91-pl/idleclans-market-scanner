@@ -316,16 +316,16 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   <div id="fleetBar" class="fleet-bar" aria-label="Stan floty i filtr kont"></div>
 </header>
 <main>
-  <nav aria-label="Widoki HELM">
-    <button class="active" data-tab="opportunities">Okazje & sizing</button>
-    <button data-tab="ledger">Ledger cykli</button>
-    <button data-tab="status">Status & telemetry</button>
-    <button data-tab="accounts">Konta & budżety</button>
-    <button data-tab="vault">Skarbiec Skippy'ego</button>
-    <button data-tab="inventory">Ładownia</button>
+  <nav role="tablist" aria-label="Widoki HELM">
+    <button id="tab-opportunities" type="button" role="tab" aria-selected="true" aria-controls="opportunities" tabindex="0" class="active" data-tab="opportunities">Okazje & sizing</button>
+    <button id="tab-ledger" type="button" role="tab" aria-selected="false" aria-controls="ledger" tabindex="-1" data-tab="ledger">Ledger cykli</button>
+    <button id="tab-status" type="button" role="tab" aria-selected="false" aria-controls="status" tabindex="-1" data-tab="status">Status & telemetry</button>
+    <button id="tab-accounts" type="button" role="tab" aria-selected="false" aria-controls="accounts" tabindex="-1" data-tab="accounts">Konta & budżety</button>
+    <button id="tab-vault" type="button" role="tab" aria-selected="false" aria-controls="vault" tabindex="-1" data-tab="vault">Skarbiec Skippy'ego</button>
+    <button id="tab-inventory" type="button" role="tab" aria-selected="false" aria-controls="inventory" tabindex="-1" data-tab="inventory">Ładownia</button>
   </nav>
 
-  <section id="opportunities" class="active">
+  <section id="opportunities" class="active" role="tabpanel" aria-labelledby="tab-opportunities" tabindex="0">
     <div class="row">
       <h1>Aktywne okazje</h1>
       <button type="button" id="dataFreshness" class="pill freshness" aria-label="Wiek danych i odśwież dane">Dane: n/d</button>
@@ -340,7 +340,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     <div id="opportunityList" class="grid"><div class="empty">Brak zapisanych skanów. Uruchom skan ręcznie.</div></div>
   </section>
 
-  <section id="ledger">
+  <section id="ledger" role="tabpanel" aria-labelledby="tab-ledger" tabindex="0">
     <h1>Ledger cykli</h1>
     <p class="muted" data-tab-meta="ledger">Ręczny cykl: przyjęcie okazji → rejestracja faktycznego wpływu netto → porównanie z prognozą.</p>
     <details class="ledger-note"><summary>ⓘ Uwaga księgowa</summary><p>Zamknięcie wymaga potwierdzonego kosztu z ledgeru BUY Flippera albo kompletnych transz składników Craftingu. Koszt przesłany w żądaniu jest wyłącznie asercją. UNKNOWN lub niekompletny ledger blokuje zamknięcie; prognoza nigdy nie staje się kosztem rzeczywistym.</p></details>
@@ -348,7 +348,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     <div id="cycleList" class="grid" style="margin-top:14px"><div class="empty">Brak cykli.</div></div>
   </section>
 
-  <section id="status">
+  <section id="status" role="tabpanel" aria-labelledby="tab-status" tabindex="0">
     <h1>Stan systemu</h1>
     <p class="muted" data-tab-meta="status">Odczyt statusu lokalnych baz i usług. Limitator pokazuje globalne okno kroczące 60 sekund.</p>
     <div id="statusGrid" class="grid"></div>
@@ -356,12 +356,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     <div id="runList" class="grid"></div>
   </section>
 
-  <section id="accounts">
+  <section id="accounts" role="tabpanel" aria-labelledby="tab-accounts" tabindex="0">
     <h1>Konta & budżety</h1>
     <p class="muted" data-tab-meta="accounts">Łącznie 12 slotów: Premium 6 + Free 3 + Free 3. Budżety są lokalną konfiguracją HELM, nie odczytem portfela z API gry.</p>
     <div id="accountList" class="grid"></div>
   </section>
-  <section id="vault">
+  <section id="vault" role="tabpanel" aria-labelledby="tab-vault" tabindex="0">
     <h1 class="vault-title"><svg class="skippy-can-icon vault-can" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle class="can-halo" cx="12" cy="12" r="10" fill="none" stroke="#59D1FF" stroke-width=".8" opacity=".42"/><circle class="can-halo" cx="12" cy="12" r="7.5" fill="none" stroke="#59D1FF" stroke-width=".7" opacity=".65"/><rect x="8" y="5" width="8" height="14" rx="1.7" fill="#FFC24D"/><ellipse cx="12" cy="5" rx="4" ry="1.5" fill="#FFE08A" stroke="#A9771B" stroke-width=".55"/><path d="M9.5 9.2h5" fill="none" stroke="#6B4710" stroke-width="1"/><path d="M10 16.8h4" fill="none" stroke="#6B4710" stroke-width=".8"/></svg><span>Skarbiec Skippy'ego</span></h1>
     <p class="muted" data-tab-meta="vault">Zrealizowany wynik zamkniętych cykli z Ledger cykli. Prognoza jest porównywana z rzeczywistym wynikiem, nie traktowana jak fill.</p>
     <div class="vault-filters">
@@ -370,7 +370,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     </div>
     <div id="vaultContent"><div class="empty">Ładowanie danych skarbca…</div></div>
   </section>
-  <section id="inventory">
+  <section id="inventory" role="tabpanel" aria-labelledby="tab-inventory" tabindex="0">
     <h1>Ładownia</h1>
     <div id="inventorySlots" class="muted"></div>
     <div id="inventoryStats" class="inventory-stats" aria-label="Statystyki ładowni"></div>
@@ -700,13 +700,56 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   let vaultPeriod="30d";
   let vaultAccount="all";
-  document.querySelectorAll("nav button").forEach(button => button.addEventListener("click", () => {
-    document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===button));
-    document.querySelectorAll("main section").forEach(x=>x.classList.toggle("active",x.id===button.dataset.tab));
-    button.scrollIntoView({behavior:"smooth",block:"nearest",inline:"center"});
-    if(button.dataset.tab==="vault") loadVault();
-    if(button.dataset.tab==="inventory") loadInventory();
-  }));
+  const navigationTabs = Array.from(document.querySelectorAll('nav [role="tab"]'));
+  const navigationPanels = Array.from(document.querySelectorAll('main [role="tabpanel"]'));
+
+  function activateNavigationTab(button) {
+    const panelId = button.getAttribute("aria-controls");
+    if (!navigationPanels.some(panel => panel.id === panelId)) return;
+    navigationTabs.forEach(tab => {
+      const selected = tab === button;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      tab.classList.toggle("active", selected);
+    });
+    navigationPanels.forEach(panel => {
+      panel.classList.toggle("active", panel.id === panelId);
+    });
+  }
+
+  function focusNavigationTab(button) {
+    navigationTabs.forEach(tab => {
+      tab.tabIndex = tab === button ? 0 : -1;
+    });
+    button.focus();
+  }
+
+  navigationTabs.forEach(button => {
+    button.addEventListener("click", () => {
+      activateNavigationTab(button);
+      button.scrollIntoView({behavior:"smooth",block:"nearest",inline:"center"});
+      if(button.dataset.tab==="vault") loadVault();
+      if(button.dataset.tab==="inventory") loadInventory();
+    });
+
+    button.addEventListener("keydown", event => {
+      const currentIndex = navigationTabs.indexOf(button);
+      let nextIndex = currentIndex;
+      if (event.key === "ArrowRight") {
+        nextIndex = (currentIndex + 1) % navigationTabs.length;
+      } else if (event.key === "ArrowLeft") {
+        nextIndex = (currentIndex - 1 + navigationTabs.length) % navigationTabs.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = navigationTabs.length - 1;
+      } else {
+        return;
+      }
+      event.preventDefault();
+      focusNavigationTab(navigationTabs[nextIndex]);
+    });
+  });
 
 
   const svgNamespace="http://www.w3.org/2000/svg";
