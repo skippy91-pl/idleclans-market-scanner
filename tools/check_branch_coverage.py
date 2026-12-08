@@ -38,7 +38,9 @@ def calculate_metrics(payload: dict[str, Any]) -> CoverageMetrics:
     for key in required:
         value = totals.get(key)
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-            raise ValueError(f"Coverage JSON field {key!r} must be a non-negative integer.")
+            raise ValueError(
+                f"Coverage JSON field {key!r} must be a non-negative integer."
+            )
         values[key] = value
 
     statements = values["num_statements"]
@@ -100,7 +102,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.report_only == (args.min_branch_coverage is not None):
         parser.error("Choose exactly one of --report-only or --min-branch-coverage.")
-    if args.min_branch_coverage is not None and not 0 <= args.min_branch_coverage <= 100:
+    if (
+        args.min_branch_coverage is not None
+        and not 0 <= args.min_branch_coverage <= 100
+    ):
         parser.error("--min-branch-coverage must be between 0 and 100.")
 
     try:
@@ -122,7 +127,9 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
-        print(f"Branch coverage gate PASSED: {metrics.branch_percent:.2f}% >= {threshold:.2f}%.")
+        print(
+            f"Branch coverage gate PASSED: {metrics.branch_percent:.2f}% >= {threshold:.2f}%."
+        )
 
     return 0
 
