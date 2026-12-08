@@ -711,7 +711,7 @@ const inventoryCatalogFixture = [
 ];
 
 test('HELM inventory search exposes editable combobox and dynamic listbox semantics', () => {
-  assert.match(html, /<label for="inventoryItem">Przedmiot<\\/label>/);
+  assert.ok(html.includes('<label for="inventoryItem">Przedmiot</label>'));
   assert.match(html, /id="inventoryItem" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="inventorySuggestions"/);
   assert.match(html, /id="inventorySuggestions" role="listbox" aria-label="Sugestie przedmiotów" hidden/);
   assert.match(html, /id="inventorySuggestionStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"/);
