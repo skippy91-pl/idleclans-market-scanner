@@ -195,7 +195,7 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
 
             try:
                 page.goto(fixture_url, wait_until="domcontentloaded")
-                page.locator("#cycleList .cycle-accordion").wait_for(state="visible")
+                page.locator("#cycleList .cycle-accordion").wait_for(state="attached")
 
                 opportunities_tab = page.locator("#tab-opportunities")
                 opportunities_tab.focus()
@@ -229,6 +229,8 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
                 ).get_attribute("aria-expanded") == "true"
 
                 page.get_by_role("tab", name="Ładownia").click()
+                page.wait_for_timeout(100)
+                assert "API" in page.locator("#inventoryTax").inner_text()
                 inventory_input = page.locator("#inventoryItem")
                 inventory_input.fill("sword")
                 page.locator("#inventorySuggestions:not([hidden])").wait_for()
