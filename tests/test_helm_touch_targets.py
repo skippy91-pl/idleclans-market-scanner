@@ -23,6 +23,10 @@ VIEWPORT_WIDTHS = (360, 390, 559, 760, 1280)
 BROWSER_SCRIPT = r"""
 (() => {
   /* INVENTORY_COMBOBOX_SOURCE */
+  window.__helmNavigationLoads = {vault: 0, inventory: 0};
+  function loadVault() {window.__helmNavigationLoads.vault += 1;}
+  function loadInventory() {window.__helmNavigationLoads.inventory += 1;}
+  /* HELM_NAVIGATION_SOURCE */
   const fixture = document.createElement("div");
   fixture.id = "touch-target-test-fixture";
   fixture.innerHTML = [
@@ -292,6 +296,65 @@ BROWSER_SCRIPT = r"""
     }))
   );
 
+  const navigationKey = (tab, key) => {
+    const event = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true});
+    tab.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const initialNavigation = {
+    tabCount: navigationTabs.length,
+    panelCount: navigationPanels.length,
+    selectedCount: navigationTabs.filter(tab => tab.getAttribute("aria-selected") === "true").length,
+    activePanelCount: navigationPanels.filter(panel => panel.classList.contains("active")).length,
+    relationsMatch: navigationTabs.every(tab => {
+      const panel = document.getElementById(tab.getAttribute("aria-controls"));
+      return Boolean(panel && panel.getAttribute("aria-labelledby") === tab.id);
+    })
+  };
+  navigationTabs[0].focus();
+  const arrowRightPrevented = navigationKey(navigationTabs[0], "ArrowRight");
+  const arrowRight = {
+    prevented: arrowRightPrevented,
+    focus: document.activeElement.id,
+    selected: navigationTabs[0].getAttribute("aria-selected"),
+    focusedTabIndex: navigationTabs[1].tabIndex
+  };
+  const endPrevented = navigationKey(navigationTabs[1], "End");
+  const endFocus = {prevented: endPrevented, focus: document.activeElement.id};
+  const homePrevented = navigationKey(navigationTabs[5], "Home");
+  const homeFocus = {prevented: homePrevented, focus: document.activeElement.id};
+  const arrowLeftPrevented = navigationKey(navigationTabs[0], "ArrowLeft");
+  const arrowLeftWrap = {prevented: arrowLeftPrevented, focus: document.activeElement.id};
+
+  navigationTabs[4].click();
+  const vaultActivation = {
+    selected: navigationTabs[4].getAttribute("aria-selected"),
+    panelActive: navigationPanels[4].classList.contains("active"),
+    selectedCount: navigationTabs.filter(tab => tab.getAttribute("aria-selected") === "true").length,
+    activePanelCount: navigationPanels.filter(panel => panel.classList.contains("active")).length,
+    loadCount: window.__helmNavigationLoads.vault
+  };
+  navigationTabs[5].click();
+  const inventoryActivation = {
+    selected: navigationTabs[5].getAttribute("aria-selected"),
+    panelActive: navigationPanels[5].classList.contains("active"),
+    selectedCount: navigationTabs.filter(tab => tab.getAttribute("aria-selected") === "true").length,
+    activePanelCount: navigationPanels.filter(panel => panel.classList.contains("active")).length,
+    loadCount: window.__helmNavigationLoads.inventory
+  };
+  document.documentElement.setAttribute(
+    "data-navigation-results",
+    encodeURIComponent(JSON.stringify({
+      initial: initialNavigation,
+      arrowRight,
+      endFocus,
+      homeFocus,
+      arrowLeftWrap,
+      vaultActivation,
+      inventoryActivation
+    }))
+  );
+
 })();
 """
 
@@ -334,11 +397,21 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             "\n  let inventoryLoadInFlight=false;", function_start
         )
         combobox_source = app_script[function_start:function_end]
+        navigation_start = app_script.index("  const navigationTabs =")
+        navigation_end = app_script.index(
+            "\n\n\n  const svgNamespace", navigation_start
+        )
+        navigation_source = app_script[navigation_start:navigation_end]
         browser_script = BROWSER_SCRIPT.replace(
             "/* INVENTORY_COMBOBOX_SOURCE */", combobox_source, 1
+        ).replace(
+            "/* HELM_NAVIGATION_SOURCE */", navigation_source, 1
         )
-        if "/* INVENTORY_COMBOBOX_SOURCE */" in browser_script:
-            raise AssertionError("Inventory combobox browser fixture was not initialized.")
+        if (
+            "/* INVENTORY_COMBOBOX_SOURCE */" in browser_script
+            or "/* HELM_NAVIGATION_SOURCE */" in browser_script
+        ):
+            raise AssertionError("HELM browser fixtures were not initialized.")
         source = re.sub(
             r"<script\b[^>]*>.*?</script\s*>",
             "",
@@ -594,6 +667,29 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             measurements["combobox"] = json.loads(
                 urllib.parse.unquote(combobox_value)
             )
+            navigation_evaluation = cls._send_devtools_command(
+                connection,
+                6,
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        "document.documentElement.getAttribute('data-navigation-results')"
+                    ),
+                    "returnByValue": True,
+                },
+            )
+            navigation_value = (
+                navigation_evaluation.get("result", {})
+                .get("result", {})
+                .get("value")
+            )
+            if not isinstance(navigation_value, str):
+                raise AssertionError(
+                    f"Chromium did not return navigation state at viewport {width}px."
+                )
+            measurements["navigation"] = json.loads(
+                urllib.parse.unquote(navigation_value)
+            )
             cls._measurements_by_width[width] = measurements
             return measurements
         finally:
@@ -670,6 +766,42 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
         self.assertTrue(no_results["hidden"])
         self.assertEqual(no_results["optionCount"], 0)
         self.assertEqual(no_results["status"], "Brak pasujących przedmiotów.")
+
+    def test_navigation_exposes_accessible_tabs_and_real_chromium_keyboard_behavior(self) -> None:
+        navigation = self.measure_viewport(390)["navigation"]
+        initial = navigation["initial"]
+        self.assertEqual(initial["tabCount"], 6)
+        self.assertEqual(initial["panelCount"], 6)
+        self.assertEqual(initial["selectedCount"], 1)
+        self.assertEqual(initial["activePanelCount"], 1)
+        self.assertTrue(initial["relationsMatch"])
+
+        arrow_right = navigation["arrowRight"]
+        self.assertTrue(arrow_right["prevented"])
+        self.assertEqual(arrow_right["focus"], "tab-ledger")
+        self.assertEqual(arrow_right["selected"], "true")
+        self.assertEqual(arrow_right["focusedTabIndex"], 0)
+
+        self.assertTrue(navigation["endFocus"]["prevented"])
+        self.assertEqual(navigation["endFocus"]["focus"], "tab-inventory")
+        self.assertTrue(navigation["homeFocus"]["prevented"])
+        self.assertEqual(navigation["homeFocus"]["focus"], "tab-opportunities")
+        self.assertTrue(navigation["arrowLeftWrap"]["prevented"])
+        self.assertEqual(navigation["arrowLeftWrap"]["focus"], "tab-inventory")
+
+        vault = navigation["vaultActivation"]
+        self.assertEqual(vault["selected"], "true")
+        self.assertTrue(vault["panelActive"])
+        self.assertEqual(vault["selectedCount"], 1)
+        self.assertEqual(vault["activePanelCount"], 1)
+        self.assertEqual(vault["loadCount"], 1)
+
+        inventory = navigation["inventoryActivation"]
+        self.assertEqual(inventory["selected"], "true")
+        self.assertTrue(inventory["panelActive"])
+        self.assertEqual(inventory["selectedCount"], 1)
+        self.assertEqual(inventory["activePanelCount"], 1)
+        self.assertEqual(inventory["loadCount"], 1)
 
     def test_interactive_groups_keep_eight_pixel_gaps_without_overlap(self) -> None:
         for width in VIEWPORT_WIDTHS:
