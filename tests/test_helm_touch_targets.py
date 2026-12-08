@@ -324,7 +324,12 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
                 connection.close()
                 raise AssertionError("Chromium rejected the DevTools WebSocket handshake.")
             response.extend(chunk)
-        if b" 101 " not in response:
+        expected_accept = base64.b64encode(
+            hashlib.sha1(
+                (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")
+            ).digest()
+        )
+        if b" 101 " not in response or expected_accept not in response:
             connection.close()
             raise AssertionError(
                 f"Chromium DevTools WebSocket handshake failed: {response[:500]!r}"
