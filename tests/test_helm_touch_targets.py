@@ -307,8 +307,9 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
         connection = socket.create_connection((parsed.hostname, parsed.port), timeout=10)
         connection.settimeout(30)
         key = base64.b64encode(os.urandom(16)).decode("ascii")
+        request_target = parsed.path + (f"?{parsed.query}" if parsed.query else "")
         request = (
-            f"GET {parsed.path}?{parsed.query} HTTP/1.1\r\n"
+            f"GET {request_target} HTTP/1.1\r\n"
             f"Host: {parsed.hostname}:{parsed.port}\r\n"
             "Upgrade: websocket\r\n"
             "Connection: Upgrade\r\n"
