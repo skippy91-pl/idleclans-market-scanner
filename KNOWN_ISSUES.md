@@ -1,7 +1,7 @@
 # Known Issues — rejestr usterek produkcyjnych i uwag UX
 
 **Stan na:** 2026-12-08  
-**Zakres:** rejestr zgłoszeń i obserwacji wymagających ponownej weryfikacji przed naprawą. Status każdego Issue został sprawdzony w GitHub 2026-12-06; rejestr nie zastępuje bieżącego statusu projektu ani nie oznacza zgody na wdrożenie.
+**Zakres:** rejestr zgłoszeń i obserwacji wymagających ponownej weryfikacji przed naprawą. Status każdego Issue został sprawdzony w GitHub 2026-12-08; rejestr nie zastępuje bieżącego statusu projektu ani nie oznacza zgody na wdrożenie.
 
 ## 🔴 Wysoki / krytyczny
 
