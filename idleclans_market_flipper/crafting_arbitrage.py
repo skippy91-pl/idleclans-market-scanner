@@ -226,7 +226,9 @@ def _levels(
             continue
         levels.append((price, quantity))
         quality["accepted_count"] += 1
-    reported = depth.get("level_quality")
+    reported = (
+        depth.get("level_quality") if isinstance(depth, Mapping) else None
+    )
     if isinstance(reported, Mapping):
         reported_side = reported.get(side)
         if isinstance(reported_side, Mapping):
@@ -540,14 +542,34 @@ def _evaluate_path(
     )
     if invalid_item is not None:
         reason = f"invalid_book:{invalid_item}"
-        invalid_metrics = {
-            "ingredient_cost": None, "gross_revenue": None, "tax_cost": None,
-            "net_revenue": None, "net_profit": None, "roi_pct": None,
-            "gp_per_hour": None, "average_buy_price": None, "sale_price": None,
-            "feasible": False, "reason": reason,
-        }
-        instant = replace(instant, **invalid_metrics)
-        passive = replace(passive, **invalid_metrics)
+        instant = replace(
+            instant,
+            ingredient_cost=None,
+            gross_revenue=None,
+            tax_cost=None,
+            net_revenue=None,
+            net_profit=None,
+            roi_pct=None,
+            gp_per_hour=None,
+            average_buy_price=None,
+            sale_price=None,
+            feasible=False,
+            reason=reason,
+        )
+        passive = replace(
+            passive,
+            ingredient_cost=None,
+            gross_revenue=None,
+            tax_cost=None,
+            net_revenue=None,
+            net_profit=None,
+            roi_pct=None,
+            gp_per_hour=None,
+            average_buy_price=None,
+            sale_price=None,
+            feasible=False,
+            reason=reason,
+        )
         maximum, bottleneck = 0, invalid_item
     return _PathEvaluation(
         maximum, bottleneck, instant, passive, total_time, quality
