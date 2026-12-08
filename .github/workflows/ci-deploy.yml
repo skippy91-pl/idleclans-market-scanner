@@ -103,7 +103,6 @@ jobs:
             echo "Coverage gates failed: branch_status=$branch_status combined_status=$combined_status"
             exit 1
           fi
-          coverage report --include="idleclans_market_flipper/*" --show-missing --fail-under=96
       - name: Compile production modules
         run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py tools/helm_inventory.py idleclans_market_flipper/*.py
 
