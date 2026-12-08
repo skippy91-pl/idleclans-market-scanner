@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Techniczny kontrakt prywatnego HTTP API dashboardu HELM.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-06  
+> **Ostatnia merytoryczna zmiana:** 2026-12-08  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM API — specyfikacja techniczna
@@ -218,6 +218,24 @@ Tworzy aktywny cykl z okazji ostatniego skanu. Serwer ponownie sprawdza C-lite i
 **Statusy:** 200; 404 — nieznana okazja lub konto; 422 — aktualna wycena, sloty, budżet, głębokość lub rentowność nie pozwalają na utworzenie; 500 — nieoczekiwany błąd.
 
 **SQLite:** INSERT do `helm_cycles` i zapis definicji składników dla Craftingu. Nie wykonuje zakupu i nie zapisuje nic do Ładowni.
+
+### `POST /api/cycles/{cycle_id}/edit-buy-plan`
+
+Koryguje docelową ilość wyłącznie dla cyklu ze statusem `ACTIVE` i fazą `BUY`. Żądanie musi przekazać bieżącą ilość jako `expected_quantity`; serwer używa jej jako warunku compare-and-swap, aby odrzucić zapis oparty na nieaktualnym widoku.
+
+**Request — `CycleBuyPlanEdit`**
+
+```json
+{"expected_quantity":101190,"quantity":5000}
+```
+
+Oba pola są strict integer `>0`. `quantity` nie może być mniejsze od już zrealizowanej ilości BUY. Dla Craftingu serwer przelicza `ingredients_json[].required_qty` z zapisanych proporcji `qty_per_craft` przy użyciu `Decimal` i zaokrągla wymagane jednostki w górę. Korekta jest odrzucana, jeśli nowy plan wymagałby mniej składników, niż już kupiono, albo jeśli zapisane proporcje są niespójne z bieżącym planem.
+
+**Response 200:** zaktualizowany obiekt cyklu. Prognozowany koszt i zysk są skalowane proporcjonalnie do nowej ilości. Rzeczywisty koszt BUY, zarejestrowane fille/transze oraz rezerwacja slotów pozostają zachowane; dla Craftingu aktualizowana jest wyliczona ilość możliwa do wykonania na podstawie zakupionych składników.
+
+**Statusy:** 200; 409 — cykl zmienił się od odczytu albo nie jest już aktywny w fazie BUY; 422 — nieprawidłowa ilość, redukcja poniżej zrealizowanego BUY, nadmiar już kupionych składników względem nowego planu lub niespójne metadane składników; 500 — nieoczekiwany błąd.
+
+**SQLite:** pojedynczy warunkowy `UPDATE helm_cycles` z predykatem CAS obejmującym status, fazę, ilość, postęp BUY i wartości planu. `quantity`, `filled_quantity`, prognozy i `ingredients_json` są zapisywane razem; nie są modyfikowane źródłowe rekordy ledgeru BUY. Konflikt CAS nie pozostawia częściowej aktualizacji.
 
 ### `POST /api/cycles/{cycle_id}/partial-fill`
 
