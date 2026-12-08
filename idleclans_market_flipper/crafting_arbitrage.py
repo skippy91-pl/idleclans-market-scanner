@@ -521,6 +521,9 @@ def _evaluate_path(
         recipe, needed, books, target, tax, ticks, cache, fee, total_time,
     )
     quality_items = tuple(dict.fromkeys((*needed.keys(), recipe.output_name)))
+    for item in quality_items:
+        for side in ("sell_levels", "buy_levels"):
+            _levels(books, item, side, cache)
     quality = {
         item: {
             side: dict(cache.level_quality[(item, side)])
