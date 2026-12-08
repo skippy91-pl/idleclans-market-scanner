@@ -83,8 +83,8 @@ def _book_levels(
         quantity = _as_decimal(row.get("quantity"), f"{item}.{side}.quantity")
         if quantity != quantity.to_integral_value():
             raise ValueError(f"{item}.{side}.quantity must be an integer")
-        if quantity <= 0:
-            raise ValueError(f"{item}.{side}.quantity must be greater than zero")
+        if quantity == 0:
+            continue
         units = int(quantity)
         levels.append((price, units))
     levels.sort(key=lambda level: level[0], reverse=side == "buy_levels")
@@ -182,7 +182,9 @@ def _book_reason(
 ) -> str | None:
     for item in items:
         book = books.get(item)
-        if book is not None and book.get("tradeable") is False:
+        if book is not None and not isinstance(book, Mapping):
+            return f"invalid_book:{item}"
+        if isinstance(book, Mapping) and book.get("tradeable") is False:
             return f"nontradeable:{item}"
     for item in items:
         book = books.get(item)
@@ -196,7 +198,17 @@ def _book_reason(
 def _well_defined(
     items: Sequence[str], books: Mapping[str, Mapping[str, Any]]
 ) -> str | None:
+    quality = _book_quality(items, books)
     for item in items:
+        for side in ("sell_levels", "buy_levels"):
+            side_quality = quality[item][side]
+            rejected = side_quality["rejected_count"]
+            if (
+                side_quality["invalid_shape"]
+                or rejected is None
+                or rejected > 0
+            ):
+                return f"invalid_book:{item}"
         try:
             _book_levels(item, books, "sell_levels")
             _book_levels(item, books, "buy_levels")
