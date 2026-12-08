@@ -194,7 +194,11 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
             )
 
             try:
-                page.goto(fixture_url, wait_until="domcontentloaded")
+                with page.expect_response(
+                    lambda response: urlsplit(response.url).path == "/api/inventory"
+                ) as initial_inventory_response:
+                    page.goto(fixture_url, wait_until="domcontentloaded")
+                assert initial_inventory_response.value.status == 200
                 page.locator("#cycleList .cycle-accordion").wait_for(state="attached")
 
                 opportunities_tab = page.locator("#tab-opportunities")
@@ -214,23 +218,34 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
 
                 quantity_input = page.locator("#buy-plan-qty-cycle-a")
                 quantity_input.fill("17")
-                page.clock.fast_forward(15_000)
-                page.wait_for_timeout(100)
+                with page.expect_response(
+                    lambda response: urlsplit(response.url).path == "/api/dashboard"
+                ) as first_poll_response:
+                    page.clock.fast_forward(15_000)
+                assert first_poll_response.value.status == 200
+                page.clock.run_for(1)
                 assert "wstrzymuję sweep" in page.locator("#cycleList").get_attribute("title")
                 assert quantity_input.input_value() == "17"
                 assert quantity_input.evaluate("(element) => document.activeElement === element")
 
                 page.locator("#tab-status").focus()
-                page.clock.fast_forward(15_000)
-                page.wait_for_timeout(100)
+                with page.expect_response(
+                    lambda response: urlsplit(response.url).path == "/api/dashboard"
+                ) as second_poll_response:
+                    page.clock.fast_forward(15_000)
+                assert second_poll_response.value.status == 200
+                page.clock.run_for(1)
                 assert page.locator("#buy-plan-qty-cycle-a").input_value() == "17"
                 assert page.locator(
                     '#cycleList .accordion-toggle[data-accordion-key="edit-buy-plan"]'
                 ).get_attribute("aria-expanded") == "true"
 
-                page.get_by_role("tab", name="Ładownia").click()
-                page.wait_for_timeout(100)
-                assert "API" in page.locator("#inventoryTax").inner_text()
+                with page.expect_response(
+                    lambda response: urlsplit(response.url).path == "/api/inventory"
+                ) as inventory_refresh_response:
+                    page.get_by_role("tab", name="Ładownia").click()
+                assert inventory_refresh_response.value.status == 200
+                page.locator("#inventoryTax").filter(has_text="API").wait_for(state="visible")
                 inventory_input = page.locator("#inventoryItem")
                 inventory_input.fill("sword")
                 page.locator("#inventorySuggestions:not([hidden])").wait_for()
