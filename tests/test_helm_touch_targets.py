@@ -70,6 +70,7 @@ BROWSER_SCRIPT = r"""
   // Keep the transient toast in normal flow so it cannot cover unrelated controls.
   fixture.querySelector(".toast").style.setProperty("position", "static", "important");
   fixture.querySelector(".toast").style.setProperty("inset", "auto", "important");
+  fixture.querySelector(".toast").style.setProperty("transform", "none", "important");
 
   const fleet = document.querySelector("#fleetBar");
   if (fleet) {
