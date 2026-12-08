@@ -423,12 +423,11 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
                 "sell_levels",
             )
         self.assertEqual(
-            _book_levels(
-                "Raw",
+            _well_defined(
+                ("Raw",),
                 {"Raw": {"sell_levels": [{"price": 1, "quantity": 0}]}},
-                "sell_levels",
             ),
-            (),
+            "invalid_book:Raw",
         )
 
     def test_zero_price_ask_and_bid_return_red_without_profit_metrics(self) -> None:
