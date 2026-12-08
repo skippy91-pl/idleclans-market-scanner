@@ -31,16 +31,21 @@ class Element {
     this.textContent = '';
     this.disabled = false;
     this.open = false;
+    this.dataset = {};
   }
   append(...nodes) { this.children.push(...nodes); }
   contains(target) { return this===target||this.children.some(child=>child.contains(target)); }
-  replaceChildren(...nodes) { this.children = [...nodes]; }
+  replaceChildren(...nodes) {
+    if (document.activeElement && this.contains(document.activeElement)) document.activeElement = null;
+    this.children = [...nodes];
+  }
   addEventListener(type, callback) {
     const callbacks = this.listeners.get(type) || [];
     callbacks.push(callback);
     this.listeners.set(type, callbacks);
   }
   setAttribute(name, value) { this[name] = String(value); }
+  focus() { document.activeElement = this; }
   dispatchEvent(type) {
     let result;
     for (const callback of this.listeners.get(type) || []) {
@@ -50,7 +55,22 @@ class Element {
   }
 }
 const root = new Element('div');
-const document = { activeElement: null, createElement: tag => new Element(tag) };
+const document = {
+  activeElement: null,
+  createElement: tag => new Element(tag),
+  querySelectorAll: selector => {
+    if (selector !== '.cycle-accordion .accordion-toggle') return [];
+    const matches = [];
+    const visit = node => {
+      if (node.tagName === 'BUTTON' && node.className.split(' ').includes('accordion-toggle')) {
+        matches.push(node);
+      }
+      for (const child of node.children) visit(child);
+    };
+    visit(root);
+    return matches;
+  },
+};
 const cycle = {
   cycle_id: 'active-cycle-42',
   status: 'ACTIVE',
@@ -1992,7 +2012,7 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
   assert.equal(refreshedControls.find(node => node.id === 'actual-active-cycle-42').value, '');
 });
 
-test('Ledger accordion click rerenders immediately while Chrome focuses the toggle button', () => {
+test('Ledger accordion preserves keyboard focus through forced rerender and blocks polling', () => {
   const closeCycle = confirmedCycle({
     phase: 'SELL',
     filled_quantity: 2,
@@ -2018,14 +2038,15 @@ test('Ledger accordion click rerenders immediately while Chrome focuses the togg
     };
     return visit(root);
   };
+
   const expandedAccordion = findCloseAccordion();
   assert.ok(expandedAccordion, 'expanded close accordion must exist');
   const expandedToggle = expandedAccordion.children[0];
   assert.equal(expandedToggle['aria-expanded'], 'true');
   assert.equal(expandedAccordion.children[1].hidden, false);
+  expandedToggle.focus();
+  assert.strictEqual(document.activeElement, expandedToggle);
 
-  // Chrome focuses a clicked button on mousedown before dispatching click.
-  document.activeElement = expandedToggle;
   expandedToggle.dispatchEvent('click');
 
   const collapsedAccordion = findCloseAccordion();
@@ -2034,15 +2055,21 @@ test('Ledger accordion click rerenders immediately while Chrome focuses the togg
   assert.notStrictEqual(collapsedToggle, expandedToggle, 'the focused button must be replaced immediately');
   assert.equal(collapsedToggle['aria-expanded'], 'false', 'aria-expanded must update in the same click');
   assert.equal(collapsedAccordion.children[1].hidden, true, 'the accordion panel must hide in the same click');
+  assert.strictEqual(document.activeElement, collapsedToggle, 'focus must move to the replacement toggle');
 
-  // Background polling remains blocked when a Ledger button is still focused.
-  document.activeElement = collapsedToggle;
   const renderedCard = root.children[0];
   render([closeCycle], { force: false });
   assert.strictEqual(root.children[0], renderedCard, 'non-forced rendering must preserve DOM under button focus');
   assert.strictEqual(document.activeElement, collapsedToggle);
-});
 
+  collapsedToggle.dispatchEvent('click');
+  const reopenedAccordion = findCloseAccordion();
+  assert.ok(reopenedAccordion);
+  assert.notStrictEqual(reopenedAccordion.children[0], collapsedToggle);
+  assert.equal(reopenedAccordion.children[0]['aria-expanded'], 'true');
+  assert.equal(reopenedAccordion.children[1].hidden, false);
+  assert.strictEqual(document.activeElement, reopenedAccordion.children[0]);
+});
 
 test('fleet filtering, freshness and refresh controls expose their behavioral states', async () => {
   const fleetStart = script.indexOf('  let opportunityStrategy="all";');

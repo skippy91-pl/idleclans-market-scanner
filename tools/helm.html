@@ -1677,9 +1677,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const wrapper=add(card,"div","cycle-accordion");
     const expanded=cycleAccordionState.get(cycleId)===key;
     const toggle=add(wrapper,"button","secondary accordion-toggle",label);
-    toggle.type="button";toggle.setAttribute("aria-expanded",String(expanded));
+    toggle.type="button";
+    toggle.dataset.cycleId=String(cycleId);
+    toggle.dataset.accordionKey=key;
+    toggle.setAttribute("aria-expanded",String(expanded));
     const content=add(wrapper,"div","cycle-accordion-content");content.hidden=!expanded;
     toggle.addEventListener("click",()=>{
+      const shouldRestoreFocus=document.activeElement===toggle;
       if(expanded){
         if(key==="partial")clearCycleDraftFields(cycleId,["partial_quantity","partial_total_cost_gp"]);
         else if(key==="sell")clearCycleDraftFields(cycleId,["sell_quantity","sell_price_gp"]);
@@ -1687,7 +1691,13 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         else if(key==="edit-closed")cycleEditDrafts.delete(cycleId);
         else if(key==="edit-buy-plan")cycleBuyPlanDrafts.delete(cycleId);
       }
-      cycleAccordionState.set(cycleId,expanded?null:key);renderCycles(latestCyclesData,{force:true});
+      cycleAccordionState.set(cycleId,expanded?null:key);
+      renderCycles(latestCyclesData,{force:true});
+      if(shouldRestoreFocus){
+        const replacement=Array.from(document.querySelectorAll(".cycle-accordion .accordion-toggle"))
+          .find(button=>button.dataset.cycleId===String(cycleId)&&button.dataset.accordionKey===key);
+        if(replacement)replacement.focus({preventScroll:true});
+      }
     });
     return content;
   }

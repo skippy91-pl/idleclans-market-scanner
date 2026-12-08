@@ -342,18 +342,79 @@ BROWSER_SCRIPT = r"""
     activePanelCount: navigationPanels.filter(panel => panel.classList.contains("active")).length,
     loadCount: window.__helmNavigationLoads.inventory
   };
-  document.documentElement.setAttribute(
-    "data-navigation-results",
-    encodeURIComponent(JSON.stringify({
-      initial: initialNavigation,
-      arrowRight,
-      endFocus,
-      homeFocus,
-      arrowLeftWrap,
-      vaultActivation,
-      inventoryActivation
-    }))
-  );
+  (() => {
+    const ledgerRoot = document.createElement("div");
+    ledgerRoot.id = "ledger-focus-test-fixture";
+    document.body.append(ledgerRoot);
+    const cycleAccordionState = new Map([["cycle-a", "close"]]);
+    const cycleCloseDrafts = new Map([
+      ["cycle-a", {actual_received_net_gp: "123.45", partial_quantity: "2"}],
+      ["cycle-b", {partial_quantity: "4"}]
+    ]);
+    const cycleEditDrafts = new Map();
+    const cycleBuyPlanDrafts = new Map();
+    let latestCyclesData = [
+      {cycle_id: "cycle-a", key: "close", label: "Close cycle"},
+      {cycle_id: "cycle-b", key: "partial", label: "Partial buy"}
+    ];
+    function add(parent, tag, className, value) {
+      const element = document.createElement(tag);
+      element.className = className || "";
+      if (value !== undefined) element.textContent = value;
+      parent.append(element);
+      return element;
+    }
+    function clearCycleDraftFields(cycleId, fields) {
+      const draft = cycleCloseDrafts.get(cycleId) || {};
+      for (const field of fields) delete draft[field];
+      if (Object.keys(draft).length) cycleCloseDrafts.set(cycleId, draft);
+      else cycleCloseDrafts.delete(cycleId);
+    }
+    /* CYCLE_ACCORDION_SOURCE */
+    function renderCycles(cycles, {force = false} = {}) {
+      const editing = document.activeElement;
+      if (!force && editing && ledgerRoot.contains(editing) &&
+          ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(editing.tagName)) return;
+      ledgerRoot.replaceChildren();
+      for (const cycle of cycles) {
+        const card = add(ledgerRoot, "article", "card");
+        cycleAccordion(card, cycle.cycle_id, cycle.key, cycle.label);
+      }
+    }
+    function getToggle(cycleId, key) {
+      return Array.from(ledgerRoot.querySelectorAll(".cycle-accordion .accordion-toggle"))
+        .find(button => button.dataset.cycleId === cycleId && button.dataset.accordionKey === key);
+    }
+    window.__ledgerFocusFixture = {
+      focus(cycleId, key) {
+        const button = getToggle(cycleId, key);
+        if (!button) return false;
+        button.focus();
+        return document.activeElement === button;
+      },
+      snapshot(cycleId, key) {
+        const button = getToggle(cycleId, key);
+        const panel = button?.parentElement.querySelector(".cycle-accordion-content");
+        return {
+          focused: document.activeElement === button,
+          activeElement: document.activeElement?.tagName || null,
+          expanded: button?.getAttribute("aria-expanded") || null,
+          panelHidden: panel?.hidden ?? null,
+          draft: {...(cycleCloseDrafts.get(cycleId) || {})}
+        };
+      },
+      poll() {
+        const previousCard = ledgerRoot.firstElementChild;
+        const previousFocus = document.activeElement;
+        renderCycles(latestCyclesData, {force: false});
+        return {
+          sameCard: ledgerRoot.firstElementChild === previousCard,
+          focusPreserved: document.activeElement === previousFocus
+        };
+      }
+    };
+    renderCycles(latestCyclesData, {force: true});
+  })();
 
 })();
 """
@@ -402,10 +463,15 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             "\n\n\n  const svgNamespace", navigation_start
         )
         navigation_source = app_script[navigation_start:navigation_end]
+        accordion_start = app_script.index("  function cycleAccordion(card,cycleId,key,label) {")
+        accordion_end = app_script.index("\n  function kvWithCopy(", accordion_start)
+        accordion_source = app_script[accordion_start:accordion_end]
         browser_script = BROWSER_SCRIPT.replace(
             "/* INVENTORY_COMBOBOX_SOURCE */", combobox_source, 1
         ).replace(
             "/* HELM_NAVIGATION_SOURCE */", navigation_source, 1
+        ).replace(
+            "/* CYCLE_ACCORDION_SOURCE */", accordion_source, 1
         )
         if (
             "/* INVENTORY_COMBOBOX_SOURCE */" in browser_script
@@ -690,6 +756,84 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             measurements["navigation"] = json.loads(
                 urllib.parse.unquote(navigation_value)
             )
+            if width == 390:
+                def evaluate(command_id: int, expression: str):
+                    response = cls._send_devtools_command(
+                        connection,
+                        command_id,
+                        "Runtime.evaluate",
+                        {"expression": expression, "returnByValue": True},
+                    )
+                    value = response.get("result", {}).get("result", {}).get("value")
+                    if value is None:
+                        raise AssertionError(f"Chromium did not return Ledger focus data: {response}")
+                    return value
+
+                def press_enter(command_id: int) -> None:
+                    events = (
+                        {
+                            "type": "rawKeyDown",
+                            "key": "Enter",
+                            "code": "Enter",
+                            "windowsVirtualKeyCode": 13,
+                            "nativeVirtualKeyCode": 13,
+                        },
+                        {
+                            "type": "char",
+                            "key": "Enter",
+                            "code": "Enter",
+                            "text": "\r",
+                            "unmodifiedText": "\r",
+                            "windowsVirtualKeyCode": 13,
+                            "nativeVirtualKeyCode": 13,
+                        },
+                        {
+                            "type": "keyUp",
+                            "key": "Enter",
+                            "code": "Enter",
+                            "windowsVirtualKeyCode": 13,
+                            "nativeVirtualKeyCode": 13,
+                        },
+                    )
+                    for offset, params in enumerate(events):
+                        cls._send_devtools_command(
+                            connection,
+                            command_id + offset,
+                            "Input.dispatchKeyEvent",
+                            params,
+                        )
+
+                initial_focus = evaluate(
+                    7, "window.__ledgerFocusFixture.focus('cycle-a', 'close')"
+                )
+                press_enter(8)
+                collapsed = evaluate(
+                    11, "window.__ledgerFocusFixture.snapshot('cycle-a', 'close')"
+                )
+                evaluate(12, "window.__ledgerFocusFixture.focus('cycle-a', 'close')")
+                press_enter(13)
+                expanded = evaluate(
+                    16, "window.__ledgerFocusFixture.snapshot('cycle-a', 'close')"
+                )
+                evaluate(17, "window.__ledgerFocusFixture.focus('cycle-b', 'partial')")
+                press_enter(18)
+                other_cycle_expanded = evaluate(
+                    21, "window.__ledgerFocusFixture.snapshot('cycle-b', 'partial')"
+                )
+                poll = evaluate(22, "window.__ledgerFocusFixture.poll()")
+                press_enter(23)
+                other_cycle_collapsed = evaluate(
+                    26, "window.__ledgerFocusFixture.snapshot('cycle-b', 'partial')"
+                )
+                measurements["ledgerFocus"] = {
+                    "initialFocus": initial_focus,
+                    "collapsed": collapsed,
+                    "expanded": expanded,
+                    "otherCycleExpanded": other_cycle_expanded,
+                    "poll": poll,
+                    "otherCycleCollapsed": other_cycle_collapsed,
+                }
+
             cls._measurements_by_width[width] = measurements
             return measurements
         finally:
@@ -831,6 +975,38 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
                     [],
                     f"Overlapping touch targets at {width}px: {result['collisions']}",
                 )
+
+
+    
+    def test_ledger_accordion_preserves_keyboard_focus_across_dom_replacements(self) -> None:
+        result = self.measure_viewport(390)["ledgerFocus"]
+        self.assertTrue(result["initialFocus"])
+
+        collapsed = result["collapsed"]
+        self.assertTrue(collapsed["focused"])
+        self.assertEqual(collapsed["activeElement"], "BUTTON")
+        self.assertEqual(collapsed["expanded"], "false")
+        self.assertTrue(collapsed["panelHidden"])
+        self.assertNotIn("actual_received_net_gp", collapsed["draft"])
+        self.assertEqual(collapsed["draft"]["partial_quantity"], "2")
+
+        expanded = result["expanded"]
+        self.assertTrue(expanded["focused"])
+        self.assertEqual(expanded["expanded"], "true")
+        self.assertFalse(expanded["panelHidden"])
+
+        other_cycle = result["otherCycleExpanded"]
+        self.assertTrue(other_cycle["focused"])
+        self.assertEqual(other_cycle["expanded"], "true")
+        self.assertFalse(other_cycle["panelHidden"])
+
+        self.assertTrue(result["poll"]["sameCard"])
+        self.assertTrue(result["poll"]["focusPreserved"])
+
+        other_cycle_collapsed = result["otherCycleCollapsed"]
+        self.assertTrue(other_cycle_collapsed["focused"])
+        self.assertEqual(other_cycle_collapsed["expanded"], "false")
+        self.assertTrue(other_cycle_collapsed["panelHidden"])
 
 
 if __name__ == "__main__":
