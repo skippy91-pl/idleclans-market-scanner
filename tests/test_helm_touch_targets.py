@@ -61,6 +61,9 @@ BROWSER_SCRIPT = r"""
     '</div>'
   ].join("");
   document.body.append(fixture);
+  // Keep the transient toast in normal flow so it cannot cover unrelated controls.
+  fixture.querySelector(".toast").style.setProperty("position", "static", "important");
+  fixture.querySelector(".toast").style.setProperty("inset", "auto", "important");
 
   const fleet = document.querySelector("#fleetBar");
   if (fleet) {
@@ -256,8 +259,10 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             "--disable-background-networking",
             "--disable-extensions",
             "--hide-scrollbars",
-            "--force-device-scale-factor=1",
-            f"--window-size={width},1000",
+            # Headless Chromium enforces a 500px minimum physical window width.
+            # A 2x device scale factor maps the physical window back to CSS pixels.
+            "--force-device-scale-factor=2",
+            f"--window-size={width * 2},{2000}",
             "--virtual-time-budget=2000",
             "--dump-dom",
             cls.fixture_path.as_uri(),
