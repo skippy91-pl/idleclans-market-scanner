@@ -53,10 +53,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-test.txt
           python -m pip install -r requirements-offline.txt
-          python -m playwright install --with-deps chromium firefox webkit
           python -m pip install "ruff==0.17.5" pytest coverage mypy vulture hypothesis xenon pip-audit
       - name: Audit production and test dependency vulnerabilities
         run: pip-audit -r requirements-test.txt
+      - name: Install Playwright browser engines
+        run: python -m playwright install --with-deps chromium firefox webkit
       - name: Run Ruff static analysis
         run: ruff check --output-format=github .
       - name: Run Ruff security and simplification checks

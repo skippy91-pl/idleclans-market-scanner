@@ -207,25 +207,21 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
                 page.keyboard.press("Enter")
                 accordion = page.get_by_role("button", name="Korekta planu BUY")
                 assert accordion.get_attribute("aria-expanded") == "true"
-                assert page.evaluate(
-                    "document.activeElement === document.querySelector("
-                    "'#cycleList .accordion-toggle[data-accordion-key="edit-buy-plan"]')"
-                )
+                assert page.locator(
+                    "#cycleList .accordion-toggle[data-accordion-key='edit-buy-plan']"
+                ).evaluate("(element) => document.activeElement === element")
 
                 quantity_input = page.locator("#buy-plan-qty-cycle-a")
                 quantity_input.fill("17")
                 page.clock.fast_forward(15_000)
-                page.wait_for_function(
-                    "document.querySelector('#cycleList').title.includes('wstrzymuję sweep')"
-                )
+                page.wait_for_timeout(100)
+                assert "wstrzymuję sweep" in page.locator("#cycleList").get_attribute("title")
                 assert quantity_input.input_value() == "17"
                 assert quantity_input.evaluate("(element) => document.activeElement === element")
 
                 page.locator("#tab-status").focus()
                 page.clock.fast_forward(15_000)
-                page.wait_for_function(
-                    "document.querySelector('#buy-plan-qty-cycle-a')?.value === '17'"
-                )
+                page.wait_for_timeout(100)
                 assert page.locator("#buy-plan-qty-cycle-a").input_value() == "17"
                 assert page.locator(
                     '#cycleList .accordion-toggle[data-accordion-key="edit-buy-plan"]'
@@ -322,8 +318,8 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
                 assert not external_requests, (
                     f"{browser_name} attempted external requests: {external_requests}"
                 )
-                assert any(request == "GET /api/dashboard" for request in api_requests)
-                assert any(request == "GET /api/inventory" for request in api_requests)
+                assert api_requests.count("GET /api/dashboard") >= 2
+                assert api_requests.count("GET /api/inventory") >= 2
                 assert any(request == "GET /api/analytics" for request in api_requests)
             except Exception as error:
                 _capture_failure(
