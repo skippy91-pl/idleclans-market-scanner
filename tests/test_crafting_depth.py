@@ -328,6 +328,34 @@ class LiquidityAndFlagTests(unittest.TestCase):
 
 
 class CraftingDepthBoundaryTests(unittest.TestCase):
+    def test_mixed_book_levels_report_quality_and_never_emit_zero_valuation(self) -> None:
+        recipe = sample_recipe()
+        books = {
+            "Raw": {
+                "sell_levels": [
+                    {"price": 10, "quantity": 5},
+                    {"price": 11, "quantity": -2},
+                ],
+                "buy_levels": [{"price": 8, "quantity": 5}],
+            },
+            "Finished": make_book(),
+        }
+        quote = evaluate_depth_path(
+            recipe, {"sample": recipe}, books, 1, "direct", Decimal("0.01")
+        )
+        self.assertEqual(quote.flag, "RED")
+        self.assertEqual(quote.reason, "invalid_book:Raw")
+        self.assertEqual(
+            quote.book_level_quality["Raw"]["sell_levels"],
+            {
+                "input_count": 2, "accepted_count": 1,
+                "rejected_count": 1, "invalid_shape": False,
+            },
+        )
+        self.assertIsNone(quote.gross_instant)
+        self.assertIsNone(quote.sold)
+        self.assertIsNone(quote.net_profit)
+
     def test_decimal_and_book_level_invalid_inputs_are_rejected(self) -> None:
         for value in (True, "not-a-number", Decimal("-1"), Decimal("NaN")):
             with self.subTest(value=value), self.assertRaises(ValueError):

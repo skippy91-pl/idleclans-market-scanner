@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
 
@@ -35,8 +35,8 @@ class DepthPathEvaluation:
     cost_top1: Decimal | None
     delta_pct: Decimal | None
     gross_full: Decimal | None
-    gross_instant: Decimal
-    sold: int
+    gross_instant: Decimal | None
+    sold: int | None
     net_profit: Decimal | None
     net_profit_instant: Decimal | None
     roi_pct: Decimal | None
@@ -44,6 +44,9 @@ class DepthPathEvaluation:
     gp_per_hour_status: Literal["ok", "instant_craft"] | None
     fee: Decimal
     total_time: Decimal
+    book_level_quality: dict[str, dict[str, int | None | bool]] = field(
+        default_factory=dict
+    )
 
 
 def _as_decimal(value: object, field: str) -> Decimal:
@@ -83,6 +86,45 @@ def _book_levels(
             levels.append((price, units))
     levels.sort(key=lambda level: level[0], reverse=side == "buy_levels")
     return tuple(levels)
+
+
+def _book_quality(
+    items: Sequence[str], books: Mapping[str, Mapping[str, Any]]
+) -> dict[str, dict[str, dict[str, int | None | bool]]]:
+    """Count accepted and rejected rows for both sides of every required book."""
+    quality: dict[str, dict[str, dict[str, int | None | bool]]] = {}
+    for item in items:
+        book = books.get(item)
+        quality[item] = {}
+        for side in ("sell_levels", "buy_levels"):
+            raw = book.get(side, ()) if isinstance(book, Mapping) else ()
+            if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+                quality[item][side] = {
+                    "input_count": None, "accepted_count": 0,
+                    "rejected_count": None, "invalid_shape": True,
+                }
+                continue
+            accepted = rejected = 0
+            for row in raw:
+                if not isinstance(row, Mapping):
+                    rejected += 1
+                    continue
+                try:
+                    price = _as_decimal(row.get("price"), f"{item}.{side}.price")
+                    quantity = _as_decimal(
+                        row.get("quantity"), f"{item}.{side}.quantity"
+                    )
+                    if price <= 0 or quantity != quantity.to_integral_value():
+                        rejected += 1
+                    else:
+                        accepted += 1
+                except ValueError:
+                    rejected += 1
+            quality[item][side] = {
+                "input_count": len(raw), "accepted_count": accepted,
+                "rejected_count": rejected, "invalid_shape": False,
+            }
+    return quality
 
 
 def _depth(item: str, books: Mapping[str, Mapping[str, Any]], side: str) -> int:
@@ -477,6 +519,8 @@ def evaluate_depth_path(
     if isinstance(q, bool) or not isinstance(q, int) or q < 1:
         raise ValueError("q must be a positive integer")
     requirements = _required_items(R, G, q, path)
+    items = tuple(dict.fromkeys((*requirements.keys(), R.output_name)))
+    book_quality = _book_quality(items, books)
     (
         flag, reason, q_buy, q_sell, q_instant, bottleneck, bottleneck_side
     ) = _path_limits_and_flag(R, G, books, q, path, requirements)
@@ -495,8 +539,8 @@ def evaluate_depth_path(
             cost_top1=None,
             delta_pct=None,
             gross_full=None,
-            gross_instant=Decimal("0"),
-            sold=0,
+            gross_instant=None,
+            sold=None,
             net_profit=None,
             net_profit_instant=None,
             roi_pct=None,
@@ -504,6 +548,7 @@ def evaluate_depth_path(
             gp_per_hour_status=None,
             fee=fee,
             total_time=duration,
+            book_level_quality=book_quality,
         )
     fee, duration = _fees_and_time(R, G, q, path)
     cost_depth, top1, delta, buy_complete = _cost_metrics(requirements, books)
@@ -537,4 +582,5 @@ def evaluate_depth_path(
         gp_per_hour_status=hourly_status,
         fee=fee,
         total_time=duration,
+        book_level_quality=book_quality,
     )
