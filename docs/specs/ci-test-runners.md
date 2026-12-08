@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Kanoniczne punkty uruchamiania testów i podział odpowiedzialności runnerów CI.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-01  
+> **Ostatnia merytoryczna zmiana:** 2026-12-08  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Kanoniczne runnery testowe CI
@@ -49,13 +49,13 @@ Statement coverage jest raportowany osobno, ale nie otrzymuje nowego progu; istn
 - Nie wywoływać zestawów DOM z testów Pythona. Testy DOM są odpowiedzialnością runnera Node.
 - Nie uruchamiać oddzielnie `python -m unittest discover` przed `pytest`. Pytest zbiera klasy `unittest.TestCase` razem z testami natywnymi pytest.
 - Coverage musi obejmować ten sam kompletny przebieg Python, dlatego uruchomienie pytest odbywa się przez `coverage run --branch -m pytest -q`.
-- Raporty coverage, ich zakres oraz próg 96% pozostają bramką CI.
+- Niezależne bramki coverage obejmują branch coverage co najmniej 93% oraz combined coverage co najmniej 96%; oba wyniki są oceniane w tym samym przebiegu CI.
 - Nie sumować liczebności z wielu runnerów jako liczby unikalnych scenariuszy. Liczby raportowane przez runner odnoszą się do jego przebiegu i konwencji liczenia.
 
 ## Kontrole poza runnerami testowymi
 
 Ruff, mypy, vulture, xenon, pip-audit oraz py_compile pozostają oddzielnymi kontrolami jakości. Ta mapa nie zmienia ich zakresu ani kolejności.
 
-## Zakres zmian związanych z Issue #165
+## Zakres zmian związanych z Issue #162
 
-Zmiana konsoliduje uruchamianie testów. Nie usuwa scenariuszy z suite DOM ani Python, nie zmienia reguł triggerów, uprawnień, deployu ani progu coverage.
+Zmiana dodaje niezależny raport statement/branch coverage oraz bramkę branch coverage opartą na zmierzonym baseline. Nie zmienia runnerów, triggerów, uprawnień ani deployu; dotychczasowy próg 96% combined coverage pozostaje aktywny.
