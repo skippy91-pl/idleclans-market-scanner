@@ -672,3 +672,128 @@ test('account management polling guard is limited to focused form controls', () 
   assert.match(script, /catch\(error\) \{lastAccountsDataSignature=null;setState\("Brak dostępu",false\);\}/);
   assert.match(script, /lastAccountsDataSignature=dataSignature/);
 });
+
+
+function createInventoryComboboxHarness(catalog) {
+  const input = new TestElement('input');
+  const listbox = new TestElement('div');
+  const status = new TestElement('div');
+  const itemIdInput = new TestElement('input');
+  const state = { selected: null, queryChanges: 0 };
+  const comboboxContext = vm.createContext({
+    document,
+    input,
+    listbox,
+    status,
+    itemIdInput,
+    catalog,
+    state,
+    getCatalog: () => catalog,
+    onQueryChange: () => { state.queryChanges += 1; state.selected = null; },
+    onSelect: item => { state.selected = item; },
+  });
+  const source = extractBetween(
+    '  function initializeInventoryCombobox({',
+    '\\n  let inventoryLoadInFlight=false;',
+  );
+  vm.runInContext(source, comboboxContext, { filename: 'tools/helm.html' });
+  const combobox = vm.runInContext(
+    'initializeInventoryCombobox({input,listbox,status,itemIdInput,getCatalog,onQueryChange,onSelect})',
+    comboboxContext,
+  );
+  return { input, listbox, status, itemIdInput, state, combobox };
+}
+
+const inventoryCatalogFixture = [
+  { item_id: 123, item_name: 'Bronze Sword', tradeable: 1 },
+  { item_id: 456, item_name: 'Iron Sword', tradeable: 1 },
+  { item_id: 789, item_name: 'Swordfish', tradeable: null },
+];
+
+test('HELM inventory search exposes editable combobox and dynamic listbox semantics', () => {
+  assert.match(html, /<label for="inventoryItem">Przedmiot<\\/label>/);
+  assert.match(html, /id="inventoryItem" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="inventorySuggestions"/);
+  assert.match(html, /id="inventorySuggestions" role="listbox" aria-label="Sugestie przedmiotów" hidden/);
+  assert.match(html, /id="inventorySuggestionStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"/);
+});
+
+test('HELM inventory combobox supports Arrow navigation, Enter selection and matching item IDs', () => {
+  const harness = createInventoryComboboxHarness(inventoryCatalogFixture);
+  const { input, listbox, itemIdInput, state } = harness;
+  input.value = 'sword';
+  input.dispatchEvent('input');
+  assert.equal(listbox.children.length, 3);
+  assert.equal(input.getAttribute('aria-expanded'), 'true');
+
+  let prevented = false;
+  input.dispatchEvent('keydown', { key: 'ArrowDown', preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(input.getAttribute('aria-activedescendant'), 'inventory-suggestion-0');
+  assert.equal(listbox.children[0].getAttribute('aria-selected'), 'true');
+
+  input.dispatchEvent('keydown', { key: 'ArrowDown', preventDefault: () => {} });
+  assert.equal(input.getAttribute('aria-activedescendant'), 'inventory-suggestion-1');
+  assert.equal(listbox.children[0].getAttribute('aria-selected'), 'false');
+  assert.equal(listbox.children[1].getAttribute('aria-selected'), 'true');
+
+  input.dispatchEvent('keydown', { key: 'ArrowUp', preventDefault: () => {} });
+  assert.equal(input.getAttribute('aria-activedescendant'), 'inventory-suggestion-0');
+  input.dispatchEvent('keydown', { key: 'Enter', preventDefault: () => { prevented = true; } });
+
+  assert.equal(state.selected.item_id, 123);
+  assert.equal(input.value, 'Bronze Sword');
+  assert.equal(itemIdInput.value, '123');
+  assert.equal(input.getAttribute('aria-expanded'), 'false');
+  assert.equal(input.getAttribute('aria-activedescendant'), null);
+  assert.equal(listbox.hidden, true);
+});
+
+test('HELM inventory combobox supports pointer selection and retains unavailable catalog entries', () => {
+  const harness = createInventoryComboboxHarness(inventoryCatalogFixture);
+  const { input, listbox, itemIdInput, state } = harness;
+  input.value = 'sword';
+  input.dispatchEvent('input');
+  const unavailableOption = listbox.children[2];
+  assert.ok(unavailableOption.className.includes('inventory-untradeable'));
+  assert.match(unavailableOption.textContent, /📦 Swordfish/);
+  unavailableOption.dispatchEvent('click');
+
+  assert.equal(state.selected.item_id, 789);
+  assert.equal(input.value, 'Swordfish');
+  assert.equal(itemIdInput.value, '789');
+  assert.equal(input.getAttribute('aria-expanded'), 'false');
+});
+
+test('HELM inventory combobox Escape closes without selection and filtering resets active state', () => {
+  const harness = createInventoryComboboxHarness(inventoryCatalogFixture);
+  const { input, listbox, status, itemIdInput, state } = harness;
+  input.value = 'sword';
+  input.dispatchEvent('input');
+  input.dispatchEvent('keydown', { key: 'ArrowDown', preventDefault: () => {} });
+  input.dispatchEvent('keydown', { key: 'Escape', preventDefault: () => {} });
+
+  assert.equal(state.selected, null);
+  assert.equal(input.value, 'sword');
+  assert.equal(itemIdInput.value, '');
+  assert.equal(input.getAttribute('aria-expanded'), 'false');
+  assert.equal(input.getAttribute('aria-activedescendant'), null);
+  assert.equal(listbox.hidden, true);
+  assert.ok(status.textContent.includes('zamknięte'));
+
+  input.dispatchEvent('keydown', { key: 'ArrowDown', preventDefault: () => {} });
+  assert.equal(input.getAttribute('aria-expanded'), 'true');
+  input.value = 'not-a-real-item';
+  input.dispatchEvent('input');
+  assert.equal(listbox.children.length, 0);
+  assert.equal(listbox.hidden, true);
+  assert.equal(input.getAttribute('aria-expanded'), 'false');
+  assert.equal(input.getAttribute('aria-activedescendant'), null);
+  assert.equal(status.textContent, 'Brak pasujących przedmiotów.');
+
+  input.value = 'sword';
+  input.dispatchEvent('input');
+  assert.equal(listbox.children.length, 3);
+  assert.equal(listbox.children.every(option => option.getAttribute('aria-selected') === 'false'), true);
+  assert.equal(input.getAttribute('aria-activedescendant'), null);
+  assert.equal(state.queryChanges, 3);
+});
