@@ -1,0 +1,4 @@
+# Test-only dependencies used by the CI suite.
+# Production dependencies remain defined in requirements.txt.
+-r requirements.txt
+playwright==1.65.3
