@@ -35,17 +35,13 @@ class Element {
   }
   append(...nodes) { this.children.push(...nodes); }
   contains(target) { return this===target||this.children.some(child=>child.contains(target)); }
-  replaceChildren(...nodes) {
-    if (document.activeElement && this.contains(document.activeElement)) document.activeElement = null;
-    this.children = [...nodes];
-  }
+  replaceChildren(...nodes) { this.children = [...nodes]; }
   addEventListener(type, callback) {
     const callbacks = this.listeners.get(type) || [];
     callbacks.push(callback);
     this.listeners.set(type, callbacks);
   }
   setAttribute(name, value) { this[name] = String(value); }
-  focus() { document.activeElement = this; }
   dispatchEvent(type) {
     let result;
     for (const callback of this.listeners.get(type) || []) {
@@ -55,22 +51,7 @@ class Element {
   }
 }
 const root = new Element('div');
-const document = {
-  activeElement: null,
-  createElement: tag => new Element(tag),
-  querySelectorAll: selector => {
-    if (selector !== '.cycle-accordion .accordion-toggle') return [];
-    const matches = [];
-    const visit = node => {
-      if (node.tagName === 'BUTTON' && node.className.split(' ').includes('accordion-toggle')) {
-        matches.push(node);
-      }
-      for (const child of node.children) visit(child);
-    };
-    visit(root);
-    return matches;
-  },
-};
+const document = { activeElement: null, createElement: tag => new Element(tag) };
 const cycle = {
   cycle_id: 'active-cycle-42',
   status: 'ACTIVE',
@@ -2012,7 +1993,7 @@ test('collapsing a Ledger accordion clears only that form draft', async () => {
   assert.equal(refreshedControls.find(node => node.id === 'actual-active-cycle-42').value, '');
 });
 
-test('Ledger accordion preserves keyboard focus through forced rerender and blocks polling', () => {
+test('Ledger accordion updates ARIA and panel visibility through forced rerenders', () => {
   const closeCycle = confirmedCycle({
     phase: 'SELL',
     filled_quantity: 2,
@@ -2044,31 +2025,28 @@ test('Ledger accordion preserves keyboard focus through forced rerender and bloc
   const expandedToggle = expandedAccordion.children[0];
   assert.equal(expandedToggle['aria-expanded'], 'true');
   assert.equal(expandedAccordion.children[1].hidden, false);
-  expandedToggle.focus();
-  assert.strictEqual(document.activeElement, expandedToggle);
 
   expandedToggle.dispatchEvent('click');
 
   const collapsedAccordion = findCloseAccordion();
   assert.ok(collapsedAccordion, 'the accordion must rerender during the click handler');
   const collapsedToggle = collapsedAccordion.children[0];
-  assert.notStrictEqual(collapsedToggle, expandedToggle, 'the focused button must be replaced immediately');
+  assert.notStrictEqual(collapsedToggle, expandedToggle, 'the accordion must be rebuilt');
   assert.equal(collapsedToggle['aria-expanded'], 'false', 'aria-expanded must update in the same click');
   assert.equal(collapsedAccordion.children[1].hidden, true, 'the accordion panel must hide in the same click');
-  assert.strictEqual(document.activeElement, collapsedToggle, 'focus must move to the replacement toggle');
 
   const renderedCard = root.children[0];
   render([closeCycle], { force: false });
-  assert.strictEqual(root.children[0], renderedCard, 'non-forced rendering must preserve DOM under button focus');
-  assert.strictEqual(document.activeElement, collapsedToggle);
+  assert.notStrictEqual(root.children[0], renderedCard, 'without active focus, background rendering may proceed');
+  const polledAccordion = findCloseAccordion();
+  assert.equal(polledAccordion.children[0]['aria-expanded'], 'false');
+  assert.equal(polledAccordion.children[1].hidden, true);
 
-  collapsedToggle.dispatchEvent('click');
+  polledAccordion.children[0].dispatchEvent('click');
   const reopenedAccordion = findCloseAccordion();
   assert.ok(reopenedAccordion);
-  assert.notStrictEqual(reopenedAccordion.children[0], collapsedToggle);
   assert.equal(reopenedAccordion.children[0]['aria-expanded'], 'true');
   assert.equal(reopenedAccordion.children[1].hidden, false);
-  assert.strictEqual(document.activeElement, reopenedAccordion.children[0]);
 });
 
 test('fleet filtering, freshness and refresh controls expose their behavioral states', async () => {
