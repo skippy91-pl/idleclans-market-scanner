@@ -68,6 +68,8 @@ def _book_levels(
     book = books.get(item)
     if book is None:
         return ()
+    if not isinstance(book, Mapping):
+        raise ValueError(f"{item} book must be an object")
     raw = book.get(side, ())
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         raise ValueError(f"{side} for {item} must be a sequence")
@@ -81,9 +83,10 @@ def _book_levels(
         quantity = _as_decimal(row.get("quantity"), f"{item}.{side}.quantity")
         if quantity != quantity.to_integral_value():
             raise ValueError(f"{item}.{side}.quantity must be an integer")
+        if quantity <= 0:
+            raise ValueError(f"{item}.{side}.quantity must be greater than zero")
         units = int(quantity)
-        if units:
-            levels.append((price, units))
+        levels.append((price, units))
     levels.sort(key=lambda level: level[0], reverse=side == "buy_levels")
     return tuple(levels)
 
@@ -97,7 +100,11 @@ def _book_quality(
         book = books.get(item)
         quality[item] = {}
         for side in ("sell_levels", "buy_levels"):
-            raw = book.get(side, ()) if isinstance(book, Mapping) else ()
+            raw = (
+                book.get(side, ())
+                if isinstance(book, Mapping)
+                else None if book is not None else ()
+            )
             if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
                 quality[item][side] = {
                     "input_count": None, "accepted_count": 0,
@@ -114,7 +121,11 @@ def _book_quality(
                     quantity = _as_decimal(
                         row.get("quantity"), f"{item}.{side}.quantity"
                     )
-                    if price <= 0 or quantity != quantity.to_integral_value():
+                    if (
+                        price <= 0
+                        or quantity <= 0
+                        or quantity != quantity.to_integral_value()
+                    ):
                         rejected += 1
                     else:
                         accepted += 1

@@ -402,6 +402,11 @@ class CraftingDepthBoundaryTests(unittest.TestCase):
                     )
 
         with self.assertRaises(ValueError):
+            _book_levels(
+                "Raw", {"Raw": {"sell_levels": [{"price": 1, "quantity": 0}]}},
+                "sell_levels",
+            )
+        with self.assertRaises(ValueError):
             _book_levels("Raw", {"Raw": {"sell_levels": "invalid"}}, "sell_levels")
         with self.assertRaises(ValueError):
             _book_levels("Raw", {"Raw": {"sell_levels": [None]}}, "sell_levels")
