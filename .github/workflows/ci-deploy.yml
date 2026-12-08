@@ -56,8 +56,6 @@ jobs:
           python -m pip install "ruff==0.17.5" pytest coverage mypy vulture hypothesis xenon pip-audit
       - name: Audit production and test dependency vulnerabilities
         run: pip-audit -r requirements-test.txt
-      - name: Install Playwright browser engines
-        run: python -m playwright install --with-deps chromium firefox webkit
       - name: Run Ruff static analysis
         run: ruff check --output-format=github .
       - name: Run Ruff security and simplification checks
@@ -90,6 +88,8 @@ jobs:
           exit "$format_status"
       - name: Run HELM DOM regression suite
         run: node --test tests/helm_vault_chart.test.mjs
+      - name: Install Playwright browser engines
+        run: python -m playwright install --with-deps chromium firefox webkit
       - name: Run Python suite and enforce independent coverage gates
         run: |
           coverage run --branch -m pytest -q

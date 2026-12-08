@@ -150,6 +150,7 @@ def _capture_failure(
 
     report = {
         "browser": browser_name,
+        "test": "test_helm_real_browser_contract",
         "error": repr(error),
         "url": page.url,
         "viewport": page.evaluate(
