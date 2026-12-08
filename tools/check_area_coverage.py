@@ -1,4 +1,4 @@
-"""Report independent coverage metrics for critical production modules."""
+"""Report and enforce independent coverage floors for critical production modules."""
 
 from __future__ import annotations
 
@@ -76,13 +76,14 @@ def calculate_area_metrics(
         "combined_percent": covered_total / combined_total * 100,
         "statements": statement_total,
         "branches": branch_total,
+        "missing_branches": branch_total - totals["covered_branches"],
         "partial_branches": totals["num_partial_branches"],
     }
 
 
 def format_report(metrics: dict[str, dict[str, float | int]]) -> str:
     """Format one independent report per production area."""
-    lines = ["Critical production-module coverage baseline:"]
+    lines = ["Critical production-module coverage report:"]
     for area, values in metrics.items():
         lines.extend(
             (
@@ -90,6 +91,7 @@ def format_report(metrics: dict[str, dict[str, float | int]]) -> str:
                 f"statement={values['statement_percent']:.2f}% "
                 f"branch={values['branch_percent']:.2f}%",
                 f"    statements={values['statements']} branches={values['branches']} "
+                f"missing_branches={values['missing_branches']} "
                 f"partial_branches={values['partial_branches']}",
             )
         )
@@ -100,7 +102,37 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("coverage_json", type=Path)
     parser.add_argument("--report-only", action="store_true")
+    parser.add_argument("--min-market-scanner", type=float)
+    parser.add_argument("--min-trend-analyzer", type=float)
+    parser.add_argument("--min-helm", type=float)
     args = parser.parse_args(argv)
+
+    thresholds: dict[str, float] | None = None
+    if args.report_only:
+        if any(
+            value is not None
+            for value in (
+                args.min_market_scanner,
+                args.min_trend_analyzer,
+                args.min_helm,
+            )
+        ):
+            parser.error("--report-only cannot be combined with coverage thresholds.")
+    else:
+        if (
+            args.min_market_scanner is None
+            or args.min_trend_analyzer is None
+            or args.min_helm is None
+        ):
+            parser.error("Provide a threshold for Market Scanner, Trend Analyzer and HELM.")
+        thresholds = {
+            "Market Scanner": args.min_market_scanner,
+            "Trend Analyzer": args.min_trend_analyzer,
+            "HELM": args.min_helm,
+        }
+        for area, threshold in thresholds.items():
+            if not 0 <= threshold <= 100:
+                parser.error(f"{area} coverage threshold must be between 0 and 100.")
 
     try:
         payload = json.loads(args.coverage_json.read_text(encoding="utf-8"))
@@ -115,9 +147,23 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     print(format_report(metrics))
-    if not args.report_only:
-        parser.error("Thresholds have not been configured; use --report-only for baseline.")
-    return 0
+    if thresholds is None:
+        return 0
+
+    failures = 0
+    for area, threshold in thresholds.items():
+        actual = metrics[area]["combined_percent"]
+        if actual + 1e-12 < threshold:
+            print(
+                f"Coverage gate FAILED: {area} {actual:.2f}% < {threshold:.2f}%.",
+                file=sys.stderr,
+            )
+            failures += 1
+        else:
+            print(
+                f"Coverage gate PASSED: {area} {actual:.2f}% >= {threshold:.2f}%."
+            )
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

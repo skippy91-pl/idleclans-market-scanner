@@ -17,6 +17,7 @@ Każdy logiczny zestaw regresyjny ma jeden kanoniczny punkt uruchomienia. CI nie
 | Python | `coverage run --branch -m pytest -q` | Wszystkie pliki `tests/test_*.py`, w tym klasy `unittest.TestCase` zbierane przez pytest oraz testy natywne pytest. |
 | HELM real browsers | Ten sam `coverage run --branch -m pytest -q` | `tests/test_helm_browser.py` uruchamia rzeczywiste Chromium, Firefox i WebKit na lokalnym fixture; API jest przechwytywane, a geometria, hit-test, nawigacja, combobox, fokus i drafty podczas pollingu są sprawdzane bez usług zewnętrznych. |
 | Statement i branch coverage Market Flipper | Raport Coverage.py JSON po tym samym przebiegu Python | Niezależne procenty statement i branch coverage, liczba brakujących i częściowo pokrytych gałęzi; osobny próg branch coverage 93%. |
+| Market Scanner, Trend Analyzer i HELM | Raport i bramka z pełnego Coverage.py JSON po tym samym przebiegu Python | Oddzielne statement/branch/combined coverage; niezależne progi combined: 81,4%, 70,5% i 79,2%. |
 
 ## HELM — rzeczywiste silniki przeglądarek
 
@@ -53,13 +54,30 @@ Niezależna bramka branch coverage wynosi **93,00%**. To 1,15 punktu procentoweg
 
 Statement coverage jest raportowany osobno, ale nie otrzymuje nowego progu; istniejąca bramka 96% combined coverage pozostaje aktywna i nie jest zastępowana przez próg branch coverage.
 
+### Market Scanner, Trend Analyzer i HELM
+
+Wszystkie trzy obszary są mierzone w tym samym pełnym przebiegu `coverage run --branch -m pytest -q`. Workflow generuje pełny raport JSON i przekazuje go do `tools/check_area_coverage.py`. Agregacja obejmuje wyłącznie wymienione moduły produkcyjne; testy i pozostałe pliki pomocnicze nie wchodzą do mianowników.
+
+Baseline zmierzono na kodzie produkcyjnym `main` SHA `9558920956f84be95f29f3e1f7e5849a3485131e` w PR #218, workflow run #1219 (HEAD `11119e821d75c126cbc86818c082d250f2e42752`). PR nie zmieniał modułów produkcyjnych.
+
+| Obszar | Combined baseline | Statement | Branch | Gałęzie pokryte | Brakujące gałęzie | Częściowe gałęzie | Próg combined |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Market Scanner | 83,42% | 86,75% | 74,34% | 113/152 | 39 | 23 | **81,4%** |
+| Trend Analyzer | 72,52% | 75,44% | 64,52% | 120/186 | 66 | 38 | **70,5%** |
+| HELM | 81,21% | 84,33% | 70,92% | 434/612 | 178 | 146 | **79,2%** |
+
+Próg każdego obszaru to jego zmierzony combined baseline minus 2,0 punktu procentowego, zaokrąglony w dół do 0,1 pp. Margines ogranicza ryzyko przypadkowej, niewielkiej zmiany mianownika; nie kopiuje progu Flipper i nie stanowi celu jakościowego. Jest to dolna granica regresji, nie zachęta do obniżania obecnego wyniku.
+
+Statement i branch coverage są publikowane niezależnie. Egzekwowana jest osobna bramka combined dla każdego obszaru. Testy regresyjne potwierdzają, że każdy obszar niezależnie blokuje wynik poniżej swojego progu oraz akceptuje wynik dokładnie na granicy.
+
+
 ## Zasady utrzymania
 
 - Nie dodawać osobnego kroku `node --test tests/helm_ledger_polling.test.mjs`: ten plik jest importowany przez `tests/helm_vault_chart.test.mjs`.
 - Nie wywoływać zestawów DOM z testów Pythona. Testy DOM są odpowiedzialnością runnera Node.
 - Nie uruchamiać oddzielnie `python -m unittest discover` przed `pytest`. Pytest zbiera klasy `unittest.TestCase` razem z testami natywnymi pytest.
 - Coverage musi obejmować ten sam kompletny przebieg Python, dlatego uruchomienie pytest odbywa się przez `coverage run --branch -m pytest -q`.
-- Niezależne bramki coverage obejmują branch coverage co najmniej 93% oraz combined coverage co najmniej 96%; oba wyniki są oceniane w tym samym przebiegu CI.
+- Niezależne bramki coverage obejmują branch coverage co najmniej 93% oraz combined coverage co najmniej 96%; oba wyniki są oceniane w tym samym przebiegu CI. Dodatkowo combined coverage jest egzekwowane oddzielnie: Market Scanner ≥81,4%, Trend Analyzer ≥70,5% i HELM ≥79,2%.
 - Nie sumować liczebności z wielu runnerów jako liczby unikalnych scenariuszy. Liczby raportowane przez runner odnoszą się do jego przebiegu i konwencji liczenia.
 
 ## Kontrole poza runnerami testowymi

@@ -1,4 +1,4 @@
-"""Tests for critical production-module coverage aggregation."""
+"""Tests for critical production-module coverage aggregation and gates."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def coverage_summary(
         "num_statements": num_statements,
         "covered_branches": covered_branches,
         "num_branches": num_branches,
-        "num_partial_branches": num_branches - covered_branches,
+        "num_partial_branches": 2,
     }
 
 
@@ -35,6 +35,28 @@ class CriticalModuleCoverageTests(unittest.TestCase):
             }
         }
 
+    def _run_gate(self, target_area: str | None = None) -> int:
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "coverage.json"
+            report.write_text(json.dumps(self.payload), encoding="utf-8")
+            thresholds = {
+                "Market Scanner": "80.0",
+                "Trend Analyzer": "80.0",
+                "HELM": "80.0",
+            }
+            if target_area is not None:
+                thresholds[target_area] = "90.01"
+            args = [
+                str(report),
+                "--min-market-scanner",
+                thresholds["Market Scanner"],
+                "--min-trend-analyzer",
+                thresholds["Trend Analyzer"],
+                "--min-helm",
+                thresholds["HELM"],
+            ]
+            return main(args)
+
     def test_area_metrics_aggregate_statement_and_branch_coverage(self) -> None:
         metrics = calculate_area_metrics(self.payload, AREA_FILES["HELM"])
 
@@ -43,6 +65,7 @@ class CriticalModuleCoverageTests(unittest.TestCase):
         self.assertEqual(metrics["combined_percent"], 90.0)
         self.assertEqual(metrics["statements"], 400)
         self.assertEqual(metrics["branches"], 80)
+        self.assertEqual(metrics["missing_branches"], 8)
 
     def test_missing_production_module_is_rejected(self) -> None:
         payload = {"files": {"market_scanner.py": {"summary": coverage_summary()}}}
@@ -70,6 +93,14 @@ class CriticalModuleCoverageTests(unittest.TestCase):
             result = main([str(report), "--report-only"])
 
         self.assertEqual(result, 0)
+
+    def test_each_area_has_an_independent_failing_gate(self) -> None:
+        for area in AREA_FILES:
+            with self.subTest(area=area):
+                self.assertEqual(self._run_gate(area), 1)
+
+    def test_all_area_gates_pass_at_the_exact_threshold(self) -> None:
+        self.assertEqual(self._run_gate(), 0)
 
 
 if __name__ == "__main__":

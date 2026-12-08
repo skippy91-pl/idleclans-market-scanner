@@ -68,7 +68,7 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 
 | Dokument | Status | Zakres | Ostatnia merytoryczna zmiana |
 |---|---|---|---|
-| [ci-test-runners.md](specs/ci-test-runners.md) | AKTUALNY | Kanoniczne runnery i podział odpowiedzialności zestawów testowych CI. | 2026-12-01 |
+| [ci-test-runners.md](specs/ci-test-runners.md) | AKTUALNY | Kanoniczne runnery, raporty i bramki coverage zestawów testowych CI. | 2026-12-08 |
 | [crafting-recipe-catalog.md](specs/crafting-recipe-catalog.md) | AKTUALNY | Źródła i reguły włączania receptur do katalogu Crafting Arbitrage. | 2026-11-15 |
 | [helm-dashboard.md](specs/helm-dashboard.md) | AKTUALNY | Architektura, widoki, operacje i granice bezpieczeństwa HELM. | 2026-12-08 |
 | [helm-telemetry-remediation-plan.md](specs/helm-telemetry-remediation-plan.md) | HISTORYCZNY | Diagnoza i plan naprawczy telemetrii HELM. | 2026-11-30 |
