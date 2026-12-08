@@ -15,7 +15,17 @@ Każdy logiczny zestaw regresyjny ma jeden kanoniczny punkt uruchomienia. CI nie
 |---|---|---|
 | HELM DOM | `node --test tests/helm_vault_chart.test.mjs` | Testy Vault DOM oraz importowane przez entrypoint zestawy Ledger polling i systemd status. |
 | Python | `coverage run --branch -m pytest -q` | Wszystkie pliki `tests/test_*.py`, w tym klasy `unittest.TestCase` zbierane przez pytest oraz testy natywne pytest. |
+| HELM real browsers | Ten sam `coverage run --branch -m pytest -q` | `tests/test_helm_browser.py` uruchamia rzeczywiste Chromium, Firefox i WebKit na lokalnym fixture; API jest przechwytywane, a geometria, hit-test, nawigacja, combobox, fokus i drafty podczas pollingu są sprawdzane bez usług zewnętrznych. |
 | Statement i branch coverage Market Flipper | Raport Coverage.py JSON po tym samym przebiegu Python | Niezależne procenty statement i branch coverage, liczba brakujących i częściowo pokrytych gałęzi; osobny próg branch coverage 93%. |
+
+## HELM — rzeczywiste silniki przeglądarek
+
+- Testy przeglądarkowe są częścią jednego kanonicznego przebiegu `coverage run --branch -m pytest -q`; nie uruchamiaj ich ponownie osobnym poleceniem pytest.
+- Test-only zależność Playwright jest przypięta w `requirements-test.txt`, który rozszerza `requirements.txt`. Nie instaluj Playwright w środowisku produkcyjnym.
+- CI instaluje silniki poleceniem `python -m playwright install --with-deps chromium firefox webkit` przed testami.
+- `tests/test_helm_browser.py` serwuje wyłącznie lokalny dokument HELM i przechwytuje wszystkie żądania `/api/*` przez fixture. Każde żądanie poza lokalny host jest blokowane i raportowane jako błąd testu.
+- Przy awarii test zapisuje screenshot, trace Playwright i raport JSON do `artifacts/helm-browser/`; workflow publikuje je jako artefakt diagnostyczny. Katalog jest ignorowany przez Git.
+- Testy weryfikują zachowanie DOM w rzeczywistych silnikach, ale nie zastępują ręcznych testów na fizycznych urządzeniach, TalkBack ani innych natywnych czytnikach ekranu.
 
 ## Niezależna polityka coverage
 

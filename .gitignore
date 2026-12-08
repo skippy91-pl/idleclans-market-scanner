@@ -47,3 +47,6 @@ market-depth-capture-*/
 market-depth-capture-*.zip
 market-depth-pilot-report/
 reports/flipper_thresholds.*
+
+# HELM browser regression diagnostics
+artifacts/helm-browser/
