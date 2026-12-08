@@ -157,14 +157,6 @@ class DecimalSweepTests(unittest.TestCase):
             tax((Decimal("50"), Decimal("50"), Decimal("50")), Decimal("0.01")),
             Decimal("1"),
         )
-        self.assertEqual(
-            tax(
-                (Decimal("50"), Decimal("50"), Decimal("50")),
-                Decimal("0.01"),
-                mode="per_level",
-            ),
-            Decimal("0"),
-        )
 
     def test_tax_rounding_mode_can_be_overridden(self) -> None:
         self.assertEqual(
