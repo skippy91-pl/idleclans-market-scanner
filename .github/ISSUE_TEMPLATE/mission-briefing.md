@@ -58,7 +58,7 @@ Po triage przypisz:
 - co najmniej jeden obszar: `deck-HELM`, `deck-FLIPPER`, `deck-API`, `deck-VAULT`, `deck-COMMAND`, `deck-ENGINEERING`;
 - opcjonalne oznaczenia specjalne tylko wtedy, gdy są uzasadnione.
 
-Nie wybieraj etykiet na chybił-trafił. Pełne definicje znajdują się w [Fleet Operations Protocol](../../docs/specs/github-issue-management.md). Nie przypisuj etykiet statusowych typu `in-progress` lub `done`.
+Nie wybieraj etykiet na chybił-trafił. Pełne definicje znajdują się w [Fleet Operations Protocol](https://github.com/skippy91-pl/idleclans-market-scanner/blob/main/docs/specs/github-issue-management.md). Nie przypisuj etykiet statusowych typu `in-progress` lub `done`.
 
 ## Verification Report
 
