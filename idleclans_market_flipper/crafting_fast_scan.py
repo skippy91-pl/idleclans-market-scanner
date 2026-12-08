@@ -84,6 +84,17 @@ def decimalize_book(book: Mapping[str, Any]) -> dict[str, Any]:
             levels.append({"price": price, "quantity": units})
             quality["accepted_count"] += 1
         normalized[side] = levels
+        previous_quality = book.get("level_quality")
+        previous_side = (
+            previous_quality.get(side)
+            if isinstance(previous_quality, Mapping)
+            else None
+        )
+        if isinstance(previous_side, Mapping):
+            quality = {
+                key: previous_side.get(key, value)
+                for key, value in quality.items()
+            }
         level_quality[side] = quality
     normalized["level_quality"] = level_quality
     for key, value in book.items():

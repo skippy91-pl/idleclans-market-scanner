@@ -397,7 +397,9 @@ def _execution_feasibility(
         "execution_mode": "immediate_marketable_sweep",
         "fill_basis": "visible_levels_in_one_point_in_time_snapshot",
         "visible_depth_covers_requested_quantity": (
-            entry_complete and exit_complete if has_asks and has_bids else None
+            entry_complete and exit_complete
+            if depth_status != "incomplete" and has_asks and has_bids
+            else None
         ),
         "is_fill_probability": False,
         "is_realized_trade": False,
@@ -458,6 +460,7 @@ def _initial_order_book_result(
         "item_id": item_id,
         "name": name,
         "depth_status": depth["depth_status"],
+        "level_quality": depth.get("level_quality"),
         "best_ask_price": _level_value(best_ask, "price"),
         "best_ask_quantity": _level_value(best_ask, "quantity"),
         "best_bid_price": _level_value(best_bid, "price"),
