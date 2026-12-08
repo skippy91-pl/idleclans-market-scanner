@@ -83,8 +83,8 @@ def _book_levels(
         quantity = _as_decimal(row.get("quantity"), f"{item}.{side}.quantity")
         if quantity != quantity.to_integral_value():
             raise ValueError(f"{item}.{side}.quantity must be an integer")
-        if quantity == 0:
-            continue
+        if quantity <= 0:
+            raise ValueError(f"{item}.{side}.quantity must be greater than zero")
         units = int(quantity)
         levels.append((price, units))
     levels.sort(key=lambda level: level[0], reverse=side == "buy_levels")
