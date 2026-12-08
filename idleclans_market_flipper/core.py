@@ -325,6 +325,58 @@ def _priority_passive(
     return result
 
 
+def _execution_liquidity_status(
+    *,
+    depth_status: str,
+    has_asks: bool,
+    has_bids: bool,
+    entry_complete: bool,
+    exit_complete: bool,
+) -> str:
+    if depth_status == "incomplete" or not has_asks or not has_bids:
+        return "incomplete_book"
+    if entry_complete and exit_complete:
+        return "sufficient_visible_liquidity"
+    return "liquidity_limited"
+
+
+def _execution_opportunity_classification(
+    liquidity_status: str,
+    opportunity_status: str,
+) -> str:
+    if liquidity_status == "incomplete_book":
+        return "incomplete_book"
+    if opportunity_status == "positive_after_tax":
+        if liquidity_status == "sufficient_visible_liquidity":
+            return "positive_reference_with_sufficient_visible_liquidity"
+        return "positive_reference_liquidity_limited"
+    if liquidity_status == "sufficient_visible_liquidity":
+        return "non_positive_reference_with_sufficient_visible_liquidity"
+    return "non_positive_reference_liquidity_limited"
+
+
+def _execution_net_result(
+    *,
+    depth_status: str,
+    entry_complete: bool,
+    exit_complete: bool,
+    buy_sweep: dict[str, Any],
+    sell_sweep: dict[str, Any],
+    sell_tax_percentage: float,
+) -> tuple[float | None, float | None]:
+    if depth_status == "incomplete" or not entry_complete or not exit_complete:
+        return None, None
+
+    entry_cost = Decimal(str(buy_sweep["gross_value_for_visible_fill"]))
+    exit_proceeds = Decimal(str(sell_sweep["gross_value_for_visible_fill"]))
+    tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
+    net_pnl_decimal = exit_proceeds * (Decimal("1") - tax_fraction) - entry_cost
+    return (
+        float(net_pnl_decimal),
+        float(net_pnl_decimal / entry_cost * Decimal("100")),
+    )
+
+
 def _execution_feasibility(
     *,
     quantity: int,
@@ -346,41 +398,24 @@ def _execution_feasibility(
     if not has_bids or not exit_complete:
         limiting_sides.append("exit")
 
-    if depth_status == "incomplete" or not has_asks or not has_bids:
-        liquidity_status = "incomplete_book"
-    elif entry_complete and exit_complete:
-        liquidity_status = "sufficient_visible_liquidity"
-    else:
-        liquidity_status = "liquidity_limited"
-
-    if liquidity_status == "incomplete_book":
-        classification = "incomplete_book"
-    elif opportunity_status == "positive_after_tax":
-        classification = (
-            "positive_reference_with_sufficient_visible_liquidity"
-            if liquidity_status == "sufficient_visible_liquidity"
-            else "positive_reference_liquidity_limited"
-        )
-    else:
-        classification = (
-            "non_positive_reference_with_sufficient_visible_liquidity"
-            if liquidity_status == "sufficient_visible_liquidity"
-            else "non_positive_reference_liquidity_limited"
-        )
-
-    net_pnl = None
-    net_margin = None
-    if (
-        depth_status != "incomplete"
-        and entry_complete
-        and exit_complete
-    ):
-        entry_cost = Decimal(str(buy_sweep["gross_value_for_visible_fill"]))
-        exit_proceeds = Decimal(str(sell_sweep["gross_value_for_visible_fill"]))
-        tax_fraction = Decimal(str(sell_tax_percentage)) / Decimal("100")
-        net_pnl_decimal = exit_proceeds * (Decimal("1") - tax_fraction) - entry_cost
-        net_pnl = float(net_pnl_decimal)
-        net_margin = float(net_pnl_decimal / entry_cost * Decimal("100"))
+    liquidity_status = _execution_liquidity_status(
+        depth_status=depth_status,
+        has_asks=has_asks,
+        has_bids=has_bids,
+        entry_complete=entry_complete,
+        exit_complete=exit_complete,
+    )
+    classification = _execution_opportunity_classification(
+        liquidity_status, opportunity_status
+    )
+    net_pnl, net_margin = _execution_net_result(
+        depth_status=depth_status,
+        entry_complete=entry_complete,
+        exit_complete=exit_complete,
+        buy_sweep=buy_sweep,
+        sell_sweep=sell_sweep,
+        sell_tax_percentage=sell_tax_percentage,
+    )
 
     return {
         "liquidity_status": liquidity_status,
