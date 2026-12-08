@@ -95,6 +95,8 @@ jobs:
           coverage run --branch -m pytest -q
           coverage report --include="idleclans_market_flipper/crafting_depth.py" -m
           coverage json --include="idleclans_market_flipper/*" --pretty-print -o "$RUNNER_TEMP/coverage.json"
+          coverage json --pretty-print -o "$RUNNER_TEMP/coverage-all.json"
+          python tools/check_area_coverage.py "$RUNNER_TEMP/coverage-all.json" --report-only
           set +e
           python tools/check_branch_coverage.py "$RUNNER_TEMP/coverage.json" --min-branch-coverage 93.0
           branch_status=$?
@@ -105,6 +107,14 @@ jobs:
             echo "Coverage gates failed: branch_status=$branch_status combined_status=$combined_status"
             exit 1
           fi
+      - name: Upload critical-module coverage baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: critical-module-coverage-baseline
+          path: ${{ runner.temp }}/coverage-all.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload HELM browser failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
