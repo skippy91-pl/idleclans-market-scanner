@@ -19,9 +19,9 @@ class BranchCoverageMetricsTests(unittest.TestCase):
             "totals": {
                 "covered_lines": 900,
                 "num_statements": 1000,
-                "covered_branches": 850,
+                "covered_branches": 930,
                 "num_branches": 1000,
-                "missing_branches": 150,
+                "missing_branches": 70,
                 "num_partial_branches": 70,
             }
         }
@@ -30,8 +30,8 @@ class BranchCoverageMetricsTests(unittest.TestCase):
         metrics = calculate_metrics(self.payload)
 
         self.assertEqual(metrics.statement_percent, 90.0)
-        self.assertEqual(metrics.branch_percent, 85.0)
-        self.assertEqual(metrics.missing_branches, 150)
+        self.assertEqual(metrics.branch_percent, 93.0)
+        self.assertEqual(metrics.missing_branches, 70)
         self.assertEqual(metrics.partial_branches, 70)
 
     def test_missing_coverage_totals_are_rejected(self):
@@ -52,9 +52,16 @@ class BranchCoverageMetricsTests(unittest.TestCase):
     def test_branch_gate_fails_below_threshold(self):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "coverage.json"
-            report.write_text(json.dumps(self.payload), encoding="utf-8")
+            below_threshold = {
+                "totals": {
+                    **self.payload["totals"],
+                    "covered_branches": 929,
+                    "missing_branches": 71,
+                }
+            }
+            report.write_text(json.dumps(below_threshold), encoding="utf-8")
 
-            result = main([str(report), "--min-branch-coverage", "85.01"])
+            result = main([str(report), "--min-branch-coverage", "93.0"])
 
         self.assertEqual(result, 1)
 
@@ -63,7 +70,7 @@ class BranchCoverageMetricsTests(unittest.TestCase):
             report = Path(directory) / "coverage.json"
             report.write_text(json.dumps(self.payload), encoding="utf-8")
 
-            result = main([str(report), "--min-branch-coverage", "85.0"])
+            result = main([str(report), "--min-branch-coverage", "93.0"])
 
         self.assertEqual(result, 0)
 
