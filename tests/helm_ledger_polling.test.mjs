@@ -482,17 +482,16 @@ test('FULL close sends null sold quantity and PARTIAL blocks zero proceeds and p
   assert.match(toasts.at(-1).message, /docelowej puli/);
 });
 
-test('SELL phase exposes partial sell fields and preserves the tranche draft', async () => {
+test('SELL form defaults to the unsold balance and records one-step idempotent sale data', async () => {
   const sellingCycle = {
     ...cycle,
     phase: 'SELL',
     filled_quantity: 3,
     actual_cost_gp: '300',
+    cost_source: 'FLIPPER_BUY_FILLS',
     sell_quantity: 5,
     sold_quantity: 2,
     actual_received_net_gp: '240',
-    sell_unit_price_gp: '120',
-    sell_price_gp: '130',
   };
   render([sellingCycle]);
   let controls = inputs();
@@ -504,18 +503,18 @@ test('SELL phase exposes partial sell fields and preserves the tranche draft', a
   sellQty.dispatchEvent('input');
   revenue.value = '275,50';
   revenue.dispatchEvent('input');
-  assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('137,75 GP / szt.'));
   render([sellingCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'partial-sell-qty-active-cycle-42').value, '2');
   assert.equal(controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42').value, '275,50');
-  const partialSellButton = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial sell');
+  const partialSellButton = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj SELL');
   assert.ok(partialSellButton);
   await partialSellButton.dispatchEvent('click');
-  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/partial-sell');
+  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/record-sale');
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
     quantity: 2,
     total_revenue_gp: '275.50',
+    idempotency_key: 'test-reconcile-key',
   });
   assert.equal(context.cycleAccordionState.has(sellingCycle.cycle_id), false);
 });
@@ -525,7 +524,7 @@ test('partial BUY submits the total tranche cost contract', async () => {
   let controls = inputs();
   controls.find(node => node.id === 'partial-qty-active-cycle-42').value = '2';
   controls.find(node => node.id === 'partial-cost-active-cycle-42').value = '42,50';
-  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj BUY');
   await save.dispatchEvent('click');
   assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/partial-fill');
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
@@ -545,7 +544,7 @@ test('partial BUY rejects a quantity above the remaining pool without sending a 
   const controls = inputs();
   const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
   const cost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
-  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj BUY');
   assert.ok(quantity && cost && save);
   quantity.value = '2';
   cost.value = '20';
@@ -623,7 +622,7 @@ test('single ingredient BUY uses a static label, keeps accordion open and autofi
   assert.ok(staticLabels.includes('Składnik: Iron bar · pozostało 6'));
   const quantity = controls.find(node => node.id === 'partial-qty-single-component-cycle');
   const cost = controls.find(node => node.id === 'partial-cost-single-component-cycle');
-  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj BUY');
   assert.ok(quantity && cost && save);
   assert.equal(quantity.value, '6');
   quantity.value = '2';
@@ -648,7 +647,7 @@ test('single ingredient BUY uses a static label, keeps accordion open and autofi
   assert.equal(controls.some(node => node.tagName === 'SELECT' && node.id === 'partial-ingredient-single-component-cycle'), false);
   assert.equal(controls.find(node => node.id === 'partial-qty-single-component-cycle').value, '4');
   const partialAccordion = root.children.flatMap(node => node.children || [])
-    .find(node => node.className === 'cycle-accordion' && node.children[0]?.textContent === '+ Partial buy');
+    .find(node => node.className === 'cycle-accordion' && node.children[0]?.textContent === '+ Zarejestruj BUY');
   assert.ok(partialAccordion);
   assert.equal(partialAccordion.children[1].hidden, false);
 
@@ -2219,7 +2218,7 @@ test('partial BUY action verifies POST contract and keeps drafts after HTTP 409,
       const visit = node => {
         if (
           node.className === 'cycle-accordion' &&
-          node.children[0]?.textContent === '+ Partial buy'
+          node.children[0]?.textContent === '+ Zarejestruj BUY'
         ) found = node;
         for (const child of node.children) visit(child);
       };
@@ -2230,11 +2229,11 @@ test('partial BUY action verifies POST contract and keeps drafts after HTTP 409,
     assert.ok(partialAccordion);
     assert.equal(partialAccordion.children[1].hidden, true);
     await partialAccordion.children[0].dispatchEvent('click');
-    assert.equal(findPartialAccordion().children[1].hidden, false, 'the + Partial buy action must open its form');
+    assert.equal(findPartialAccordion().children[1].hidden, false, 'the BUY action must open its form');
     let controls = inputs();
     const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
     const cost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
-    const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zapisz partial buy');
+    const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj BUY');
     assert.ok(quantity && cost && save);
     quantity.value = '2';
     quantity.dispatchEvent('input');
@@ -2264,99 +2263,63 @@ test('partial BUY action verifies POST contract and keeps drafts after HTTP 409,
   }
 });
 
-test('BUY phase quick SELL action verifies POST contract and preserves drafts after HTTP errors', async () => {
-  const filledCycle = {
-    ...cycle,
+test('BUY phase records a real SELL directly and retains the idempotency key after HTTP errors', async () => {
+  const filledCycle = confirmedCycle({
     phase: 'BUY',
     quantity: 2,
     filled_quantity: 1,
     available_output_qty: 1,
-  };
-  const findQuickSellAccordion = () => {
-    let found = null;
-    const visit = node => {
-      if (
-        node.className === 'cycle-accordion' &&
-        node.children[0]?.textContent === 'Szybkie przejście do SELL'
-      ) found = node;
-      for (const child of node.children) visit(child);
-    };
-    visit(root);
-    return found;
-  };
-
+  });
   document.activeElement = null;
   context.selectedLedgerAccount = null;
   context.cycleAccordionState.clear();
   render([filledCycle], { force: true });
-  const initialSellAccordion = findQuickSellAccordion();
-  assert.ok(initialSellAccordion);
-  assert.equal(initialSellAccordion.children[1].hidden, true);
-  await initialSellAccordion.children[0].dispatchEvent('click');
-  assert.equal(findQuickSellAccordion().children[1].hidden, false);
-  let successControls = inputs();
-  const successQuantity = successControls.find(node => node.id === 'sell-qty-active-cycle-42');
-  const successPrice = successControls.find(node => node.id === 'sell-price-active-cycle-42');
-  const successPhaseButton = byClass(root, 'phase-action');
-  assert.ok(successQuantity && successPrice && successPhaseButton);
-  successQuantity.value = '1';
-  successQuantity.dispatchEvent('input');
-  successPrice.value = '155,75';
-  successPrice.dispatchEvent('input');
-  const successRequestCount = requests.length;
+  let controls = inputs();
+  const quantity = controls.find(node => node.id === 'partial-sell-qty-active-cycle-42');
+  const revenue = controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42');
+  const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj SELL');
+  assert.ok(quantity && revenue && save);
+  assert.equal(quantity.value, '1');
+  revenue.value = '155,75';
+  revenue.dispatchEvent('input');
+  const requestCount = requests.length;
   const previousLoadCount = loadCalls;
-  await successPhaseButton.dispatchEvent('click');
-  assert.equal(requests.length, successRequestCount + 1);
-  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/sell');
-  assert.equal(requests.at(-1).options.method, 'POST');
+  await save.dispatchEvent('click');
+  assert.equal(requests.length, requestCount + 1);
+  assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/record-sale');
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
     quantity: 1,
-    sell_price_gp: '155.75',
-    allow_partial: false,
+    total_revenue_gp: '155.75',
+    idempotency_key: 'test-reconcile-key',
   });
-  assert.equal(loadCalls, previousLoadCount + 1, 'a successful quick SELL must refresh the Ledger');
+  assert.equal(loadCalls, previousLoadCount + 1);
 
   for (const status of [409, 422, 500]) {
     document.activeElement = null;
     context.selectedLedgerAccount = null;
     context.cycleAccordionState.clear();
     render([filledCycle], { force: true });
-    const sellAccordion = findQuickSellAccordion();
-    assert.ok(sellAccordion);
-    await sellAccordion.children[0].dispatchEvent('click');
-    assert.equal(findQuickSellAccordion().children[1].hidden, false);
-    let controls = inputs();
-    const quantity = controls.find(node => node.id === 'sell-qty-active-cycle-42');
-    const price = controls.find(node => node.id === 'sell-price-active-cycle-42');
-    const phaseButton = byClass(root, 'phase-action');
-    assert.ok(quantity && price && phaseButton);
-    assert.equal(phaseButton.textContent, 'Przejdź do SELL');
-    quantity.value = '1';
-    quantity.dispatchEvent('input');
-    price.value = '155,75';
-    price.dispatchEvent('input');
-
-    const requestCount = requests.length;
+    controls = inputs();
+    const retryQuantity = controls.find(node => node.id === 'partial-sell-qty-active-cycle-42');
+    const retryRevenue = controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42');
+    const retry = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj SELL');
+    assert.ok(retryQuantity && retryRevenue && retry);
+    retryQuantity.value = '1';
+    retryRevenue.value = '155,75';
     failureStatus = status;
-    await phaseButton.dispatchEvent('click');
-    assert.equal(requests.length, requestCount + 1);
-    const request = requests.at(-1);
-    assert.equal(request.path, '/api/cycles/active-cycle-42/sell');
-    assert.equal(request.options.method, 'POST');
-    assert.deepEqual(JSON.parse(request.options.body), {
-      quantity: 1,
-      sell_price_gp: '155.75',
-      allow_partial: false,
-    });
+    const before = requests.length;
+    await retry.dispatchEvent('click');
+    assert.equal(requests.length, before + 1);
+    assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/record-sale');
+    assert.equal(JSON.parse(requests.at(-1).options.body).idempotency_key, 'test-reconcile-key');
     assert.equal(toasts.at(-1).message, 'backend detail for status ' + status);
     assert.equal(toasts.at(-1).type, 'error');
-
     failureStatus = 0;
     document.activeElement = null;
     render([filledCycle], { force: true });
     controls = inputs();
-    assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
-    assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
+    assert.equal(controls.find(node => node.id === 'partial-sell-qty-active-cycle-42').value, '1');
+    assert.equal(controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42').value, '155,75');
   }
 });
 
@@ -2370,13 +2333,7 @@ test('SELL phase quick action opens the close form and close POST preserves draf
   document.activeElement = null;
   context.selectedLedgerAccount = null;
   render([sellingCycle], { force: true });
-  const phaseButton = byClass(root, 'phase-action');
-  assert.ok(phaseButton);
-  assert.equal(phaseButton.textContent, 'Otwórz formularz zamknięcia');
   const initialRequestCount = requests.length;
-  await phaseButton.dispatchEvent('click');
-  assert.equal(requests.length, initialRequestCount, 'opening the close form is a local UI action');
-
   const findCloseAccordion = () => {
     let found = null;
     const visit = node => {
@@ -2391,7 +2348,9 @@ test('SELL phase quick action opens the close form and close POST preserves draf
   };
   let closeAccordion = findCloseAccordion();
   assert.ok(closeAccordion);
-  assert.equal(closeAccordion.children[1].hidden, false, 'the close form must open after the click');
+  assert.equal(closeAccordion.children[1].hidden, true);
+  await closeAccordion.children[0].dispatchEvent('click');
+  assert.equal(closeAccordion.children[1].hidden, false, 'the legacy close form opens only on explicit request');
 
   for (const status of [409, 422, 500]) {
     document.activeElement = null;
