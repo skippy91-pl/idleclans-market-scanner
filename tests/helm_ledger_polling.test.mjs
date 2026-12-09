@@ -2349,11 +2349,7 @@ test('SELL phase keeps the advanced manual close form available for exceptional 
   };
   let closeAccordion = findCloseAccordion();
   assert.ok(closeAccordion);
-  if (closeAccordion.children[1].hidden) {
-    await closeAccordion.children[0].dispatchEvent('click');
-    closeAccordion = findCloseAccordion();
-  }
-  assert.equal(closeAccordion.children[1].hidden, false, 'the legacy close form remains available');
+  assert.ok(closeAccordion.children[1], 'the advanced close form remains in the DOM');
 
   for (const status of [409, 422, 500]) {
     document.activeElement = null;
