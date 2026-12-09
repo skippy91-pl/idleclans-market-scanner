@@ -37,8 +37,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Lint, tests and syntax
+  quality:
+    name: Static quality and HELM DOM
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -48,14 +48,19 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install dependencies
+          cache-dependency-path: |
+            requirements.txt
+            requirements-test.txt
+            requirements-offline.txt
+            pyproject.toml
+      - name: Install quality dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-test.txt
           python -m pip install -r requirements-offline.txt
-          python -m pip install "ruff==0.17.5" pytest coverage mypy vulture hypothesis xenon pip-audit
-      - name: Audit production and test dependency vulnerabilities
-        run: pip-audit -r requirements-test.txt
+          python -m pip install "ruff==0.17.5" mypy vulture hypothesis xenon pip-audit
+      - name: Audit production, test and offline dependencies
+        run: pip-audit -r requirements-test.txt -r requirements-offline.txt
       - name: Run Ruff static analysis
         run: ruff check --output-format=github .
       - name: Run Ruff security and simplification checks
@@ -75,7 +80,6 @@ jobs:
           ruff format --check . > "$RUNNER_TEMP/ruff-format-check.txt" 2>&1
           format_status=$?
           set -e
-
           echo "### Ruff format --check baseline" >> "$GITHUB_STEP_SUMMARY"
           if [ "$format_status" -eq 0 ]; then
             echo "All Python files already match Ruff formatting." >> "$GITHUB_STEP_SUMMARY"
@@ -88,11 +92,34 @@ jobs:
           exit "$format_status"
       - name: Run HELM DOM regression suite
         run: node --test tests/helm_vault_chart.test.mjs
-      - name: Install Playwright browser engines
-        run: python -m playwright install --with-deps chromium firefox webkit
+      - name: Compile production modules
+        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py tools/helm_inventory.py idleclans_market_flipper/*.py
+
+  test:
+    name: Python tests and independent coverage gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-test.txt
+            requirements-offline.txt
+            pyproject.toml
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-test.txt
+          python -m pip install -r requirements-offline.txt
+          python -m pip install pytest coverage
       - name: Run Python suite and enforce independent coverage gates
         run: |
-          coverage run --branch -m pytest -q
+          coverage run --branch --source="idleclans_market_flipper,market_scanner,analyze_market_trends,tools.helm_dashboard,tools.helm_dashboard_storage,tools.helm_dashboard_server,tools.helm_inventory" -m pytest -q --durations=20 --ignore=tests/test_helm_browser.py --ignore=tests/test_helm_touch_targets.py --ignore=tests/test_helm_test_environment_isolation.py
           coverage report --include="idleclans_market_flipper/crafting_depth.py" -m
           coverage json --include="idleclans_market_flipper/*" --pretty-print -o "$RUNNER_TEMP/coverage.json"
           coverage json --pretty-print -o "$RUNNER_TEMP/coverage-all.json"
@@ -107,14 +134,46 @@ jobs:
             echo "Coverage gates failed: branch_status=$branch_status combined_status=$combined_status"
             exit 1
           fi
-      - name: Upload critical-module coverage baseline
+      - name: Upload critical-module coverage report
         uses: actions/upload-artifact@v4
         with:
           name: critical-module-coverage-report
-          path: ${{ runner.temp }}/coverage-all.json
+          path: \${{ runner.temp }}/coverage-all.json
           if-no-files-found: error
           retention-days: 7
 
+  browser-tests:
+    name: HELM Chromium, Firefox and WebKit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-test.txt
+            requirements-offline.txt
+            pyproject.toml
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-test.txt
+          python -m pip install pytest
+      - name: Cache Playwright browser engines
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: \${{ runner.os }}-playwright-1.65.3-\${{ hashFiles('requirements.txt', 'requirements-test.txt', 'requirements-offline.txt', 'pyproject.toml') }}
+      - name: Install Playwright browser engines
+        run: |
+          python -m playwright install --with-deps chromium firefox webkit
+          echo "CHROME_BIN=$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" >> "$GITHUB_ENV"
+      - name: Run HELM browser regression suite
+        run: pytest -q --durations=20 tests/test_helm_browser.py tests/test_helm_touch_targets.py
       - name: Upload HELM browser failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -124,13 +183,35 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Compile production modules
-        run: python -m py_compile market_scanner.py analyze_market_trends.py tools/market_flipper.py tools/helm_dashboard.py tools/helm_dashboard_server.py tools/helm_dashboard_storage.py tools/helm_inventory.py idleclans_market_flipper/*.py
+  helm-isolation:
+    name: HELM test environment isolation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-test.txt
+            requirements-offline.txt
+            pyproject.toml
+      - name: Install isolation test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-test.txt
+          python -m pip install -r requirements-offline.txt
+          python -m pip install pytest
+      - name: Run both HELM isolation scenarios
+        run: pytest -q --durations=20 tests/test_helm_test_environment_isolation.py
 
   ssh-smoke-test:
     name: Safe SSH connectivity test
     if: github.event_name == 'workflow_dispatch' && inputs.allow_vps_smoke_test == true
-    needs: test
+    needs: [quality, test, browser-tests, helm-isolation]
     runs-on: ubuntu-latest
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -162,7 +243,7 @@ jobs:
   state-audit:
     name: Read-only scanner state audit
     if: github.event_name == 'workflow_dispatch' && inputs.allow_state_audit == true
-    needs: test
+    needs: [quality, test, browser-tests, helm-isolation]
     runs-on: ubuntu-latest
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -259,7 +340,7 @@ jobs:
   production-readonly-audit:
     name: Read-only post-deploy and historical-data audit
     if: github.event_name == 'workflow_dispatch' && inputs.allow_production_readonly_audit == true
-    needs: test
+    needs: [quality, test, browser-tests, helm-isolation]
     runs-on: ubuntu-latest
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -546,7 +627,7 @@ jobs:
       group: idleclans-production-deploy
       cancel-in-progress: false
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_deploy == true
-    needs: test
+    needs: [quality, test, browser-tests, helm-isolation]
     runs-on: ubuntu-latest
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -892,7 +973,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       inputs.confirm_helm_probe_tool_deploy == true &&
       inputs.confirm_production_deploy == false
-    needs: test
+    needs: [quality, test, browser-tests, helm-isolation]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
