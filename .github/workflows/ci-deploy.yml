@@ -116,7 +116,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-test.txt
           python -m pip install -r requirements-offline.txt
-          python -m pip install pytest hypothesis coverage hypothesis
+          python -m pip install pytest hypothesis coverage
       - name: Run Python suite and enforce independent coverage gates
         run: |
           coverage run --branch --source="idleclans_market_flipper,market_scanner,analyze_market_trends,tools.helm_dashboard,tools.helm_dashboard_storage,tools.helm_dashboard_server,tools.helm_inventory" -m pytest -q --durations=20 --ignore=tests/test_helm_browser.py --ignore=tests/test_helm_touch_targets.py --ignore=tests/test_helm_test_environment_isolation.py
@@ -138,7 +138,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: critical-module-coverage-report
-          path: \${{ runner.temp }}/coverage-all.json
+          path: ${{ runner.temp }}/coverage-all.json
           if-no-files-found: error
           retention-days: 7
 
@@ -167,7 +167,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: \${{ runner.os }}-playwright-1.65.3-\${{ hashFiles('requirements.txt', 'requirements-test.txt', 'requirements-offline.txt', 'pyproject.toml') }}
+          key: ${{ runner.os }}-playwright-1.65.3-${{ hashFiles('requirements.txt', 'requirements-test.txt', 'requirements-offline.txt', 'pyproject.toml') }}
       - name: Install Playwright browser engines
         run: |
           python -m playwright install --with-deps chromium firefox webkit
