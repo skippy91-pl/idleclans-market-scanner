@@ -5098,6 +5098,11 @@ class HelmBindHostTests(unittest.TestCase):
 
 
 class HelmAnalyticsApiTests(unittest.TestCase):
+    _NETWORK_FREE_LIFESPAN_TESTS = {
+        "test_api_integer_payload_fields_reject_numeric_strings",
+        "test_helm_ui_separates_predicted_and_actual_close_cost",
+    }
+
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
@@ -5114,6 +5119,15 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             },
         )
         self.environment.start()
+        if self._testMethodName in self._NETWORK_FREE_LIFESPAN_TESTS:
+            # These tests cover request validation and static HTML, not catalog synchronization.
+            catalog_refresh_patch = patch.object(
+                helm_dashboard_module,
+                "_refresh_inventory_catalog",
+                return_value=0,
+            )
+            catalog_refresh_patch.start()
+            self.addCleanup(catalog_refresh_patch.stop)
         init_helm_storage(self.helm_db)
         init_helm_ledger(self.journal_db)
         self.client = TestClient(app, client=("100.100.0.1", 12345))

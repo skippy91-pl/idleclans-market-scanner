@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -637,6 +638,7 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             "--no-first-run",
             "--no-default-browser-check",
             "--remote-allow-origins=*",
+            "--remote-debugging-address=127.0.0.1",
             "--remote-debugging-port=0",
             f"--user-data-dir={profile}",
             "about:blank",
@@ -649,21 +651,39 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
         connection: socket.socket | None = None
         try:
             active_port = profile / "DevToolsActivePort"
-            deadline = time.monotonic() + 15
-            while not active_port.is_file():
+            startup_deadline = time.monotonic() + 20
+            last_startup_error: Exception | None = None
+            targets: list[dict[str, object]] | None = None
+            while time.monotonic() < startup_deadline:
                 if process.poll() is not None:
                     raise AssertionError(
                         f"Chromium exited before DevTools started at {width}px."
                     )
-                if time.monotonic() >= deadline:
-                    raise AssertionError("Timed out waiting for Chromium DevTools.")
-                time.sleep(0.05)
+                try:
+                    port_lines = active_port.read_text(encoding="utf-8").splitlines()
+                    if not port_lines:
+                        raise ValueError("DevToolsActivePort was created but empty.")
+                    port = int(port_lines[0])
+                    if not 1 <= port <= 65535:
+                        raise ValueError(f"Invalid Chromium DevTools port: {port}.")
+                    with urllib.request.urlopen(
+                        f"http://127.0.0.1:{port}/json/list", timeout=2
+                    ) as response:
+                        payload = json.load(response)
+                    if not isinstance(payload, list):
+                        raise ValueError("Chromium DevTools target list is not an array.")
+                    targets = payload
+                    break
+                except (OSError, ValueError, urllib.error.URLError) as exc:
+                    last_startup_error = exc
+                    time.sleep(0.1)
 
-            port = int(active_port.read_text(encoding="utf-8").splitlines()[0])
-            with urllib.request.urlopen(
-                f"http://127.0.0.1:{port}/json/list", timeout=10
-            ) as response:
-                targets = json.load(response)
+            if targets is None:
+                raise AssertionError(
+                    "Chromium DevTools endpoint did not become ready "
+                    f"at {width}px: {last_startup_error!r}"
+                ) from last_startup_error
+
             page = next(
                 (target for target in targets if target.get("type") == "page"),
                 None,
@@ -671,7 +691,20 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             if page is None:
                 raise AssertionError("Chromium did not expose a page target.")
 
-            connection = cls._connect_devtools(page["webSocketDebuggerUrl"])
+            websocket_url = page.get("webSocketDebuggerUrl")
+            if not isinstance(websocket_url, str):
+                raise AssertionError("Chromium page target has no DevTools WebSocket URL.")
+            websocket_deadline = time.monotonic() + 5
+            while True:
+                try:
+                    connection = cls._connect_devtools(websocket_url)
+                    break
+                except OSError as exc:
+                    if process.poll() is not None or time.monotonic() >= websocket_deadline:
+                        raise AssertionError(
+                            f"Chromium DevTools WebSocket was not ready at {width}px: {exc!r}"
+                        ) from exc
+                    time.sleep(0.1)
             cls._send_devtools_command(connection, 1, "Page.enable")
             cls._send_devtools_command(
                 connection,

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,6 @@ from unittest.mock import patch
 
 import requests
 
-from idleclans_market_flipper.crafting_arbitrage import evaluate_recipes
 from idleclans_market_flipper.crafting_recipes import (
     CraftingRecipe,
     RecipeIngredient,
@@ -179,6 +179,36 @@ class FakeSession:
         )
 
 
+class InMemoryMarketCache:
+    """Minimal per-test cache adapter; SQLite behavior is covered separately."""
+
+    def __init__(self, path: str | Path | None = None) -> None:
+        self.path = path
+        self.cache_hits = 0
+        self.entries: dict[int, tuple[dict[str, Any], float]] = {}
+
+    def acquire_request_slot(self) -> bool:
+        return True
+
+    def get_or_fetch(
+        self,
+        item_id: int,
+        fetcher: Any,
+        *,
+        ttl_seconds: float,
+        source: str = "idleclans_public_api_get_only",
+    ) -> tuple[dict[str, Any], bool, float]:
+        cached = self.entries.get(item_id)
+        now = time.time()
+        if cached is not None and now - cached[1] <= ttl_seconds:
+            self.cache_hits += 1
+            return cached[0], True, cached[1]
+        payload = fetcher()
+        fetched_at = time.time()
+        self.entries[item_id] = (payload, fetched_at)
+        return payload, False, fetched_at
+
+
 class FetchCraftingSnapshotTests(unittest.TestCase):
     """Exercise the complete snapshot-to-valuation flow without network access."""
 
@@ -205,17 +235,16 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
         session: FakeSession,
         output_path: Path,
         cli_args: list[str] | None = None,
+        cache_class: Any | None = None,
     ) -> tuple[int, str, str]:
         stdout = io.StringIO()
         stderr = io.StringIO()
+        selected_cache_class = cache_class or fetch_crafting_snapshot.SQLiteMarketCache
         with (
             patch.object(fetch_crafting_snapshot.requests, "Session", return_value=session),
             patch.object(fetch_crafting_snapshot.time, "sleep"),
-            patch.object(
-                fetch_crafting_snapshot.SQLiteMarketCache,
-                "acquire_request_slot",
-                return_value=True,
-            ),
+            patch.object(fetch_crafting_snapshot, "SQLiteMarketCache", selected_cache_class),
+            patch.object(selected_cache_class, "acquire_request_slot", return_value=True),
             patch.object(fetch_crafting_snapshot, "BOOK_RETRY_DELAY_SECONDS", 0.001),
             contextlib.redirect_stdout(stdout),
             contextlib.redirect_stderr(stderr),
@@ -235,13 +264,18 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
 
     def test_snapshot_runs_through_cli_and_recipe_engine(self) -> None:
         """The mocked GET capture produces the exact books map used by V3/V3.1."""
+        self.assertEqual(len(self.recipes), 168)
         session = FakeSession(
             self.item_names,
             item_ids_by_name=self.item_ids_by_name,
         )
         with tempfile.TemporaryDirectory() as temporary:
             output_path = Path(temporary) / "nested" / "snapshot.json"
-            status, stdout, stderr = self._run_fetcher(session, output_path)
+            status, stdout, stderr = self._run_fetcher(
+                session,
+                output_path,
+                cache_class=InMemoryMarketCache,
+            )
 
             self.assertEqual(status, 0, stderr)
             self.assertTrue(output_path.is_file())
@@ -286,16 +320,25 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
                         self.assertEqual(set(level), {"price", "quantity"})
 
             books = crafting_arbitrage._load_snapshot(output_path)
-            valuations = evaluate_recipes(
-                self.recipes,
-                books,
-                target_crafts=10,
-                tax_rate=0.01,
-            )
-            self.assertEqual(len(valuations), len(self.recipes))
+            self.assertEqual(set(books), set(self.item_names))
+
+            evaluation_counts: list[int] = []
+            original_evaluate = crafting_arbitrage.evaluate_recipes
+
+            def track_evaluation(*args: Any, **kwargs: Any) -> Any:
+                results = original_evaluate(*args, **kwargs)
+                evaluation_counts.append(len(results))
+                return results
 
             report = io.StringIO()
-            with contextlib.redirect_stdout(report):
+            with (
+                patch.object(
+                    crafting_arbitrage,
+                    "evaluate_recipes",
+                    side_effect=track_evaluation,
+                ),
+                contextlib.redirect_stdout(report),
+            ):
                 cli_status = crafting_arbitrage.main(
                     [
                         "--recipes",
@@ -312,6 +355,7 @@ class FetchCraftingSnapshotTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(cli_status, 0)
+            self.assertEqual(evaluation_counts, [len(self.recipes)])
             self.assertIn("# | Recipe | Mode | Net profit", report.getvalue())
             self.assertIn("V3.1 sensitivity scenarios", report.getvalue())
 
