@@ -902,13 +902,15 @@ class ActionableSelectionTests(unittest.TestCase):
             "Stale": book(1, 1, fetched_at=700),
             "Missing": {"sell_levels": [], "buy_levels": []},
             "Invalid": {"sell_levels": [], "buy_levels": [], "fetched_at": "bad"},
+            "Future": {"sell_levels": [], "buy_levels": [], "fetched_at": 1010},
         }
         metrics = book_freshness_metrics(books, now=1000, max_age_seconds=180)
-        self.assertEqual(metrics["book_count"], 4)
+        self.assertEqual(metrics["book_count"], 5)
         self.assertEqual(metrics["stale_count"], 1)
         self.assertEqual(metrics["missing_timestamp_count"], 1)
         self.assertEqual(metrics["invalid_timestamp_count"], 1)
-        self.assertEqual(metrics["min_age_seconds"], 50)
+        self.assertEqual(metrics["future_timestamp_count"], 1)
+        self.assertEqual(metrics["min_age_seconds"], -10)
         self.assertEqual(metrics["max_age_seconds"], 300)
 
 
