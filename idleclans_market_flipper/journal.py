@@ -3180,7 +3180,7 @@ def record_helm_cycle_sale(
                 row = updated_row
             target_quantity, sold_quantity = _partial_sell_quantities(row, cycle_id)
             if quantity > target_quantity - sold_quantity:
-                raise ValueError("SELL quantity exceeds the remaining available output.")
+                raise ValueError("Partial SELL quantity exceeds the remaining SELL quantity.")
             conn.execute(
                 """INSERT INTO helm_sell_fills (
                     sell_fill_id,cycle_id,quantity,total_revenue_gp,
