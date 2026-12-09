@@ -14,7 +14,7 @@ Każdy logiczny zestaw regresyjny ma jeden kanoniczny punkt uruchomienia. CI nie
 | Job | Kanoniczny runner | Zakres |
 |---|---|---|
 | `quality` | Ruff, mypy, vulture, xenon, pip-audit, Node `node --test tests/helm_vault_chart.test.mjs`, `py_compile` | Kontrole statyczne, audyt zależności, HELM DOM i składnia modułów produkcyjnych. |
-| `test` | `coverage run --branch --source=… -m pytest -q --durations=20` | Główny zestaw Python oraz wszystkie pięć bramek coverage z jednego pomiaru. Pomija wyłącznie dwa pliki browser i test-orchestrator izolacji. |
+| `test` | `pytest -n 2 --dist=loadfile --cov --cov-branch -q --durations=20` | Główny zestaw Python oraz wszystkie pięć bramek coverage z jednego pomiaru scalonego z dwóch workerów. Pomija wyłącznie dwa pliki browser i test-orchestrator izolacji. |
 | `browser-tests` | `pytest -q tests/test_helm_browser.py tests/test_helm_touch_targets.py` | Rzeczywiste Chromium, Firefox i WebKit; touch-target harness uruchamia dodatkowo Chromium z CDP. |
 | `helm-isolation` | `pytest -q tests/test_helm_test_environment_isolation.py` | Oba scenariusze izolacji HELM: UTC z normalną kolejnością oraz America/Los_Angeles z odwróconą kolejnością kolekcji i innym working directory. |
 
@@ -42,7 +42,7 @@ Oba scenariusze uruchamiają podzestawy z ostrzeżeniami traktowanymi jako błę
 
 ## Niezależna polityka coverage
 
-Główny job wykonuje jeden pełny przebieg testów Python z jawnym zakresem źródeł:
+Główny job wykonuje jeden pełny przebieg testów Python przez `pytest-xdist` z dwoma workerami (`-n 2`) i dystrybucją `loadfile`. Wszystkie testy z jednego pliku pozostają w jednym workerze, co ogranicza ryzyko kolizji zasobów i zachowuje lokalną kolejność testów. `pytest-cov` zbiera i scala pomiary workerów przed oceną bramek. Jawny zakres źródeł Coverage.py znajduje się w `[tool.coverage.run]` w `pyproject.toml`:
 
 - `idleclans_market_flipper`
 - `market_scanner`
@@ -52,7 +52,7 @@ Główny job wykonuje jeden pełny przebieg testów Python z jawnym zakresem źr
 - `tools.helm_dashboard_server`
 - `tools.helm_inventory`
 
-Z tego samego pomiaru generowane są raporty JSON dla Flippera oraz wszystkich trzech obszarów. Nie uruchamiamy testów ponownie dla poszczególnych metryk.
+Z tego samego pomiaru generowane są raporty JSON dla Flippera oraz wszystkich trzech obszarów. `pytest-cov` automatycznie scala dane workerów xdist przed wygenerowaniem raportów; nie uruchamiamy testów ponownie dla poszczególnych metryk.
 
 ### Market Flipper
 
