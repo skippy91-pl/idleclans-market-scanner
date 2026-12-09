@@ -8,8 +8,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
-import warnings
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -5099,25 +5098,16 @@ class HelmBindHostTests(unittest.TestCase):
 
 
 class HelmAnalyticsApiTests(unittest.TestCase):
-    _DIAGNOSTIC_TESTS = {
+    _NETWORK_FREE_LIFESPAN_TESTS = {
         "test_api_integer_payload_fields_reject_numeric_strings",
         "test_helm_ui_separates_predicted_and_actual_close_cost",
     }
 
     def setUp(self) -> None:
-        setup_started = time.perf_counter()
-        self._diagnostic_enabled = self._testMethodName in self._DIAGNOSTIC_TESTS
-        self._diagnostic: dict[str, Any] = {}
-        self._diagnostic_patches = ExitStack()
-
-        phase_started = time.perf_counter()
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         self.helm_db = self.root / "helm.sqlite"
         self.journal_db = self.root / "journal.sqlite"
-        self._diagnostic["setup.temp_paths_s"] = time.perf_counter() - phase_started
-
-        phase_started = time.perf_counter()
         self.environment = patch.dict(
             os.environ,
             {
@@ -5129,158 +5119,25 @@ class HelmAnalyticsApiTests(unittest.TestCase):
             },
         )
         self.environment.start()
-        self._diagnostic["setup.environment_patch_s"] = time.perf_counter() - phase_started
-
-        phase_started = time.perf_counter()
+        if self._testMethodName in self._NETWORK_FREE_LIFESPAN_TESTS:
+            # These tests cover request validation and static HTML, not catalog synchronization.
+            catalog_refresh_patch = patch.object(
+                helm_dashboard_module,
+                "_refresh_inventory_catalog",
+                return_value=0,
+            )
+            catalog_refresh_patch.start()
+            self.addCleanup(catalog_refresh_patch.stop)
         init_helm_storage(self.helm_db)
         init_helm_ledger(self.journal_db)
-        self._diagnostic["setup.explicit_sqlite_init_s"] = time.perf_counter() - phase_started
-
-        if self._diagnostic_enabled:
-            self._install_timing_instrumentation()
-
-        phase_started = time.perf_counter()
         self.client = TestClient(app, client=("100.100.0.1", 12345))
-        self._diagnostic["setup.testclient_construct_s"] = time.perf_counter() - phase_started
-
-        phase_started = time.perf_counter()
         self.client.__enter__()
-        self._diagnostic["setup.client_enter_lifespan_s"] = time.perf_counter() - phase_started
         self.now = datetime.now(UTC).replace(microsecond=0)
-        self._diagnostic["setup.total_s"] = time.perf_counter() - setup_started
-
-    def _install_sync_timer(self, attribute: str, key: str) -> None:
-        original = getattr(helm_dashboard_module, attribute)
-
-        def timed(*args: Any, **kwargs: Any) -> Any:
-            started = time.perf_counter()
-            try:
-                return original(*args, **kwargs)
-            finally:
-                self._diagnostic.setdefault(key, []).append(
-                    ("execution", time.perf_counter() - started)
-                )
-
-        self._diagnostic_patches.enter_context(
-            patch.object(helm_dashboard_module, attribute, new=timed)
-        )
-
-    def _install_timing_instrumentation(self) -> None:
-        original_initialize = helm_dashboard_module.initialize_helm_databases
-
-        async def timed_initialize() -> None:
-            started = time.perf_counter()
-            try:
-                await original_initialize()
-            finally:
-                self._diagnostic["lifespan.initialize_total_s"] = (
-                    time.perf_counter() - started
-                )
-
-        self._diagnostic_patches.enter_context(
-            patch.object(
-                helm_dashboard_module,
-                "initialize_helm_databases",
-                new=timed_initialize,
-            )
-        )
-        for attribute in (
-            "init_helm_storage",
-            "init_inventory",
-            "init_market_cache",
-            "init_helm_ledger",
-            "inventory_seed_recipe_catalog",
-        ):
-            self._install_sync_timer(
-                attribute,
-                f"lifespan.{attribute}_s",
-            )
-        self._install_sync_timer(
-            "_refresh_inventory_catalog",
-            "background.catalog_refresh_s",
-        )
-        self._install_sync_timer(
-            "_refresh_inventory_market_data",
-            "background.market_refresh_s",
-        )
-
-        original_stop = helm_dashboard_module.stop_inventory_refresh_tasks
-
-        async def timed_stop() -> None:
-            started = time.perf_counter()
-            try:
-                await original_stop()
-            finally:
-                self._diagnostic["lifespan.stop_background_tasks_s"] = (
-                    time.perf_counter() - started
-                )
-
-        self._diagnostic_patches.enter_context(
-            patch.object(
-                helm_dashboard_module,
-                "stop_inventory_refresh_tasks",
-                new=timed_stop,
-            )
-        )
-
-    def _write_timing_summary(self) -> None:
-        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-        if not summary_path:
-            return
-        rows = [
-            f"### Test timing diagnostic: {self._testMethodName}",
-            "",
-            "| Phase | Duration (s) |",
-            "|---|---:|",
-        ]
-        for key, value in self._diagnostic.items():
-            if isinstance(value, list):
-                for label, seconds in value:
-                    rows.append(f"| {key} ({label}) | {seconds:.4f} |")
-            elif isinstance(value, bool):
-                rows.append(f"| {key} | {str(value).lower()} |")
-            elif isinstance(value, (int, float)):
-                rows.append(f"| {key} | {value:.4f} |")
-        for task_name in (
-            "inventory_catalog_refresh_task",
-            "inventory_market_refresh_task",
-        ):
-            task = getattr(app.state, task_name, None)
-            if task is not None:
-                rows.append(
-                    f"| background.{task_name}.done_before_shutdown | {str(task.done()).lower()} |"
-                )
-        rows.append("")
-        with open(summary_path, "a", encoding="utf-8") as summary:
-            summary.write("\n".join(rows) + "\n")
 
     def tearDown(self) -> None:
-        teardown_started = time.perf_counter()
-        phase_started = time.perf_counter()
         self.client.__exit__(None, None, None)
-        self._diagnostic["teardown.client_exit_lifespan_s"] = (
-            time.perf_counter() - phase_started
-        )
-        self._diagnostic_patches.close()
-
-        phase_started = time.perf_counter()
         self.environment.stop()
-        self._diagnostic["teardown.environment_restore_s"] = (
-            time.perf_counter() - phase_started
-        )
-        phase_started = time.perf_counter()
         self.temporary.cleanup()
-        self._diagnostic["teardown.temp_cleanup_s"] = (
-            time.perf_counter() - phase_started
-        )
-        self._diagnostic["teardown.total_s"] = time.perf_counter() - teardown_started
-        if self._diagnostic_enabled:
-            self._write_timing_summary()
-            warnings.warn(
-                f"HELM_TIMING_DIAGNOSTIC {self._testMethodName}: {self._diagnostic!r}",
-                UserWarning,
-                stacklevel=2,
-            )
 
     def _create_cycle(
         self,
@@ -5456,63 +5313,34 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertNotIn("https://", html)
 
     def test_helm_ui_separates_predicted_and_actual_close_cost(self) -> None:
-        call_started = time.perf_counter()
-        try:
-            html_path = (helm_dashboard_module.ROOT / "tools" / "helm.html").resolve()
-            original_read_text = Path.read_text
-
-            def timed_read_text(path: Path, *args: Any, **kwargs: Any) -> str:
-                if path.resolve() != html_path:
-                    return original_read_text(path, *args, **kwargs)
-                phase_started = time.perf_counter()
-                try:
-                    return original_read_text(path, *args, **kwargs)
-                finally:
-                    self._diagnostic["call.html_file_read_s"] = (
-                        time.perf_counter() - phase_started
-                    )
-
-            with patch.object(Path, "read_text", new=timed_read_text):
-                phase_started = time.perf_counter()
-                response = self.client.get("/")
-                self._diagnostic["call.get_root_total_s"] = (
-                    time.perf_counter() - phase_started
-                )
-            phase_started = time.perf_counter()
-            html = response.text
-            self._diagnostic["call.response_text_decode_s"] = (
-                time.perf_counter() - phase_started
-            )
-            phase_started = time.perf_counter()
-            self.assertEqual(response.status_code, 200)
-            self.assertIn("actualCost.readOnly=true;", html)
-            self.assertIn(
-                'actualCost.value=hasConfirmedActualCost?String(confirmedCostValue):"";',
-                html,
-            )
-            self.assertIn("Potwierdzony koszt BUY z ledgeru GP", html)
-            self.assertIn("Brak potwierdzonego kosztu w ledgerze", html)
-            self.assertIn(
-                "Zamknięcie zablokowane: wymagany jest kompletny i potwierdzony ledger BUY.",
-                html,
-            )
-            self.assertIn("UNKNOWN lub niekompletny ledger blokuje zamknięcie", html)
-            self.assertNotIn(
-                'cycle.actual_cost_gp??cycle.predicted_cost_gp',
-                html,
-            )
-            self.assertNotIn(
-                'cycle.status==="SKIPPED"?"":cycle.predicted_cost_gp',
-                html,
-            )
-            self.assertIn("brak potwierdzonego kosztu BUY", html)
-            self.assertIn("Historyczny wynik (poza rzeczywistym PnL)", html)
-            self.assertNotIn("podpowiedź, nie koszt rzeczywisty", html)
-            self.assertIn("Wpływy bez COGS", html)
-            self.assertIn("Bez COGS (poza PnL)", html)
-            self._diagnostic["call.assertions_s"] = time.perf_counter() - phase_started
-        finally:
-            self._diagnostic["call.total_s"] = time.perf_counter() - call_started
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertIn("actualCost.readOnly=true;", html)
+        self.assertIn(
+            'actualCost.value=hasConfirmedActualCost?String(confirmedCostValue):"";',
+            html,
+        )
+        self.assertIn("Potwierdzony koszt BUY z ledgeru GP", html)
+        self.assertIn("Brak potwierdzonego kosztu w ledgerze", html)
+        self.assertIn(
+            "Zamknięcie zablokowane: wymagany jest kompletny i potwierdzony ledger BUY.",
+            html,
+        )
+        self.assertIn("UNKNOWN lub niekompletny ledger blokuje zamknięcie", html)
+        self.assertNotIn(
+            'cycle.actual_cost_gp??cycle.predicted_cost_gp',
+            html,
+        )
+        self.assertNotIn(
+            'cycle.status==="SKIPPED"?"":cycle.predicted_cost_gp',
+            html,
+        )
+        self.assertIn("brak potwierdzonego kosztu BUY", html)
+        self.assertIn("Historyczny wynik (poza rzeczywistym PnL)", html)
+        self.assertNotIn("podpowiedź, nie koszt rzeczywisty", html)
+        self.assertIn("Wpływy bez COGS", html)
+        self.assertIn("Bez COGS (poza PnL)", html)
 
     def test_analytics_aggregates_realized_values_and_operational_counts(self) -> None:
         self._seed_analytics()
@@ -5633,47 +5461,31 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self.assertEqual(response.json()["daily_series"][-1]["date"], "2026-11-28")
 
     def test_api_integer_payload_fields_reject_numeric_strings(self) -> None:
-        call_started = time.perf_counter()
-        request_timings: list[tuple[str, float]] = []
-        assertion_timings: list[tuple[str, float]] = []
-        try:
-            cases = (
-                (
-                    "/api/opportunities/quote",
-                    {"opportunity_id": "flipper:test", "account_id": "main", "quantity": "1"},
-                ),
-                (
-                    "/api/cycles",
-                    {"opportunity_id": "flipper:test", "account_id": "main", "quantity": "1"},
-                ),
-                (
-                    "/api/cycles",
-                    {"opportunity_id": "flipper:test", "account_id": "main", "quantity": 1, "reserved_slots": "1"},
-                ),
-                ("/api/cycles/missing/sell", {"quantity": "1", "sell_price_gp": "10"}),
-                ("/api/accounts/main", {"budget_gp": "100", "max_slots": "6"}),
-                ("/api/accounts/main", {"budget_gp": "100", "free_slots": "6"}),
-            )
-            for index, (path, payload) in enumerate(cases, 1):
-                with self.subTest(path=path, payload=payload):
-                    phase_started = time.perf_counter()
-                    response = self.client.request(
-                        "PUT" if path.startswith("/api/accounts/") else "POST",
-                        path,
-                        json=payload,
-                    )
-                    request_timings.append(
-                        (f"{index}: {path}", time.perf_counter() - phase_started)
-                    )
-                    phase_started = time.perf_counter()
-                    self.assertEqual(response.status_code, 422, response.text)
-                    assertion_timings.append(
-                        (f"{index}: {path}", time.perf_counter() - phase_started)
-                    )
-        finally:
-            self._diagnostic["call.total_s"] = time.perf_counter() - call_started
-            self._diagnostic["call.request_s"] = request_timings
-            self._diagnostic["call.assertion_s"] = assertion_timings
+        cases = (
+            (
+                "/api/opportunities/quote",
+                {"opportunity_id": "flipper:test", "account_id": "main", "quantity": "1"},
+            ),
+            (
+                "/api/cycles",
+                {"opportunity_id": "flipper:test", "account_id": "main", "quantity": "1"},
+            ),
+            (
+                "/api/cycles",
+                {"opportunity_id": "flipper:test", "account_id": "main", "quantity": 1, "reserved_slots": "1"},
+            ),
+            ("/api/cycles/missing/sell", {"quantity": "1", "sell_price_gp": "10"}),
+            ("/api/accounts/main", {"budget_gp": "100", "max_slots": "6"}),
+            ("/api/accounts/main", {"budget_gp": "100", "free_slots": "6"}),
+        )
+        for path, payload in cases:
+            with self.subTest(path=path, payload=payload):
+                response = self.client.request(
+                    "PUT" if path.startswith("/api/accounts/") else "POST",
+                    path,
+                    json=payload,
+                )
+                self.assertEqual(response.status_code, 422, response.text)
 
     def test_analytics_rejects_invalid_filters(self) -> None:
         invalid_period = self.client.get("/api/analytics?period=14d")
