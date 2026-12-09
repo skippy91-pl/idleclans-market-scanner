@@ -17,7 +17,7 @@ from .sqlite_utils import connect_sqlite
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
 SCHEMA_VERSION = 1
-HELM_SCHEMA_VERSION = 5
+HELM_SCHEMA_VERSION = 6
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
 EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"}
 
@@ -907,6 +907,102 @@ def _migrate_helm_buy_tranches_v4(conn: sqlite3.Connection) -> None:
     )
 
 
+def _create_helm_sell_ledger(conn: sqlite3.Connection) -> None:
+    """Create the append-only ledger for observed SELL fills."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS helm_sell_fills (
+            sell_fill_id TEXT PRIMARY KEY NOT NULL
+                CHECK(length(trim(sell_fill_id)) BETWEEN 1 AND 128),
+            cycle_id TEXT NOT NULL
+                REFERENCES helm_cycles(cycle_id) ON DELETE RESTRICT,
+            quantity INTEGER NOT NULL CHECK(quantity > 0),
+            total_revenue_gp TEXT NOT NULL
+                CHECK(length(trim(total_revenue_gp)) > 0),
+            sold_at_utc TEXT NOT NULL
+                CHECK(length(trim(sold_at_utc)) > 0),
+            idempotency_key TEXT NOT NULL
+                CHECK(length(trim(idempotency_key)) BETWEEN 1 AND 128),
+            UNIQUE(cycle_id, idempotency_key)
+        )"""
+    )
+    conn.execute(
+        """CREATE INDEX IF NOT EXISTS idx_helm_sell_fills_cycle_time
+           ON helm_sell_fills(cycle_id, sold_at_utc, sell_fill_id)"""
+    )
+    conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_sell_fills_no_update
+           BEFORE UPDATE ON helm_sell_fills
+           BEGIN
+               SELECT RAISE(ABORT, 'HELM SELL events are immutable.');
+           END"""
+    )
+    conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_sell_fills_no_delete
+           BEFORE DELETE ON helm_sell_fills
+           BEGIN
+               SELECT RAISE(ABORT, 'HELM SELL events are immutable.');
+           END"""
+    )
+
+
+def _helm_sell_ledger_ready(conn: sqlite3.Connection) -> bool:
+    """Return whether the append-only SELL ledger has its required constraints."""
+    table = conn.execute(
+        """SELECT 1 FROM sqlite_master
+           WHERE type='table' AND name='helm_sell_fills'"""
+    ).fetchone()
+    if table is None:
+        return False
+    required = {
+        "sell_fill_id",
+        "cycle_id",
+        "quantity",
+        "total_revenue_gp",
+        "sold_at_utc",
+        "idempotency_key",
+    }
+    columns = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(helm_sell_fills)").fetchall()
+    }
+    if not required.issubset(columns):
+        return False
+    foreign_keys = conn.execute("PRAGMA foreign_key_list(helm_sell_fills)").fetchall()
+    if not any(
+        row["table"] == "helm_cycles"
+        and row["from"] == "cycle_id"
+        and row["to"] == "cycle_id"
+        and row["on_delete"] == "RESTRICT"
+        for row in foreign_keys
+    ):
+        return False
+    unique_key = False
+    for index in conn.execute("PRAGMA index_list(helm_sell_fills)").fetchall():
+        if int(index["unique"]) != 1:
+            continue
+        name = str(index["name"]).replace('"', '""')
+        indexed = [
+            str(row["name"])
+            for row in conn.execute(f'PRAGMA index_info("{name}")').fetchall()
+        ]
+        if indexed == ["cycle_id", "idempotency_key"]:
+            unique_key = True
+            break
+    if not unique_key:
+        return False
+    triggers = {
+        str(row["name"])
+        for row in conn.execute(
+            """SELECT name FROM sqlite_master
+               WHERE type='trigger' AND tbl_name='helm_sell_fills'"""
+        ).fetchall()
+    }
+    return {
+        "trg_helm_sell_fills_no_update",
+        "trg_helm_sell_fills_no_delete",
+    }.issubset(triggers)
+
+
 def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
     """Return whether an existing HELM ledger already has the supported schema."""
     metadata_exists = conn.execute(
@@ -950,6 +1046,7 @@ def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
         and _helm_flipper_buy_ledger_ready(conn)
         and _helm_buy_tranches_schema_is_current(conn)
         and _helm_cost_adjustments_ready(conn)
+        and _helm_sell_ledger_ready(conn)
     )
 
 
@@ -1190,6 +1287,7 @@ def _apply_helm_schema_migrations(
         )
     _migrate_helm_buy_tranches_v4(conn)
     _create_helm_cost_adjustments_ledger(conn)
+    _create_helm_sell_ledger(conn)
     cursor = conn.execute(
         """UPDATE helm_schema_versions SET version=?
            WHERE schema_name='helm_ledger' AND version=?""",
@@ -1212,6 +1310,10 @@ def _validate_helm_ledger_integrity(conn: sqlite3.Connection) -> None:
     if not _helm_cost_adjustments_ready(conn):
         raise RuntimeError(
             "HELM ledger schema metadata reports an invalid cost adjustment ledger."
+        )
+    if not _helm_sell_ledger_ready(conn):
+        raise RuntimeError(
+            "HELM ledger schema metadata reports an invalid SELL ledger."
         )
     if conn.execute("PRAGMA foreign_key_check").fetchall():
         raise RuntimeError("HELM ledger migration detected foreign-key violations.")
@@ -2920,6 +3022,7 @@ def _auto_close_partial_sell(
     target_quantity: int,
     actual_received: Decimal,
     timestamp: str,
+    partial_when_underfilled: bool = False,
 ) -> None:
     """Close a completed SELL target and allocate COGS only to sold output."""
     if row["actual_cost_gp"] is None:
@@ -2940,7 +3043,7 @@ def _auto_close_partial_sell(
     planned_output = int(row["quantity"]) * int(row["sell_units_per_cycle"] or 1)
     partial_output = target_quantity < max_sell_quantity or (
         row["ingredients_json"] is not None and target_quantity < planned_output
-    )
+    ) or (partial_when_underfilled and target_quantity < planned_output)
     component_progress = (
         _component_buy_progress(conn, str(row["cycle_id"]))
         if row["ingredients_json"] is not None
@@ -2973,40 +3076,291 @@ def add_helm_cycle_partial_sell(
     quantity: int,
     total_revenue_gp: Any,
     sold_at: str | None = None,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any]:
-    """Append an observed SELL tranche and close the cycle when its target is met."""
+    """Preserve the legacy SELL-phase API while recording an immutable event."""
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
         raise ValueError("Partial SELL quantity must be a positive integer.")
-    total_revenue = _decimal(
+    revenue = _decimal(
         total_revenue_gp,
         field="total_revenue_gp",
         positive=True,
     )
+    normalized_key = idempotency_key or uuid4().hex
     timestamp = utc_timestamp(sold_at)
     init_helm_ledger(db_path)
     with _connection(db_path) as conn:
-        row = conn.execute(
-            "SELECT * FROM helm_cycles WHERE cycle_id=?", (cycle_id,)
-        ).fetchone()
-        if row is None:
-            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
-        target_quantity, sold_quantity = _partial_sell_quantities(row, cycle_id)
-        new_sold_quantity, actual_received = _record_partial_sell_tranche(
+        conn.execute("BEGIN IMMEDIATE")
+        is_retry = _helm_sell_fill_is_retry(
+            conn,
+            cycle_id=cycle_id,
+            quantity=quantity,
+            revenue=revenue,
+            idempotency_key=normalized_key,
+        )
+        if not is_retry:
+            row = conn.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id=?",
+                (cycle_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+            if row["status"] != "ACTIVE":
+                raise ValueError("Only an ACTIVE cycle can record a SELL.")
+            if str(row["phase"] or "BUY") != "SELL":
+                raise ValueError("Partial sells are allowed only during the SELL phase.")
+            target_quantity, sold_quantity = _partial_sell_quantities(row, cycle_id)
+            if quantity > target_quantity - sold_quantity:
+                raise ValueError("Partial SELL quantity exceeds the remaining SELL quantity.")
+            conn.execute(
+                """INSERT INTO helm_sell_fills (
+                    sell_fill_id,cycle_id,quantity,total_revenue_gp,
+                    sold_at_utc,idempotency_key
+                ) VALUES (?,?,?,?,?,?)""",
+                (
+                    uuid4().hex,
+                    cycle_id,
+                    quantity,
+                    str(revenue),
+                    timestamp,
+                    normalized_key,
+                ),
+            )
+            new_sold_quantity, actual_received = _record_partial_sell_tranche(
+                conn,
+                row,
+                cycle_id=cycle_id,
+                quantity=quantity,
+                total_revenue=revenue,
+                target_quantity=target_quantity,
+                sold_quantity=sold_quantity,
+            )
+            if new_sold_quantity == target_quantity:
+                _auto_close_partial_sell(
+                    conn,
+                    row,
+                    new_sold_quantity=new_sold_quantity,
+                    target_quantity=target_quantity,
+                    actual_received=actual_received,
+                    timestamp=timestamp,
+                )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
+
+def _normalize_helm_sale_input(
+    *,
+    quantity: int,
+    total_revenue_gp: Any,
+    idempotency_key: str,
+) -> tuple[Decimal, str]:
+    """Validate and normalize the operator-supplied SELL facts."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("SELL quantity must be a positive integer.")
+    revenue = _decimal(
+        total_revenue_gp,
+        field="total_revenue_gp",
+        positive=True,
+    )
+    normalized_key = str(idempotency_key).strip() if isinstance(idempotency_key, str) else ""
+    if not normalized_key or len(normalized_key) > 128:
+        raise ValueError("idempotency_key must contain 1 to 128 characters.")
+    return revenue, normalized_key
+
+
+def _helm_sell_fill_is_retry(
+    conn: sqlite3.Connection,
+    *,
+    cycle_id: str,
+    quantity: int,
+    revenue: Decimal,
+    idempotency_key: str,
+) -> bool:
+    """Check a per-cycle idempotency key and reject payload mismatches."""
+    existing = conn.execute(
+        """SELECT quantity,total_revenue_gp FROM helm_sell_fills
+           WHERE cycle_id=? AND idempotency_key=?""",
+        (cycle_id, idempotency_key),
+    ).fetchone()
+    if existing is None:
+        return False
+    same_payload = (
+        int(existing["quantity"]) == quantity
+        and Decimal(str(existing["total_revenue_gp"])) == revenue
+    )
+    if not same_payload:
+        raise CycleConflictError(
+            "Idempotency key was already used with different SELL data."
+        )
+    return True
+
+
+def _get_active_helm_cycle_for_sale(
+    conn: sqlite3.Connection,
+    cycle_id: str,
+) -> sqlite3.Row:
+    """Load the active cycle required for a SELL write."""
+    row = conn.execute(
+        "SELECT * FROM helm_cycles WHERE cycle_id=?",
+        (cycle_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+    if row["status"] != "ACTIVE":
+        raise ValueError("Only an ACTIVE cycle can record a SELL.")
+    return row
+
+
+def _start_helm_cycle_sell_if_needed(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    timestamp: str,
+    start_sell_if_needed: bool,
+) -> sqlite3.Row:
+    """Atomically move a confirmed BUY cycle into its actual SELL phase."""
+    if str(row["phase"] or "BUY") != "BUY":
+        return row
+    if not start_sell_if_needed:
+        raise ValueError("Partial sells are allowed only during the SELL phase.")
+    _validate_helm_cycle_sell_transition(
+        conn,
+        row,
+        cycle_id=cycle_id,
+        allow_partial=True,
+    )
+    target_quantity = _helm_cycle_sell_quantity(
+        row,
+        None,
+        int(row["filled_quantity"] or 0),
+    )
+    cursor = conn.execute(
+        """UPDATE helm_cycles
+           SET phase='SELL',phase_changed_at=?,sell_quantity=?
+           WHERE cycle_id=? AND status='ACTIVE' AND phase IS ?
+             AND filled_quantity IS ? AND sold_quantity IS ?
+             AND sell_quantity IS ?""",
+        (
+            timestamp,
+            target_quantity,
+            cycle_id,
+            row["phase"],
+            row["filled_quantity"],
+            row["sold_quantity"],
+            row["sell_quantity"],
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise CycleConflictError("Cycle changed while starting the SELL operation.")
+    updated_row = conn.execute(
+        "SELECT * FROM helm_cycles WHERE cycle_id=?",
+        (cycle_id,),
+    ).fetchone()
+    if updated_row is None:
+        raise CycleConflictError("Cycle disappeared while starting the SELL operation.")
+    return updated_row
+
+
+def _apply_helm_cycle_sell_fill(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    cycle_id: str,
+    quantity: int,
+    revenue: Decimal,
+    idempotency_key: str,
+    timestamp: str,
+) -> None:
+    """Append one SELL event, update the projection and close a completed target."""
+    target_quantity, sold_quantity = _partial_sell_quantities(row, cycle_id)
+    if quantity > target_quantity - sold_quantity:
+        raise ValueError("Partial SELL quantity exceeds the remaining SELL quantity.")
+    conn.execute(
+        """INSERT INTO helm_sell_fills (
+            sell_fill_id,cycle_id,quantity,total_revenue_gp,
+            sold_at_utc,idempotency_key
+        ) VALUES (?,?,?,?,?,?)""",
+        (
+            uuid4().hex,
+            cycle_id,
+            quantity,
+            str(revenue),
+            timestamp,
+            idempotency_key,
+        ),
+    )
+    new_sold_quantity, actual_received = _record_partial_sell_tranche(
+        conn,
+        row,
+        cycle_id=cycle_id,
+        quantity=quantity,
+        total_revenue=revenue,
+        target_quantity=target_quantity,
+        sold_quantity=sold_quantity,
+    )
+    if new_sold_quantity != target_quantity:
+        return
+    if row["actual_cost_gp"] is not None:
+        _resolve_confirmed_cycle_close_cost(
             conn,
             row,
             cycle_id=cycle_id,
-            quantity=quantity,
-            total_revenue=total_revenue,
-            target_quantity=target_quantity,
-            sold_quantity=sold_quantity,
+            supplied_cost=None,
         )
-        if new_sold_quantity == target_quantity:
-            _auto_close_partial_sell(
+    _auto_close_partial_sell(
+        conn,
+        row,
+        new_sold_quantity=new_sold_quantity,
+        target_quantity=target_quantity,
+        actual_received=actual_received,
+        timestamp=timestamp,
+        partial_when_underfilled=True,
+    )
+
+
+def record_helm_cycle_sale(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    quantity: int,
+    total_revenue_gp: Any,
+    idempotency_key: str,
+    sold_at: str | None = None,
+    start_sell_if_needed: bool = True,
+) -> dict[str, Any]:
+    """Record an observed SELL fill and atomically close a fully sold cycle."""
+    revenue, normalized_key = _normalize_helm_sale_input(
+        quantity=quantity,
+        total_revenue_gp=total_revenue_gp,
+        idempotency_key=idempotency_key,
+    )
+    timestamp = utc_timestamp(sold_at)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        is_retry = _helm_sell_fill_is_retry(
+            conn,
+            cycle_id=cycle_id,
+            quantity=quantity,
+            revenue=revenue,
+            idempotency_key=normalized_key,
+        )
+        if not is_retry:
+            row = _get_active_helm_cycle_for_sale(conn, cycle_id)
+            row = _start_helm_cycle_sell_if_needed(
                 conn,
                 row,
-                new_sold_quantity=new_sold_quantity,
-                target_quantity=target_quantity,
-                actual_received=actual_received,
+                cycle_id=cycle_id,
+                timestamp=timestamp,
+                start_sell_if_needed=start_sell_if_needed,
+            )
+            _apply_helm_cycle_sell_fill(
+                conn,
+                row,
+                cycle_id=cycle_id,
+                quantity=quantity,
+                revenue=revenue,
+                idempotency_key=normalized_key,
                 timestamp=timestamp,
             )
     return get_helm_cycle(cycle_id, db_path=db_path)

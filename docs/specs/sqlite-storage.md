@@ -84,7 +84,9 @@ Flipper BUY event ledger `helm_flipper_buy_fills`. Version 4 adds
 `helm_flipper_buy_fills.evidence` and rebuilds the Crafting
 `helm_buy_tranches` table with separate event/record timestamps and
 reconciliation provenance. Version 5 adds the append-only, cycle-level
-`helm_cost_adjustments` ledger. Each adjustment records the old/new effective
+`helm_cost_adjustments` ledger. Version 6 adds the append-only `helm_sell_fills`
+ledger with a unique per-cycle idempotency key and immutable event triggers. Each
+SELL fill records the sold quantity, total net proceeds and event timestamp. Each adjustment records the old/new effective
 cost and COGS, signed cost delta, reason, source, operation identity and the
 serialized `expected_state` compare-and-swap snapshot. Unique
 `(cycle_id, operation_type, operation_id)` identity prevents duplicate

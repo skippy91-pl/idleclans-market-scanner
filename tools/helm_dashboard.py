@@ -52,6 +52,7 @@ from idleclans_market_flipper.journal import (
     init_helm_ledger,
     list_helm_cycles,
     reconcile_helm_cycle_buy,
+    record_helm_cycle_sale,
     skip_helm_cycle,
 )
 from tools.helm_dashboard_storage import (
@@ -901,6 +902,21 @@ class PartialSell(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quantity: int = Field(gt=0, strict=True)
     total_revenue_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class CycleSale(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quantity: int = Field(gt=0, strict=True)
+    total_revenue_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    idempotency_key: str = Field(min_length=1, max_length=128)
+
+    @field_validator("idempotency_key")
+    @staticmethod
+    def validate_sale_idempotency_key(value: str) -> str:
+        if not value.strip():
+            raise ValueError("idempotency_key must not be empty.")
+        return value
 
 
 class CycleSell(BaseModel):
@@ -2390,9 +2406,32 @@ async def partial_sell(cycle_id: str, payload: PartialSell) -> dict[str, Any]:
             cycle_id=cycle_id,
             quantity=payload.quantity,
             total_revenue_gp=payload.total_revenue_gp,
+            idempotency_key=payload.idempotency_key,
         )
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        status_code = 404 if str(exc).startswith("Unknown HELM cycle:") else 422
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/record-sale")
+async def record_cycle_sale(cycle_id: str, payload: CycleSale) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = record_helm_cycle_sale(
+            db_path=journal_db,
+            cycle_id=cycle_id,
+            quantity=payload.quantity,
+            total_revenue_gp=payload.total_revenue_gp,
+            idempotency_key=payload.idempotency_key,
+        )
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        status_code = 404 if str(exc).startswith("Unknown HELM cycle:") else 422
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     return _safe_json(_cycle_payload(result))
 
 
