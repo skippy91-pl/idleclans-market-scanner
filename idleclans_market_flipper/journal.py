@@ -3085,6 +3085,7 @@ def add_helm_cycle_partial_sell(
         total_revenue_gp=total_revenue_gp,
         idempotency_key=idempotency_key or uuid4().hex,
         sold_at=sold_at,
+        start_sell_if_needed=False,
     )
 
 
@@ -3096,6 +3097,7 @@ def record_helm_cycle_sale(
     total_revenue_gp: Any,
     idempotency_key: str,
     sold_at: str | None = None,
+    start_sell_if_needed: bool = True,
 ) -> dict[str, Any]:
     """Record an observed SELL fill and atomically close a fully sold cycle."""
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
@@ -3141,6 +3143,8 @@ def record_helm_cycle_sale(
                 supplied_cost=None,
             )
             if str(row["phase"] or "BUY") == "BUY":
+                if not start_sell_if_needed:
+                    raise ValueError("Partial sells are allowed only during the SELL phase.")
                 _validate_helm_cycle_sell_transition(
                     conn,
                     row,
