@@ -1629,7 +1629,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       reconcileBuyIdempotencyKeys.set(cycleId,previous);
       return previous.key;
     }
-    const key=crypto.randomUUID();
+    const key=typeof crypto!=="undefined"&&typeof crypto.randomUUID==="function"
+      ?crypto.randomUUID()
+      :"legacy-reconcile-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
     const entry={fingerprint,key};
     reconcileBuyIdempotencyKeys.set(cycleId,entry);
     try{
