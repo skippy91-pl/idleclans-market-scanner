@@ -2,3 +2,5 @@
 # Production dependencies remain defined in requirements.txt.
 -r requirements.txt
 playwright==1.65.3
+pytest-cov==7.0.0
+pytest-xdist==3.8.0
