@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import random
 import sqlite3
@@ -632,15 +633,26 @@ def select_actionable_opportunities(
     max_batch: int = 500,
     now: float | None = None,
     max_book_age_seconds: float = 180.0,
+    diagnostics: dict[str, int] | None = None,
 ) -> list[ActionableOpportunity]:
     """Choose the largest fresh GREEN positive batch once per recipe."""
     if top_n < 1 or max_batch < 1:
         raise ValueError("top_n and max_batch must be positive")
+    counters = {
+        "recipes_considered": 0,
+        "recipes_skipped_batch_limit": 0,
+        "recipes_without_fresh_path": 0,
+        "recipes_without_profitable_batch": 0,
+        "opportunities_found": 0,
+        "opportunities_returned": 0,
+    }
     current_time = time.time() if now is None else now
     opportunities: list[ActionableOpportunity] = []
     for recipe in recipes:
+        counters["recipes_considered"] += 1
         output_limit = max_batch // recipe.output_qty
         if output_limit < 1:
+            counters["recipes_skipped_batch_limit"] += 1
             continue
         limits = _fresh_path_limits(
             recipe,
@@ -651,6 +663,10 @@ def select_actionable_opportunities(
             now=current_time,
             max_age_seconds=max_book_age_seconds,
         )
+        if not limits:
+            counters["recipes_without_fresh_path"] += 1
+            continue
+        found = False
         for crafts in range(max(limits.values(), default=0), 0, -1):
             quotes = _quotes_for_crafts(
                 recipe, graph, books, limits, crafts, tax_rate
@@ -665,9 +681,18 @@ def select_actionable_opportunities(
                     recipe, graph, crafts, path, quote, requirements
                 )
             )
+            counters["opportunities_found"] += 1
+            found = True
             break
+        if not found:
+            counters["recipes_without_profitable_batch"] += 1
     opportunities.sort(key=_opportunity_sort_key)
-    return opportunities[:top_n]
+    selected = opportunities[:top_n]
+    counters["opportunities_returned"] = len(selected)
+    if diagnostics is not None:
+        diagnostics.clear()
+        diagnostics.update(counters)
+    return selected
 
 
 def _fresh_path_limits(
@@ -766,6 +791,47 @@ def _books_fresh(
         if age > max_age_seconds or age < -5:
             return False
     return True
+
+
+def book_freshness_metrics(
+    books: Mapping[str, Mapping[str, Any]],
+    *,
+    now: float,
+    max_age_seconds: float = 180.0,
+) -> dict[str, int | float | None]:
+    """Summarize snapshot book ages without treating missing timestamps as zero."""
+    ages: list[float] = []
+    missing_timestamp_count = 0
+    invalid_timestamp_count = 0
+    stale_count = 0
+    future_timestamp_count = 0
+    for book in books.values():
+        if not isinstance(book, Mapping) or book.get("fetched_at") is None:
+            missing_timestamp_count += 1
+            continue
+        try:
+            age = now - float(book["fetched_at"])
+        except (TypeError, ValueError, OverflowError):
+            invalid_timestamp_count += 1
+            continue
+        if not math.isfinite(age):
+            invalid_timestamp_count += 1
+            continue
+        ages.append(age)
+        if age > max_age_seconds:
+            stale_count += 1
+        if age < -5:
+            future_timestamp_count += 1
+    return {
+        "book_count": len(books),
+        "missing_timestamp_count": missing_timestamp_count,
+        "invalid_timestamp_count": invalid_timestamp_count,
+        "stale_count": stale_count,
+        "future_timestamp_count": future_timestamp_count,
+        "min_age_seconds": min(ages) if ages else None,
+        "max_age_seconds": max(ages) if ages else None,
+        "max_allowed_age_seconds": max_age_seconds,
+    }
 
 
 def _quote_score(quote: DepthPathEvaluation) -> tuple[Decimal, Decimal]:

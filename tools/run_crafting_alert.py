@@ -46,6 +46,7 @@ from idleclans_market_flipper.crafting_discord import (
 from idleclans_market_flipper.crafting_fast_scan import (
     DEFAULT_CACHE_PATH,
     SQLiteMarketCache,
+    book_freshness_metrics,
     select_actionable_opportunities,
 )
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
@@ -364,7 +365,14 @@ def send_discord_message(
     response.raise_for_status()
 
 
-def _persist_helm_crafting_run(opportunities: list[Any], snapshot: dict[str, Any], books: OrderBooks, tax_rate: Decimal, wall_time_s: float) -> None:
+def _persist_helm_crafting_run(
+    opportunities: list[Any],
+    snapshot: dict[str, Any],
+    books: OrderBooks,
+    tax_rate: Decimal,
+    wall_time_s: float,
+    selection_metrics: dict[str, int] | None = None,
+) -> None:
     """Persist actionable scanner output without making a second game API request."""
     try:
         from tools.helm_dashboard_storage import save_scan_run
@@ -406,6 +414,8 @@ def _persist_helm_crafting_run(opportunities: list[Any], snapshot: dict[str, Any
             "funnel_kept": int(funnel.get("funnel_kept_recipes", 0) or 0),
             "funnel_rejected": int(funnel.get("funnel_rejected_recipes", 0) or 0),
             "http_429_count": int(telemetry.get("http_429_count", 0) or 0),
+            "book_freshness": telemetry.get("book_freshness", {}),
+            "selection": selection_metrics or {},
         }
         run_id = save_scan_run("crafting", metrics=metrics, opportunities=rows, db_path=os.getenv("HELM_DB_PATH", "/var/lib/idleclans/helm.sqlite"))
         print(f"HELM: saved crafting run {run_id}", file=sys.stderr)
@@ -460,6 +470,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     run_started = time.perf_counter()
     snapshot_document: dict[str, Any] = {}
+    book_freshness: dict[str, int | float | None] = {}
+    selection_diagnostics: dict[str, int] = {}
+    audit_diagnostics: dict[str, int] = {}
 
     def emit_telemetry(audit_false_negatives: int = 0) -> None:
         telemetry = snapshot_document.get("telemetry", {})
@@ -476,7 +489,16 @@ def main(argv: list[str] | None = None) -> int:
             f"funnel_kept_recipes={int(funnel.get('funnel_kept_recipes', len(funnel.get('kept_recipe_ids', []))) or 0)} "
             f"funnel_rejected_recipes={int(funnel.get('funnel_rejected_recipes', len(funnel.get('rejected_recipe_ids', []))) or 0)} "
             f"audit_false_negatives={audit_false_negatives} "
-            f"http_429_count={int(telemetry.get('http_429_count', 0) or 0)}",
+            f"http_429_count={int(telemetry.get('http_429_count', 0) or 0)} "
+            f"book_count={int(book_freshness.get('book_count', 0) or 0)} "
+            f"stale_books={int(book_freshness.get('stale_count', 0) or 0)} "
+            f"missing_book_timestamps={int(book_freshness.get('missing_timestamp_count', 0) or 0)} "
+            f"invalid_book_timestamps={int(book_freshness.get('invalid_timestamp_count', 0) or 0)} "
+            f"max_book_age_s={book_freshness.get('max_age_seconds')} "
+            f"selection_without_fresh_path={selection_diagnostics.get('recipes_without_fresh_path', 0)} "
+            f"selection_without_profitable_batch={selection_diagnostics.get('recipes_without_profitable_batch', 0)} "
+            f"selection_opportunities={selection_diagnostics.get('opportunities_found', 0)} "
+            f"audit_without_fresh_path={audit_diagnostics.get('recipes_without_fresh_path', 0)}",
             file=sys.stderr,
         )
 
@@ -494,6 +516,10 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("snapshot must be a JSON object")
 
             books = load_snapshot(args.snapshot)
+            book_freshness = book_freshness_metrics(books, now=time.time())
+            snapshot_telemetry = snapshot_document.setdefault("telemetry", {})
+            if isinstance(snapshot_telemetry, dict):
+                snapshot_telemetry["book_freshness"] = book_freshness
             tax_rate = resolve_tax_rate(args.snapshot, args.tax_rate)
             if args.depth_embeds and args.legacy_report:
                 raise ValueError("--depth-embeds and --legacy-report cannot be combined")
@@ -558,6 +584,7 @@ def main(argv: list[str] | None = None) -> int:
                     tax_rate=tax_rate,
                     top_n=args.top_n,
                     max_batch=args.max_batch,
+                    diagnostics=selection_diagnostics,
                 )
                 audit_opportunities = select_actionable_opportunities(
                     audited,
@@ -566,6 +593,7 @@ def main(argv: list[str] | None = None) -> int:
                     tax_rate=tax_rate,
                     top_n=max(1, len(audited)),
                     max_batch=args.max_batch,
+                    diagnostics=audit_diagnostics,
                 ) if audited else []
                 audit_false_negatives = len(audit_opportunities)
                 if audit_opportunities:
@@ -575,7 +603,14 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"AUDIT_FN: count={audit_false_negatives} recipe_ids={audited_ids}")
                 scan_seconds = time.perf_counter() - run_started
                 if args.helm_store or os.getenv("HELM_DB_PATH"):
-                    _persist_helm_crafting_run(opportunities, snapshot_document, books, tax_rate, scan_seconds)
+                    _persist_helm_crafting_run(
+                        opportunities,
+                        snapshot_document,
+                        books,
+                        tax_rate,
+                        scan_seconds,
+                        selection_diagnostics,
+                    )
                 payloads = build_actionable_profit_payloads(
                     opportunities,
                     tax_rate=tax_rate,
