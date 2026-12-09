@@ -42,7 +42,6 @@ from idleclans_market_flipper.journal import (
     CycleConflictError,
     add_helm_cycle_partial_fill,
     add_helm_cycle_partial_sell,
-    record_helm_cycle_sale,
     add_helm_flipper_manual_buy,
     adjust_closed_helm_cycle_cost,
     advance_helm_cycle_to_sell,
@@ -53,6 +52,7 @@ from idleclans_market_flipper.journal import (
     init_helm_ledger,
     list_helm_cycles,
     reconcile_helm_cycle_buy,
+    record_helm_cycle_sale,
     skip_helm_cycle,
 )
 from tools.helm_dashboard_storage import (
