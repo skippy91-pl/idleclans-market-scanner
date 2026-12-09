@@ -342,6 +342,20 @@ Przenosi aktywny cykl z fazy BUY do SELL. Zapisuje docelową ilość i cenę SEL
 **Statusy:** 200; 422 — brak BUY fill, ilość poza dostępnym outputem, niewłaściwy stan albo niepotwierdzone niepełne składniki; 500 — nieoczekiwany błąd.  
 **SQLite:** UPDATE `helm_cycles` (`phase`, `phase_changed_at`, `sell_price_gp`, `sell_quantity`); bez zapisu do tabel sprzedaży Ładowni.
 
+### `POST /api/cycles/{cycle_id}/record-sale`
+
+Rejestruje faktyczną transzę SELL w jednym kroku. Jeśli cykl jest jeszcze w fazie BUY, serwer atomowo przełącza go do SELL i ustala docelową ilość na podstawie potwierdzonego BUY. Operator przekazuje wyłącznie sprzedaną ilość, łączny wpływ netto GP i klucz idempotencji. Cena jednostkowa, COGS, pozostały koszt, wynik i ROI są wyliczane przez HELM. Po sprzedaży całej dostępnej ilości cykl jest automatycznie zamykany w tej samej transakcji SQLite.
+
+**Request — `CycleSale`**
+
+```json
+{"quantity":3,"total_revenue_gp":"375.50","idempotency_key":"sale-001"}
+```
+
+**Statusy:** 200; 404 — nieznany cykl; 409 — ponowne użycie klucza z innymi danymi lub konflikt cyklu; 422 — niepotwierdzony BUY, niewłaściwy stan, ilość lub kwota. Identyczny retry jest no-op.
+
+**SQLite:** `BEGIN IMMEDIATE`; append-only INSERT do `helm_sell_fills`, CAS aktualizacja ilości i wpływów, a przy osiągnięciu celu automatyczne zamknięcie i alokacja COGS. Wpis SELL oraz projekcja cyklu są atomowe; błąd wycofuje całą operację.
+
 ### `POST /api/cycles/{cycle_id}/partial-sell`
 
 Księguje faktyczny przychód netto części sprzedaży.

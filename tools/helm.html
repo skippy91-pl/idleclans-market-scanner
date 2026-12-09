@@ -1651,6 +1651,49 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
   }
 
+  const partialSellIdempotencyKeys = new Map();
+
+  function partialSellIdempotencyStorageKey(cycleId) {
+    return "idleclans:helm:sell-fill:"+encodeURIComponent(cycleId);
+  }
+
+  function partialSellIdempotencyKey(cycleId,payload) {
+    const fingerprint=JSON.stringify(payload);
+    let previous=partialSellIdempotencyKeys.get(cycleId);
+    if(!previous){
+      try{
+        const stored=window.localStorage.getItem(partialSellIdempotencyStorageKey(cycleId));
+        if(stored)previous=JSON.parse(stored);
+      }catch(error){
+        console.warn("HELM SELL idempotency storage is unavailable",error);
+      }
+    }
+    if(previous&&previous.fingerprint===fingerprint&&typeof previous.key==="string"){
+      partialSellIdempotencyKeys.set(cycleId,previous);
+      return previous.key;
+    }
+    const key=typeof crypto!=="undefined"&&typeof crypto.randomUUID==="function"
+      ?crypto.randomUUID()
+      :"helm-sell-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
+    const entry={fingerprint,key};
+    partialSellIdempotencyKeys.set(cycleId,entry);
+    try{
+      window.localStorage.setItem(partialSellIdempotencyStorageKey(cycleId),JSON.stringify(entry));
+    }catch(error){
+      console.warn("HELM SELL idempotency key could not be persisted",error);
+    }
+    return key;
+  }
+
+  function clearPartialSellIdempotencyKey(cycleId) {
+    partialSellIdempotencyKeys.delete(cycleId);
+    try{
+      window.localStorage.removeItem(partialSellIdempotencyStorageKey(cycleId));
+    }catch(error){
+      console.warn("HELM SELL idempotency key could not be cleared",error);
+    }
+  }
+
   function rememberCycleCloseDraft(cycleId,field,value) {
     const draft=cycleCloseDrafts.get(cycleId)||{};draft[field]=value;cycleCloseDrafts.set(cycleId,draft);
   }
@@ -1958,7 +2001,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             rememberCycleCloseDraft(cycle.cycle_id,"partial_total_cost_gp",totalCost.value);updateBuyPreview();
           });
           updateBuyPreview();
-          const partialButton=add(fillForm,"button","secondary","Zapisz partial buy");
+          const partialButton=add(fillForm,"button","secondary","Zarejestruj BUY");
           partialButton.disabled=componentCycle
             ?!cycle.ingredients.some(ingredient=>Number(ingredient.remaining_qty)>0)||cycleActionsInFlight.has(cycle.cycle_id)
             :Number(cycle.filled_quantity||0)>=Number(cycle.quantity)||cycleActionsInFlight.has(cycle.cycle_id);
@@ -2004,114 +2047,76 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             finally{cycleActionsInFlight.delete(cycle.cycle_id);}
             await load();
           });
-          if(Number(cycle.filled_quantity||0)>0){
-            const sellForm=cycleAccordion(card,cycle.cycle_id,"sell","Szybkie przejście do SELL");
-            const sellQuantityLabel=add(sellForm,"label","","Ilość SELL");
-            sellQuantity=add(sellQuantityLabel,"input");
-            const defaultSellQuantity=Number(cycle.available_output_qty??
-              (Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1)));
-            sellQuantity.type="number";sellQuantity.id="sell-qty-"+cycle.cycle_id;sellQuantity.min="1";
-            sellQuantity.max=String(defaultSellQuantity);sellQuantity.step="1";
-            sellQuantity.value=draft.sell_quantity??String(cycle.sell_quantity??defaultSellQuantity);
-            sellQuantityLabel.htmlFor=sellQuantity.id;
-            sellQuantity.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_quantity",sellQuantity.value));
-            const sellLabel=add(sellForm,"label","","Prognozowana cena SELL brutto / szt. GP");
-            sellPrice=add(sellLabel,"input");sellPrice.type="text";sellPrice.id="sell-price-"+cycle.cycle_id;
-            sellPrice.inputMode="decimal";bindGroupedNumericInput(sellPrice);sellLabel.htmlFor=sellPrice.id;
-            sellPrice.value=draft.sell_price_gp??String(cycle.sell_price_gp??cycle.predicted_sell_price_gp??"");
-            sellPrice.placeholder="Wpisz cenę SELL";
-            sellPrice.addEventListener("input",()=>rememberCycleCloseDraft(cycle.cycle_id,"sell_price_gp",sellPrice.value));
-          }
-        }else{
-          const sellTarget=Number(cycle.sell_quantity||0),sold=Number(cycle.sold_quantity||0);
+        }
+        if(Number(cycle.filled_quantity||0)>0){
+          const sellTarget=Number(cycle.sell_quantity??cycle.available_output_qty??
+            (Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1)));
+          const sold=Number(cycle.sold_quantity||0);
           const remaining=Math.max(0,sellTarget-sold);
           kvWithCopy(facts,"Postęp sprzedaży",fmt(sold)+" / "+fmt(sellTarget)+" SELL",sold);
           kvWithCopy(facts,"Zrealizowany wpływ netto SELL",
             cycle.actual_received_net_gp===null||cycle.actual_received_net_gp===undefined
               ?"0 GP":fmt2(cycle.actual_received_net_gp)+" GP",cycle.actual_received_net_gp);
-          kvWithCopy(facts,"Średnia cena SELL netto / szt.",
-            cycle.sell_unit_price_gp===null?"n/d":fmt2(cycle.sell_unit_price_gp)+" GP / szt.",
-            cycle.sell_unit_price_gp);
-          kvWithCopy(facts,"Cena SELL brutto / szt.",cycle.sell_price_gp===null?"n/d":fmt2(cycle.sell_price_gp)+" GP",cycle.sell_price_gp);
-          const partialSellForm=cycleAccordion(card,cycle.cycle_id,"partial-sell","+ Partial sell");
+          const partialSellForm=cycleAccordion(card,cycle.cycle_id,"partial-sell","+ Zarejestruj SELL");
           const partialSellGrid=add(partialSellForm,"div","cycle-inline-grid");
-          const partialSellQtyLabel=add(partialSellGrid,"label","","Ilość sprzedana"),partialSellQty=add(partialSellQtyLabel,"input");
+          const partialSellQtyLabel=add(partialSellGrid,"label","","Ilość sprzedana");
+          const partialSellQty=add(partialSellQtyLabel,"input");
           partialSellQty.type="number";partialSellQty.id="partial-sell-qty-"+cycle.cycle_id;
           partialSellQty.min="1";partialSellQty.max=String(Math.max(1,remaining));partialSellQty.step="1";
           partialSellQty.value=draft.partial_sell_quantity??String(Math.max(1,remaining));
           partialSellQtyLabel.htmlFor=partialSellQty.id;
-          let componentBreakEvenPreview=null;
-          if(componentCycle){
-            componentBreakEvenPreview=add(
-              partialSellForm,
-              "div",
-              "small cycle-inline-preview component-break-even-preview",
-              "Break-even przy n/d szt.: n/d GP/szt.",
-            );
-            add(
-              partialSellForm,
-              "div",
-              "small",
-              "Koszt niesprzedanych sztuk i pozostałego zapasu pozostaje poza COGS tej transzy.",
-            );
-          }
-          const updateComponentBreakEven=()=>{
-            if(!componentBreakEvenPreview)return;
-            const quantity=Number(partialSellQty.value);
-            const produced=Number(cycle.available_output_qty||0);
-            const consumed=Number(cycle.cogs_consumed_gp);
-            const tax=Number(cycle.sell_tax_percentage??0)/100;
-            if(!Number.isSafeInteger(quantity)||quantity<1||quantity>produced||
-              !Number.isFinite(consumed)||produced<1||!Number.isFinite(tax)||tax>=1){
-              componentBreakEvenPreview.textContent="Break-even przy "+fmt(quantity)+" szt.: n/d GP/szt.";
-              return;
-            }
-            const cogsSold=consumed*quantity/produced;
-            const breakEven=cogsSold/quantity/(1-tax);
-            componentBreakEvenPreview.textContent="Break-even przy "+fmt(quantity)+
-              " szt.: "+fmt2(breakEven)+" GP/szt.";
-          };
-          updateComponentBreakEven();
-          partialSellQty.addEventListener("input",updateComponentBreakEven);
-          const totalRevenueLabel=add(partialSellGrid,"label","","Wpływ netto GP (całość)"),totalRevenue=add(totalRevenueLabel,"input");
+          const totalRevenueLabel=add(partialSellGrid,"label","","Łączny wpływ netto GP otrzymany w grze");
+          const totalRevenue=add(totalRevenueLabel,"input");
           totalRevenue.type="text";totalRevenue.id="partial-sell-revenue-"+cycle.cycle_id;
           totalRevenue.inputMode="decimal";totalRevenue.value=draft.partial_total_revenue_gp??"";
-          totalRevenue.placeholder="Łączny wpływ tej transzy po podatku";
+          totalRevenue.placeholder="Wpisz łączną kwotę otrzymaną za tę sprzedaż";
           bindGroupedNumericInput(totalRevenue);
           totalRevenueLabel.htmlFor=totalRevenue.id;
-          const sellPreview=add(partialSellForm,"div","small cycle-inline-preview","Średnia cena SELL netto / szt.: n/d");
-          const parseSellGp=value=>Number(String(value??"").trim().replace(/\s/g,"").replace(",","."));
-          const updateSellPreview=()=>{
-            const quantity=Number(partialSellQty.value),amount=parseSellGp(totalRevenue.value);
-            const unitPrice=Number.isSafeInteger(quantity)&&quantity>0&&Number.isFinite(amount)&&amount>0
-              ?fmt2(amount/quantity)+" GP / szt.":"n/d";
-            sellPreview.textContent="Średnia cena SELL netto / szt.: "+unitPrice;
-          };
-          partialSellQty.addEventListener("input",()=>{
-            rememberCycleCloseDraft(cycle.cycle_id,"partial_sell_quantity",partialSellQty.value);updateSellPreview();
-          });
-          totalRevenue.addEventListener("input",()=>{
-            rememberCycleCloseDraft(cycle.cycle_id,"partial_total_revenue_gp",totalRevenue.value);updateSellPreview();
-          });
-          updateSellPreview();
-          const partialSellButton=add(partialSellForm,"button","secondary","Zapisz partial sell");
-          partialSellButton.disabled=remaining<=0||cycleActionsInFlight.has(cycle.cycle_id);
+          partialSellQty.addEventListener("input",()=>rememberCycleCloseDraft(
+            cycle.cycle_id,"partial_sell_quantity",partialSellQty.value
+          ));
+          totalRevenue.addEventListener("input",()=>rememberCycleCloseDraft(
+            cycle.cycle_id,"partial_total_revenue_gp",totalRevenue.value
+          ));
+          const hasConfirmedSaleCost=componentCycle
+            ?String(cycle.cost_source||"")==="CRAFTING_BUY_TRANCHES"&&
+              (cycle.purchases_total_gp??cycle.actual_cost_gp)!==null&&
+              (cycle.purchases_total_gp??cycle.actual_cost_gp)!==undefined
+            :["FLIPPER_BUY_FILLS","MANUAL_BUY","MIXED"].includes(String(cycle.cost_source||""))&&
+              cycle.actual_cost_gp!==null&&cycle.actual_cost_gp!==undefined;
+          if(!hasConfirmedSaleCost){
+            add(partialSellForm,"div","cycle-close-forecast-hint",
+              "Najpierw potwierdź rzeczywisty koszt BUY. HELM nie rozliczy sprzedaży na podstawie prognozy."
+            );
+          }
+          const partialSellButton=add(partialSellForm,"button","primary","Zarejestruj SELL");
+          partialSellButton.disabled=remaining<=0||!hasConfirmedSaleCost||
+            cycleActionsInFlight.has(cycle.cycle_id);
           partialSellButton.addEventListener("click",async()=>{
             if(cycleActionsInFlight.has(cycle.cycle_id))return;
-            const quantity=Number(partialSellQty.value),amount=parseSellGp(totalRevenue.value);
+            const quantity=Number(partialSellQty.value);
+            const amount=normalizeNumericInput(totalRevenue.value);
             if(!Number.isSafeInteger(quantity)||quantity<1||quantity>remaining){
               showToast("Ilość SELL musi mieścić się w pozostałej puli.","warning");return;
             }
-            if(!Number.isFinite(amount)||amount<=0){
-              showToast("Wpływ netto SELL musi być większy od zera.","warning");return;
+            if(!/^\\d+(?:\\.\\d+)?$/.test(amount)||Number(amount)<=0){
+              showToast("Wpisz faktyczny, dodatni wpływ netto GP.","warning");return;
             }
+            const requestPayload={quantity,total_revenue_gp:amount};
+            requestPayload.idempotency_key=partialSellIdempotencyKey(cycle.cycle_id,requestPayload);
             cycleActionsInFlight.add(cycle.cycle_id);partialSellButton.disabled=true;
             try{
-              await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/partial-sell",{
-                method:"POST",body:JSON.stringify({quantity,total_revenue_gp:String(totalRevenue.value).trim().replace(/\s/g,"").replace(",",".")})
+              const result=await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/record-sale",{
+                method:"POST",body:JSON.stringify(requestPayload)
               });
+              clearPartialSellIdempotencyKey(cycle.cycle_id);
               clearCycleDraftFields(cycle.cycle_id,["partial_sell_quantity","partial_total_revenue_gp"]);
               cycleAccordionState.delete(cycle.cycle_id);
+              if(["CLOSED_FULL","CLOSED_PARTIAL"].includes(String(result.status||""))){
+                showToast("Sprzedaż zapisana · cykl zamknięty.","success");
+              }else{
+                showToast("Sprzedaż zapisana · pozostała ilość zachowana w Ledgerze.","success");
+              }
             }catch(error){showToast(error.message,"error");partialSellButton.disabled=false;return;}
             finally{cycleActionsInFlight.delete(cycle.cycle_id);}
             await load();
@@ -2378,48 +2383,6 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             skipButton.disabled=false;return;
           }finally{cycleActionsInFlight.delete(cycle.cycle_id);}
           showToast("Cykl został ręcznie pominięty. Historia BUY/SELL pozostaje w Ledgerze.","success");
-          await load();
-        });
-        const phaseButton=add(card,"button","primary phase-action",
-          (cycle.phase||"BUY")==="BUY"?"Przejdź do SELL":"Otwórz formularz zamknięcia"
-        );
-        phaseButton.type="button";phaseButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
-        phaseButton.addEventListener("click",async()=>{
-          if((cycle.phase||"BUY")==="SELL"){
-            cycleAccordionState.set(cycle.cycle_id,"close");renderCycles(latestCyclesData,{force:true});return;
-          }
-          if(!sellQuantity||!sellPrice||!sellPrice.value.trim()){
-            cycleAccordionState.set(cycle.cycle_id,"sell");renderCycles(latestCyclesData,{force:true});
-            document.getElementById("sell-price-"+cycle.cycle_id)?.focus();
-            showToast("Uzupełnij cenę SELL w rozwiniętej sekcji.","warning");return;
-          }
-          const quantity=Number(sellQuantity.value);
-          const maximum=Number(cycle.available_output_qty??
-            (Number(cycle.filled_quantity||0)*Number(cycle.sell_units_per_cycle||1)));
-          const incompleteIngredients=componentCycle&&cycle.ingredients.some(ingredient=>Number(ingredient.remaining_qty)>0);
-          if(!Number.isSafeInteger(quantity)||quantity<1||quantity>maximum){
-            showToast("Ilość SELL musi mieścić się w zrealizowanym BUY.","warning");return;
-          }
-          if(incompleteIngredients){
-            const produced=Number(cycle.available_output_qty||0);
-            const planned=Number(cycle.quantity||0)*Number(cycle.sell_units_per_cycle||1);
-            const confirmed=window.confirm(
-              "Nie wszystkie składniki są kupione. Można wytworzyć "+fmt(produced)+" z "+fmt(planned)+
-              " szt. produktu. Przejść do SELL z częściową partią?"
-            );
-            if(!confirmed)return;
-          }
-          cycleActionsInFlight.add(cycle.cycle_id);phaseButton.disabled=true;
-          try{
-            await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/sell",{
-              method:"POST",body:JSON.stringify({
-                quantity,sell_price_gp:normalizeNumericInput(sellPrice.value),allow_partial:Boolean(incompleteIngredients)
-              })
-            });
-            clearCycleDraftFields(cycle.cycle_id,["sell_quantity","sell_price_gp"]);
-            cycleAccordionState.delete(cycle.cycle_id);
-          }catch(error){showToast(error.message,"error");phaseButton.disabled=false;return;}
-          finally{cycleActionsInFlight.delete(cycle.cycle_id);}
           await load();
         });
       }else{
