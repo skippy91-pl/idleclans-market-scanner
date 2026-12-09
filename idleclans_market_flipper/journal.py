@@ -3077,16 +3077,73 @@ def add_helm_cycle_partial_sell(
     sold_at: str | None = None,
     idempotency_key: str | None = None,
 ) -> dict[str, Any]:
-    """Compatibility wrapper that records a SELL fill in the append-only ledger."""
-    return record_helm_cycle_sale(
-        db_path=db_path,
-        cycle_id=cycle_id,
-        quantity=quantity,
-        total_revenue_gp=total_revenue_gp,
-        idempotency_key=idempotency_key or uuid4().hex,
-        sold_at=sold_at,
-        start_sell_if_needed=False,
+    """Preserve the legacy SELL-phase API while recording an immutable event."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError("Partial SELL quantity must be a positive integer.")
+    revenue = _decimal(
+        total_revenue_gp,
+        field="total_revenue_gp",
+        positive=True,
     )
+    normalized_key = idempotency_key or uuid4().hex
+    timestamp = utc_timestamp(sold_at)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        is_retry = _helm_sell_fill_is_retry(
+            conn,
+            cycle_id=cycle_id,
+            quantity=quantity,
+            revenue=revenue,
+            idempotency_key=normalized_key,
+        )
+        if not is_retry:
+            row = conn.execute(
+                "SELECT * FROM helm_cycles WHERE cycle_id=?",
+                (cycle_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+            if row["status"] != "ACTIVE":
+                raise ValueError("Only an ACTIVE cycle can record a SELL.")
+            if str(row["phase"] or "BUY") != "SELL":
+                raise ValueError("Partial sells are allowed only during the SELL phase.")
+            target_quantity, sold_quantity = _partial_sell_quantities(row, cycle_id)
+            if quantity > target_quantity - sold_quantity:
+                raise ValueError("Partial SELL quantity exceeds the remaining SELL quantity.")
+            conn.execute(
+                """INSERT INTO helm_sell_fills (
+                    sell_fill_id,cycle_id,quantity,total_revenue_gp,
+                    sold_at_utc,idempotency_key
+                ) VALUES (?,?,?,?,?,?)""",
+                (
+                    uuid4().hex,
+                    cycle_id,
+                    quantity,
+                    str(revenue),
+                    timestamp,
+                    normalized_key,
+                ),
+            )
+            new_sold_quantity, actual_received = _record_partial_sell_tranche(
+                conn,
+                row,
+                cycle_id=cycle_id,
+                quantity=quantity,
+                total_revenue=revenue,
+                target_quantity=target_quantity,
+                sold_quantity=sold_quantity,
+            )
+            if new_sold_quantity == target_quantity:
+                _auto_close_partial_sell(
+                    conn,
+                    row,
+                    new_sold_quantity=new_sold_quantity,
+                    target_quantity=target_quantity,
+                    actual_received=actual_received,
+                    timestamp=timestamp,
+                )
+    return get_helm_cycle(cycle_id, db_path=db_path)
 
 
 def _normalize_helm_sale_input(

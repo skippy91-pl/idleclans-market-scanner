@@ -352,6 +352,7 @@ class JournalGuardCoverageTests(unittest.TestCase):
             self.assertFalse(journal_module._helm_cost_adjustments_ready(connection))
             journal_module._create_helm_cost_adjustments_ledger(connection)
             self.assertTrue(journal_module._helm_cost_adjustments_ready(connection))
+            journal_module._create_helm_sell_ledger(connection)
             journal_module._validate_helm_ledger_integrity(connection)
 
             connection.execute("DROP TRIGGER trg_helm_flipper_buy_fills_no_delete")
