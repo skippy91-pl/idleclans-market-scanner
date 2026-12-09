@@ -3040,9 +3040,7 @@ def _auto_close_partial_sell(
     if target_quantity > max_sell_quantity:
         raise ValueError("SELL quantity cannot exceed the actual BUY output quantity.")
     planned_output = int(row["quantity"]) * int(row["sell_units_per_cycle"] or 1)
-    partial_output = target_quantity < max_sell_quantity or (
-        row["ingredients_json"] is not None and target_quantity < planned_output
-    )
+    partial_output = target_quantity < planned_output
     component_progress = (
         _component_buy_progress(conn, str(row["cycle_id"]))
         if row["ingredients_json"] is not None

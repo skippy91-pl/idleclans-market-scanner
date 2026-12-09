@@ -4760,16 +4760,18 @@ class HelmApiIntegrationTests(unittest.TestCase):
             "renderFleetHeader",
             "renderFreshness",
             "renderRefreshButton",
-            "+ Partial buy",
-            "Przejdź do SELL",
-            "Otwórz formularz zamknięcia",
+            "+ Zarejestruj BUY",
+            "+ Zarejestruj SELL",
+            "Ilość sprzedana",
+            "Łączny wpływ netto GP otrzymany w grze",
+            "cycle-close-help-note",
             "tap-to-copy",
             "Kopiuj plan",
             "MAX",
             "pointerdown",
             "cycleAccordionState",
             "cycleAge",
-            'id="sell-qty-"',
+            'partial-sell-qty-',
         ):
             self.assertIn(fragment, response.text)
 

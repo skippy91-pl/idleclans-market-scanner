@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 from idleclans_market_flipper.journal import (
@@ -74,7 +75,7 @@ class HelmCycleSaleTests(unittest.TestCase):
         self.assertEqual(closed["actual_received_net_gp"], "625")
         self.assertEqual(closed["cogs_gp"], "500")
         self.assertEqual(closed["realized_profit_gp"], "125")
-        self.assertEqual(closed["realized_roi_pct"], "25")
+        self.assertEqual(Decimal(closed["realized_roi_pct"]), Decimal("25"))
 
     def test_identical_retry_is_a_noop_even_after_later_sales(self) -> None:
         self.create_cycle()
