@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+import warnings
 from contextlib import ExitStack, closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -5275,6 +5276,11 @@ class HelmAnalyticsApiTests(unittest.TestCase):
         self._diagnostic["teardown.total_s"] = time.perf_counter() - teardown_started
         if self._diagnostic_enabled:
             self._write_timing_summary()
+            warnings.warn(
+                f"HELM_TIMING_DIAGNOSTIC {self._testMethodName}: {self._diagnostic!r}",
+                UserWarning,
+                stacklevel=2,
+            )
 
     def _create_cycle(
         self,
