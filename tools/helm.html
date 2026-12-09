@@ -1607,6 +1607,50 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
   }
 
+  const reconcileBuyDrafts = new Map();
+  const reconcileBuyIdempotencyKeys = new Map();
+
+  function reconcileBuyIdempotencyStorageKey(cycleId) {
+    return "idleclans:helm:legacy-reconcile:"+encodeURIComponent(cycleId);
+  }
+
+  function reconcileBuyIdempotencyKey(cycleId,payload) {
+    const fingerprint=JSON.stringify(payload);
+    let previous=reconcileBuyIdempotencyKeys.get(cycleId);
+    if(!previous){
+      try{
+        const stored=window.localStorage.getItem(reconcileBuyIdempotencyStorageKey(cycleId));
+        if(stored)previous=JSON.parse(stored);
+      }catch(error){
+        console.warn("HELM legacy reconciliation idempotency storage is unavailable",error);
+      }
+    }
+    if(previous&&previous.fingerprint===fingerprint&&typeof previous.key==="string"){
+      reconcileBuyIdempotencyKeys.set(cycleId,previous);
+      return previous.key;
+    }
+    const key=typeof crypto!=="undefined"&&typeof crypto.randomUUID==="function"
+      ?crypto.randomUUID()
+      :"legacy-reconcile-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
+    const entry={fingerprint,key};
+    reconcileBuyIdempotencyKeys.set(cycleId,entry);
+    try{
+      window.localStorage.setItem(reconcileBuyIdempotencyStorageKey(cycleId),JSON.stringify(entry));
+    }catch(error){
+      console.warn("HELM legacy reconciliation idempotency key could not be persisted",error);
+    }
+    return key;
+  }
+
+  function clearReconcileBuyIdempotencyKey(cycleId) {
+    reconcileBuyIdempotencyKeys.delete(cycleId);
+    try{
+      window.localStorage.removeItem(reconcileBuyIdempotencyStorageKey(cycleId));
+    }catch(error){
+      console.warn("HELM legacy reconciliation idempotency key could not be cleared",error);
+    }
+  }
+
   function rememberCycleCloseDraft(cycleId,field,value) {
     const draft=cycleCloseDrafts.get(cycleId)||{};draft[field]=value;cycleCloseDrafts.set(cycleId,draft);
   }
@@ -2070,6 +2114,153 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
               cycleAccordionState.delete(cycle.cycle_id);
             }catch(error){showToast(error.message,"error");partialSellButton.disabled=false;return;}
             finally{cycleActionsInFlight.delete(cycle.cycle_id);}
+            await load();
+          });
+        }
+        if(!componentCycle&&cycle.scanner==="flipper"&&
+          String(cycle.cost_source||"")==="UNKNOWN"&&Number(cycle.filled_quantity||0)>0){
+          const reconcileDraft=reconcileBuyDrafts.get(cycle.cycle_id)||{};
+          const reconcileForm=cycleAccordion(
+            card,cycle.cycle_id,"reconcile-buy","Uzgodnienie historycznego BUY"
+          );
+          add(
+            reconcileForm,
+            "div",
+            "small cycle-close-forecast-hint",
+            "Odtwarza wpis LEGACY_RECONCILIATION na podstawie zachowanych danych cyklu. Nie dodaje ponownie zakupu ani nie zmienia jego ilości. Pełne uzgodnienie wymaga dokładnej zgodności sum z historycznym agregatem."
+          );
+          const reconcileQuantityLabel=add(
+            reconcileForm,"label","","Historyczna ilość BUY"
+          );
+          const reconcileQuantity=add(reconcileQuantityLabel,"input");
+          reconcileQuantity.type="number";
+          reconcileQuantity.id="reconcile-qty-"+cycle.cycle_id;
+          reconcileQuantity.value=String(cycle.filled_quantity);
+          reconcileQuantity.readOnly=true;
+          reconcileQuantityLabel.htmlFor=reconcileQuantity.id;
+
+          const reconcileCostLabel=add(
+            reconcileForm,"label","","Historyczny koszt BUY GP"
+          );
+          const reconcileCost=add(reconcileCostLabel,"input");
+          reconcileCost.type="text";
+          reconcileCost.id="reconcile-cost-"+cycle.cycle_id;
+          reconcileCost.inputMode="decimal";
+          reconcileCost.value=reconcileDraft.total_cost_gp??String(cycle.actual_cost_gp??"");
+          reconcileCost.readOnly=cycle.actual_cost_gp!==null&&cycle.actual_cost_gp!==undefined;
+          reconcileCost.placeholder="Wymagany rzeczywisty koszt historyczny";
+          reconcileCostLabel.htmlFor=reconcileCost.id;
+          reconcileCost.addEventListener("input",()=>{
+            reconcileBuyDrafts.set(cycle.cycle_id,{
+              ...reconcileBuyDrafts.get(cycle.cycle_id),
+              total_cost_gp:reconcileCost.value
+            });
+          });
+
+          const reasonLabel=add(reconcileForm,"label","","Powód uzgodnienia");
+          const reason=add(reasonLabel,"textarea");
+          reason.id="reconcile-reason-"+cycle.cycle_id;
+          reason.maxLength=1000;
+          reason.required=true;
+          reason.value=reconcileDraft.reason??"";
+          reason.placeholder="Dlaczego odtwarzamy historyczny BUY?";
+          reasonLabel.htmlFor=reason.id;
+          reason.addEventListener("input",()=>{
+            reconcileBuyDrafts.set(cycle.cycle_id,{
+              ...reconcileBuyDrafts.get(cycle.cycle_id),
+              reason:reason.value
+            });
+          });
+
+          const evidenceLabel=add(reconcileForm,"label","","Dowód / źródło transakcji");
+          const evidence=add(evidenceLabel,"textarea");
+          evidence.id="reconcile-evidence-"+cycle.cycle_id;
+          evidence.maxLength=2000;
+          evidence.required=true;
+          evidence.value=reconcileDraft.evidence??"";
+          evidence.placeholder="Wskaż archiwalny rejestr, eksport lub zapis BUY sprzed wdrożenia.";
+          evidenceLabel.htmlFor=evidence.id;
+          evidence.addEventListener("input",()=>{
+            reconcileBuyDrafts.set(cycle.cycle_id,{
+              ...reconcileBuyDrafts.get(cycle.cycle_id),
+              evidence:evidence.value
+            });
+          });
+          add(
+            reconcileForm,
+            "div",
+            "small",
+            "Nie używaj kosztu prognozowanego. Gdy koszt jest zapisany w cyklu, pole pozostaje tylko do odczytu."
+          );
+          const reconcileButton=add(
+            reconcileForm,"button","primary","Uzgodnij historyczny BUY"
+          );
+          reconcileButton.type="button";
+          reconcileButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
+          reconcileButton.addEventListener("click",async()=>{
+            if(cycleActionsInFlight.has(cycle.cycle_id))return;
+            const quantity=Number(reconcileQuantity.value);
+            const totalCostGp=normalizeNumericInput(reconcileCost.value);
+            const reasonValue=String(reason.value??"").trim();
+            const evidenceValue=String(evidence.value??"").trim();
+            if(!Number.isSafeInteger(quantity)||quantity<=0||
+              quantity!==Number(cycle.filled_quantity)){
+              showToast("Ilość uzgodnienia musi odpowiadać historycznej ilości BUY.","warning");return;
+            }
+            if(!/^\d+(?:\.\d+)?$/.test(totalCostGp)){
+              showToast("Wpisz rzeczywisty, nieujemny koszt historycznego BUY.","warning");return;
+            }
+            if(cycle.actual_cost_gp!==null&&cycle.actual_cost_gp!==undefined&&
+              totalCostGp!==String(cycle.actual_cost_gp)){
+              showToast("Koszt uzgodnienia musi odpowiadać historycznemu agregatowi cyklu.","warning");return;
+            }
+            if(!reasonValue||!evidenceValue){
+              showToast("Uzupełnij powód oraz konkretne źródło dowodu transakcji.","warning");return;
+            }
+            const requestPayload={
+              quantity,
+              total_cost_gp:totalCostGp,
+              reason:reasonValue,
+              evidence:evidenceValue,
+              complete:true
+            };
+            const idempotencyKey=reconcileBuyIdempotencyKey(
+              cycle.cycle_id,requestPayload
+            );
+            cycleActionsInFlight.add(cycle.cycle_id);
+            reconcileButton.disabled=true;
+            try{
+              const result=await api(
+                "/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/reconcile-buy",
+                {
+                  method:"POST",
+                  body:JSON.stringify({
+                    ...requestPayload,
+                    idempotency_key:idempotencyKey
+                  })
+                }
+              );
+              if(!["FLIPPER_BUY_FILLS","MANUAL_BUY","MIXED"].includes(
+                String(result.cost_source||"")
+              )||result.actual_cost_gp===null||result.actual_cost_gp===undefined){
+                throw new Error(
+                  "Reconcile nie potwierdził kompletnego kosztu BUY. Cykl pozostaje zablokowany."
+                );
+              }
+              clearReconcileBuyIdempotencyKey(cycle.cycle_id);
+              reconcileBuyDrafts.delete(cycle.cycle_id);
+              cycleAccordionState.delete(cycle.cycle_id);
+              showToast(
+                "Historyczny BUY uzgodniony · koszt potwierdzony w ledgerze.",
+                "success"
+              );
+            }catch(error){
+              showToast(error.message,"error");
+              reconcileButton.disabled=false;
+              return;
+            }finally{
+              cycleActionsInFlight.delete(cycle.cycle_id);
+            }
             await load();
           });
         }
