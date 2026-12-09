@@ -3136,12 +3136,6 @@ def record_helm_cycle_sale(
                 raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
             if row["status"] != "ACTIVE":
                 raise ValueError("Only an ACTIVE cycle can record a SELL.")
-            _resolve_confirmed_cycle_close_cost(
-                conn,
-                row,
-                cycle_id=cycle_id,
-                supplied_cost=None,
-            )
             if str(row["phase"] or "BUY") == "BUY":
                 if not start_sell_if_needed:
                     raise ValueError("Partial sells are allowed only during the SELL phase.")
@@ -3211,6 +3205,13 @@ def record_helm_cycle_sale(
                 sold_quantity=sold_quantity,
             )
             if new_sold_quantity == target_quantity:
+                if row["actual_cost_gp"] is not None:
+                    _resolve_confirmed_cycle_close_cost(
+                        conn,
+                        row,
+                        cycle_id=cycle_id,
+                        supplied_cost=None,
+                    )
                 _auto_close_partial_sell(
                     conn,
                     row,
