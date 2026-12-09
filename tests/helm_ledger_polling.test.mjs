@@ -2324,7 +2324,7 @@ test('BUY phase records a real SELL directly and retains the idempotency key aft
   }
 });
 
-test('SELL phase quick action opens the close form and close POST preserves drafts after HTTP errors', async () => {
+test('SELL phase keeps the advanced manual close form available for exceptional cases', async () => {
   const sellingCycle = confirmedCycle({
     phase: 'SELL',
     filled_quantity: 2,
@@ -2351,6 +2351,7 @@ test('SELL phase quick action opens the close form and close POST preserves draf
   assert.ok(closeAccordion);
   if (closeAccordion.children[1].hidden) {
     await closeAccordion.children[0].dispatchEvent('click');
+    closeAccordion = findCloseAccordion();
   }
   assert.equal(closeAccordion.children[1].hidden, false, 'the legacy close form remains available');
 
