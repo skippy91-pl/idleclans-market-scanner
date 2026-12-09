@@ -2205,7 +2205,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
               quantity!==Number(cycle.filled_quantity)){
               showToast("Ilość uzgodnienia musi odpowiadać historycznej ilości BUY.","warning");return;
             }
-            if(!/^\\d+(?:\\.\\d+)?$/.test(totalCostGp)){
+            if(!/^\d+(?:\.\d+)?$/.test(totalCostGp)){
               showToast("Wpisz rzeczywisty, nieujemny koszt historycznego BUY.","warning");return;
             }
             if(cycle.actual_cost_gp!==null&&cycle.actual_cost_gp!==undefined&&
