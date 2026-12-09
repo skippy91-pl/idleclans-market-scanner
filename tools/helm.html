@@ -1668,7 +1668,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         console.warn("HELM SELL idempotency storage is unavailable",error);
       }
     }
-    if(previous&&previous.fingerprint===fingerprint&&typeof previous.key==="string"){
+    if(previous&&typeof previous.key==="string"){
       partialSellIdempotencyKeys.set(cycleId,previous);
       return previous.key;
     }
@@ -2117,7 +2117,18 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
               }else{
                 showToast("Sprzedaż zapisana · pozostała ilość zachowana w Ledgerze.","success");
               }
-            }catch(error){showToast(error.message,"error");partialSellButton.disabled=false;return;}
+            }catch(error){
+              if(Number(error.status)===409&&
+                String(error.message).includes("Idempotency key was already used with different SELL data.")){
+                clearPartialSellIdempotencyKey(cycle.cycle_id);
+                clearCycleDraftFields(cycle.cycle_id,["partial_sell_quantity","partial_total_revenue_gp"]);
+                cycleAccordionState.delete(cycle.cycle_id);
+                showToast("Poprzednia próba SELL została już zapisana. Odświeżam Ledger bez ponawiania sprzedaży.","warning");
+                await load();
+                return;
+              }
+              showToast(error.message,"error");partialSellButton.disabled=false;return;
+            }
             finally{cycleActionsInFlight.delete(cycle.cycle_id);}
             await load();
           });
