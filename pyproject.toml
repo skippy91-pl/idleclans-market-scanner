@@ -11,3 +11,15 @@ extend-select = ["I", "B", "UP"]
 # These files intentionally import project modules after adding their roots to sys.path.
 "tests/test_market_depth_pilot.py" = ["E402"]
 "tools/market_flipper.py" = ["E402"]
+
+[tool.coverage.run]
+branch = true
+source = [
+    "idleclans_market_flipper",
+    "market_scanner",
+    "analyze_market_trends",
+    "tools.helm_dashboard",
+    "tools.helm_dashboard_storage",
+    "tools.helm_dashboard_server",
+    "tools.helm_inventory",
+]
