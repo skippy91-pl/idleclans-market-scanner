@@ -1,46 +1,69 @@
-> **Status:** AKTUALNY  
-> **Zakres:** Kanoniczne punkty uruchamiania testów i podział odpowiedzialności runnerów CI.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-08  
-> **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
+> **Status:** AKTUALNY
+> **Zakres:** Kanoniczne punkty uruchamiania testów, kontroli jakości i podział odpowiedzialności runnerów CI.
+> **Ostatnia merytoryczna zmiana:** 2026-12-09
+> **Uwaga:** dokument opisuje kontrakt runnerów. Bieżący stan projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Kanoniczne runnery testowe CI
 
 ## Cel
 
-Każdy logiczny zestaw regresyjny ma jeden kanoniczny punkt uruchomienia. CI nie uruchamia ponownie tych samych klas `unittest.TestCase` osobno przez `unittest`, `pytest` i Coverage.py ani nie odpala ponownie testów DOM HELM z podprocesów Pythona.
+Każdy logiczny zestaw regresyjny ma jeden kanoniczny punkt uruchomienia. CI nie uruchamia ponownie tych samych klas `unittest.TestCase` osobno przez `unittest`, `pytest` i Coverage.py. Testy izolacji uruchamiają kontrolowane scenariusze podprocesowe, a testy przeglądarkowe są odseparowane od pomiaru coverage modułów Python.
 
-## Mapa zestawów testowych
+## Mapa jobów
 
-| Zestaw | Kanoniczny runner w CI | Zakres |
+| Job | Kanoniczny runner | Zakres |
 |---|---|---|
-| HELM DOM | `node --test tests/helm_vault_chart.test.mjs` | Testy Vault DOM oraz importowane przez entrypoint zestawy Ledger polling i systemd status. |
-| Python | `coverage run --branch -m pytest -q` | Wszystkie pliki `tests/test_*.py`, w tym klasy `unittest.TestCase` zbierane przez pytest oraz testy natywne pytest. |
-| HELM real browsers | Ten sam `coverage run --branch -m pytest -q` | `tests/test_helm_browser.py` uruchamia rzeczywiste Chromium, Firefox i WebKit na lokalnym fixture; API jest przechwytywane, a geometria, hit-test, nawigacja, combobox, fokus i drafty podczas pollingu są sprawdzane bez usług zewnętrznych. |
-| Statement i branch coverage Market Flipper | Raport Coverage.py JSON po tym samym przebiegu Python | Niezależne procenty statement i branch coverage, liczba brakujących i częściowo pokrytych gałęzi; osobny próg branch coverage 93%. |
-| Market Scanner, Trend Analyzer i HELM | Raport i bramka z pełnego Coverage.py JSON po tym samym przebiegu Python | Oddzielne statement/branch/combined coverage; niezależne progi combined: 81,4%, 70,5% i 79,2%. |
+| `quality` | Ruff, mypy, vulture, xenon, pip-audit, Node `node --test tests/helm_vault_chart.test.mjs`, `py_compile` | Kontrole statyczne, audyt zależności, HELM DOM i składnia modułów produkcyjnych. |
+| `test` | `coverage run --branch --source=… -m pytest -q --durations=20` | Główny zestaw Python oraz wszystkie pięć bramek coverage z jednego pomiaru. Pomija wyłącznie dwa pliki browser i test-orchestrator izolacji. |
+| `browser-tests` | `pytest -q tests/test_helm_browser.py tests/test_helm_touch_targets.py` | Rzeczywiste Chromium, Firefox i WebKit; touch-target harness uruchamia dodatkowo Chromium z CDP. |
+| `helm-isolation` | `pytest -q tests/test_helm_test_environment_isolation.py` | Oba scenariusze izolacji HELM: UTC z normalną kolejnością oraz America/Los_Angeles z odwróconą kolejnością kolekcji i innym working directory. |
+
+Wszystkie cztery joby są niezależne i uruchamiają się równolegle. Joby SSH, audytów produkcyjnych, deployu i instalacji narzędzia HELM wymagają sukcesu wszystkich czterech jobów. Ich dotychczasowe warunki uruchomienia i potwierdzenia pozostają bez zmian.
 
 ## HELM — rzeczywiste silniki przeglądarek
 
-- Testy przeglądarkowe są częścią jednego kanonicznego przebiegu `coverage run --branch -m pytest -q`; nie uruchamiaj ich ponownie osobnym poleceniem pytest.
-- Test-only zależność Playwright jest przypięta w `requirements-test.txt`, który rozszerza `requirements.txt`. Nie instaluj Playwright w środowisku produkcyjnym.
-- CI instaluje silniki poleceniem `python -m playwright install --with-deps chromium firefox webkit` przed testami.
-- `tests/test_helm_browser.py` serwuje wyłącznie lokalny dokument HELM i przechwytuje wszystkie żądania `/api/*` przez fixture. Każde żądanie poza lokalny host jest blokowane i raportowane jako błąd testu.
-- Przy awarii test zapisuje screenshot, trace Playwright i raport JSON do `artifacts/helm-browser/`; workflow publikuje je jako artefakt diagnostyczny. Katalog jest ignorowany przez Git.
-- Testy weryfikują zachowanie DOM w rzeczywistych silnikach, ale nie zastępują ręcznych testów na fizycznych urządzeniach, TalkBack ani innych natywnych czytnikach ekranu.
+- Testy przeglądarkowe nie są częścią głównego przebiegu coverage Python i nie są uruchamiane ponownie przez inne joby.
+- Test-only zależność Playwright jest przypięta w `requirements-test.txt`; Playwright nie jest instalowany w środowisku produkcyjnym.
+- Job browser instaluje i zachowuje wszystkie trzy silniki: `chromium`, `firefox` i `webkit`.
+- Cache `~/.cache/ms-playwright` jest kluczowany przez system operacyjny, wersję Playwright oraz hashe `requirements.txt`, `requirements-test.txt`, `requirements-offline.txt` i `pyproject.toml`.
+- Touch-target harness wskazuje bezpośrednio executable Chromium z instalacji Playwright przez `CHROME_BIN`. Uruchomienie CDP oczekuje na rzeczywistą gotowość endpointu HTTP/WebSocket, a nie tylko na utworzenie pliku `DevToolsActivePort`.
+- `tests/test_helm_browser.py` serwuje lokalny dokument HELM i przechwytuje wszystkie żądania `/api/*` przez fixture. Żądania poza lokalny host są blokowane i raportowane jako błąd testu.
+- Przy awarii testy zapisują screenshot, trace Playwright i raport JSON do `artifacts/helm-browser/`; workflow publikuje je jako artefakt diagnostyczny.
+- Testy nie zastępują ręcznych testów na fizycznych urządzeniach, TalkBack ani innych natywnych czytnikach ekranu.
+
+## HELM — izolacja środowiska
+
+`tests/test_helm_test_environment_isolation.py` jest osobnym jobem, ponieważ sam test uruchamia pełne podzestawy HELM w podprocesach. Zachowuje dwa scenariusze akceptacyjne:
+
+1. `TZ=UTC`, kanoniczna kolejność modułów i osobny tymczasowy working directory.
+2. `TZ=America/Los_Angeles`, odwrócona kolejność modułów i odwrócona kolejność kolekcji pytest.
+
+Oba scenariusze uruchamiają podzestawy z ostrzeżeniami traktowanymi jako błędy. Test orchestratora jest wyłączony z głównego zestawu, ale moduły HELM nadal są normalnie testowane w głównym przebiegu Python.
 
 ## Niezależna polityka coverage
 
-CI uruchamia jeden pełny przebieg `coverage run --branch -m pytest -q`. Z tego samego pomiaru generowany jest raport JSON ograniczony do `idleclans_market_flipper/*`; nie uruchamiamy testów ponownie dla poszczególnych metryk.
+Główny job wykonuje jeden pełny przebieg testów Python z jawnym zakresem źródeł:
 
-- **Statement coverage:** procent pokrytych instrukcji (`covered_lines / num_statements`), raportowany niezależnie.
-- **Branch coverage:** procent pokrytych gałęzi (`covered_branches / num_branches`), raportowany niezależnie.
+- `idleclans_market_flipper`
+- `market_scanner`
+- `analyze_market_trends`
+- `tools.helm_dashboard`
+- `tools.helm_dashboard_storage`
+- `tools.helm_dashboard_server`
+- `tools.helm_inventory`
+
+Z tego samego pomiaru generowane są raporty JSON dla Flippera oraz wszystkich trzech obszarów. Nie uruchamiamy testów ponownie dla poszczególnych metryk.
+
+### Market Flipper
+
+- **Statement coverage:** procent pokrytych instrukcji.
+- **Branch coverage:** procent pokrytych gałęzi.
 - **Brakujące gałęzie:** liczba niepokrytych wyjść gałęzi.
 - **Częściowo pokryte gałęzie:** liczba instrukcji rozgałęziających, dla których nie wykonano wszystkich wyjść.
-- **Combined coverage:** dotychczasowy próg co najmniej **96%** pozostaje niezależną, obowiązującą bramką.
+- **Combined coverage:** dotychczasowy próg co najmniej **96%** pozostaje niezależną bramką.
+- Niezależny próg branch coverage wynosi **93,00%**.
 
-### Baseline i próg branch coverage
-
-Pomiar baseline wykonany na kodzie pakietu z `main` SHA `32ca26918e87bdb7fcd4b092bd557b1e7d241996` w przebiegu CI PR #211:
+Pomiar baseline na kodzie pakietu z `main` SHA `32ca26918e87bdb7fcd4b092bd557b1e7d241996`, CI PR #211:
 
 | Metryka | Baseline |
 |---|---:|
@@ -50,15 +73,11 @@ Pomiar baseline wykonany na kodzie pakietu z `main` SHA `32ca26918e87bdb7fcd4b09
 | Częściowo pokryte gałęzie | 94 |
 | Combined coverage | 97% |
 
-Niezależna bramka branch coverage wynosi **93,00%**. To 1,15 punktu procentowego poniżej zmierzonego baseline, co daje ograniczony margines na zmiany struktury kodu bez akceptowania istotnej regresji. Próg jest egzekwowany przez `tools/check_branch_coverage.py` na podstawie pól Coverage.py JSON. Test regresyjny potwierdza niezerowy kod wyjścia dla wyniku poniżej progu oraz sukces na granicy 93,00%.
-
-Statement coverage jest raportowany osobno, ale nie otrzymuje nowego progu; istniejąca bramka 96% combined coverage pozostaje aktywna i nie jest zastępowana przez próg branch coverage.
-
 ### Market Scanner, Trend Analyzer i HELM
 
-Wszystkie trzy obszary są mierzone w tym samym pełnym przebiegu `coverage run --branch -m pytest -q`. Workflow generuje pełny raport JSON i przekazuje go do `tools/check_area_coverage.py`. Agregacja obejmuje wyłącznie wymienione moduły produkcyjne; testy i pozostałe pliki pomocnicze nie wchodzą do mianowników.
+Wszystkie trzy obszary są mierzone w tym samym raporcie Coverage.py JSON. Agregacja obejmuje wyłącznie wymienione moduły produkcyjne; testy i pozostałe pliki pomocnicze nie wchodzą do mianowników.
 
-Baseline zmierzono na kodzie produkcyjnym `main` SHA `9558920956f84be95f29f3e1f7e5849a3485131e` w PR #218, workflow run #1219 (HEAD `11119e821d75c126cbc86818c082d250f2e42752`). PR nie zmieniał modułów produkcyjnych.
+Baseline zmierzono na kodzie produkcyjnym `main` SHA `9558920956f84be95f29f3e1f7e5849a3485131e`, PR #218, workflow run #1219:
 
 | Obszar | Combined baseline | Statement | Branch | Gałęzie pokryte | Brakujące gałęzie | Częściowe gałęzie | Próg combined |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -66,24 +85,28 @@ Baseline zmierzono na kodzie produkcyjnym `main` SHA `9558920956f84be95f29f3e1f7
 | Trend Analyzer | 72,52% | 75,44% | 64,52% | 120/186 | 66 | 38 | **70,5%** |
 | HELM | 81,21% | 84,33% | 70,92% | 434/612 | 178 | 146 | **79,2%** |
 
-Próg każdego obszaru to jego zmierzony combined baseline minus 2,0 punktu procentowego, zaokrąglony w dół do 0,1 pp. Margines ogranicza ryzyko przypadkowej, niewielkiej zmiany mianownika; nie kopiuje progu Flipper i nie stanowi celu jakościowego. Jest to dolna granica regresji, nie zachęta do obniżania obecnego wyniku.
+Próg każdego obszaru to jego zmierzony combined baseline minus 2,0 punktu procentowego, zaokrąglony w dół do 0,1 pp. Jest to dolna granica regresji, nie cel jakościowy. Statement i branch coverage są publikowane niezależnie; egzekwowana jest osobna bramka combined dla każdego obszaru.
 
-Statement i branch coverage są publikowane niezależnie. Egzekwowana jest osobna bramka combined dla każdego obszaru. Testy regresyjne potwierdzają, że każdy obszar niezależnie blokuje wynik poniżej swojego progu oraz akceptuje wynik dokładnie na granicy.
+### Kryterium zachowania baseline
 
+Jawny zakres `source` nie może zmienić wyników żadnej z pięciu bramek. Porównanie jest akceptowane wyłącznie po wygenerowaniu raportów z pełnego przebiegu CI na tym samym SHA. W razie różnicy wyników nie obniżać progów ani nie maskować brakujących modułów; ustalić różnicę mianownika i poprawić zakres pomiaru.
+
+## Cache i zależności
+
+- Każdy job Python używa `actions/setup-python` z `cache-dependency-path` obejmującym cztery manifesty: `requirements.txt`, `requirements-test.txt`, `requirements-offline.txt`, `pyproject.toml`.
+- Job browser cache'uje `~/.cache/ms-playwright` według OS, Playwright 1.65.3 i hashy tych samych manifestów.
+- `pip-audit` audytuje oba manifesty zależności: `requirements-test.txt` i `requirements-offline.txt`. Pierwszy zawiera zależności produkcyjne przez `-r requirements.txt`.
 
 ## Zasady utrzymania
 
 - Nie dodawać osobnego kroku `node --test tests/helm_ledger_polling.test.mjs`: ten plik jest importowany przez `tests/helm_vault_chart.test.mjs`.
-- Nie wywoływać zestawów DOM z testów Pythona. Testy DOM są odpowiedzialnością runnera Node.
 - Nie uruchamiać oddzielnie `python -m unittest discover` przed `pytest`. Pytest zbiera klasy `unittest.TestCase` razem z testami natywnymi pytest.
-- Coverage musi obejmować ten sam kompletny przebieg Python, dlatego uruchomienie pytest odbywa się przez `coverage run --branch -m pytest -q`.
-- Niezależne bramki coverage obejmują branch coverage co najmniej 93% oraz combined coverage co najmniej 96%; oba wyniki są oceniane w tym samym przebiegu CI. Dodatkowo combined coverage jest egzekwowane oddzielnie: Market Scanner ≥81,4%, Trend Analyzer ≥70,5% i HELM ≥79,2%.
-- Nie sumować liczebności z wielu runnerów jako liczby unikalnych scenariuszy. Liczby raportowane przez runner odnoszą się do jego przebiegu i konwencji liczenia.
+- Nie uruchamiać testów przeglądarkowych ani testu-orchestratora izolacji ponownie w głównym przebiegu Python.
+- Coverage musi obejmować wszystkie moduły z jawnego zakresu źródeł w jednym przebiegu. Nie dzielić coverage na niezależne raporty testowe ani nie sumować ręcznie wyników workerów.
+- Niezależne bramki coverage obejmują branch coverage co najmniej 93%, combined coverage co najmniej 96% dla Flippera oraz combined coverage co najmniej 81,4%, 70,5% i 79,2% dla pozostałych obszarów.
+- `pytest --durations=20` publikuje profil 20 najwolniejszych testów Python w logu CI.
+- Równoległość `pytest-xdist` jest osobnym etapem optymalizacji po potwierdzeniu stabilności rozdzielonych runnerów i nie może zmienić wyników coverage ani izolacji zasobów.
 
 ## Kontrole poza runnerami testowymi
 
-Ruff, mypy, vulture, xenon, pip-audit oraz py_compile pozostają oddzielnymi kontrolami jakości. Ta mapa nie zmienia ich zakresu ani kolejności.
-
-## Zakres zmian związanych z Issue #162
-
-Zmiana dodaje niezależny raport statement/branch coverage oraz bramkę branch coverage opartą na zmierzonym baseline. Nie zmienia runnerów, triggerów, uprawnień ani deployu; dotychczasowy próg 96% combined coverage pozostaje aktywny.
+Ruff, Ruff security/simplification, mypy, vulture, xenon, pip-audit, Node HELM DOM i py_compile są egzekwowane w jobie `quality`. Nie zmienia to zakresu ani progów istniejących kontroli.
