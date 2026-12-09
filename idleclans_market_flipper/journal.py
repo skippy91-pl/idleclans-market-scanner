@@ -3173,10 +3173,13 @@ def record_helm_cycle_sale(
                     raise CycleConflictError(
                         "Cycle changed while starting the SELL operation."
                     )
-                row = conn.execute(
+                updated_row = conn.execute(
                     "SELECT * FROM helm_cycles WHERE cycle_id=?",
                     (cycle_id,),
                 ).fetchone()
+                if updated_row is None:
+                    raise CycleConflictError("Cycle disappeared while starting the SELL operation.")
+                row = updated_row
             target_quantity, sold_quantity = _partial_sell_quantities(row, cycle_id)
             if quantity > target_quantity - sold_quantity:
                 raise ValueError("SELL quantity exceeds the remaining available output.")
