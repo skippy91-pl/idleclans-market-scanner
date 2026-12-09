@@ -107,7 +107,20 @@ const context = {
   },
   showToast: (message, type) => { toasts.push({ message, type }); },
   console: { error: (...args) => consoleErrors.push(args) },
-  window: { setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {}, confirm: message => { confirmationPrompts.push(message); return confirmationResult; } },
+  crypto: { randomUUID: () => 'test-reconcile-key' },
+  window: {
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    confirm: message => { confirmationPrompts.push(message); return confirmationResult; },
+    localStorage: {
+      values: new Map(),
+      getItem(key) { return this.values.get(key) ?? null; },
+      setItem(key, value) { this.values.set(key, String(value)); },
+      removeItem(key) { this.values.delete(key); },
+    },
+  },
   document,
   $: selector => selector === '#cycleList' ? root : null,
   add: (parent, tag, cls, value) => {
@@ -156,7 +169,8 @@ const find = (node, tag) => {
 const inputs = () => {
   const found = [];
   const visit = node => {
-    if (node.tagName === 'INPUT' || node.tagName === 'SELECT' || node.tagName === 'BUTTON') found.push(node);
+    if (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' ||
+      node.tagName === 'SELECT' || node.tagName === 'BUTTON') found.push(node);
     for (const child of node.children) visit(child);
   };
   visit(root);
@@ -305,6 +319,63 @@ test('active cycle close form preserves edited values across background polling 
   assert.equal(byClass(root, 'cycle-close-forecast-hint'), null);
   assert.equal(controls.find(node => node.tagName === 'INPUT' && node.id === 'actual-active-cycle-42').value, '');
   assert.equal(controls.find(node => node.tagName === 'SELECT').value, 'FULL');
+});
+
+test('legacy Flipper cycle exposes evidence-backed reconciliation without creating another BUY', async () => {
+  const legacyCycle = {
+    ...cycle,
+    scanner: 'flipper',
+    opportunity_id: 'flipper:42:legacy',
+    quantity: 1474,
+    filled_quantity: 1474,
+    actual_cost_gp: '159531.00',
+    cost_source: 'UNKNOWN',
+  };
+  context.cycleAccordionState.set(legacyCycle.cycle_id, 'reconcile-buy');
+  render([legacyCycle]);
+  let controls = inputs();
+  const quantity = controls.find(node => node.id === 'reconcile-qty-' + legacyCycle.cycle_id);
+  const cost = controls.find(node => node.id === 'reconcile-cost-' + legacyCycle.cycle_id);
+  const reason = controls.find(node => node.id === 'reconcile-reason-' + legacyCycle.cycle_id);
+  const evidence = controls.find(node => node.id === 'reconcile-evidence-' + legacyCycle.cycle_id);
+  const submit = controls.find(node => node.tagName === 'BUTTON' &&
+    node.textContent === 'Uzgodnij historyczny BUY');
+  const close = controls.find(node => node.tagName === 'BUTTON' &&
+    node.textContent === 'Zamknij cykl');
+  assert.ok(quantity && cost && reason && evidence && submit && close);
+  assert.equal(quantity.value, '1474');
+  assert.equal(quantity.readOnly, true);
+  assert.equal(cost.value, '159531.00');
+  assert.equal(cost.readOnly, true);
+  assert.equal(close.disabled, true, 'close remains blocked until reconciliation succeeds');
+
+  const beforeMissingEvidence = requests.length;
+  await submit.dispatchEvent('click');
+  assert.equal(requests.length, beforeMissingEvidence);
+  assert.match(toasts.at(-1).message, /powód oraz konkretne źródło dowodu/);
+
+  reason.value = 'Reconcile historical BUY records saved before HELM D3 deployment.';
+  reason.dispatchEvent('input');
+  evidence.value = 'Pre-deploy HELM journal export; cycle aggregate 1474 units / 159531.00 GP.';
+  evidence.dispatchEvent('input');
+  apiResponse = { cost_source: 'FLIPPER_BUY_FILLS', actual_cost_gp: '159531.00' };
+  const loadsBefore = loadCalls;
+  await submit.dispatchEvent('click');
+
+  const request = requests.at(-1);
+  const payload = JSON.parse(request.options.body);
+  assert.equal(request.path, '/api/cycles/' + legacyCycle.cycle_id + '/reconcile-buy');
+  assert.equal(payload.quantity, 1474);
+  assert.equal(payload.total_cost_gp, '159531.00');
+  assert.equal(payload.complete, true);
+  assert.equal(payload.reason, reason.value);
+  assert.equal(payload.evidence, evidence.value);
+  assert.equal(payload.idempotency_key, 'test-reconcile-key');
+  assert.equal(loadCalls, loadsBefore + 1);
+  assert.equal(toasts.at(-1).type, 'success');
+  assert.match(toasts.at(-1).message, /koszt potwierdzony w ledgerze/);
+  apiResponse = {};
+  context.cycleAccordionState.clear();
 });
 
 test('close form blocks forecast-only cost instead of submitting it as actual BUY', async () => {
