@@ -5039,6 +5039,18 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(conflict.status_code, 409)
 
+        missing = self.client.post(
+            "/api/cycles/missing-api-sale/record-sale",
+            json=payload,
+        )
+        self.assertEqual(missing.status_code, 404)
+
+        invalid_amount = self.client.post(
+            "/api/cycles/api-sale-cycle/record-sale",
+            json={**payload, "total_revenue_gp": "0", "idempotency_key": "api-sale-zero"},
+        )
+        self.assertEqual(invalid_amount.status_code, 422)
+
 
 
 class HelmBindHostTests(unittest.TestCase):
