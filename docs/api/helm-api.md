@@ -358,6 +358,8 @@ Rejestruje faktyczną transzę SELL w jednym kroku. Jeśli cykl jest jeszcze w f
 
 ### `POST /api/cycles/{cycle_id}/partial-sell`
 
+Endpoint zachowany jako kompatybilny alias do nowego rejestratora SELL. Opcjonalne `idempotency_key` zapewnia bezpieczne ponowienie; dla starszych klientów bez klucza serwer generuje identyfikator operacji. Nowy frontend używa `POST /api/cycles/{cycle_id}/record-sale`.
+
 Księguje faktyczny przychód netto części sprzedaży.
 
 **Request — `PartialSell`**

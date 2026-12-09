@@ -902,6 +902,7 @@ class PartialSell(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quantity: int = Field(gt=0, strict=True)
     total_revenue_gp: str = Field(pattern=r"^\d+(?:\.\d+)?$")
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class CycleSale(BaseModel):
@@ -2405,9 +2406,13 @@ async def partial_sell(cycle_id: str, payload: PartialSell) -> dict[str, Any]:
             cycle_id=cycle_id,
             quantity=payload.quantity,
             total_revenue_gp=payload.total_revenue_gp,
+            idempotency_key=payload.idempotency_key,
         )
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        status_code = 404 if str(exc).startswith("Unknown HELM cycle:") else 422
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     return _safe_json(_cycle_payload(result))
 
 
