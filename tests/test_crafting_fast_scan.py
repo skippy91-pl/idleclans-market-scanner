@@ -33,6 +33,7 @@ from idleclans_market_flipper.crafting_fast_scan import (
     _opportunity_sort_key,
     _quote_score,
     as_decimal,
+    book_freshness_metrics,
     build_price_funnel,
     decimalize_book,
     filter_nontradeable_recipes,
@@ -870,6 +871,46 @@ class ActionableSelectionTests(unittest.TestCase):
             [recipe], graph, books, tax_rate=Decimal(0), now=1000
         )
         self.assertEqual(result, [])
+
+    def test_stale_path_rejection_is_reported_in_selection_diagnostics(self) -> None:
+        recipe = CraftingRecipe(
+            "stale", "Stale output", Decimal(1),
+            (RecipeIngredient("Input", 1),),
+        )
+        graph = validate_recipe_graph([recipe])
+        books = {
+            "Input": book(1, 1, fetched_at=700),
+            "Stale output": book(2, 5, fetched_at=1000),
+        }
+        diagnostics: dict[str, int] = {}
+        result = select_actionable_opportunities(
+            [recipe],
+            graph,
+            books,
+            tax_rate=Decimal(0),
+            now=1000,
+            diagnostics=diagnostics,
+        )
+        self.assertEqual(result, [])
+        self.assertEqual(diagnostics["recipes_considered"], 1)
+        self.assertEqual(diagnostics["recipes_without_fresh_path"], 1)
+        self.assertEqual(diagnostics["opportunities_found"], 0)
+
+    def test_book_freshness_metrics_distinguish_stale_missing_and_invalid(self) -> None:
+        books = {
+            "Fresh": book(1, 1, fetched_at=950),
+            "Stale": book(1, 1, fetched_at=700),
+            "Missing": {"sell_levels": [], "buy_levels": []},
+            "Invalid": {"sell_levels": [], "buy_levels": [], "fetched_at": "bad"},
+        }
+        metrics = book_freshness_metrics(books, now=1000, max_age_seconds=180)
+        self.assertEqual(metrics["book_count"], 4)
+        self.assertEqual(metrics["stale_count"], 1)
+        self.assertEqual(metrics["missing_timestamp_count"], 1)
+        self.assertEqual(metrics["invalid_timestamp_count"], 1)
+        self.assertEqual(metrics["min_age_seconds"], 50)
+        self.assertEqual(metrics["max_age_seconds"], 300)
+
 
     def test_stale_expanded_legs_do_not_block_a_fresh_direct_path(self) -> None:
         bar = CraftingRecipe(
