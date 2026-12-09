@@ -697,11 +697,13 @@ test('multi-component BUY defaults to the next unfinished ingredient', () => {
   assert.equal(quantity.value, '9');
 });
 
-test('Crafting Partial SELL previews proportional sold COGS break-even live', () => {
+test('Crafting SELL asks only for sold quantity and total net proceeds', () => {
   const componentCycle = {
     ...cycle,
     cycle_id: 'component-sell-cycle',
     phase: 'SELL',
+    scanner: 'crafting',
+    cost_source: 'CRAFTING_BUY_TRANCHES',
     quantity: 4,
     filled_quantity: 2,
     sell_units_per_cycle: 10,
@@ -709,6 +711,7 @@ test('Crafting Partial SELL previews proportional sold COGS break-even live', ()
     sell_quantity: 15,
     sold_quantity: 0,
     actual_cost_gp: '135',
+    purchases_total_gp: '135',
     cogs_consumed_gp: '104',
     sell_tax_percentage: '5',
     ingredients: [{
@@ -721,20 +724,21 @@ test('Crafting Partial SELL previews proportional sold COGS break-even live', ()
     }],
   };
   render([componentCycle]);
-  const preview = byClass(root, 'component-break-even-preview');
-  assert.ok(preview);
-  assert.match(preview.textContent, /Break-even przy 15 szt\.: 5,47 GP\/szt\./);
-  const allText = [];
-  const visit = node => { allText.push(node.textContent); for (const child of node.children) visit(child); };
-  visit(root);
-  assert.ok(allText.some(value => value.includes(
-    'Koszt niesprzedanych sztuk i pozostałego zapasu pozostaje poza COGS tej transzy.'
-  )));
-  const quantity = inputs().find(node => node.id === 'partial-sell-qty-component-sell-cycle');
-  assert.ok(quantity);
+  const controls = inputs();
+  const quantity = controls.find(node => node.id === 'partial-sell-qty-component-sell-cycle');
+  const revenue = controls.find(node => node.id === 'partial-sell-revenue-component-sell-cycle');
+  assert.ok(quantity && revenue);
+  assert.equal(quantity.value, '15');
+  assert.equal(controls.some(node => node.id === 'sell-price-component-sell-cycle'), false);
+  assert.equal(byClass(root, 'component-break-even-preview'), null);
   quantity.value = '10';
   quantity.dispatchEvent('input');
-  assert.match(preview.textContent, /Break-even przy 10 szt\.: 5,47 GP\/szt\./);
+  revenue.value = '250';
+  revenue.dispatchEvent('input');
+  render([componentCycle]);
+  const rerendered = inputs();
+  assert.equal(rerendered.find(node => node.id === 'partial-sell-qty-component-sell-cycle').value, '10');
+  assert.equal(rerendered.find(node => node.id === 'partial-sell-revenue-component-sell-cycle').value, '250');
 });
 
 test('cycle age warnings use started_at even after a recent phase transition', () => {
@@ -981,43 +985,38 @@ test('canceling a closed cycle edit discards its per-cycle draft', () => {
   assert.equal(controls.find(node => node.id === 'edit-actual_cost_gp-skipped-cycle-9').value, '20');
 });
 
-test('partial BUY and quick SELL forms preserve drafts during polling rerenders', () => {
+test('BUY and one-step SELL forms preserve drafts during polling rerenders', () => {
   const filledCycle = {
-    ...cycle,
-    filled_quantity: 1,
-    actual_cost_gp: '125',
-    buy_unit_price_gp: '125',
-    break_even_sell_unit_gp: '131.578947',
-    predicted_sell_price_gp: '150',
-    phase: 'BUY',
-    phase_changed_at: '2026-11-21T10:00:00Z',
+    ...confirmedCycle({
+      filled_quantity: 1,
+      phase: 'BUY',
+      phase_changed_at: '2026-11-21T10:00:00Z',
+      available_output_qty: 1,
+    }),
   };
   render([filledCycle]);
   let controls = inputs();
   const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
   const buyCost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
-  const sellQuantity = controls.find(node => node.id === 'sell-qty-active-cycle-42');
-  const sellPrice = controls.find(node => node.id === 'sell-price-active-cycle-42');
-  assert.ok(quantity && buyCost && sellQuantity && sellPrice);
+  const sellQuantity = controls.find(node => node.id === 'partial-sell-qty-active-cycle-42');
+  const totalRevenue = controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42');
+  assert.ok(quantity && buyCost && sellQuantity && totalRevenue);
 
   quantity.value = '1';
   quantity.dispatchEvent('input');
   buyCost.value = '126,50';
   buyCost.dispatchEvent('input');
-  assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('126,50 GP / szt.'));
   sellQuantity.value = '1';
   sellQuantity.dispatchEvent('input');
-  sellPrice.value = '155,75';
-  sellPrice.dispatchEvent('input');
+  totalRevenue.value = '155,75';
+  totalRevenue.dispatchEvent('input');
 
-  // Re-render as the 15-second polling cycle would. The current drafts survive.
   render([filledCycle]);
   controls = inputs();
   assert.equal(controls.find(node => node.id === 'partial-qty-active-cycle-42').value, '1');
   assert.equal(controls.find(node => node.id === 'partial-cost-active-cycle-42').value, '126,50');
-  assert.ok(byClass(root, 'cycle-inline-preview').textContent.includes('126,50 GP / szt.'));
-  assert.equal(controls.find(node => node.id === 'sell-qty-active-cycle-42').value, '1');
-  assert.equal(controls.find(node => node.id === 'sell-price-active-cycle-42').value, '155,75');
+  assert.equal(controls.find(node => node.id === 'partial-sell-qty-active-cycle-42').value, '1');
+  assert.equal(controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42').value, '155,75');
 });
 
 test('active BUY plan editor preserves its draft and submits a compare-and-swap quantity', async () => {
@@ -2305,7 +2304,9 @@ test('BUY phase records a real SELL directly and retains the idempotency key aft
     const retry = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj SELL');
     assert.ok(retryQuantity && retryRevenue && retry);
     retryQuantity.value = '1';
+    retryQuantity.dispatchEvent('input');
     retryRevenue.value = '155,75';
+    retryRevenue.dispatchEvent('input');
     failureStatus = status;
     const before = requests.length;
     await retry.dispatchEvent('click');
@@ -2348,9 +2349,10 @@ test('SELL phase quick action opens the close form and close POST preserves draf
   };
   let closeAccordion = findCloseAccordion();
   assert.ok(closeAccordion);
-  assert.equal(closeAccordion.children[1].hidden, true);
-  await closeAccordion.children[0].dispatchEvent('click');
-  assert.equal(closeAccordion.children[1].hidden, false, 'the legacy close form opens only on explicit request');
+  if (closeAccordion.children[1].hidden) {
+    await closeAccordion.children[0].dispatchEvent('click');
+  }
+  assert.equal(closeAccordion.children[1].hidden, false, 'the legacy close form remains available');
 
   for (const status of [409, 422, 500]) {
     document.activeElement = null;

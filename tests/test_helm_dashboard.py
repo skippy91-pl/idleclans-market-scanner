@@ -4989,6 +4989,57 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(closed.json()["status"], "CLOSED_FULL")
 
 
+    def test_one_step_record_sale_endpoint_is_idempotent_and_auto_closes(self) -> None:
+        journal_module.create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-sale-cycle",
+            account_id="main",
+            opportunity_id="flipper:api-sale",
+            scanner="flipper",
+            item_id=77,
+            item_name="API sale item",
+            quantity=2,
+            predicted_cost_gp="100",
+            predicted_profit_gp="30",
+            sell_tax_percentage="5",
+        )
+        journal_module.add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="api-sale-cycle",
+            quantity=2,
+            total_cost_gp="100",
+            idempotency_key="api-sale-buy",
+        )
+        payload = {
+            "quantity": 2,
+            "total_revenue_gp": "130",
+            "idempotency_key": "api-sale-once",
+        }
+
+        response = self.client.post(
+            "/api/cycles/api-sale-cycle/record-sale",
+            json=payload,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "CLOSED_FULL")
+        self.assertEqual(response.json()["actual_received_net_gp"], "130")
+        self.assertEqual(response.json()["cogs_gp"], "100")
+        self.assertEqual(response.json()["realized_profit_gp"], "30")
+
+        retry = self.client.post(
+            "/api/cycles/api-sale-cycle/record-sale",
+            json=payload,
+        )
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.json()["sold_quantity"], 2)
+
+        conflict = self.client.post(
+            "/api/cycles/api-sale-cycle/record-sale",
+            json={**payload, "total_revenue_gp": "131"},
+        )
+        self.assertEqual(conflict.status_code, 409)
+
+
 
 class HelmBindHostTests(unittest.TestCase):
     def test_prefers_tailscale_interface_address(self) -> None:

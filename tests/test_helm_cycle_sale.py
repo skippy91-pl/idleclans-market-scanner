@@ -160,6 +160,56 @@ class HelmCycleSaleTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(count, 0)
 
+    def test_schema_v5_migrates_to_append_only_sell_ledger_v6(self) -> None:
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TRIGGER trg_helm_sell_fills_no_update")
+            connection.execute("DROP TRIGGER trg_helm_sell_fills_no_delete")
+            connection.execute("DROP TABLE helm_sell_fills")
+            connection.execute(
+                "UPDATE helm_schema_versions SET version=5 WHERE schema_name='helm_ledger'"
+            )
+
+        init_helm_ledger(self.database)
+
+        with sqlite3.connect(self.database) as connection:
+            version = connection.execute(
+                "SELECT version FROM helm_schema_versions WHERE schema_name='helm_ledger'"
+            ).fetchone()[0]
+            table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='helm_sell_fills'"
+            ).fetchone()
+        self.assertEqual(version, 6)
+        self.assertIsNotNone(table)
+
+    def test_sell_projection_failure_rolls_back_event_and_phase_transition(self) -> None:
+        self.create_cycle()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """CREATE TRIGGER fail_sell_projection
+                   BEFORE UPDATE OF sold_quantity ON helm_cycles
+                   BEGIN
+                       SELECT RAISE(ABORT, 'forced SELL projection failure');
+                   END"""
+            )
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "forced SELL projection failure"):
+            record_helm_cycle_sale(
+                db_path=self.database,
+                cycle_id="sale-cycle",
+                quantity=1,
+                total_revenue_gp="125",
+                idempotency_key="sale-rollback",
+            )
+
+        cycle = get_helm_cycle("sale-cycle", db_path=self.database)
+        self.assertEqual(cycle["phase"], "BUY")
+        self.assertEqual(cycle["sold_quantity"], 0)
+        with sqlite3.connect(self.database) as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM helm_sell_fills WHERE cycle_id='sale-cycle'"
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+
     def test_sell_event_ledger_is_immutable(self) -> None:
         self.create_cycle()
         record_helm_cycle_sale(
