@@ -2099,7 +2099,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
             if(!Number.isSafeInteger(quantity)||quantity<1||quantity>remaining){
               showToast("Ilość SELL musi mieścić się w pozostałej puli.","warning");return;
             }
-            if(!/^\\d+(?:\\.\\d+)?$/.test(amount)||Number(amount)<=0){
+            if(!/^\d+(?:\.\d+)?$/.test(amount)||Number(amount)<=0){
               showToast("Wpisz faktyczny, dodatni wpływ netto GP.","warning");return;
             }
             const requestPayload={quantity,total_revenue_gp:amount};
