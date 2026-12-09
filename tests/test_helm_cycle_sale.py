@@ -11,6 +11,8 @@ from pathlib import Path
 from idleclans_market_flipper.journal import (
     CycleConflictError,
     add_helm_cycle_partial_fill,
+    add_helm_cycle_partial_sell,
+    advance_helm_cycle_to_sell,
     create_helm_cycle,
     get_helm_cycle,
     init_helm_ledger,
@@ -210,6 +212,80 @@ class HelmCycleSaleTests(unittest.TestCase):
                 "SELECT COUNT(*) FROM helm_sell_fills WHERE cycle_id='sale-cycle'"
             ).fetchone()[0]
         self.assertEqual(count, 0)
+
+    def test_invalid_sale_inputs_are_rejected_before_opening_a_cycle(self) -> None:
+        self.create_cycle()
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            record_helm_cycle_sale(
+                db_path=self.database,
+                cycle_id="sale-cycle",
+                quantity=0,
+                total_revenue_gp="100",
+                idempotency_key="invalid-quantity",
+            )
+        with self.assertRaisesRegex(ValueError, "1 to 128 characters"):
+            record_helm_cycle_sale(
+                db_path=self.database,
+                cycle_id="sale-cycle",
+                quantity=1,
+                total_revenue_gp="100",
+                idempotency_key="",
+            )
+
+    def test_sale_rejects_disabled_automatic_phase_transition(self) -> None:
+        self.create_cycle()
+        with self.assertRaisesRegex(ValueError, "SELL phase"):
+            record_helm_cycle_sale(
+                db_path=self.database,
+                cycle_id="sale-cycle",
+                quantity=1,
+                total_revenue_gp="100",
+                idempotency_key="manual-transition-required",
+                start_sell_if_needed=False,
+            )
+        cycle = get_helm_cycle("sale-cycle", db_path=self.database)
+        self.assertEqual(cycle["phase"], "BUY")
+        self.assertEqual(cycle["sold_quantity"], 0)
+
+    def test_sale_rejects_quantity_above_available_output(self) -> None:
+        self.create_cycle()
+        with self.assertRaisesRegex(ValueError, "remaining SELL quantity"):
+            record_helm_cycle_sale(
+                db_path=self.database,
+                cycle_id="sale-cycle",
+                quantity=6,
+                total_revenue_gp="750",
+                idempotency_key="oversell",
+            )
+        cycle = get_helm_cycle("sale-cycle", db_path=self.database)
+        self.assertEqual(cycle["phase"], "BUY")
+        self.assertEqual(cycle["sold_quantity"], 0)
+
+    def test_legacy_partial_sell_retry_is_idempotent_after_cycle_close(self) -> None:
+        self.create_cycle()
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            sell_price_gp="125",
+            quantity=5,
+        )
+        first = add_helm_cycle_partial_sell(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            quantity=5,
+            total_revenue_gp="625",
+            idempotency_key="legacy-sale-retry",
+        )
+        retried = add_helm_cycle_partial_sell(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            quantity=5,
+            total_revenue_gp="625",
+            idempotency_key="legacy-sale-retry",
+        )
+        self.assertEqual(first["status"], "CLOSED_FULL")
+        self.assertEqual(retried["sold_quantity"], 5)
+        self.assertEqual(retried["actual_received_net_gp"], "625")
 
     def test_sell_event_ledger_is_immutable(self) -> None:
         self.create_cycle()
