@@ -36,12 +36,11 @@
 
 ### Ostatnie scalenia
 
+| PR | Zakres | Stan / commit |
+|---|---|---|
 | [#224](https://github.com/skippy91-pl/idleclans-market-scanner/pull/224) | Diagnostyka wieku ksiąg i selekcji Crafting; CI #1268 SUCCESS | Scalony; `46cc51c05b6e84a21869a5e66152384cab9d360c` |
 | [#225](https://github.com/skippy91-pl/idleclans-market-scanner/pull/225) | Równoległe runnery CI, stabilizacja Chromium, coverage i izolacja testów | Scalony; `595a811971bb263ee41f13b658802dd778a9d81d`; CI #1266 SUCCESS |
 | [#228](https://github.com/skippy91-pl/idleclans-market-scanner/pull/228) | Telemetria per-book, przyczyny cache miss i deterministyczne testy długiego snapshotu | Scalony; `7736eb419dfb8ec2d6680910edabad3b612c18eb`; CI #1277 SUCCESS |
-
-| PR | Zakres | Stan / commit |
-|---|---|---|
 | [#80](https://github.com/skippy91-pl/idleclans-market-scanner/pull/80) | Actionable TOP-5 Crafting Alert, wspólny szybki skan i cache WAL, limiter żądań | Scalony; `9c981d3096b693d105005d7f6dceaa35a4219ccf` |
 | [#81](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) | Prywatny dashboard HELM, konta 6+3+3, ledger i telemetry | Scalony; `888a8413a6eee36cacb53f9bd007658935a46aad` |
 | [#82](https://github.com/skippy91-pl/idleclans-market-scanner/pull/82) | Naprawa pipeline'u wdrożeniowego: pliki HELM, zależności runtime, rollback i synchronizacja jednostki | Scalony; `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d` |
