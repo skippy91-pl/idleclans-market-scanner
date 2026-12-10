@@ -167,7 +167,7 @@ class SQLiteMarketCacheTests(unittest.TestCase):
             )
         )
         self.assertIsNone(self.cache._read(22, 75))
-        self.assertFalse(self.cache._available)
+        self.assertTrue(self.cache._available)
 
     def test_write_guard_rejects_older_fetched_at(self) -> None:
         self.cache._write(4, 1002.0, {"value": "new"}, "test")
@@ -297,7 +297,12 @@ class SQLiteMarketCacheTests(unittest.TestCase):
         with (
             patch.object(self.cache, "_claim", return_value=(False, 1001.0)),
             patch.object(
-                self.cache, "_read", side_effect=[None, (peer_payload, 1000.0)]
+                self.cache,
+                "_read_with_reason",
+                side_effect=[
+                    (None, "miss_not_found"),
+                    ((peer_payload, 1000.0), "hit_valid"),
+                ],
             ),
         ):
             payload, hit, stamp = self.cache.get_or_fetch(
@@ -310,7 +315,11 @@ class SQLiteMarketCacheTests(unittest.TestCase):
 
         with (
             patch.object(self.cache, "_claim", return_value=(False, 1012.0)),
-            patch.object(self.cache, "_read", return_value=None),
+            patch.object(
+                self.cache,
+                "_read_with_reason",
+                return_value=(None, "miss_not_found"),
+            ),
             patch.object(self.cache, "sleeper") as sleep,
         ):
             payload, hit, _ = self.cache.get_or_fetch(

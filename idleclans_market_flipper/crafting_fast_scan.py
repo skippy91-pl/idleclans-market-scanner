@@ -180,6 +180,8 @@ class SQLiteMarketCache:
         self.clock = clock
         self.sleeper = sleeper
         self.cache_hits = 0
+        self.cache_diagnostics: dict[str, int] = {}
+        self.cache_status_by_item: dict[int, str] = {}
         self._available = True
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -265,25 +267,48 @@ class SQLiteMarketCache:
         bid_key = "highestBuyPricesWithVolume" if "highestBuyPricesWithVolume" in payload else "buy_levels"
         return not payload.get(ask_key, []) and not payload.get(bid_key, [])
 
-    def _read(self, item_id: int, ttl_seconds: float) -> tuple[dict[str, Any], float] | None:
+    def _read_with_reason(
+        self, item_id: int, ttl_seconds: float
+    ) -> tuple[tuple[dict[str, Any], float] | None, str]:
+        """Read a valid cache row and retain the precise reason for every miss."""
         if not self._available:
-            return None
+            return None, "miss_unavailable"
         try:
             with closing(self._connect()) as connection:
                 row = connection.execute(
-                    "SELECT fetched_at,payload FROM book_cache WHERE item_id=? AND params_hash=? AND schema_version=?",
-                    (item_id, CACHE_PARAMS_HASH, CACHE_SCHEMA_VERSION),
+                    "SELECT fetched_at,payload,schema_version FROM book_cache "
+                    "WHERE item_id=? AND params_hash=?",
+                    (item_id, CACHE_PARAMS_HASH),
                 ).fetchone()
             if row is None:
-                return None
+                return None, "miss_not_found"
+            if int(row[2]) != CACHE_SCHEMA_VERSION:
+                return None, "miss_invalid_payload"
             fetched_at = float(row[0])
             payload = json.loads(str(row[1]))
-            ttl = NEGATIVE_TTL_SECONDS if isinstance(payload, dict) and self._is_empty(payload) else ttl_seconds
-            if isinstance(payload, dict) and self.clock() - fetched_at <= ttl:
-                return payload, fetched_at
-        except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError):
+            if not isinstance(payload, dict):
+                return None, "miss_invalid_payload"
+            negative = self._is_empty(payload)
+            ttl = NEGATIVE_TTL_SECONDS if negative else ttl_seconds
+            age = self.clock() - fetched_at
+            if not math.isfinite(fetched_at) or not math.isfinite(age) or age < -5:
+                return None, "miss_invalid_payload"
+            if age > ttl:
+                return None, "miss_negative_ttl" if negative else "miss_expired"
+            return (payload, fetched_at), "hit_valid"
+        except (OSError, sqlite3.Error):
             self._available = False
-        return None
+            return None, "miss_read_error"
+        except (TypeError, ValueError, json.JSONDecodeError, OverflowError):
+            return None, "miss_invalid_payload"
+
+    def _read(self, item_id: int, ttl_seconds: float) -> tuple[dict[str, Any], float] | None:
+        """Backward-compatible cache read API."""
+        return self._read_with_reason(item_id, ttl_seconds)[0]
+
+    def _record_cache_status(self, item_id: int, status: str) -> None:
+        self.cache_status_by_item[item_id] = status
+        self.cache_diagnostics[status] = self.cache_diagnostics.get(status, 0) + 1
 
     def _claim(self, item_id: int, owner: str) -> tuple[bool, float]:
         def claim(connection: sqlite3.Connection) -> tuple[bool, float]:
@@ -336,12 +361,17 @@ class SQLiteMarketCache:
         ttl_seconds: float,
         source: str = "idleclans_public_api_get_only",
     ) -> tuple[dict[str, Any], bool, float]:
-        cached = self._read(item_id, ttl_seconds)
+        cached, cache_status = self._read_with_reason(item_id, ttl_seconds)
         if cached is not None:
             self.cache_hits += 1
+            self._record_cache_status(item_id, "hit_valid")
             return cached[0], True, cached[1]
+        self._record_cache_status(item_id, cache_status)
         if not self._available:
-            return fetcher(), False, self.clock()
+            payload = fetcher()
+            if cache_status == "miss_unavailable":
+                self.cache_status_by_item[item_id] = "miss_unavailable"
+            return payload, False, self.clock()
 
         owner = uuid4().hex
         acquired = False
@@ -353,10 +383,12 @@ class SQLiteMarketCache:
                 return fetcher(), False, self.clock()
             if acquired:
                 break
-            cached = self._read(item_id, ttl_seconds)
+            cached, cache_status = self._read_with_reason(item_id, ttl_seconds)
             if cached is not None:
                 self.cache_hits += 1
+                self._record_cache_status(item_id, "hit_valid")
                 return cached[0], True, cached[1]
+            self._record_cache_status(item_id, cache_status)
             self.sleeper(min(0.25, max(0.02, lease_until - self.clock())))
         if not acquired:
             return fetcher(), False, self.clock()
