@@ -313,6 +313,7 @@ class BatchedCraftingSnapshotTests(unittest.TestCase):
                 for previous, current in zip(
                     request_cache.request_times,
                     request_cache.request_times[1:],
+                    strict=True,
                 )
             )
         )
