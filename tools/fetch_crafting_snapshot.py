@@ -379,7 +379,7 @@ def _fetch_books(
             "stale_count": sum(age > 180.0 for age in ordered_ages),
         }
     else:
-        freshness_summary: dict[str, Any] = {
+        freshness_summary = {
             "measured_book_count": 0,
             "min_age_seconds": None,
             "median_age_seconds": None,
