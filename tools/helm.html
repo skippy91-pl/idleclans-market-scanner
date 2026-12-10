@@ -1572,7 +1572,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     return "idleclans:helm:partial-fill:"+encodeURIComponent(cycleId);
   }
 
-  function createPartialFillIdempotencyKey() {
+  function createHelmIdempotencyKey() {
     const cryptoApi=typeof crypto!=="undefined"?crypto:null;
     if(typeof cryptoApi?.randomUUID==="function")return cryptoApi.randomUUID();
     if(typeof cryptoApi?.getRandomValues!=="function"){
@@ -1601,7 +1601,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       partialFillIdempotencyKeys.set(cycleId,previous);
       return previous.key;
     }
-    const key=createPartialFillIdempotencyKey();
+    const key=createHelmIdempotencyKey();
     const entry={fingerprint,key};
     partialFillIdempotencyKeys.set(cycleId,entry);
     try{
@@ -1643,9 +1643,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       reconcileBuyIdempotencyKeys.set(cycleId,previous);
       return previous.key;
     }
-    const key=typeof crypto!=="undefined"&&typeof crypto.randomUUID==="function"
-      ?crypto.randomUUID()
-      :"legacy-reconcile-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
+    const key=createHelmIdempotencyKey();
     const entry={fingerprint,key};
     reconcileBuyIdempotencyKeys.set(cycleId,entry);
     try{
@@ -1686,9 +1684,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       partialSellIdempotencyKeys.set(cycleId,previous);
       return previous.key;
     }
-    const key=typeof crypto!=="undefined"&&typeof crypto.randomUUID==="function"
-      ?crypto.randomUUID()
-      :"helm-sell-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
+    const key=createHelmIdempotencyKey();
     const entry={fingerprint,key};
     partialSellIdempotencyKeys.set(cycleId,entry);
     try{
@@ -2117,9 +2113,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
               showToast("Wpisz faktyczny, dodatni wpływ netto GP.","warning");return;
             }
             const requestPayload={quantity,total_revenue_gp:amount};
-            requestPayload.idempotency_key=partialSellIdempotencyKey(cycle.cycle_id,requestPayload);
-            cycleActionsInFlight.add(cycle.cycle_id);partialSellButton.disabled=true;
+            cycleActionsInFlight.add(cycle.cycle_id);
+            partialSellButton.disabled=true;
             try{
+              requestPayload.idempotency_key=partialSellIdempotencyKey(
+                cycle.cycle_id,requestPayload
+              );
               const result=await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/record-sale",{
                 method:"POST",body:JSON.stringify(requestPayload)
               });
@@ -2254,12 +2253,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
               evidence:evidenceValue,
               complete:true
             };
-            const idempotencyKey=reconcileBuyIdempotencyKey(
-              cycle.cycle_id,requestPayload
-            );
             cycleActionsInFlight.add(cycle.cycle_id);
             reconcileButton.disabled=true;
             try{
+              const idempotencyKey=reconcileBuyIdempotencyKey(
+                cycle.cycle_id,requestPayload
+              );
               const result=await api(
                 "/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/reconcile-buy",
                 {
