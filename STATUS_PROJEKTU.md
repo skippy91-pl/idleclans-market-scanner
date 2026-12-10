@@ -5,7 +5,7 @@
 **Stan na:** 2026-12-10
 **Snapshot GitHub:** PR #228 scalony 2026-12-10 merge commitem `7736eb419dfb8ec2d6680910edabad3b612c18eb`. Post-merge workflow #1277 zakończył się SUCCESS dla dokładnego SHA `7736eb419dfb8ec2d6680910edabad3b612c18eb`. Wszystkie joby jakościowe i testowe zakończone SUCCESS; joby deploy/SSH/audytów produkcyjnych SKIPPED. PR #228 realizuje etapy 1–3 Issue #223; etap 4 (priorytetyzacja pobierania) pozostaje poza zakresem i odroczony przez FEATURE FREEZE.
 
-**Aktualny `main`:` `f971a96093872db97cd8e86c8e684feed75ce2d8` — merge commit PR #193 (HELM Decimal / Issue #173), scalony 2026-12-06 13:55:38 UTC. Poprzedni merge commit PR #192: `a18d60e635136abb29891855406c5817ba5a353f`. Wcześniejsze etapy D3: PR #179–#181.
+**Aktualny `main`:** `7736eb419dfb8ec2d6680910edabad3b612c18eb` — merge commit PR #228, scalony 2026-12-10 16:19:32 UTC. Poprzedni merge commit PR #224: `46cc51c05b6e84a21869a5e66152384cab9d360c`; PR #225: `595a811971bb263ee41f13b658802dd778a9d81d`.
 
 **Ostatni potwierdzony CI dla `main`:** workflow #1277 `SUCCESS` dla SHA `7736eb419dfb8ec2d6680910edabad3b612c18eb`. Joby Python/coverage, Chromium/Firefox/WebKit, static quality/HELM DOM i HELM isolation: SUCCESS. Joby deploy, SSH i audytów produkcyjnych: SKIPPED.
 
@@ -13,7 +13,7 @@
 
 **HELM / VPS:** bieżący stan procesu `helm-dashboard.service`, dostępność dashboardu, stan danych telemetrycznych i konfiguracja runtime pozostają niezweryfikowane. Weryfikacja post-merge była wyłącznie GitHub-side; nie wykonywano SSH, odczytu VPS ani operacji na produkcyjnych bazach.
 
-**Pull Requesty:** PR #228, #225 i #224 są scalone. Brak potwierdzonego otwartego PR po scaleniu #228; aktualną listę sprawdzać bezpośrednio w GitHub przed kolejną pracą.
+**Pull Requesty:** PR #228, #225 i #224 są scalone. PR #229 (synchronizacja dokumentacji i opisów GitHub) jest OPEN, niescalony i oczekuje na CI/review.
 
 **Otwarte Issues — ostatnia weryfikacja 2026-12-10:** #223 (Crafting freshness; etapy 1–3 wdrożone, etap 4 odroczony), #226 (audyt SSH read-only oczekuje na kompletne dane lub osobną autoryzację), #227 (audyt Docker/containerd read-only oczekuje na wyniki). Pozostałe historyczne pozycje w dalszej części dokumentu wymagają ponownego uzgodnienia z GitHub; nie traktować ich snapshotu z 2026-12-06 jako bieżącego.
 
@@ -26,11 +26,11 @@
 | Gałąź główna | `main` |
 | Bazowy HEAD `main` | `7736eb419dfb8ec2d6680910edabad3b612c18eb` |
 | Ostatni commit | `Merge pull request #228` — Crafting freshness/cache diagnostics |
-| Otwarte Pull Requesty | Brak potwierdzonych otwartych PR po merge #228 (sprawdzono 2026-12-10) |
+| Otwarte Pull Requesty | #229 — synchronizacja dokumentacji i opisów GitHub |
 | Ostatni scalony PR | #228 — Crafting freshness i diagnostyka cache |
 | Poprzednie scalone PR | #192 — poprawka GP/slot-hour; #191 — synchronizacja statusu; #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
 | Ostatni potwierdzony CI dla `main` | workflow #1277 SUCCESS dla SHA `7736eb419dfb8ec2d6680910edabad3b612c18eb` |
-| Ostatni PR dokumentacyjny | #194: synchronizacja statusu, planu realizacji, rejestru Known Issues i raportu HELM #173; aktualny wynik walidacji sprawdzaj na karcie PR dla bieżącego HEAD |
+| Ostatni PR dokumentacyjny | #229 — status po PR #228 i porządkowanie opisów PR/Issue; CI oczekuje na wynik dla aktualnego HEAD |
 | Deploy / SSH / audyty produkcyjne w run #1277 | SKIPPED |
 | Ostatnio zweryfikowane otwarte Issues | #223, #226, #227; historyczna tabela sekcji 8 wymaga dalszego triage |
 
@@ -249,6 +249,12 @@ Dozwolone prace w tym okresie:
 3. `docs/*` — synchronizacja dokumentacji ze stanem repozytorium i wdrożeń.
 
 ### Otwarte prace i warunki domknięcia
+
+| [#227](https://github.com/skippy91-pl/idleclans-market-scanner/issues/227) | OPEN | Odczytowo potwierdzić stan Docker Engine/containerd i kontenerów po restarcie; wymaga danych operatora lub osobnej autoryzacji VPS. |
+| [#226](https://github.com/skippy91-pl/idleclans-market-scanner/issues/226) | OPEN | Uzgodnić pełne zdarzenia SSH `Accepted` i efektywną konfigurację sshd/Fail2ban; wymaga kompletnych zanonimizowanych danych lub osobnej autoryzacji VPS. |
+| [#223](https://github.com/skippy91-pl/idleclans-market-scanner/issues/223) | OPEN / PARTIAL | Etapy 1–3 wykonane przez PR #224 i #228; etap 4 odroczony przez FEATURE FREEZE. Zebrać dane telemetryczne i przeprowadzić odbiór przed zamknięciem. |
+
+Pozostałe pozycje poniżej pochodzą z wcześniejszego snapshotu i wymagają osobnego uzgodnienia z bieżącym GitHub.
 
 | Issue | Stan | Następny warunek |
 |---|---|---|
