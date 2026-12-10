@@ -38,6 +38,7 @@ from idleclans_market_flipper.crafting_fast_scan import (
     decimalize_book,
     filter_nontradeable_recipes,
     parse_latest_prices,
+    prioritize_funnel_item_names,
     select_actionable_opportunities,
 )
 from idleclans_market_flipper.crafting_recipes import (
@@ -779,6 +780,51 @@ class PriceFunnelTests(unittest.TestCase):
         self.assertEqual(len(result.rejected_recipe_ids), 10)
         self.assertEqual(len(result.audit_recipe_ids), 1)
         self.assertIn(1, result.item_ids)
+
+
+class FunnelPriorityTests(unittest.TestCase):
+    def test_books_follow_highest_optimistic_margin_recipe_first(self) -> None:
+        high = CraftingRecipe(
+            "high", "High output", Decimal(1),
+            (RecipeIngredient("High input", 1),),
+        )
+        low = CraftingRecipe(
+            "low", "Low output", Decimal(1),
+            (RecipeIngredient("Low input", 1),),
+        )
+        graph = validate_recipe_graph([low, high])
+        names = {
+            "High input": 1,
+            "High output": 2,
+            "Low input": 3,
+            "Low output": 4,
+        }
+        ordered = prioritize_funnel_item_names(
+            ("low", "high"), graph, names,
+            {"low": Decimal("10"), "high": Decimal("100")},
+        )
+        self.assertEqual(ordered, ("High input", "High output", "Low input", "Low output"))
+
+    def test_unscored_recipes_follow_scored_recipes_deterministically(self) -> None:
+        first = CraftingRecipe(
+            "first", "First output", Decimal(1),
+            (RecipeIngredient("First input", 1),),
+        )
+        second = CraftingRecipe(
+            "second", "Second output", Decimal(1),
+            (RecipeIngredient("Second input", 1),),
+        )
+        graph = validate_recipe_graph([second, first])
+        names = {
+            "First input": 1,
+            "First output": 2,
+            "Second input": 3,
+            "Second output": 4,
+        }
+        ordered = prioritize_funnel_item_names(
+            ("second", "first"), graph, names, {"second": Decimal("5")}
+        )
+        self.assertEqual(ordered, ("Second input", "Second output", "First input", "First output"))
 
 
 class ActionableSelectionTests(unittest.TestCase):
