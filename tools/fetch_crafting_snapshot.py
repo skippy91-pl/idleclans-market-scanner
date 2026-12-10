@@ -46,6 +46,7 @@ from idleclans_market_flipper.crafting_fast_scan import (
     decimalize_book,
     filter_nontradeable_recipes,
     parse_latest_prices,
+    prioritize_funnel_item_names,
 )
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, load_recipes
 
@@ -278,7 +279,7 @@ def _fetch_books(
     diagnostics = book_diagnostics if book_diagnostics is not None else {}
     product_ids = product_ids or set()
 
-    for name in sorted(item_ids):
+    for fetch_order, name in enumerate(item_ids):
         item_id = item_ids[name]
         fetch_started_at = time.time()
         fetch_started_monotonic = time.monotonic()
@@ -342,6 +343,7 @@ def _fetch_books(
         )
         diagnostics[name] = {
             "item_id": item_id,
+            "fetch_order": fetch_order,
             "fetched_at": fetched_at,
             "fetch_started_at": fetch_started_at,
             "response_received_at": response_received_at,
@@ -472,8 +474,17 @@ def capture_snapshot(
         tax_rate=tax_rate,
     )
     selected_ids = set(funnel.item_ids)
+    recipe_graph = {recipe.recipe_id: recipe for recipe in tradeable_recipes}
+    priority_names = prioritize_funnel_item_names(
+        (*funnel.kept_recipe_ids, *funnel.audit_recipe_ids),
+        recipe_graph,
+        ids_by_name,
+        funnel.margin_by_recipe,
+    )
     selected_item_ids = {
-        name: item_id for name, item_id in ids_by_name.items() if item_id in selected_ids
+        name: ids_by_name[name]
+        for name in priority_names
+        if ids_by_name[name] in selected_ids
     }
     product_ids = {
         recipe.output_item_id or ids_by_name[recipe.output_name]

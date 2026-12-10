@@ -596,6 +596,36 @@ def _collect_funnel_item_ids(
     return tuple(sorted(item_ids))
 
 
+def prioritize_funnel_item_names(
+    recipe_ids: Sequence[str],
+    graph: Mapping[str, CraftingRecipe],
+    name_to_item_id: Mapping[str, int],
+    margin_by_recipe: Mapping[str, Decimal],
+) -> tuple[str, ...]:
+    """Order required books by the best optimistic recipe margin they support."""
+    ranked_recipe_ids = sorted(
+        (recipe_id for recipe_id in recipe_ids if recipe_id in graph),
+        key=lambda recipe_id: (
+            recipe_id not in margin_by_recipe,
+            -margin_by_recipe.get(recipe_id, Decimal("0")),
+            recipe_id,
+        ),
+    )
+    ordered_names: list[str] = []
+    seen_names: set[str] = set()
+    for recipe_id in ranked_recipe_ids:
+        names = _recipe_names(graph[recipe_id], graph)
+        resolved_names = sorted(
+            (name for name in names if name in name_to_item_id),
+            key=lambda name: (name_to_item_id[name], name),
+        )
+        for name in resolved_names:
+            if name not in seen_names:
+                seen_names.add(name)
+                ordered_names.append(name)
+    return tuple(ordered_names)
+
+
 def build_price_funnel(
     recipes: Sequence[CraftingRecipe],
     name_to_item_id: Mapping[str, int],
