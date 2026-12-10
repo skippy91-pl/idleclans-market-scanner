@@ -725,12 +725,12 @@ def capture_snapshot(
         all_books.update(batch_books)
         for name, book in batch_books.items():
             item_id = ids_by_name[name]
-            item_metadata = catalog[item_id]
+            metadata_row = catalog[item_id]
             book.update(
                 {
                     "item_id": item_id,
-                    "tradeable": item_metadata.get("tradeable"),
-                    "discontinued": item_metadata.get("discontinued"),
+                    "tradeable": metadata_row.get("tradeable"),
+                    "discontinued": metadata_row.get("discontinued"),
                 }
             )
         batch_document = {

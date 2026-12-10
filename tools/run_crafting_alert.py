@@ -234,7 +234,11 @@ def _evaluation_batches(
             raise ValueError("snapshot batch recipe identifiers must be arrays")
         selection_time = batch.get("selection_at_epoch")
         try:
-            selection_epoch = float(selection_time)
+            selection_epoch = (
+                float(selection_time)
+                if selection_time is not None
+                else fallback_now
+            )
         except (TypeError, ValueError, OverflowError):
             selection_epoch = fallback_now
         if not math.isfinite(selection_epoch):
@@ -814,7 +818,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("--depth-embeds and --legacy-report cannot be combined")
 
             if args.depth_embeds:
-                batch_results: dict[int, list[Any]] = {50: [], 100: [], 500: []}
+                batch_results_by_size: dict[int, list[Any]] = {50: [], 100: [], 500: []}
                 for batch in evaluation_batches:
                     batch_books = _fresh_books_for_batch(
                         cast(OrderBooks, batch["books"]),
@@ -828,18 +832,18 @@ def main(argv: list[str] | None = None) -> int:
                         tax_rate=tax_rate,
                     )
                     for batch_size, rows in rows_by_size.items():
-                        batch_results[batch_size].extend(
+                        batch_results_by_size[batch_size].extend(
                             row for row in rows
                             if not allowed_ids or row.recipe_id in allowed_ids
                         )
-                payloads = build_crafting_depth_payloads(batch_results, tax_rate=tax_rate)
+                payloads = build_crafting_depth_payloads(batch_results_by_size, tax_rate=tax_rate)
                 if args.dry_run:
                     print(json.dumps(payloads, ensure_ascii=False, indent=2))
                     emit_telemetry()
                     return 0
                 qualifying_count = sum(
                     is_qualifying_crafting_result(result)
-                    for rows in batch_results.values()
+                    for rows in batch_results_by_size.values()
                     for result in rows
                 )
                 if qualifying_count == 0:
@@ -856,7 +860,7 @@ def main(argv: list[str] | None = None) -> int:
                         "Missing DISCORD_CRAFTING_WEBHOOK_URL and DISCORD_WEBHOOK_URL"
                     )
                 send_crafting_depth_payloads(session, webhook_url, payloads)
-                row_count = sum(len(rows) for rows in batch_results.values())
+                row_count = sum(len(rows) for rows in batch_results_by_size.values())
                 print(
                     "Discord crafting depth report sent: "
                     f"{row_count} recipe/batch rows in {len(payloads)} messages."
@@ -962,17 +966,16 @@ def main(argv: list[str] | None = None) -> int:
                     result for result in batch_results
                     if not allowed_ids or result.recipe_id in allowed_ids
                 ]
-                legacy_opportunities.extend(
-                    rank_opportunities(
-                        batch_results,
-                        recipes,
-                        batch_books,
-                        crafts=args.crafts,
-                        tax_rate=tax_rate,
-                        mode=args.mode,
-                        min_gph=args.min_gph,
-                    )
+                ranked_batch_opportunities = rank_opportunities(
+                    batch_results,
+                    recipes,
+                    batch_books,
+                    crafts=args.crafts,
+                    tax_rate=tax_rate,
+                    mode=args.mode,
+                    min_gph=args.min_gph,
                 )
+                legacy_opportunities.extend(ranked_batch_opportunities)
             message = format_discord_message(
                 legacy_opportunities,
                 crafts=args.crafts,
