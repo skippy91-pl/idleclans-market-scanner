@@ -3,19 +3,19 @@
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wstrzymujemy inicjowanie i implementację nowych modułów funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych i potwierdzenia działania istniejących usług w produkcji. Dozwolone są wyłącznie `fix/*` (błędy, telemetria, połączenia read-only), `test/*` (integracja cross-module) i `docs/*` (synchronizacja dokumentacji).
 
 **Stan na:** 2026-12-10
-**Snapshot GitHub:** PR #228 scalony 2026-12-10 merge commitem `7736eb419dfb8ec2d6680910edabad3b612c18eb`. Post-merge workflow #1277 zakończył się SUCCESS dla dokładnego SHA `7736eb419dfb8ec2d6680910edabad3b612c18eb`. Wszystkie joby jakościowe i testowe zakończone SUCCESS; joby deploy/SSH/audytów produkcyjnych SKIPPED. PR #228 realizuje etapy 1–3 Issue #223; etap 4 (priorytetyzacja pobierania) pozostaje poza zakresem i odroczony przez FEATURE FREEZE.
+**Snapshot GitHub:** PR #231 scalony 2026-12-10 merge commitem `e881fb3cd2c26b809488c294dcf6ef102446a4fe`. Post-merge workflow #1286 zakończył się SUCCESS dla dokładnego SHA `e881fb3cd2c26b809488c294dcf6ef102446a4fe`. PR #230 wdrożył priorytetyzację pobierania ksiąg Crafting, a PR #231 ujednolicił TTL cache składników z limitem świeżości 180 s. Joby deploy/SSH/audytów produkcyjnych w #1286 pozostały SKIPPED.
 
-**Aktualny `main`:** `7736eb419dfb8ec2d6680910edabad3b612c18eb` — merge commit PR #228, scalony 2026-12-10 16:19:32 UTC. Poprzedni merge commit PR #224: `46cc51c05b6e84a21869a5e66152384cab9d360c`; PR #225: `595a811971bb263ee41f13b658802dd778a9d81d`.
+**Aktualny `main`:** `e881fb3cd2c26b809488c294dcf6ef102446a4fe` — merge commit PR #231, scalony 2026-12-10 17:59:47 UTC. Poprzednie scalenia: PR #230 `2858b6df7b7ef5b522244956ecbaaf871502ebb2`; PR #229 `c1396277bfe79144461c1353e88eb4d447b7b3a6`; PR #228 `7736eb419dfb8ec2d6680910edabad3b612c18eb`.
 
-**Ostatni potwierdzony CI dla `main`:** workflow #1277 `SUCCESS` dla SHA `7736eb419dfb8ec2d6680910edabad3b612c18eb`. Joby Python/coverage, Chromium/Firefox/WebKit, static quality/HELM DOM i HELM isolation: SUCCESS. Joby deploy, SSH i audytów produkcyjnych: SKIPPED.
+**Ostatni potwierdzony CI dla `main`:** workflow #1286 `SUCCESS` dla SHA `e881fb3cd2c26b809488c294dcf6ef102446a4fe`. Joby Python/coverage, Chromium/Firefox/WebKit, static quality/HELM DOM i HELM isolation: SUCCESS. Joby deploy, SSH i audytów produkcyjnych: SKIPPED.
 
 **Ostatni historycznie potwierdzony sukces joba deploy:** workflow #913 dla wcześniejszego SHA `1c90622e34836743993b948f60ea87a7b30a4f07`. Nie jest to dowód wdrożenia aktualnego `main`.
 
 **HELM / VPS:** bieżący stan procesu `helm-dashboard.service`, dostępność dashboardu, stan danych telemetrycznych i konfiguracja runtime pozostają niezweryfikowane. Weryfikacja post-merge była wyłącznie GitHub-side; nie wykonywano SSH, odczytu VPS ani operacji na produkcyjnych bazach.
 
-**Pull Requesty:** PR #228, #225 i #224 są scalone. PR #229 (synchronizacja dokumentacji i opisów GitHub) jest OPEN, niescalony i oczekuje na CI/review.
+**Pull Requesty:** Brak otwartych PR przed niniejszą zmianą (weryfikacja GitHub 2026-12-10). Ostatnie scalenia: #231, #230, #229, #228, #225, #224. PR #229 jest scalony (`c1396277bfe79144461c1353e88eb4d447b7b3a6`).
 
-**Otwarte Issues — ostatnia weryfikacja 2026-12-10:** #223 (Crafting freshness; etapy 1–3 wdrożone, etap 4 odroczony), #226 (audyt SSH read-only oczekuje na kompletne dane lub osobną autoryzację), #227 (audyt Docker/containerd read-only oczekuje na wyniki). Pozostałe historyczne pozycje w dalszej części dokumentu wymagają ponownego uzgodnienia z GitHub; nie traktować ich snapshotu z 2026-12-06 jako bieżącego.
+**Otwarte Issues — ostatnia weryfikacja 2026-12-10:** #223 (Crafting freshness; etapy 1–4 wdrożone przez PR #224/#228/#230/#231, Issue nadal OPEN do odbioru telemetryki i kryteriów akceptacji), #226 (audyt SSH read-only oczekuje na kompletne dane lub osobną autoryzację), #227 (audyt Docker/containerd read-only oczekuje na wyniki). Pozostałe historyczne pozycje w dalszej części dokumentu wymagają ponownego uzgodnienia z GitHub; nie traktować ich snapshotu z 2026-12-06 jako bieżącego.
 
 **Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/specs/script-specifications.md).
 
@@ -24,14 +24,14 @@
 | Element | Stan |
 |---|---|
 | Gałąź główna | `main` |
-| Bazowy HEAD `main` | `7736eb419dfb8ec2d6680910edabad3b612c18eb` |
-| Ostatni commit | `Merge pull request #228` — Crafting freshness/cache diagnostics |
-| Otwarte Pull Requesty | #229 — synchronizacja dokumentacji i opisów GitHub |
-| Ostatni scalony PR | #228 — Crafting freshness i diagnostyka cache |
+| Bazowy HEAD `main` | `e881fb3cd2c26b809488c294dcf6ef102446a4fe` |
+| Ostatni commit | `fix(crafting): align cache TTL with freshness guard (#231)` |
+| Otwarte Pull Requesty | Brak (stan na 2026-12-10) |
+| Ostatni scalony PR | #231 — spójność TTL cache i limitu świeżości Crafting |
 | Poprzednie scalone PR | #192 — poprawka GP/slot-hour; #191 — synchronizacja statusu; #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
-| Ostatni potwierdzony CI dla `main` | workflow #1277 SUCCESS dla SHA `7736eb419dfb8ec2d6680910edabad3b612c18eb` |
-| Ostatni PR dokumentacyjny | #229 — status po PR #228 i porządkowanie opisów PR/Issue; CI oczekuje na wynik dla aktualnego HEAD |
-| Deploy / SSH / audyty produkcyjne w run #1277 | SKIPPED |
+| Ostatni potwierdzony CI dla `main` | workflow #1286 SUCCESS dla SHA `e881fb3cd2c26b809488c294dcf6ef102446a4fe` |
+| Ostatni PR dokumentacyjny | #229 — scalony (`c1396277bfe79144461c1353e88eb4d447b7b3a6`); synchronizacja po PR #231 przygotowana w niniejszym PR |
+| Deploy / SSH / audyty produkcyjne w run #1286 | SKIPPED |
 | Ostatnio zweryfikowane otwarte Issues | #223, #226, #227; historyczna tabela sekcji 8 wymaga dalszego triage |
 
 ### Ostatnie scalenia
@@ -41,6 +41,8 @@
 | [#224](https://github.com/skippy91-pl/idleclans-market-scanner/pull/224) | Diagnostyka wieku ksiąg i selekcji Crafting; CI #1268 SUCCESS | Scalony; `46cc51c05b6e84a21869a5e66152384cab9d360c` |
 | [#225](https://github.com/skippy91-pl/idleclans-market-scanner/pull/225) | Równoległe runnery CI, stabilizacja Chromium, coverage i izolacja testów | Scalony; `595a811971bb263ee41f13b658802dd778a9d81d`; CI #1266 SUCCESS |
 | [#228](https://github.com/skippy91-pl/idleclans-market-scanner/pull/228) | Telemetria per-book, przyczyny cache miss i deterministyczne testy długiego snapshotu | Scalony; `7736eb419dfb8ec2d6680910edabad3b612c18eb`; CI #1277 SUCCESS |
+| [#230](https://github.com/skippy91-pl/idleclans-market-scanner/pull/230) | Priorytetyzacja pobierania ksiąg Crafting według marży | Scalony; `2858b6df7b7ef5b522244956ecbaaf871502ebb2` |
+| [#231](https://github.com/skippy91-pl/idleclans-market-scanner/pull/231) | Ujednolicenie TTL cache składników z limitem świeżości 180 s | Scalony; `e881fb3cd2c26b809488c294dcf6ef102446a4fe`; CI #1286 SUCCESS |
 | [#80](https://github.com/skippy91-pl/idleclans-market-scanner/pull/80) | Actionable TOP-5 Crafting Alert, wspólny szybki skan i cache WAL, limiter żądań | Scalony; `9c981d3096b693d105005d7f6dceaa35a4219ccf` |
 | [#81](https://github.com/skippy91-pl/idleclans-market-scanner/pull/81) | Prywatny dashboard HELM, konta 6+3+3, ledger i telemetry | Scalony; `888a8413a6eee36cacb53f9bd007658935a46aad` |
 | [#82](https://github.com/skippy91-pl/idleclans-market-scanner/pull/82) | Naprawa pipeline'u wdrożeniowego: pliki HELM, zależności runtime, rollback i synchronizacja jednostki | Scalony; `b7fcfee2a5503e35b91b26bc3c2e493b3f30507d` |
@@ -84,12 +86,12 @@
 
 ### Ostatnie potwierdzenia CI i deployu
 
-- **Główny commit:** `7736eb419dfb8ec2d6680910edabad3b612c18eb` (merge PR #228).
-- **CI main:** workflow #1277 `SUCCESS` dla dokładnego SHA `7736eb419dfb8ec2d6680910edabad3b612c18eb`.
+- **Główny commit:** `e881fb3cd2c26b809488c294dcf6ef102446a4fe` (merge PR #231).
+- **CI main:** workflow #1286 `SUCCESS` dla dokładnego SHA `e881fb3cd2c26b809488c294dcf6ef102446a4fe`.
 - Job „Lint, tests and syntax” oraz wszystkie kroki jakościowe zakończyły się `SUCCESS`, w tym Python suite/branch coverage, Ruff, mypy, vulture, xenon, pip-audit, HELM DOM i py_compile.
-- Joby jakościowe #1277: Python/coverage, przeglądarki Chromium/Firefox/WebKit, static quality/HELM DOM i izolacja HELM — `SUCCESS`.
+- Joby jakościowe #1286: Python/coverage, przeglądarki Chromium/Firefox/WebKit, static quality/HELM DOM i izolacja HELM — `SUCCESS`.
 - Krok `Measure Ruff formatting baseline (informational)` jest informacyjny i nie stanowi blokującej bramki formatowania.
-- Joby deploy, SSH i audytów produkcyjnych w #1277 zakończyły się `SKIPPED`.
+- Joby deploy, SSH i audytów produkcyjnych w #1286 zakończyły się `SKIPPED`.
 - Run #1118 potwierdza jakość kodu na dokładnym SHA `main`. Nie potwierdza wdrożenia, stanu VPS, usługi HELM ani telemetryki produkcyjnej.
 
 ### Bieżący stan wdrożenia
@@ -233,10 +235,10 @@ Podstawowa komenda regresji: `python -m unittest discover -s tests -v`. Pełny z
 
 ### Ostatni checkpoint (2026-12-10)
 
-- PR #228 scalony; post-merge CI #1277 SUCCESS dla `7736eb419dfb8ec2d6680910edabad3b612c18eb`.
-- Issue #223 pozostaje OPEN: etapy 1–3 zakończone; dalsza priorytetyzacja pobierania (etap 4) odroczona przez FEATURE FREEZE. Nie zamykać Issue, dopóki pozostałe kryteria odbioru nie zostaną spełnione i zaakceptowane.
+- PR #230 i #231 scalone; post-merge CI #1286 SUCCESS dla `e881fb3cd2c26b809488c294dcf6ef102446a4fe`.
+- Issue #223 pozostaje OPEN: etapy 1–4 wdrożone przez PR #224/#228/#230/#231. Pozostaje potwierdzenie zachowania na rzeczywistym przebiegu, analiza telemetryki freshness rejection i odbiór operatora.
 - Issues #226 i #227 pozostają zadaniami audytowymi read-only; wymagają danych operatora lub osobnej autoryzacji dostępu do VPS.
-- Brak deployu, SSH i operacji na produkcyjnych bazach w run #1277.
+- Deploy, SSH i audyty produkcyjne w run #1286: SKIPPED. Brak nowego potwierdzenia stanu VPS lub wdrożenia SHA #231.
 
 
 **FEATURE FREEZE — aktywny.** Nie planujemy nowych modułów ani rozszerzeń funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych cross-module oraz potwierdzenia działania istniejących usług w produkcji.
