@@ -40,6 +40,7 @@ from idleclans_market_flipper.core import (
 from idleclans_market_flipper.crafting_fast_scan import (
     DEFAULT_CACHE_PATH,
     INGREDIENT_TTL_SECONDS,
+    MAX_BOOK_AGE_SECONDS,
     PRODUCT_TTL_SECONDS,
     SQLiteMarketCache,
     build_price_funnel,
@@ -362,7 +363,7 @@ def _fetch_books(
             continue
         age = selection_time - float(fetched_at_value)
         row["age_at_selection_seconds"] = round(age, 3)
-        row["fresh_at_selection"] = math.isfinite(age) and 0 <= age <= 180.0
+        row["fresh_at_selection"] = math.isfinite(age) and 0 <= age <= MAX_BOOK_AGE_SECONDS
         if math.isfinite(age):
             ages.append(age)
     ordered_ages = sorted(ages)
@@ -378,8 +379,8 @@ def _fetch_books(
             ),
             "p95_age_seconds": round(ordered_ages[p95_index], 3),
             "max_age_seconds": round(ordered_ages[-1], 3),
-            "fresh_count": sum(0 <= age <= 180.0 for age in ordered_ages),
-            "stale_count": sum(age > 180.0 for age in ordered_ages),
+            "fresh_count": sum(0 <= age <= MAX_BOOK_AGE_SECONDS for age in ordered_ages),
+            "stale_count": sum(age > MAX_BOOK_AGE_SECONDS for age in ordered_ages),
         }
     else:
         freshness_summary = {

@@ -25,6 +25,8 @@ from idleclans_market_flipper.crafting_fast_scan import (
     CACHE_PARAMS_HASH,
     CACHE_SCHEMA_VERSION,
     GLOBAL_REQUEST_LIMIT,
+    INGREDIENT_TTL_SECONDS,
+    MAX_BOOK_AGE_SECONDS,
     ActionableOpportunity,
     LatestPrice,
     SQLiteMarketCache,
@@ -118,16 +120,26 @@ class SQLiteMarketCacheTests(unittest.TestCase):
         self.cache.get_or_fetch(1, fetch, ttl_seconds=75)
         self.assertEqual(len(calls), 2)
 
-    def test_ingredient_ttl_remains_fresh_for_240_seconds(self) -> None:
+    def test_ingredient_ttl_expires_at_snapshot_freshness_limit(self) -> None:
         calls = []
+
         def fetch():
             calls.append(1)
             return {"sell_levels": [{"price": 3, "quantity": 2}], "buy_levels": []}
-        self.cache.get_or_fetch(2, fetch, ttl_seconds=240)
-        self.clock.value += 239
-        _, hit, _ = self.cache.get_or_fetch(2, fetch, ttl_seconds=240)
+
+        self.assertEqual(INGREDIENT_TTL_SECONDS, MAX_BOOK_AGE_SECONDS)
+        self.cache.get_or_fetch(2, fetch, ttl_seconds=INGREDIENT_TTL_SECONDS)
+        self.clock.value += MAX_BOOK_AGE_SECONDS - 1
+        _, hit, _ = self.cache.get_or_fetch(
+            2, fetch, ttl_seconds=INGREDIENT_TTL_SECONDS
+        )
         self.assertTrue(hit)
-        self.assertEqual(len(calls), 1)
+        self.clock.value += 2
+        _, hit, _ = self.cache.get_or_fetch(
+            2, fetch, ttl_seconds=INGREDIENT_TTL_SECONDS
+        )
+        self.assertFalse(hit)
+        self.assertEqual(len(calls), 2)
 
     def test_empty_book_uses_sixty_second_negative_ttl(self) -> None:
         calls = []

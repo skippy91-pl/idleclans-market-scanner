@@ -35,8 +35,10 @@ CACHE_PARAMS_HASH = hashlib.sha256(b"comprehensive-depth-v1").hexdigest()
 GLOBAL_WINDOW_SECONDS = 60.0
 GLOBAL_REQUEST_LIMIT = 45
 INFLIGHT_LEASE_SECONDS = 12.0
+# Cache TTL must not exceed the selector's book-freshness contract.
+MAX_BOOK_AGE_SECONDS = 180.0
 PRODUCT_TTL_SECONDS = 75.0
-INGREDIENT_TTL_SECONDS = 240.0
+INGREDIENT_TTL_SECONDS = MAX_BOOK_AGE_SECONDS
 NEGATIVE_TTL_SECONDS = 60.0
 
 
@@ -694,7 +696,7 @@ def select_actionable_opportunities(
     top_n: int = 5,
     max_batch: int = 500,
     now: float | None = None,
-    max_book_age_seconds: float = 180.0,
+    max_book_age_seconds: float = MAX_BOOK_AGE_SECONDS,
     diagnostics: dict[str, int] | None = None,
 ) -> list[ActionableOpportunity]:
     """Choose the largest fresh GREEN positive batch once per recipe."""
@@ -859,7 +861,7 @@ def book_freshness_metrics(
     books: Mapping[str, Mapping[str, Any]],
     *,
     now: float,
-    max_age_seconds: float = 180.0,
+    max_age_seconds: float = MAX_BOOK_AGE_SECONDS,
 ) -> dict[str, int | float | None]:
     """Summarize snapshot book ages without treating missing timestamps as zero."""
     ages: list[float] = []
