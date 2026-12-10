@@ -29,6 +29,13 @@ Prace pozostają analityczne; składanie ofert jest ręczne.
 
 ## 3. Crafting Arbitrage — propozycje odroczone
 
+### Aktualny checkpoint stabilizacyjny (2026-12-10)
+
+PR #224 i #228 zostały scalone. PR #224 dodał diagnostykę wieku ksiąg i liczników selekcji; PR #228 uzupełnił ją o telemetrię per-book (wiek w chwili selekcji, czasy pobierania, agregaty min/median/p95/max), przyczyny cache miss oraz deterministyczną symulację 162 sekwencyjnych ksiąg. Post-merge CI #1277 zakończyło się SUCCESS dla `main` SHA `7736eb419dfb8ec2d6680910edabad3b612c18eb`.
+
+Etapy 1–3 Issue #223 są zrealizowane. Etap 4 (priorytetyzacja kolejności pobierania) pozostaje propozycją poza zakresem i jest odroczony przez aktywny FEATURE FREEZE. Nie zwiększać bezwarunkowo limitu świeżości 180 s ani nie zmieniać kryteriów ekonomicznych. Brak dowodów produkcyjnych: run #1277 pominął deploy, SSH i audyty produkcyjne.
+
+
 V3, V3.1, katalog 168 receptur, porównanie ścieżek `expanded`/`direct` i CLI znajdują się w repozytorium. Stan ich wdrożenia należy ustalać wyłącznie na podstawie [STATUS_PROJEKTU.md](STATUS_PROJEKTU.md), nie z samej obecności kodu na `main`. Dalsze propozycje pozostają odroczone przez FEATURE FREEZE; handel nie jest automatyzowany.
 
 ### A. Bogatszy raport Discord
