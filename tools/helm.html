@@ -1572,6 +1572,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     return "idleclans:helm:partial-fill:"+encodeURIComponent(cycleId);
   }
 
+  function createPartialFillIdempotencyKey() {
+    const cryptoApi=typeof crypto!=="undefined"?crypto:null;
+    if(typeof cryptoApi?.randomUUID==="function")return cryptoApi.randomUUID();
+    if(typeof cryptoApi?.getRandomValues!=="function"){
+      throw new Error("Bezpieczny generator identyfikatorów jest niedostępny w tej przeglądarce.");
+    }
+    const bytes=new Uint8Array(16);
+    cryptoApi.getRandomValues(bytes);
+    bytes[6]=(bytes[6]&0x0f)|0x40;
+    bytes[8]=(bytes[8]&0x3f)|0x80;
+    const hex=Array.from(bytes,byte=>byte.toString(16).padStart(2,"0")).join("");
+    return hex.slice(0,8)+"-"+hex.slice(8,12)+"-"+hex.slice(12,16)+"-"+hex.slice(16,20)+"-"+hex.slice(20);
+  }
+
   function partialFillIdempotencyKey(cycleId,payload) {
     const fingerprint=JSON.stringify(payload);
     let previous=partialFillIdempotencyKeys.get(cycleId);
@@ -1587,7 +1601,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       partialFillIdempotencyKeys.set(cycleId,previous);
       return previous.key;
     }
-    const key=crypto.randomUUID();
+    const key=createPartialFillIdempotencyKey();
     const entry={fingerprint,key};
     partialFillIdempotencyKeys.set(cycleId,entry);
     try{
