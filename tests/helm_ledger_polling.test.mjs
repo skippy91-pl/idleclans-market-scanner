@@ -519,6 +519,108 @@ test('SELL form defaults to the unsold balance and records one-step idempotent s
   assert.equal(context.cycleAccordionState.has(sellingCycle.cycle_id), false);
 });
 
+test('partial SELL uses secure random bytes when randomUUID is unavailable and reuses the key on retry', async () => {
+  const sellingCycle = {
+    ...cycle,
+    phase: 'SELL',
+    filled_quantity: 3,
+    actual_cost_gp: '300',
+    cost_source: 'FLIPPER_BUY_FILLS',
+    sell_quantity: 5,
+    sold_quantity: 2,
+    actual_received_net_gp: '240',
+  };
+  const previousCrypto = context.crypto;
+  const previousApiResponse = apiResponse;
+  let randomCalls = 0;
+  vm.runInContext('clearPartialSellIdempotencyKey("active-cycle-42")', run);
+  vm.runInContext('cycleCloseDrafts.delete("active-cycle-42")', run);
+  vm.runInContext('cycleAccordionState.delete("active-cycle-42")', run);
+  context.crypto = {
+    getRandomValues: bytes => {
+      randomCalls += 1;
+      for (let index = 0; index < bytes.length; index += 1) bytes[index] = index;
+      return bytes;
+    },
+  };
+  apiResponse = { status: 'ACTIVE' };
+  try {
+    render([sellingCycle]);
+    const controls = inputs();
+    const quantity = controls.find(node => node.id === 'partial-sell-qty-active-cycle-42');
+    const revenue = controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42');
+    const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj SELL');
+    assert.ok(quantity && revenue && save);
+    quantity.value = '2';
+    revenue.value = '275,50';
+
+    const initialRequestCount = requests.length;
+    failureStatus = 503;
+    await save.dispatchEvent('click');
+    assert.equal(requests.length, initialRequestCount + 1);
+    assert.equal(requests.at(-1).path, '/api/cycles/active-cycle-42/record-sale');
+    const firstPayload = JSON.parse(requests.at(-1).options.body);
+    assert.deepEqual(firstPayload, {
+      quantity: 2,
+      total_revenue_gp: '275.50',
+      idempotency_key: '00010203-0405-4607-8809-0a0b0c0d0e0f',
+    });
+    assert.equal(randomCalls, 1);
+    assert.match(toasts.at(-1).message, /backend detail for status 503/);
+    assert.equal(save.disabled, false, 'a failed request must leave SELL retryable');
+
+    failureStatus = 0;
+    await save.dispatchEvent('click');
+    const retryPayload = JSON.parse(requests.at(-1).options.body);
+    assert.equal(retryPayload.idempotency_key, firstPayload.idempotency_key);
+    assert.equal(randomCalls, 1, 'an identical retry must reuse the persisted idempotency key');
+    assert.equal(toasts.at(-1).type, 'success');
+  } finally {
+    failureStatus = 0;
+    context.crypto = previousCrypto;
+    apiResponse = previousApiResponse;
+    vm.runInContext('clearPartialSellIdempotencyKey("active-cycle-42")', run);
+    vm.runInContext('cycleCloseDrafts.delete("active-cycle-42")', run);
+  }
+});
+
+test('partial SELL reports missing secure randomness without leaving the action disabled', async () => {
+  const sellingCycle = {
+    ...cycle,
+    phase: 'SELL',
+    filled_quantity: 3,
+    actual_cost_gp: '300',
+    cost_source: 'FLIPPER_BUY_FILLS',
+    sell_quantity: 5,
+    sold_quantity: 2,
+  };
+  const previousCrypto = context.crypto;
+  vm.runInContext('clearPartialSellIdempotencyKey("active-cycle-42")', run);
+  vm.runInContext('cycleCloseDrafts.delete("active-cycle-42")', run);
+  vm.runInContext('cycleAccordionState.delete("active-cycle-42")', run);
+  context.crypto = {};
+  try {
+    render([sellingCycle]);
+    const controls = inputs();
+    const quantity = controls.find(node => node.id === 'partial-sell-qty-active-cycle-42');
+    const revenue = controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42');
+    const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj SELL');
+    assert.ok(quantity && revenue && save);
+    quantity.value = '1';
+    revenue.value = '100';
+
+    const initialRequestCount = requests.length;
+    await save.dispatchEvent('click');
+    assert.equal(requests.length, initialRequestCount);
+    assert.match(toasts.at(-1).message, /Bezpieczny generator identyfikatorów/);
+    assert.equal(save.disabled, false, 'missing secure randomness must not strand the SELL action');
+  } finally {
+    context.crypto = previousCrypto;
+    vm.runInContext('clearPartialSellIdempotencyKey("active-cycle-42")', run);
+    vm.runInContext('cycleCloseDrafts.delete("active-cycle-42")', run);
+  }
+});
+
 test('partial Flipper BUY uses secure random bytes when randomUUID is unavailable', async () => {
   const flipperCycle = { ...cycle, scanner: 'flipper' };
   const previousCrypto = context.crypto;
