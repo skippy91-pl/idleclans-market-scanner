@@ -167,7 +167,7 @@ class SQLiteMarketCacheTests(unittest.TestCase):
             )
         )
         self.assertIsNone(self.cache._read(22, 75))
-        self.assertFalse(self.cache._available)
+        self.assertTrue(self.cache._available)
 
     def test_write_guard_rejects_older_fetched_at(self) -> None:
         self.cache._write(4, 1002.0, {"value": "new"}, "test")
