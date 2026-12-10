@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from collections.abc import Callable
+from typing import Any
 from pathlib import Path
 from types import SimpleNamespace
+from decimal import Decimal
 from unittest.mock import patch
 
 from idleclans_market_flipper.crafting_fast_scan import (
     CACHE_PARAMS_HASH,
     CACHE_SCHEMA_VERSION,
     SQLiteMarketCache,
+    select_actionable_opportunities,
 )
+from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
 from tools import fetch_crafting_snapshot
 
 
@@ -90,6 +95,178 @@ class CraftingSnapshotFreshnessTests(unittest.TestCase):
         over_boundary = self._capture(2, 180.01)
         self.assertEqual(over_boundary["Item 000"]["age_at_selection_seconds"], 180.01)
         self.assertFalse(over_boundary["Item 000"]["fresh_at_selection"])
+
+
+class InMemoryBatchCache:
+    """Cache fixture that records deterministic fetch timestamps."""
+
+    def __init__(self, clock: SimulatedClock) -> None:
+        self.clock = clock
+        self.cache_hits = 0
+        self.cache_diagnostics: dict[str, int] = {}
+        self.cache_status_by_item: dict[int, str] = {}
+
+    def acquire_request_slot(self) -> bool:
+        return True
+
+    def get_or_fetch(
+        self,
+        item_id: int,
+        fetcher: Callable[[], dict[str, object]],
+        *,
+        ttl_seconds: float,
+        source: str = "idleclans_public_api_get_only",
+    ) -> tuple[dict[str, object], bool, float]:
+        del ttl_seconds, source
+        payload = fetcher()
+        fetched_at = self.clock.time()
+        self.cache_status_by_item[item_id] = "miss_not_found"
+        self.cache_diagnostics["miss_not_found"] = (
+            self.cache_diagnostics.get("miss_not_found", 0) + 1
+        )
+        return payload, False, fetched_at
+
+
+class BatchedCraftingSnapshotTests(unittest.TestCase):
+    def test_long_capture_evaluates_each_batch_before_its_books_expire(self) -> None:
+        clock = SimulatedClock()
+        recipes: list[CraftingRecipe] = []
+        metadata: list[dict[str, object]] = []
+        item_names: dict[int, str] = {}
+        for index in range(80):
+            input_id = 20_000 + index * 2
+            output_id = input_id + 1
+            input_name = f"Batch input {index:03d}"
+            output_name = f"Batch output {index:03d}"
+            recipes.append(
+                CraftingRecipe(
+                    f"batch-recipe-{index:03d}",
+                    output_name,
+                    Decimal("1"),
+                    (RecipeIngredient(input_name, 1, item_id=input_id),),
+                    output_item_id=output_id,
+                )
+            )
+            for item_id, name in ((input_id, input_name), (output_id, output_name)):
+                item_names[item_id] = name
+                metadata.append(
+                    {
+                        "id": item_id,
+                        "name": name,
+                        "tradeable": True,
+                        "discontinued": False,
+                    }
+                )
+
+        graph = {recipe.recipe_id: recipe for recipe in recipes}
+        selected_ids: list[str] = []
+        selected_batches: list[dict[str, object]] = []
+        pacer_instances: set[int] = set()
+
+        def fake_get_json(
+            pacer: object,
+            _session: object,
+            *,
+            path: str,
+            **_kwargs: object,
+        ) -> Any:
+            pacer_instances.add(id(pacer))
+            clock.advance(1.45)
+            setattr(
+                pacer,
+                "http_requests_made",
+                getattr(pacer, "http_requests_made") + 1,
+            )
+            limiter = getattr(pacer, "request_limiter")
+            self.assertTrue(limiter.acquire_request_slot())
+            self.assertAlmostEqual(getattr(pacer, "request_delay"), 1.35)
+            self.assertAlmostEqual(getattr(pacer, "request_jitter"), 0.10)
+            if path == "/api/Configuration/market-settings":
+                timing = _kwargs.get("timing")
+                if isinstance(timing, dict):
+                    timing["response_received_at_utc"] = "2026-12-10T00:00:00+00:00"
+                return {
+                    "sellTaxPercentage": 1.0,
+                    "maxOfferSlotsFree": 3,
+                    "maxOfferSlotsPremium": 6,
+                }
+            if path == "/api/Items/metadata":
+                return metadata
+            if path == "/api/PlayerMarket/items/prices/latest":
+                return {"items": []}
+            item_id = int(path.rsplit("/", maxsplit=1)[-1])
+            name = item_names[item_id]
+            is_output = name.startswith("Batch output")
+            ask = 110 if is_output else 10
+            bid = 100 if is_output else 9
+            return {
+                "itemId": item_id,
+                "lowestSellPricesWithVolume": [{"key": ask, "value": 10_000}],
+                "highestBuyPricesWithVolume": [{"key": bid, "value": 10_000}],
+            }
+
+        def evaluate_batch(batch: dict[str, object]) -> None:
+            batch_recipes = [
+                graph[recipe_id]
+                for recipe_id in batch["kept_recipe_ids"]  # type: ignore[index]
+            ]
+            now = clock.time()
+            rows = select_actionable_opportunities(
+                batch_recipes,
+                graph,
+                batch["books"],  # type: ignore[arg-type]
+                tax_rate=Decimal(str(batch["tax_rate"])),
+                top_n=len(batch_recipes),
+                now=now,
+                max_batch=500,
+            )
+            selected_ids.extend(row.recipe.recipe_id for row in rows)
+            selected_batches.append(batch)
+
+        self.time_patch = patch.object(
+            fetch_crafting_snapshot,
+            "time",
+            SimpleNamespace(
+                time=clock.time,
+                monotonic=clock.monotonic,
+                perf_counter=clock.monotonic,
+                sleep=clock.advance,
+            ),
+        )
+        with (
+            self.time_patch,
+            patch.object(
+                fetch_crafting_snapshot._RequestPacer,
+                "get_json",
+                new=fake_get_json,
+            ),
+        ):
+            snapshot = fetch_crafting_snapshot.capture_snapshot(
+                recipes,
+                object(),  # type: ignore[arg-type]
+                cache=InMemoryBatchCache(clock),  # type: ignore[arg-type]
+                batch_callback=evaluate_batch,
+            )
+
+        telemetry = snapshot["telemetry"]
+        self.assertGreater(clock.time() - 1_000.0, 180.0)
+        self.assertEqual(len(pacer_instances), 1)
+        self.assertEqual(len(selected_ids), 80)
+        self.assertEqual(len(set(selected_ids)), 80)
+        self.assertGreater(telemetry["batch_count"], 1)
+        self.assertEqual(telemetry["book_freshness"]["fresh_count"], 160)
+        self.assertEqual(telemetry["book_freshness"]["stale_count"], 0)
+        self.assertEqual(len(selected_batches), telemetry["batch_count"])
+        for batch in selected_batches:
+            self.assertLessEqual(len(batch["books"]), 24)
+            freshness = batch["telemetry"]["book_freshness"]
+            self.assertEqual(freshness["stale_count"], 0)
+            self.assertLessEqual(freshness["max_age_seconds"], 180.0)
+            self.assertGreater(batch["telemetry"]["duration_seconds"], 0)
+        self.assertEqual(
+            len(telemetry["batch_diagnostics"]),
+            telemetry["batch_count"],
+        )
 
 
 class CacheMissDiagnosticsTests(unittest.TestCase):

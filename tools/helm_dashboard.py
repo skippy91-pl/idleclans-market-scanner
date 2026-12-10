@@ -11,7 +11,6 @@ import os
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections.abc import AsyncIterator
@@ -2763,82 +2762,59 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
     outputs: list[str] = []
     completed_scanners: list[str] = []
     crafting_started = time.perf_counter()
-    with tempfile.TemporaryDirectory(prefix="helm-") as temporary:
-        snapshot = str(Path(temporary) / "crafting-snapshot.json")
-        if "crafting" in scanners:
-            fetched = subprocess.run(  # noqa: S603,S607
-                [
-                    sys.executable,
-                    str(ROOT / "tools" / "fetch_crafting_snapshot.py"),
-                    "--cache-db",
-                    cache_db,
-                    "--output",
-                    snapshot,
-                ],
-                cwd=ROOT,
-                env=env,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=900,
-            )
-            if fetched.returncode != 0:
-                raise RuntimeError("Crafting data capture failed; inspect scanner logs")
-            evaluated = subprocess.run(  # noqa: S603,S607
-                [
-                    sys.executable,
-                    str(ROOT / "tools" / "run_crafting_alert.py"),
-                    "--skip-fetch",
-                    "--dry-run",
-                    "--snapshot",
-                    snapshot,
-                    "--cache-db",
-                    cache_db,
-                    "--helm-store",
-                ],
-                cwd=ROOT,
-                env=env,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=900,
-            )
-            if evaluated.returncode != 0:
-                raise RuntimeError("Crafting evaluation failed; inspect scanner logs")
-            marker = "HELM: saved crafting run "
-            for line in evaluated.stderr.splitlines():
-                if marker in line:
-                    run_id = line.split(marker, 1)[1].strip().split()[0]
-                    update_scan_run_metrics(
-                        run_id,
-                        {"wall_time_s": str(Decimal(str(time.perf_counter() - crafting_started)))},
-                        db_path=helm_db,
-                    )
-                    break
-            outputs.extend((fetched.stdout, evaluated.stderr))
-            completed_scanners.append("crafting")
-        if "flipper" in scanners:
-            scanned = subprocess.run(  # noqa: S603,S607
-                [
-                    sys.executable,
-                    str(ROOT / "tools" / "market_flipper.py"),
-                    "scan",
-                    "--cache-db",
-                    cache_db,
-                    "--helm-store",
-                ],
-                cwd=ROOT,
-                env=env,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=900,
-            )
-            if scanned.returncode != 0:
-                raise RuntimeError("Market Flipper scan failed; inspect scanner logs")
-            outputs.append(scanned.stderr)
-            completed_scanners.append("flipper")
-            _refresh_inventory_market_data(force=True, send_alerts=True)
+    if "crafting" in scanners:
+        evaluated = subprocess.run(  # noqa: S603,S607
+            [
+                sys.executable,
+                str(ROOT / "tools" / "run_crafting_alert.py"),
+                "--cache-db",
+                cache_db,
+                "--helm-store",
+                "--skip-discord",
+            ],
+            cwd=ROOT,
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        if evaluated.returncode != 0:
+            raise RuntimeError("Crafting evaluation failed; inspect scanner logs")
+        marker = "HELM: saved crafting run "
+        for line in evaluated.stderr.splitlines():
+            if marker in line:
+                run_id = line.split(marker, 1)[1].strip().split()[0]
+                update_scan_run_metrics(
+                    run_id,
+                    {"wall_time_s": str(Decimal(str(time.perf_counter() - crafting_started)))},
+                    db_path=helm_db,
+                )
+                break
+        outputs.append(evaluated.stderr)
+        completed_scanners.append("crafting")
+    if "flipper" in scanners:
+        scanned = subprocess.run(  # noqa: S603,S607
+            [
+                sys.executable,
+                str(ROOT / "tools" / "market_flipper.py"),
+                "scan",
+                "--cache-db",
+                cache_db,
+                "--helm-store",
+            ],
+            cwd=ROOT,
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        if scanned.returncode != 0:
+            raise RuntimeError("Market Flipper scan failed; inspect scanner logs")
+        outputs.append(scanned.stderr)
+        completed_scanners.append("flipper")
+        _refresh_inventory_market_data(force=True, send_alerts=True)
     return {
         "status": "completed",
         "scanners": completed_scanners,

@@ -45,7 +45,10 @@ from idleclans_market_flipper.crafting_discord import (
 )
 from idleclans_market_flipper.crafting_fast_scan import (
     DEFAULT_CACHE_PATH,
+    MAX_BOOK_AGE_SECONDS,
     SQLiteMarketCache,
+    _books_fresh,
+    _opportunity_sort_key,
     book_freshness_metrics,
     select_actionable_opportunities,
 )
@@ -141,6 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--top-n", type=_top_n, default=5, help="maximum actionable opportunities in the Discord alert (default: 5)")
     parser.add_argument("--max-batch", type=_positive_int, default=500, help="maximum output units per actionable recipe batch (default: 500)")
+    parser.add_argument("--batch-size", type=_positive_int, default=24, help="maximum unique market books per capture batch (default: 24)")
     parser.add_argument("--cache-db", type=Path, default=Path(os.getenv("IDLECLANS_CACHE_DB", str(DEFAULT_CACHE_PATH))), help="shared SQLite WAL cache path (default: /var/lib/idleclans/cache.sqlite)")
     parser.add_argument("--helm-store", action="store_true", help="persist this scan result to the local HELM dashboard database")
     parser.add_argument("--legacy-report", action="store_true", help="use the previous V3.1 text report instead of the default actionable TOP-N embed")
@@ -157,6 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="read the existing snapshot and print without HTTP or a webhook",
     )
+    parser.add_argument("--skip-discord", action="store_true", help="capture and evaluate normally but never send a Discord webhook")
     return parser
 
 
@@ -172,9 +177,8 @@ def get_webhook_url() -> str | None:
     return os.getenv("DISCORD_CRAFTING_WEBHOOK_URL") or os.getenv("DISCORD_WEBHOOK_URL")
 
 
-def load_snapshot(path: Path) -> OrderBooks:
-    """Load a raw order-book map or a snapshot document containing books."""
-    document: Any = json.loads(path.read_text(encoding="utf-8"))
+def _load_snapshot_books(document: Any) -> OrderBooks:
+    """Validate and load books from a snapshot document or one batch."""
     raw = document.get("books", document) if isinstance(document, dict) else None
     if not isinstance(raw, dict):
         raise ValueError("snapshot must be an object or an object with a books map")
@@ -187,6 +191,166 @@ def load_snapshot(path: Path) -> OrderBooks:
         ):
             raise ValueError(f"invalid order-book levels for {item}")
     return cast(OrderBooks, raw)
+
+
+def load_snapshot(path: Path) -> OrderBooks:
+    """Load a raw order-book map or a snapshot document containing books."""
+    document: Any = json.loads(path.read_text(encoding="utf-8"))
+    return _load_snapshot_books(document)
+
+
+def _evaluation_batches(
+    snapshot: dict[str, Any],
+    fallback_books: OrderBooks,
+    fallback_now: float,
+) -> list[dict[str, Any]]:
+    """Return validated per-batch books and their exact selection timestamps."""
+    raw_batches = snapshot.get("batches")
+    if not isinstance(raw_batches, list):
+        funnel = snapshot.get("funnel", {})
+        funnel = funnel if isinstance(funnel, dict) else {}
+        kept = funnel.get("kept_recipe_ids")
+        audit = funnel.get("audit_recipe_ids", [])
+        return [
+            {
+                "batch_index": 1,
+                "recipe_ids": list(kept) if isinstance(kept, list) else [],
+                "kept_recipe_ids": list(kept) if isinstance(kept, list) else [],
+                "audit_recipe_ids": list(audit) if isinstance(audit, list) else [],
+                "books": fallback_books,
+                "selection_at_epoch": fallback_now,
+                "completed_at_utc": snapshot.get("captured_at_utc"),
+            }
+        ]
+
+    result: list[dict[str, Any]] = []
+    for index, batch in enumerate(raw_batches, start=1):
+        if not isinstance(batch, dict):
+            raise ValueError("each snapshot batch must be an object")
+        recipe_ids = batch.get("recipe_ids", [])
+        kept_ids = batch.get("kept_recipe_ids", [])
+        audit_ids = batch.get("audit_recipe_ids", [])
+        if not all(isinstance(value, list) for value in (recipe_ids, kept_ids, audit_ids)):
+            raise ValueError("snapshot batch recipe identifiers must be arrays")
+        selection_time = batch.get("selection_at_epoch")
+        try:
+            selection_epoch = float(selection_time)
+        except (TypeError, ValueError, OverflowError):
+            selection_epoch = fallback_now
+        if not math.isfinite(selection_epoch):
+            selection_epoch = fallback_now
+        result.append(
+            {
+                **batch,
+                "batch_index": batch.get("batch_index", index),
+                "recipe_ids": recipe_ids,
+                "kept_recipe_ids": kept_ids,
+                "audit_recipe_ids": audit_ids,
+                "books": _load_snapshot_books(batch),
+                "selection_at_epoch": selection_epoch,
+            }
+        )
+    return result
+
+
+def _fresh_books_for_batch(books: OrderBooks, selection_epoch: float) -> OrderBooks:
+    """Exclude every book that is missing or stale at this batch's selection time."""
+    return cast(
+        OrderBooks,
+        {
+            name: book
+            for name, book in books.items()
+            if _books_fresh(
+                (name,),
+                books,
+                now=selection_epoch,
+                max_age_seconds=MAX_BOOK_AGE_SECONDS,
+            )
+        },
+    )
+
+
+def _merge_selection_diagnostics(
+    target: dict[str, int],
+    update: dict[str, int],
+) -> None:
+    """Accumulate independent batch counters without losing earlier batches."""
+    for name, value in update.items():
+        target[name] = target.get(name, 0) + value
+
+
+def _select_batched_opportunities(
+    batches: list[dict[str, Any]],
+    recipe_by_id: dict[str, CraftingRecipe],
+    *,
+    tax_rate: Decimal,
+    top_n: int,
+    max_batch: int,
+) -> tuple[list[Any], list[Any], dict[str, OrderBooks], dict[str, int], dict[str, int]]:
+    """Evaluate every recipe batch against its own books and selection clock."""
+    graph = recipe_by_id
+    all_opportunities: list[Any] = []
+    audit_opportunities: list[Any] = []
+    books_by_recipe: dict[str, OrderBooks] = {}
+    selection_metrics: dict[str, int] = {}
+    audit_metrics: dict[str, int] = {}
+
+    for batch in batches:
+        batch_books = cast(OrderBooks, batch["books"])
+        selection_epoch = float(batch["selection_at_epoch"])
+        candidate_ids = batch.get("kept_recipe_ids", [])
+        audit_ids = batch.get("audit_recipe_ids", [])
+        candidates = [
+            recipe_by_id[recipe_id]
+            for recipe_id in candidate_ids
+            if recipe_id in recipe_by_id
+        ]
+        audited = [
+            recipe_by_id[recipe_id]
+            for recipe_id in audit_ids
+            if recipe_id in recipe_by_id
+        ]
+        batch_selection_metrics: dict[str, int] = {}
+        selected = select_actionable_opportunities(
+            candidates,
+            graph,
+            batch_books,
+            tax_rate=tax_rate,
+            top_n=max(1, len(candidates)),
+            max_batch=max_batch,
+            now=selection_epoch,
+            diagnostics=batch_selection_metrics,
+        )
+        _merge_selection_diagnostics(selection_metrics, batch_selection_metrics)
+        all_opportunities.extend(selected)
+        for opportunity in selected:
+            books_by_recipe[opportunity.recipe.recipe_id] = batch_books
+
+        if audited:
+            batch_audit_metrics: dict[str, int] = {}
+            audited_selected = select_actionable_opportunities(
+                audited,
+                graph,
+                batch_books,
+                tax_rate=tax_rate,
+                top_n=len(audited),
+                max_batch=max_batch,
+                now=selection_epoch,
+                diagnostics=batch_audit_metrics,
+            )
+            _merge_selection_diagnostics(audit_metrics, batch_audit_metrics)
+            audit_opportunities.extend(audited_selected)
+
+    all_opportunities.sort(key=_opportunity_sort_key)
+    all_opportunities = all_opportunities[:top_n]
+    selection_metrics["opportunities_returned"] = len(all_opportunities)
+    return (
+        all_opportunities,
+        audit_opportunities,
+        books_by_recipe,
+        selection_metrics,
+        audit_metrics,
+    )
 
 
 def resolve_tax_rate(snapshot_path: Path, override: Decimal | None) -> Decimal:
@@ -372,6 +536,7 @@ def _persist_helm_crafting_run(
     tax_rate: Decimal,
     wall_time_s: float,
     selection_metrics: dict[str, int] | None = None,
+    books_by_recipe: dict[str, OrderBooks] | None = None,
 ) -> None:
     """Persist actionable scanner output without making a second game API request."""
     try:
@@ -386,6 +551,9 @@ def _persist_helm_crafting_run(
         rows: list[dict[str, Any]] = []
         for opportunity in opportunities[:5]:
             quote = opportunity.quote
+            opportunity_books = (books_by_recipe or {}).get(
+                opportunity.recipe.recipe_id, books
+            )
             crafts = max(1, int(opportunity.crafts))
             invested = (quote.cost_depth or Decimal("0")) + quote.fee
             rows.append({
@@ -402,9 +570,9 @@ def _persist_helm_crafting_run(
                 "sell_tax_percentage": str(tax_rate * Decimal("100")),
                 "visible_depth_basis": "current_snapshot_full_batch",
                 "market_books": {
-                    name: books[name]
+                    name: opportunity_books[name]
                     for name in (*opportunity.requirements.keys(), opportunity.recipe.output_name)
-                    if name in books
+                    if name in opportunity_books
                 },
             })
         metrics = {
@@ -416,6 +584,8 @@ def _persist_helm_crafting_run(
             "http_429_count": int(telemetry.get("http_429_count", 0) or 0),
             "book_freshness": telemetry.get("book_freshness", {}),
             "selection": selection_metrics or {},
+            "batch_count": int(telemetry.get("batch_count", 0) or 0),
+            "batch_diagnostics": telemetry.get("batch_diagnostics", []),
         }
         run_id = save_scan_run("crafting", metrics=metrics, opportunities=rows, db_path=os.getenv("HELM_DB_PATH", "/var/lib/idleclans/helm.sqlite"))
         print(f"HELM: saved crafting run {run_id}", file=sys.stderr)
@@ -473,6 +643,13 @@ def main(argv: list[str] | None = None) -> int:
     book_freshness: dict[str, int | float | None] = {}
     selection_diagnostics: dict[str, int] = {}
     audit_diagnostics: dict[str, int] = {}
+    books_by_recipe: dict[str, OrderBooks] = {}
+    streamed_opportunities: list[Any] = []
+    streamed_audit_opportunities: list[Any] = []
+    streamed_batch_books: dict[str, OrderBooks] = {}
+    streamed_selection_metrics: dict[str, int] = {}
+    streamed_audit_metrics: dict[str, int] = {}
+    streamed_batches_evaluated = False
 
     def emit_telemetry(audit_false_negatives: int = 0) -> None:
         telemetry = snapshot_document.get("telemetry", {})
@@ -507,17 +684,86 @@ def main(argv: list[str] | None = None) -> int:
             f"selection_without_fresh_path={selection_diagnostics.get('recipes_without_fresh_path', 0)} "
             f"selection_without_profitable_batch={selection_diagnostics.get('recipes_without_profitable_batch', 0)} "
             f"selection_opportunities={selection_diagnostics.get('opportunities_found', 0)} "
-            f"audit_without_fresh_path={audit_diagnostics.get('recipes_without_fresh_path', 0)}",
+            f"audit_without_fresh_path={audit_diagnostics.get('recipes_without_fresh_path', 0)} "
+            f"batch_count={int(telemetry.get('batch_count', 0) or 0)} "
+            f"batch_durations_s={','.join(str(row.get('duration_seconds', 'n/d')) for row in telemetry.get('batch_diagnostics', []) if isinstance(row, dict))}",
             file=sys.stderr,
         )
 
     try:
         recipes = load_recipes(args.recipes)
+        recipe_by_id = {recipe.recipe_id: recipe for recipe in recipes}
+
+        def evaluate_captured_batch(batch: dict[str, Any]) -> None:
+            """Evaluate one batch immediately, while its order books are fresh."""
+            nonlocal streamed_batches_evaluated
+            batch_books = cast(OrderBooks, batch["books"])
+            evaluated_at = time.time()
+            fresh_books = _fresh_books_for_batch(batch_books, evaluated_at)
+            candidates = [
+                recipe_by_id[recipe_id]
+                for recipe_id in batch.get("kept_recipe_ids", [])
+                if recipe_id in recipe_by_id
+            ]
+            audited = [
+                recipe_by_id[recipe_id]
+                for recipe_id in batch.get("audit_recipe_ids", [])
+                if recipe_id in recipe_by_id
+            ]
+            batch_tax = Decimal(str(batch["tax_rate"]))
+            batch_selection_metrics: dict[str, int] = {}
+            selected = select_actionable_opportunities(
+                candidates,
+                recipe_by_id,
+                fresh_books,
+                tax_rate=batch_tax,
+                top_n=max(1, len(candidates)),
+                max_batch=args.max_batch,
+                now=evaluated_at,
+                diagnostics=batch_selection_metrics,
+            )
+            _merge_selection_diagnostics(
+                streamed_selection_metrics,
+                batch_selection_metrics,
+            )
+            streamed_opportunities.extend(selected)
+            for opportunity in selected:
+                streamed_batch_books[opportunity.recipe.recipe_id] = fresh_books
+
+            if audited:
+                batch_audit_metrics: dict[str, int] = {}
+                audited_selected = select_actionable_opportunities(
+                    audited,
+                    recipe_by_id,
+                    fresh_books,
+                    tax_rate=batch_tax,
+                    top_n=len(audited),
+                    max_batch=args.max_batch,
+                    now=evaluated_at,
+                    diagnostics=batch_audit_metrics,
+                )
+                _merge_selection_diagnostics(
+                    streamed_audit_metrics,
+                    batch_audit_metrics,
+                )
+                streamed_audit_opportunities.extend(audited_selected)
+            streamed_batches_evaluated = True
+
         with requests.Session() as session:
             session.headers["User-Agent"] = USER_AGENT
             if not args.skip_fetch and not args.dry_run:
                 cache = SQLiteMarketCache(args.cache_db)
-                snapshot_document = capture_snapshot(recipes, session, cache=cache)
+                snapshot_document = capture_snapshot(
+                    recipes,
+                    session,
+                    cache=cache,
+                    batch_size=args.batch_size,
+                    batch_callback=(
+                        evaluate_captured_batch
+                        if not args.legacy_report and not args.depth_embeds
+                        else None
+                    ),
+                )
                 write_snapshot(args.snapshot, snapshot_document)
             else:
                 snapshot_document = json.loads(args.snapshot.read_text(encoding="utf-8"))
@@ -525,21 +771,67 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("snapshot must be a JSON object")
 
             books = load_snapshot(args.snapshot)
-            book_freshness = book_freshness_metrics(books, now=time.time())
             snapshot_telemetry = snapshot_document.setdefault("telemetry", {})
-            if isinstance(snapshot_telemetry, dict):
+            if not isinstance(snapshot_telemetry, dict):
+                snapshot_telemetry = {}
+                snapshot_document["telemetry"] = snapshot_telemetry
+            evaluation_batches = _evaluation_batches(
+                snapshot_document,
+                books,
+                time.time(),
+            )
+            if streamed_batches_evaluated:
+                stored_freshness = snapshot_telemetry.get("book_freshness")
+                book_freshness = (
+                    stored_freshness
+                    if isinstance(stored_freshness, dict)
+                    else book_freshness_metrics(books, now=time.time())
+                )
+            else:
+                # Detached/offline evaluations must validate the current age of
+                # every batch observation, not trust the historical capture time.
+                evaluation_epoch = time.time()
+                freshness_books: dict[str, Any] = {}
+                for batch_index, batch in enumerate(evaluation_batches, start=1):
+                    batch["selection_at_epoch"] = evaluation_epoch
+                    batch_books = cast(OrderBooks, batch["books"])
+                    freshness_books.update({
+                        f"{batch_index}:{name}": book
+                        for name, book in batch_books.items()
+                    })
+                book_freshness = book_freshness_metrics(
+                    cast(OrderBooks, freshness_books),
+                    now=evaluation_epoch,
+                )
                 snapshot_telemetry["book_freshness"] = book_freshness
+            if "batches" not in snapshot_document:
+                funnel_document = snapshot_document.get("funnel", {})
+                if not isinstance(funnel_document, dict) or "kept_recipe_ids" not in funnel_document:
+                    evaluation_batches[0]["kept_recipe_ids"] = [recipe.recipe_id for recipe in recipes]
+                    evaluation_batches[0]["recipe_ids"] = [recipe.recipe_id for recipe in recipes]
             tax_rate = resolve_tax_rate(args.snapshot, args.tax_rate)
             if args.depth_embeds and args.legacy_report:
                 raise ValueError("--depth-embeds and --legacy-report cannot be combined")
 
             if args.depth_embeds:
-                batch_results = evaluate_recipes_multi_batch(
-                    recipes,
-                    books,
-                    batch_sizes=(50, 100, 500),
-                    tax_rate=tax_rate,
-                )
+                batch_results: dict[int, list[Any]] = {50: [], 100: [], 500: []}
+                for batch in evaluation_batches:
+                    batch_books = _fresh_books_for_batch(
+                        cast(OrderBooks, batch["books"]),
+                        float(batch["selection_at_epoch"]),
+                    )
+                    allowed_ids = set(batch.get("recipe_ids", []))
+                    rows_by_size = evaluate_recipes_multi_batch(
+                        recipes,
+                        batch_books,
+                        batch_sizes=(50, 100, 500),
+                        tax_rate=tax_rate,
+                    )
+                    for batch_size, rows in rows_by_size.items():
+                        batch_results[batch_size].extend(
+                            row for row in rows
+                            if not allowed_ids or row.recipe_id in allowed_ids
+                        )
                 payloads = build_crafting_depth_payloads(batch_results, tax_rate=tax_rate)
                 if args.dry_run:
                     print(json.dumps(payloads, ensure_ascii=False, indent=2))
@@ -552,6 +844,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 if qualifying_count == 0:
                     print("INFO: 0 qualifying recipes, skipping Discord notification")
+                    emit_telemetry()
+                    return 0
+                if args.skip_discord:
+                    print("INFO: Discord delivery skipped by --skip-discord")
                     emit_telemetry()
                     return 0
                 webhook_url = get_webhook_url()
@@ -569,41 +865,30 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             if not args.legacy_report:
-                funnel = snapshot_document.get("funnel", {})
-                if not isinstance(funnel, dict):
-                    funnel = {}
-                kept_ids = funnel.get("kept_recipe_ids")
-                audit_ids = funnel.get("audit_recipe_ids", [])
-                recipe_by_id = {recipe.recipe_id: recipe for recipe in recipes}
-                # Old snapshots have no funnel; evaluate the complete catalogue (fail-open).
-                candidates = (
-                    [recipe_by_id[key] for key in kept_ids if key in recipe_by_id]
-                    if isinstance(kept_ids, list)
-                    else recipes
-                )
-                audited = (
-                    [recipe_by_id[key] for key in audit_ids if key in recipe_by_id]
-                    if isinstance(audit_ids, list)
-                    else []
-                )
-                opportunities = select_actionable_opportunities(
-                    candidates,
-                    recipe_by_id,
-                    books,
-                    tax_rate=tax_rate,
-                    top_n=args.top_n,
-                    max_batch=args.max_batch,
-                    diagnostics=selection_diagnostics,
-                )
-                audit_opportunities = select_actionable_opportunities(
-                    audited,
-                    recipe_by_id,
-                    books,
-                    tax_rate=tax_rate,
-                    top_n=max(1, len(audited)),
-                    max_batch=args.max_batch,
-                    diagnostics=audit_diagnostics,
-                ) if audited else []
+                if streamed_batches_evaluated:
+                    opportunities = sorted(
+                        streamed_opportunities,
+                        key=_opportunity_sort_key,
+                    )[:args.top_n]
+                    audit_opportunities = streamed_audit_opportunities
+                    books_by_recipe = streamed_batch_books
+                    selection_diagnostics = streamed_selection_metrics
+                    audit_diagnostics = streamed_audit_metrics
+                    selection_diagnostics["opportunities_returned"] = len(opportunities)
+                else:
+                    (
+                        opportunities,
+                        audit_opportunities,
+                        books_by_recipe,
+                        selection_diagnostics,
+                        audit_diagnostics,
+                    ) = _select_batched_opportunities(
+                        evaluation_batches,
+                        recipe_by_id,
+                        tax_rate=tax_rate,
+                        top_n=args.top_n,
+                        max_batch=args.max_batch,
+                    )
                 audit_false_negatives = len(audit_opportunities)
                 if audit_opportunities:
                     audited_ids = ", ".join(
@@ -619,6 +904,7 @@ def main(argv: list[str] | None = None) -> int:
                         tax_rate,
                         scan_seconds,
                         selection_diagnostics,
+                        books_by_recipe,
                     )
                 payloads = build_actionable_profit_payloads(
                     opportunities,
@@ -641,6 +927,10 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(payloads, ensure_ascii=False, indent=2))
                     emit_telemetry(audit_false_negatives)
                     return 0
+                if args.skip_discord:
+                    print("INFO: Discord delivery skipped by --skip-discord")
+                    emit_telemetry(audit_false_negatives)
+                    return 0
                 webhook_url = get_webhook_url()
                 if not webhook_url:
                     raise ValueError(
@@ -655,21 +945,34 @@ def main(argv: list[str] | None = None) -> int:
                 emit_telemetry(audit_false_negatives)
                 return 0
 
-            results = evaluate_recipes(
-                recipes,
-                books,
-                args.crafts,
-                tax_rate=tax_rate,
-            )
-            legacy_opportunities = rank_opportunities(
-                results,
-                recipes,
-                books,
-                crafts=args.crafts,
-                tax_rate=tax_rate,
-                mode=args.mode,
-                min_gph=args.min_gph,
-            )
+            legacy_opportunities: list[tuple[CraftingArbitrageResult, CraftingVariantResult]] = []
+            for batch in evaluation_batches:
+                batch_books = _fresh_books_for_batch(
+                    cast(OrderBooks, batch["books"]),
+                    float(batch["selection_at_epoch"]),
+                )
+                allowed_ids = set(batch.get("recipe_ids", []))
+                batch_results = evaluate_recipes(
+                    recipes,
+                    batch_books,
+                    args.crafts,
+                    tax_rate=tax_rate,
+                )
+                batch_results = [
+                    result for result in batch_results
+                    if not allowed_ids or result.recipe_id in allowed_ids
+                ]
+                legacy_opportunities.extend(
+                    rank_opportunities(
+                        batch_results,
+                        recipes,
+                        batch_books,
+                        crafts=args.crafts,
+                        tax_rate=tax_rate,
+                        mode=args.mode,
+                        min_gph=args.min_gph,
+                    )
+                )
             message = format_discord_message(
                 legacy_opportunities,
                 crafts=args.crafts,
@@ -688,6 +991,10 @@ def main(argv: list[str] | None = None) -> int:
                 emit_telemetry()
                 return 0
 
+            if args.skip_discord:
+                print("INFO: Discord delivery skipped by --skip-discord")
+                emit_telemetry()
+                return 0
             webhook_url = get_webhook_url()
             if not webhook_url:
                 raise ValueError(
