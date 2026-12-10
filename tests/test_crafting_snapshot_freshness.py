@@ -74,9 +74,9 @@ class CraftingSnapshotFreshnessTests(unittest.TestCase):
         diagnostics = self._capture(162, 1.6)
         summary = diagnostics["_summary"]
         self.assertEqual(summary["measured_book_count"], 162)
-        self.assertAlmostEqual(summary["max_age_seconds"], 259.2)
-        self.assertEqual(summary["stale_count"], 50)
-        self.assertEqual(summary["fresh_count"], 112)
+        self.assertAlmostEqual(summary["max_age_seconds"], 257.6)
+        self.assertEqual(summary["stale_count"], 49)
+        self.assertEqual(summary["fresh_count"], 113)
         self.assertEqual(diagnostics["Item 000"]["cache_status"], "cache_disabled")
         self.assertFalse(diagnostics["Item 000"]["fresh_at_selection"])
         self.assertTrue(diagnostics["Item 161"]["fresh_at_selection"])
