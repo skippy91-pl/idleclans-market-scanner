@@ -308,7 +308,9 @@ def _fetch_books(
                     fetch,
                     ttl_seconds=ttl,
                 )
-                cache_status = cache.cache_status_by_item.get(item_id, "miss_unavailable")
+                cache_status = getattr(cache, "cache_status_by_item", {}).get(
+                    item_id, "cache_status_unknown"
+                )
             response_received_at = time.time()
             depth = parse_depth_payload(payload, expected_item_id=item_id)
         except (MarketApiError, TypeError, ValueError) as exc:
@@ -320,7 +322,9 @@ def _fetch_books(
                     (time.monotonic() - fetch_started_monotonic) * 1000, 3
                 ),
                 "cache_status": (
-                    cache.cache_status_by_item.get(item_id, "miss_unavailable")
+                    getattr(cache, "cache_status_by_item", {}).get(
+                        item_id, "cache_status_unknown"
+                    )
                     if cache is not None
                     else "cache_disabled"
                 ),
@@ -350,10 +354,10 @@ def _fetch_books(
     selection_time = time.time()
     ages: list[float] = []
     for row in diagnostics.values():
-        fetched_at = row.get("fetched_at")
-        if fetched_at is None:
+        fetched_at_value = row.get("fetched_at")
+        if fetched_at_value is None:
             continue
-        age = selection_time - float(fetched_at)
+        age = selection_time - float(fetched_at_value)
         row["age_at_selection_seconds"] = round(age, 3)
         row["fresh_at_selection"] = math.isfinite(age) and 0 <= age <= 180.0
         if math.isfinite(age):
@@ -361,7 +365,7 @@ def _fetch_books(
     ordered_ages = sorted(ages)
     if ordered_ages:
         p95_index = max(0, math.ceil(0.95 * len(ordered_ages)) - 1)
-        freshness_summary = {
+        freshness_summary: dict[str, Any] = {
             "measured_book_count": len(ordered_ages),
             "min_age_seconds": round(ordered_ages[0], 3),
             "median_age_seconds": round(
@@ -374,7 +378,7 @@ def _fetch_books(
             "stale_count": sum(age > 180.0 for age in ordered_ages),
         }
     else:
-        freshness_summary = {
+        freshness_summary: dict[str, Any] = {
             "measured_book_count": 0,
             "min_age_seconds": None,
             "median_age_seconds": None,
@@ -524,7 +528,9 @@ def capture_snapshot(
         "telemetry": {
             "http_requests_made": pacer.http_requests_made,
             "cache_hits": shared_cache.cache_hits,
-            "cache_diagnostics": dict(shared_cache.cache_diagnostics),
+            "cache_diagnostics": dict(
+                getattr(shared_cache, "cache_diagnostics", {})
+            ),
             "http_429_count": pacer.http_429_count,
             "book_freshness": per_book_diagnostics.get("_summary", {}),
             "book_diagnostics": {
