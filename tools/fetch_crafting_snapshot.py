@@ -317,6 +317,7 @@ def _fetch_books(
         except (MarketApiError, TypeError, ValueError) as exc:
             diagnostics[name] = {
                 "item_id": item_id,
+                "fetch_order": fetch_order,
                 "fetch_started_at": fetch_started_at,
                 "response_received_at": time.time(),
                 "fetch_duration_ms": round(
