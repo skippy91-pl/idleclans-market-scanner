@@ -270,6 +270,13 @@ class CraftingAlertCliTests(unittest.TestCase):
     def test_zero_actionable_opportunities_skip_discord_by_default(self):
         with tempfile.TemporaryDirectory() as directory:
             recipes_path, snapshot_path = write_cli_inputs(Path(directory))
+            snapshot_document = json.loads(snapshot_path.read_text(encoding="utf-8"))
+            snapshot_document["books"]["Sample raw"]["sell_levels"][0]["price"] = 50
+            snapshot_document["books"]["Second raw"]["sell_levels"][0]["price"] = 50
+            snapshot_path.write_text(
+                json.dumps(snapshot_document),
+                encoding="utf-8",
+            )
             session = fake_session()
             stdout = io.StringIO()
             with (
