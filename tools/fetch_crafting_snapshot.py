@@ -268,16 +268,20 @@ def _fetch_books(
     retry_delay_seconds: float = BOOK_RETRY_DELAY_SECONDS,
     cache: SQLiteMarketCache | None = None,
     product_ids: set[int] | None = None,
+    book_diagnostics: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Fetch only selected books, using the shared cache where available."""
+    """Fetch selected books and retain per-item timing/cache diagnostics."""
     if retry_delay_seconds < 0:
         raise ValueError("retry_delay_seconds cannot be negative.")
     books: dict[str, dict[str, Any]] = {}
     failed: list[tuple[str, int, Exception]] = []
+    diagnostics = book_diagnostics if book_diagnostics is not None else {}
     product_ids = product_ids or set()
 
     for name in sorted(item_ids):
         item_id = item_ids[name]
+        fetch_started_at = time.time()
+        fetch_started_monotonic = time.monotonic()
 
         def fetch(item_id: int = item_id) -> dict[str, Any]:
             payload = pacer.get_json(
@@ -289,7 +293,6 @@ def _fetch_books(
             )
             if not isinstance(payload, dict):
                 raise ValueError("Comprehensive-depth response must be an object")
-            # Validate the HTTP 200 payload before it can enter the shared cache.
             parse_depth_payload(payload, expected_item_id=item_id)
             return payload
 
@@ -297,6 +300,7 @@ def _fetch_books(
             if cache is None:
                 payload = fetch()
                 fetched_at = time.time()
+                cache_status = "cache_disabled"
             else:
                 ttl = PRODUCT_TTL_SECONDS if item_id in product_ids else INGREDIENT_TTL_SECONDS
                 payload, _, fetched_at = cache.get_or_fetch(
@@ -304,8 +308,24 @@ def _fetch_books(
                     fetch,
                     ttl_seconds=ttl,
                 )
+                cache_status = cache.cache_status_by_item.get(item_id, "miss_unavailable")
+            response_received_at = time.time()
             depth = parse_depth_payload(payload, expected_item_id=item_id)
         except (MarketApiError, TypeError, ValueError) as exc:
+            diagnostics[name] = {
+                "item_id": item_id,
+                "fetch_started_at": fetch_started_at,
+                "response_received_at": time.time(),
+                "fetch_duration_ms": round(
+                    (time.monotonic() - fetch_started_monotonic) * 1000, 3
+                ),
+                "cache_status": (
+                    cache.cache_status_by_item.get(item_id, "miss_unavailable")
+                    if cache is not None
+                    else "cache_disabled"
+                ),
+                "fetch_error": type(exc).__name__,
+            }
             failed.append((name, item_id, exc))
             continue
         books[name] = decimalize_book(
@@ -316,6 +336,54 @@ def _fetch_books(
                 "fetched_at": fetched_at,
             }
         )
+        diagnostics[name] = {
+            "item_id": item_id,
+            "fetched_at": fetched_at,
+            "fetch_started_at": fetch_started_at,
+            "response_received_at": response_received_at,
+            "fetch_duration_ms": round(
+                (time.monotonic() - fetch_started_monotonic) * 1000, 3
+            ),
+            "cache_status": cache_status,
+        }
+
+    selection_time = time.time()
+    ages: list[float] = []
+    for row in diagnostics.values():
+        fetched_at = row.get("fetched_at")
+        if fetched_at is None:
+            continue
+        age = selection_time - float(fetched_at)
+        row["age_at_selection_seconds"] = round(age, 3)
+        row["fresh_at_selection"] = math.isfinite(age) and 0 <= age <= 180.0
+        if math.isfinite(age):
+            ages.append(age)
+    ordered_ages = sorted(ages)
+    if ordered_ages:
+        p95_index = max(0, math.ceil(0.95 * len(ordered_ages)) - 1)
+        freshness_summary = {
+            "measured_book_count": len(ordered_ages),
+            "min_age_seconds": round(ordered_ages[0], 3),
+            "median_age_seconds": round(
+                (ordered_ages[(len(ordered_ages) - 1) // 2] + ordered_ages[len(ordered_ages) // 2]) / 2,
+                3,
+            ),
+            "p95_age_seconds": round(ordered_ages[p95_index], 3),
+            "max_age_seconds": round(ordered_ages[-1], 3),
+            "fresh_count": sum(0 <= age <= 180.0 for age in ordered_ages),
+            "stale_count": sum(age > 180.0 for age in ordered_ages),
+        }
+    else:
+        freshness_summary = {
+            "measured_book_count": 0,
+            "min_age_seconds": None,
+            "median_age_seconds": None,
+            "p95_age_seconds": None,
+            "max_age_seconds": None,
+            "fresh_count": 0,
+            "stale_count": 0,
+        }
+    diagnostics["_summary"] = freshness_summary
 
     if failed:
         failed_ids = ", ".join(str(item_id) for _, item_id, _ in failed)
@@ -408,6 +476,7 @@ def capture_snapshot(
         if recipe.output_name in ids_by_name
         and (recipe.output_item_id or ids_by_name[recipe.output_name]) in selected_ids
     }
+    per_book_diagnostics: dict[str, dict[str, Any]] = {}
     books = _fetch_books(
         session,
         selected_item_ids,
@@ -416,6 +485,7 @@ def capture_snapshot(
         retry_delay_seconds=retry_delay_seconds,
         cache=shared_cache,
         product_ids=product_ids,
+        book_diagnostics=per_book_diagnostics,
     )
 
     item_metadata: dict[str, dict[str, Any]] = {}
@@ -454,7 +524,13 @@ def capture_snapshot(
         "telemetry": {
             "http_requests_made": pacer.http_requests_made,
             "cache_hits": shared_cache.cache_hits,
+            "cache_diagnostics": dict(shared_cache.cache_diagnostics),
             "http_429_count": pacer.http_429_count,
+            "book_freshness": per_book_diagnostics.get("_summary", {}),
+            "book_diagnostics": {
+                name: row for name, row in per_book_diagnostics.items()
+                if name != "_summary"
+            },
         },
     }
 
