@@ -14,6 +14,8 @@ from unittest.mock import patch
 from idleclans_market_flipper.crafting_fast_scan import (
     CACHE_PARAMS_HASH,
     CACHE_SCHEMA_VERSION,
+    GLOBAL_REQUEST_LIMIT,
+    GLOBAL_WINDOW_SECONDS,
     SQLiteMarketCache,
     select_actionable_opportunities,
 )
@@ -105,8 +107,34 @@ class InMemoryBatchCache:
         self.cache_hits = 0
         self.cache_diagnostics: dict[str, int] = {}
         self.cache_status_by_item: dict[int, str] = {}
+        self.request_times: list[float] = []
+        self.max_requests_in_window = 0
 
     def acquire_request_slot(self) -> bool:
+        now = self.clock.time()
+        recent = [
+            requested_at
+            for requested_at in self.request_times
+            if now - requested_at < GLOBAL_WINDOW_SECONDS
+        ]
+        if len(recent) >= GLOBAL_REQUEST_LIMIT:
+            wait = (
+                recent[0]
+                + GLOBAL_WINDOW_SECONDS
+                - now
+            )
+            self.clock.advance(wait)
+            now = self.clock.time()
+            recent = [
+                requested_at
+                for requested_at in self.request_times
+                if now - requested_at < GLOBAL_WINDOW_SECONDS
+            ]
+        self.request_times.append(now)
+        self.max_requests_in_window = max(
+            self.max_requests_in_window,
+            len(recent) + 1,
+        )
         return True
 
     def get_or_fetch(
@@ -162,6 +190,7 @@ class BatchedCraftingSnapshotTests(unittest.TestCase):
         selected_ids: list[str] = []
         selected_batches: list[dict[str, object]] = []
         pacer_instances: set[int] = set()
+        request_cache = InMemoryBatchCache(clock)
 
         def fake_get_json(
             pacer: Any,
@@ -171,11 +200,13 @@ class BatchedCraftingSnapshotTests(unittest.TestCase):
             **_kwargs: object,
         ) -> Any:
             pacer_instances.add(id(pacer))
-            clock.advance(1.45)
-            pacer.http_requests_made += 1
+            pacer.wait_for_request_slot()
             self.assertTrue(pacer.request_limiter.acquire_request_slot())
             self.assertAlmostEqual(pacer.request_delay, 1.35)
             self.assertAlmostEqual(pacer.request_jitter, 0.10)
+            pacer.http_requests_made += 1
+            clock.advance(0.1)
+            pacer.last_response_completed_at = clock.monotonic()
             if path == "/api/Configuration/market-settings":
                 timing = _kwargs.get("timing")
                 if isinstance(timing, dict):
@@ -244,11 +275,16 @@ class BatchedCraftingSnapshotTests(unittest.TestCase):
                 "get_json",
                 new=fake_get_json,
             ),
+            patch.object(
+                fetch_crafting_snapshot.random,
+                "SystemRandom",
+                return_value=SimpleNamespace(uniform=lambda _low, _high: 1.0),
+            ),
         ):
             snapshot = fetch_crafting_snapshot.capture_snapshot(
                 recipes,
                 object(),  # type: ignore[arg-type]
-                cache=InMemoryBatchCache(clock),  # type: ignore[arg-type]
+                cache=request_cache,  # type: ignore[arg-type]
                 batch_callback=evaluate_batch,
             )
 
@@ -266,6 +302,20 @@ class BatchedCraftingSnapshotTests(unittest.TestCase):
         )
         self.assertGreater(clock.time() - 1_000.0, 180.0)
         self.assertEqual(len(pacer_instances), 1)
+        self.assertEqual(
+            len(request_cache.request_times),
+            snapshot["telemetry"]["http_requests_made"],
+        )
+        self.assertLessEqual(request_cache.max_requests_in_window, GLOBAL_REQUEST_LIMIT)
+        self.assertTrue(
+            all(
+                current - previous >= 1.35
+                for previous, current in zip(
+                    request_cache.request_times,
+                    request_cache.request_times[1:],
+                )
+            )
+        )
         self.assertEqual(len(selected_ids), 80)
         self.assertGreater(
             len(selected_ids),
