@@ -481,11 +481,20 @@ def main(argv: list[str] | None = None) -> int:
             telemetry = {}
         if not isinstance(funnel, dict):
             funnel = {}
+        cache_diagnostics = telemetry.get("cache_diagnostics", {})
+        if not isinstance(cache_diagnostics, dict):
+            cache_diagnostics = {}
         print(
             "TELEMETRY: "
             f"wall_time_s={time.perf_counter() - run_started:.2f} "
             f"http_requests_made={int(telemetry.get('http_requests_made', 0) or 0)} "
             f"cache_hits={int(telemetry.get('cache_hits', 0) or 0)} "
+            f"cache_miss_not_found={int(cache_diagnostics.get('miss_not_found', 0) or 0)} "
+            f"cache_miss_expired={int(cache_diagnostics.get('miss_expired', 0) or 0)} "
+            f"cache_miss_negative_ttl={int(cache_diagnostics.get('miss_negative_ttl', 0) or 0)} "
+            f"cache_miss_unavailable={int(cache_diagnostics.get('miss_unavailable', 0) or 0)} "
+            f"cache_miss_read_error={int(cache_diagnostics.get('miss_read_error', 0) or 0)} "
+            f"cache_miss_invalid_payload={int(cache_diagnostics.get('miss_invalid_payload', 0) or 0)} "
             f"funnel_kept_recipes={int(funnel.get('funnel_kept_recipes', len(funnel.get('kept_recipe_ids', []))) or 0)} "
             f"funnel_rejected_recipes={int(funnel.get('funnel_rejected_recipes', len(funnel.get('rejected_recipe_ids', []))) or 0)} "
             f"audit_false_negatives={audit_false_negatives} "
