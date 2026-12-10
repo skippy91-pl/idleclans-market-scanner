@@ -363,9 +363,10 @@ def _fetch_books(
         if math.isfinite(age):
             ages.append(age)
     ordered_ages = sorted(ages)
+    freshness_summary: dict[str, Any]
     if ordered_ages:
         p95_index = max(0, math.ceil(0.95 * len(ordered_ages)) - 1)
-        freshness_summary: dict[str, Any] = {
+        freshness_summary = {
             "measured_book_count": len(ordered_ages),
             "min_age_seconds": round(ordered_ages[0], 3),
             "median_age_seconds": round(
