@@ -253,9 +253,27 @@ class BatchedCraftingSnapshotTests(unittest.TestCase):
             )
 
         telemetry = snapshot["telemetry"]
+        baseline_diagnostics: dict[str, int] = {}
+        baseline_opportunities = select_actionable_opportunities(
+            recipes,
+            graph,
+            snapshot["books"],
+            tax_rate=Decimal("0.01"),
+            top_n=len(recipes),
+            now=clock.time(),
+            max_batch=500,
+            diagnostics=baseline_diagnostics,
+        )
         self.assertGreater(clock.time() - 1_000.0, 180.0)
         self.assertEqual(len(pacer_instances), 1)
         self.assertEqual(len(selected_ids), 80)
+        self.assertGreater(
+            len(selected_ids),
+            len(baseline_opportunities),
+            "Per-batch evaluation must retain more recipes with a fresh complete path "
+            "than end-of-snapshot evaluation.",
+        )
+        self.assertGreater(baseline_diagnostics["recipes_without_fresh_path"], 0)
         self.assertEqual(len(set(selected_ids)), 80)
         self.assertGreater(telemetry["batch_count"], 1)
         self.assertEqual(telemetry["book_freshness"]["fresh_count"], 160)
