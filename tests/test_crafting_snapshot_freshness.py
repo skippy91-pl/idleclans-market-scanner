@@ -5,10 +5,10 @@ from __future__ import annotations
 import tempfile
 import unittest
 from collections.abc import Callable
-from typing import Any
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from decimal import Decimal
+from typing import Any
 from unittest.mock import patch
 
 from idleclans_market_flipper.crafting_fast_scan import (
@@ -164,7 +164,7 @@ class BatchedCraftingSnapshotTests(unittest.TestCase):
         pacer_instances: set[int] = set()
 
         def fake_get_json(
-            pacer: object,
+            pacer: Any,
             _session: object,
             *,
             path: str,
@@ -172,15 +172,10 @@ class BatchedCraftingSnapshotTests(unittest.TestCase):
         ) -> Any:
             pacer_instances.add(id(pacer))
             clock.advance(1.45)
-            setattr(
-                pacer,
-                "http_requests_made",
-                getattr(pacer, "http_requests_made") + 1,
-            )
-            limiter = getattr(pacer, "request_limiter")
-            self.assertTrue(limiter.acquire_request_slot())
-            self.assertAlmostEqual(getattr(pacer, "request_delay"), 1.35)
-            self.assertAlmostEqual(getattr(pacer, "request_jitter"), 0.10)
+            pacer.http_requests_made += 1
+            self.assertTrue(pacer.request_limiter.acquire_request_slot())
+            self.assertAlmostEqual(pacer.request_delay, 1.35)
+            self.assertAlmostEqual(pacer.request_jitter, 0.10)
             if path == "/api/Configuration/market-settings":
                 timing = _kwargs.get("timing")
                 if isinstance(timing, dict):
