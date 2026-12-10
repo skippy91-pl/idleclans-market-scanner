@@ -519,6 +519,54 @@ test('SELL form defaults to the unsold balance and records one-step idempotent s
   assert.equal(context.cycleAccordionState.has(sellingCycle.cycle_id), false);
 });
 
+test('partial Flipper BUY uses secure random bytes when randomUUID is unavailable', async () => {
+  const flipperCycle = { ...cycle, scanner: 'flipper' };
+  const previousCrypto = context.crypto;
+  let randomCalls = 0;
+  vm.runInContext('clearPartialFillIdempotencyKey("active-cycle-42")', run);
+  vm.runInContext('cycleAccordionState.delete("active-cycle-42")', run);
+  context.crypto = {
+    getRandomValues: bytes => {
+      randomCalls += 1;
+      for (let index = 0; index < bytes.length; index += 1) bytes[index] = index;
+      return bytes;
+    },
+  };
+  try {
+    render([flipperCycle]);
+    const controls = inputs();
+    const quantity = controls.find(node => node.id === 'partial-qty-active-cycle-42');
+    const cost = controls.find(node => node.id === 'partial-cost-active-cycle-42');
+    const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj BUY');
+    assert.ok(quantity && cost && save);
+    quantity.value = '2';
+    cost.value = '42,50';
+
+    const initialRequestCount = requests.length;
+    failureStatus = 503;
+    await save.dispatchEvent('click');
+    assert.equal(requests.length, initialRequestCount + 1);
+    const firstPayload = JSON.parse(requests.at(-1).options.body);
+    assert.equal(
+      firstPayload.idempotency_key,
+      '00010203-0405-4607-8809-0a0b0c0d0e0f',
+      'fallback must produce an RFC 4122 version 4 UUID',
+    );
+    assert.equal(randomCalls, 1);
+    assert.match(toasts.at(-1).message, /backend detail for status 503/);
+
+    failureStatus = 0;
+    await save.dispatchEvent('click');
+    const retryPayload = JSON.parse(requests.at(-1).options.body);
+    assert.equal(retryPayload.idempotency_key, firstPayload.idempotency_key);
+    assert.equal(randomCalls, 1, 'a retry with the same payload must reuse its idempotency key');
+  } finally {
+    failureStatus = 0;
+    context.crypto = previousCrypto;
+    vm.runInContext('clearPartialFillIdempotencyKey("active-cycle-42")', run);
+  }
+});
+
 test('partial BUY submits the total tranche cost contract', async () => {
   render([cycle]);
   let controls = inputs();
