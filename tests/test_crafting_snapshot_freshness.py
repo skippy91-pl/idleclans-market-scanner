@@ -18,7 +18,7 @@ from idleclans_market_flipper.crafting_fast_scan import (
     select_actionable_opportunities,
 )
 from idleclans_market_flipper.crafting_recipes import CraftingRecipe, RecipeIngredient
-from tools import fetch_crafting_snapshot
+from tools import fetch_crafting_snapshot, run_crafting_alert
 
 
 class SimulatedClock:
@@ -228,8 +228,17 @@ class BatchedCraftingSnapshotTests(unittest.TestCase):
                 sleep=clock.advance,
             ),
         )
+        self.alert_time_patch = patch.object(
+            run_crafting_alert,
+            "time",
+            SimpleNamespace(
+                time=clock.time,
+                perf_counter=clock.monotonic,
+            ),
+        )
         with (
             self.time_patch,
+            self.alert_time_patch,
             patch.object(
                 fetch_crafting_snapshot._RequestPacer,
                 "get_json",

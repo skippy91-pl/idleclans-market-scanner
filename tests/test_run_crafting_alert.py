@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from decimal import Decimal
@@ -41,6 +42,7 @@ def make_book(ask: float, bid: float, ask_qty: float = 100, bid_qty: float = 100
     return {
         "sell_levels": [{"price": ask, "quantity": ask_qty}],
         "buy_levels": [{"price": bid, "quantity": bid_qty}],
+        "fetched_at": time.time(),
     }
 
 
