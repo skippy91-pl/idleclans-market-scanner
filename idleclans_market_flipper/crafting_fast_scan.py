@@ -369,7 +369,8 @@ class SQLiteMarketCache:
         self._record_cache_status(item_id, cache_status)
         if not self._available:
             payload = fetcher()
-            self.cache_status_by_item[item_id] = "miss_unavailable"
+            if cache_status == "miss_unavailable":
+                self.cache_status_by_item[item_id] = "miss_unavailable"
             return payload, False, self.clock()
 
         owner = uuid4().hex
