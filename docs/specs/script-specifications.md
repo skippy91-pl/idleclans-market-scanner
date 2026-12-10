@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Kontrakty wejść, CLI, wyjść i skutków ubocznych skryptów repozytorium.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-03  
+> **Ostatnia merytoryczna zmiana:** 2026-12-10  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Specyfikacja skryptów — IdleClans Market Suite
@@ -182,10 +182,13 @@ python tools/fetch_crafting_snapshot.py --recipes data/crafting_recipes.json --o
 - `--output`: plik snapshotu; domyślnie `/tmp/ic_crafting_snapshot.json`.
 - `--request-delay`: opóźnienie end-to-start między zakończeniem poprzedniej odpowiedzi HTTP a wysłaniem następnego żądania; domyślnie `1.35` s. Wartość `0` jest dozwolona wyłącznie do testów i wypisuje jawne ostrzeżenie o wyłączeniu rate limitingu.
 - `--request-jitter`: losowy rozrzut opóźnienia; domyślnie `0.10`, czyli przedział `[delay × 0.9, delay × 1.1]`.
+- `--batch-size`: maksymalna liczba unikalnych ksiąg w partii; domyślnie `24`. Kandydaci są grupowani według kompletnego zbioru węzłów ich grafu DAG (ścieżki `direct` i `expanded` nie są rozcinane między partie); pojedyncza receptura z większym grafem otrzymuje własną partię.
 - Pobiera `GET /api/Items/metadata`, rozwiązuje ID przedmiotów najpierw po jawnych ID katalogowych, potem po jednoznacznej znormalizowanej nazwie, odrzuca pozycje non-tradeable/discontinued i pobiera comprehensive books dla rozwiązanych ID.
+- Jeden `_RequestPacer` i jeden współdzielony cache/limiter są używane przez preflight oraz wszystkie partie. Domyślne `45` żądań w ruchomym oknie `60` sekund oraz pacing `1.35` s ±10% pozostają niezmienione; granice partii nie zerują limitera ani opóźnienia.
+- Po pobraniu partii pipeline alertu natychmiast wycenia jej receptury, zanim pobieranie przejdzie do kolejnej partii. Każda wycena ponownie sprawdza wiek wszystkich ksiąg (`<=180` s); brak znacznika czasu, brak księgi lub przekroczenie limitu blokuje ścieżkę fail-closed. Późniejszy odczyt wcześniej zapisanego snapshotu weryfikuje świeżość ponownie względem bieżącego czasu.
 - Domyślny timeout: 15 s. HTTP 429 ma maksymalnie 5 prób łącznie (pierwsze żądanie i do 4 retry), z wykładniczym backoffem `1, 2, 4, 8` s między tymi próbami. Pozostałe przejściowe błędy sieciowe mają do 3 prób.
 - Po wyczerpaniu prób lub błędzie parsowania księgi skrypt przerywa zapis snapshotu i zgłasza wszystkie niepobrane `item_id`; błąd transportu nie jest pomijany ani zamieniany w pustą księgę. Pozycje nierozwiązane w metadata są raportowane osobno, ponieważ nie mają ID do odpytania.
-- Wyjście ma `captured_at_utc`, `source: idleclans_public_api_get_only` i mapę `books`. Skrypt nie używa DB ani webhooka.
+- Wyjście zachowuje zgodną wstecznie mapę `books` oraz dodaje `batches[]` (księgi i receptury każdej partii, czas jej zakończenia i czas wyboru) oraz `telemetry.batch_diagnostics[]` (liczba ksiąg/receptur, czas partii, HTTP, cache hits, 429 i świeżość). `telemetry.book_freshness` agreguje obserwacje wieku w chwili selekcji poszczególnych partii, a nie wieku całego snapshotu po jego zakończeniu. Skrypt nie zapisuje do DB ani nie wysyła webhooka.
 
 ### 4.7 Benchmark offline: `tools/benchmark_crafting_depth.py`
 
@@ -214,7 +217,9 @@ python tools/run_crafting_alert.py --skip-fetch --snapshot /tmp/ic_crafting_snap
 |---|---:|---|
 | `--recipes` | katalog 168 receptur | Katalog wejściowy |
 | `--snapshot` | `/tmp/ic_crafting_snapshot.json` | Snapshot |
-| `--skip-fetch` | wyłączone | Czytaj istniejący snapshot bez pobierania |
+| `--skip-fetch` | wyłączone | Czytaj istniejący snapshot bez pobierania; świeżość jest sprawdzana względem czasu tej wyceny |
+| `--batch-size` | 24 | Maksymalna liczba unikalnych ksiąg w partii pobierania |
+| `--skip-discord` | wyłączone | Wykonaj capture, wycenę i opcjonalny zapis HELM, ale nie wysyłaj Discord POST |
 | `--crafts` | 10 | Dodatnia partia |
 | `--mode` | `both` | `instant`, `passive` lub `both` |
 | `--tax-rate` | 0.01 | Ułamek podatku |
@@ -223,7 +228,7 @@ python tools/run_crafting_alert.py --skip-fetch --snapshot /tmp/ic_crafting_snap
 | `--skip-empty` | wyłączone | Nie wysyłaj pustego raportu |
 | `--dry-run` | wyłączone | Użyj istniejącego snapshotu, nie wykonuj HTTP ani webhooka |
 
-Pipeline ocenia receptury, wymaga odporności V3.1, dodatniego net profit i GP/h >= `--min-gph`, rankuje warianty po GP/h i zysku netto. Wysyła maks. 2000 znaków w polu `content`. Preferuje `DISCORD_CRAFTING_WEBHOOK_URL`, z fallbackiem do `DISCORD_WEBHOOK_URL`. Bez `--dry-run` i bez webhooka kończy błędem. `--skip-fetch` sam w sobie nie wyłącza POST; do testu bez skutków sieciowych użyj `--dry-run`.
+Domyślny pipeline pobiera i wycenia każdą partię natychmiast, z zachowaniem freshness guard 180 s. Kandydaci są rankowani łącznie po GP/h i zysku netto; dodatni zysk, głębokość i limity ilości pozostają bez zmian. `--skip-discord` umożliwia użycie pełnego pipeline w HELM bez POST do webhooka. Ścieżka offline (`--skip-fetch`) ponownie sprawdza świeżość w chwili bieżącej wyceny i nie ufa historycznemu `selection_at_epoch`. Preferuje `DISCORD_CRAFTING_WEBHOOK_URL`, z fallbackiem do `DISCORD_WEBHOOK_URL`. Bez `--dry-run` i bez webhooka kończy błędem. `--skip-fetch` sam w sobie nie wyłącza POST; do testu bez skutków sieciowych użyj `--dry-run`.
 
 #### Raport głębokości 50/100/500 — embedy Discord
 

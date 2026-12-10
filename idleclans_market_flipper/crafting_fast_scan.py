@@ -109,13 +109,15 @@ def decimalize_book(book: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _positive_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, (int, str)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, str, Decimal)):
         return None
     try:
-        result = int(value)
-    except (TypeError, ValueError, OverflowError):
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
         return None
-    return result if result > 0 else None
+    if not number.is_finite() or number <= 0 or number != number.to_integral_value():
+        return None
+    return int(number)
 
 
 @dataclass(frozen=True)

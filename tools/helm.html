@@ -2722,6 +2722,14 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       kv(card,"Czas",fmt2(m.wall_time_s)+" s");kv(card,"HTTP",fmt(m.http_requests_made));
       kv(card,"Cache hits",fmt(m.cache_hits));kv(card,"Funnel kept / rejected",fmt(m.funnel_kept)+" / "+fmt(m.funnel_rejected));
       kv(card,"HTTP 429",fmt(m.http_429_count));
+      const batches=Array.isArray(m.batch_diagnostics)?m.batch_diagnostics:[];
+      if(batches.length){
+        kv(card,"Partie · czas",batches.map(batch=>"#"+fmt(batch.batch_index)+" "+fmt2(batch.duration_seconds)+" s").join(" · "));
+        kv(card,"Partie · świeże / księgi",batches.map(batch=>{
+          const freshness=batch.book_freshness||{};
+          return "#"+fmt(batch.batch_index)+" "+fmt(freshness.fresh_count)+" / "+fmt(freshness.measured_book_count);
+        }).join(" · "));
+      }
     }
   }
 

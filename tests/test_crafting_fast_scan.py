@@ -374,7 +374,11 @@ class SQLiteMarketCacheTests(unittest.TestCase):
                     {"price": 1, "quantity": None},
                     {"price": 1, "quantity": "not-an-int"},
                     {"price": 1, "quantity": 0},
+                    {"price": 1, "quantity": 1.5},
+                    {"price": 1, "quantity": float("nan")},
+                    {"price": 1, "quantity": float("inf")},
                     {"price": "2.5", "quantity": "3"},
+                    {"price": 3, "quantity": 4.0},
                 ],
                 "fetched_at": 1000.0,
                 "metadata": "preserved",
@@ -383,7 +387,10 @@ class SQLiteMarketCacheTests(unittest.TestCase):
         self.assertEqual(normalized["sell_levels"], [])
         self.assertEqual(
             normalized["buy_levels"],
-            [{"price": Decimal("2.5"), "quantity": 3}],
+            [
+                {"price": Decimal("2.5"), "quantity": 3},
+                {"price": Decimal("3"), "quantity": 4},
+            ],
         )
         self.assertEqual(
             normalized["level_quality"]["sell_levels"],
@@ -395,8 +402,8 @@ class SQLiteMarketCacheTests(unittest.TestCase):
         self.assertEqual(
             normalized["level_quality"]["buy_levels"],
             {
-                "input_count": 7, "accepted_count": 1,
-                "rejected_count": 6, "invalid_shape": False,
+                "input_count": 11, "accepted_count": 2,
+                "rejected_count": 9, "invalid_shape": False,
             },
         )
         self.assertEqual(normalized["metadata"], "preserved")
@@ -441,7 +448,7 @@ class SQLiteMarketCacheTests(unittest.TestCase):
     def test_decimalize_book_converts_prices_and_preserves_metadata(self) -> None:
         normalized = decimalize_book(
             {
-                "sell_levels": [{"price": 1.25, "quantity": 2}],
+                "sell_levels": [{"price": 1.25, "quantity": 2.0}],
                 "buy_levels": [{"price": "1.20", "quantity": 3}],
                 "fetched_at": 1000.0,
                 "item_id": 12,

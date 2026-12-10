@@ -3279,6 +3279,11 @@ class HelmApiIntegrationTests(unittest.TestCase):
         def fake_run(command: list[str], **_kwargs: Any) -> SimpleNamespace:
             script_name = Path(command[1]).name
             commands.append(script_name)
+            if script_name == "run_crafting_alert.py":
+                self.assertIn("--helm-store", command)
+                self.assertIn("--skip-discord", command)
+                self.assertNotIn("--skip-fetch", command)
+                self.assertNotIn("--dry-run", command)
             if script_name == "fetch_crafting_snapshot.py":
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
             if script_name == "run_crafting_alert.py":
@@ -3331,7 +3336,6 @@ class HelmApiIntegrationTests(unittest.TestCase):
             result = helm_dashboard_module._run_scan(["crafting", "flipper"])
 
         self.assertEqual(commands, [
-            "fetch_crafting_snapshot.py",
             "run_crafting_alert.py",
             "market_flipper.py",
         ])

@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from decimal import Decimal
@@ -41,6 +42,7 @@ def make_book(ask: float, bid: float, ask_qty: float = 100, bid_qty: float = 100
     return {
         "sell_levels": [{"price": ask, "quantity": ask_qty}],
         "buy_levels": [{"price": bid, "quantity": bid_qty}],
+        "fetched_at": time.time(),
     }
 
 
@@ -268,6 +270,13 @@ class CraftingAlertCliTests(unittest.TestCase):
     def test_zero_actionable_opportunities_skip_discord_by_default(self):
         with tempfile.TemporaryDirectory() as directory:
             recipes_path, snapshot_path = write_cli_inputs(Path(directory))
+            snapshot_document = json.loads(snapshot_path.read_text(encoding="utf-8"))
+            snapshot_document["books"]["Sample raw"]["sell_levels"][0]["price"] = 50
+            snapshot_document["books"]["Second raw"]["sell_levels"][0]["price"] = 50
+            snapshot_path.write_text(
+                json.dumps(snapshot_document),
+                encoding="utf-8",
+            )
             session = fake_session()
             stdout = io.StringIO()
             with (
