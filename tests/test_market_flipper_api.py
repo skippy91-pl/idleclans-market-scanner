@@ -204,12 +204,19 @@ class ActivityAndDepthParsingTests(unittest.TestCase):
             }
         )
         self.assertEqual(mapped[42]["trade_volume_1d_raw"], 0.0)
+        self.assertEqual(mapped[42]["trade_volume_unit"], "items")
         self.assertEqual(mapped[42]["max_trade_price"], 12)
         self.assertIsNone(mapped[43]["max_trade_price"])
 
         listed = parse_activity_summary([{"itemId": 44, "tradeVolume": Decimal("3.5")}])
         self.assertEqual(listed[44]["trade_volume_1d_raw"], 3.5)
-        self.assertEqual(listed[44]["trade_volume_unit"], "unverified")
+        self.assertEqual(listed[44]["trade_volume_unit"], "items")
+
+        missing_and_zero = parse_activity_summary(
+            [{"itemId": 45}, {"itemId": 46, "tradeVolume": 0}]
+        )
+        self.assertNotIn(45, missing_and_zero)
+        self.assertEqual(missing_and_zero[46]["trade_volume_1d_raw"], 0.0)
 
     def test_activity_summary_skips_malformed_rows_and_rejects_empty_results(self):
         with self.assertRaises(ValueError):

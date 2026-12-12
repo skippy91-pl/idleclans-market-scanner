@@ -61,7 +61,7 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 |---|---|---|---|
 | [helm-api.md](api/helm-api.md) | AKTUALNY | Techniczny kontrakt prywatnego HTTP API HELM. | 2026-12-08 |
 | [helm-api-barney.md](api/helm-api-barney.md) | HISTORYCZNY | Przystępny przewodnik po prywatnym API HELM; szczegóły w kontrakcie technicznym. | 2026-12-03 |
-| [market-api-contract.md](api/market-api-contract.md) | AKTUALNY | Kontrakt danych API rynku konsumowanych przez klientów repozytorium. | 2026-11-21 |
+| [market-api-contract.md](api/market-api-contract.md) | AKTUALNY | Kontrakt danych API rynku konsumowanych przez klientów repozytorium. | 2026-12-12 |
 | [market-api-client-contract.openapi.json](market-api-client-contract.openapi.json) | AKTUALNY | Formalny, uzupełniający kontrakt konsumenta API; bez bannera Markdown. | 2026-11-21 |
 
 ### Specyfikacje i instrukcje
@@ -75,8 +75,8 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 | [github-pull-request-management.md](specs/github-pull-request-management.md) | AKTUALNY | Zasady klasyfikowania, opisywania, przeglądu i odbioru GitHub Pull Requestów. | 2026-12-08 |
 | [github-issue-management.md](specs/github-issue-management.md) | AKTUALNY | Zasady tworzenia, klasyfikowania, etykietowania i odbioru GitHub Issues. | 2026-12-08 |
 | [market-flipper-design.md](specs/market-flipper-design.md) | HISTORYCZNY | Pierwotna specyfikacja projektowa Market Flippera. | 2026-11-21 |
-| [market-flipper-quickstart.md](specs/market-flipper-quickstart.md) | AKTUALNY | Obsługa CLI Market Flippera, skanu GET-only, powiadomień i dziennika. | 2026-11-21 |
-| [script-specifications.md](specs/script-specifications.md) | AKTUALNY | Wejścia, argumenty CLI, wyjścia i skutki uboczne skryptów repozytorium. | 2026-12-10 |
+| [market-flipper-quickstart.md](specs/market-flipper-quickstart.md) | AKTUALNY | Obsługa CLI Market Flippera, skanu GET-only, powiadomień i dziennika. | 2026-12-12 |
+| [script-specifications.md](specs/script-specifications.md) | AKTUALNY | Wejścia, argumenty CLI, wyjścia i skutki uboczne skryptów repozytorium. | 2026-12-12 |
 | [sqlite-storage.md](specs/sqlite-storage.md) | AKTUALNY | Polityka baz SQLite, WAL, migracji, dostępu i kopii zapasowych. | 2026-12-05 |
 
 ### Badania i kierunki rozwoju

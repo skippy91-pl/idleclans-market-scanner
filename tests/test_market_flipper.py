@@ -67,10 +67,10 @@ class MarketFlipperCoreTests(unittest.TestCase):
         zero_id_catalog = parse_catalog([{"id": 0, "name": "Spruce log"}])
         self.assertEqual(zero_id_catalog[0]["name"], "Spruce log")
 
-    def test_activity_summary_preserves_raw_value_without_inventing_units(self):
+    def test_activity_summary_preserves_raw_value_and_confirmed_item_unit(self):
         activity = parse_activity_summary(self.sample["summary"])
         self.assertEqual(activity[42]["trade_volume_1d_raw"], 24.0)
-        self.assertEqual(activity[42]["trade_volume_unit"], "unverified")
+        self.assertEqual(activity[42]["trade_volume_unit"], "items")
         self.assertEqual(
             parse_activity_summary([{"itemId": 42, "tradeVolume": 3}])[42][
                 "trade_volume_1d_raw"
@@ -360,7 +360,7 @@ class MarketFlipperApiTests(unittest.TestCase):
         self.assertTrue(
             all(call.kwargs.get("timeout") == 15 for call in session.get.call_args_list)
         )
-        self.assertIn("unverified", report["trade_volume_semantics"])
+        self.assertIn("item units traded", report["trade_volume_semantics"])
         self.assertTrue(
             all(
                 call.args[0].startswith("https://query.idleclans.com/")

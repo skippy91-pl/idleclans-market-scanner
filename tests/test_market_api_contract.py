@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import requests
 
 import market_scanner as scanner
+from idleclans_market_flipper.core import parse_activity_summary
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "analyze_market_trends.py"
 
@@ -323,6 +324,16 @@ class MarketOpenApiConsumerContractTests(unittest.TestCase):
             for key in ("lowestSellPricesWithVolume", "highestBuyPricesWithVolume")
             for offer in comprehensive[key]
         ))
+
+    def test_live_summary_sample_volume_matches_sum_of_item_units(self):
+        summary = load_fixture("prices_summary_1d_live_sample.json")
+        row = summary["0"]
+        self.assertEqual(row["itemId"], 0)
+        self.assertEqual(row["tradeVolume"], sum(row["volumes"]))
+        self.assertEqual(len(row["prices"]), len(row["volumes"]))
+        parsed = parse_activity_summary(summary)
+        self.assertEqual(parsed[0]["trade_volume_1d_raw"], float(row["tradeVolume"]))
+        self.assertEqual(parsed[0]["trade_volume_unit"], "items")
 
 
 if __name__ == "__main__":
