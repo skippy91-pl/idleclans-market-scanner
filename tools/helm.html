@@ -1087,19 +1087,37 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   let opportunityStrategy="all";
   let hideZeroVolume=true;
   let selectedFleetAccount=null;
+  let latestFleetAccounts=[];
   let latestOpportunitiesData=null;
-  let selectedLedgerAccount=null;
   let latestCyclesData=[];
+  let renderedLedgerFilterAccount;
   const opportunityInputValues=new Map();
   const opportunityDirtyKeys=new Set();
   let lastOpportunityDataSignature=null;
   const cycleAccordionState=new Map();
 
+  function applyFleetAccountFilter(accountId) {
+    selectedFleetAccount=accountId;
+    renderFleetHeader(latestFleetAccounts);
+    if(latestOpportunitiesData)renderOpportunities(latestOpportunitiesData);
+    else renderOpportunityAccountFilter();
+    renderCycles(latestCyclesData,{force:true});
+  }
+
   function renderFleetHeader(accounts,{backgroundPolling=false,opportunities=[]}={}) {
     const root=$("#fleetBar");
     if(!root)return;
+    latestFleetAccounts=accounts;
+    const activeElement=document.activeElement;
+    const focusedAccountId=activeElement&&root.contains(activeElement)
+      ?String(activeElement.dataset?.accountId??"")
+      :null;
     const dataSignature=JSON.stringify({accounts,opportunities});
-    if(backgroundPolling&&(dataSignature===lastOpportunityDataSignature||shouldPreserveOpportunityDom($("#opportunityList"))))return;
+    if(backgroundPolling&&(
+      dataSignature===lastOpportunityDataSignature||
+      focusedAccountId!==null||
+      shouldPreserveOpportunityDom($("#opportunityList"))
+    ))return;
     root.replaceChildren();
     const coordinates={main:"K1=042",alt1:"K2=137",alt2:"K3=251"};
     for(const account of accounts){
@@ -1108,17 +1126,21 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       const budget=String(account.free_budget_label??"n/d").replace(/(\d)[.](\d)(?=M$)/g,"$1,$2");
       const button=add(root,"button","fleet-pill has-budget"+(active?" active":""),accountNumber+": "+fmt(account.occupied_slots??0)+"/"+fmt(account.max_slots)+" | "+budget+(active?" ✕":""));
       button.type="button";
+      button.dataset.accountId=String(account.account_id);
       const totalBudget=Number(account.budget_gp),freeBudget=Number(account.free_budget_gp);
       const ratio=Number.isFinite(totalBudget)&&totalBudget>0&&Number.isFinite(freeBudget)?Math.max(0,Math.min(1,freeBudget/totalBudget)):0;
       button.style.setProperty?.("--budget-ratio",String(ratio));
       button.setAttribute("aria-pressed",String(selectedFleetAccount===account.account_id));
-      button.title=(coordinates[account.account_id]?coordinates[account.account_id]+" · ":"")+"Filtruj okazje według budżetu i wolnych slotów konta";
+      button.title=(coordinates[account.account_id]?coordinates[account.account_id]+" · ":"")+"Filtruj okazje i Ledger według konta";
       button.addEventListener("click",()=>{
-        selectedFleetAccount=selectedFleetAccount===account.account_id?null:account.account_id;
-        renderFleetHeader(accounts);
-        renderOpportunityAccountFilter();
-        if(latestOpportunitiesData)renderOpportunities(latestOpportunitiesData);
+        applyFleetAccountFilter(selectedFleetAccount===account.account_id?null:account.account_id);
       });
+    }
+    if(focusedAccountId!==null){
+      const replacement=Array.from(root.children).find(button=>
+        String(button.dataset?.accountId??"")===focusedAccountId
+      );
+      replacement?.focus?.({preventScroll:true});
     }
   }
 
@@ -1169,12 +1191,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const labels=ACCOUNT_LABELS;
     const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedFleetAccount]||accountDisplayName(selectedFleetAccount))+" ✕");
     button.type="button";
-    button.addEventListener("click",()=>{
-      selectedFleetAccount=null;
-      renderFleetHeader(latestOpportunitiesData?.accounts||[]);
-      renderOpportunityAccountFilter();
-      if(latestOpportunitiesData)renderOpportunities(latestOpportunitiesData);
-    });
+    button.addEventListener("click",()=>applyFleetAccountFilter(null));
   }
 
   function renderOpportunityFilters() {
@@ -1213,9 +1230,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const activeElement=document.activeElement;
     const hasFocus=Boolean(activeElement&&opportunitiesSection?.contains(activeElement));
     const hasEditedSizing=opportunityDirtyKeys.size>0;
-    const hasAccountSelection=selectedFleetAccount!==null;
     const expandedPreview=root.querySelector?.('details[open], [aria-expanded="true"]');
-    return hasFocus||hasEditedSizing||hasAccountSelection||Boolean(expandedPreview);
+    return hasFocus||hasEditedSizing||Boolean(expandedPreview);
   }
 
   function renderOpportunities(data,{backgroundPolling=false,force=false}={}) {
@@ -1763,12 +1779,14 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   }
   function renderLedgerAccountFilter() {
     const root=$("#ledgerAccountFilter");if(!root)return;
+    if(renderedLedgerFilterAccount===selectedFleetAccount)return;
+    renderedLedgerFilterAccount=selectedFleetAccount;
     root.replaceChildren();
-    if(!selectedLedgerAccount){root.hidden=true;return;}
+    if(!selectedFleetAccount){root.hidden=true;return;}
     root.hidden=false;
     const labels=ACCOUNT_LABELS;
-    const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedLedgerAccount]||accountDisplayName(selectedLedgerAccount))+" ✕");
-    button.type="button";button.addEventListener("click",()=>{selectedLedgerAccount=null;renderCycles(latestCyclesData,{force:true});});
+    const button=add(root,"button","filter-chip","Filtr: "+(labels[selectedFleetAccount]||accountDisplayName(selectedFleetAccount))+" ✕");
+    button.type="button";button.addEventListener("click",()=>applyFleetAccountFilter(null));
   }
   function cycleAccordion(card,cycleId,key,label) {
     const wrapper=add(card,"div","cycle-accordion");
@@ -1812,7 +1830,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
     root.title="";
     renderLedgerAccountFilter();root.replaceChildren();
-    const visibleCycles=selectedLedgerAccount?cycles.filter(cycle=>cycle.account_id===selectedLedgerAccount):cycles;
+    const visibleCycles=selectedFleetAccount?cycles.filter(cycle=>cycle.account_id===selectedFleetAccount):cycles;
     const activeCycles=visibleCycles.filter(cycle=>cycle.status==="ACTIVE");
     const closedCycles=visibleCycles.filter(cycle=>cycle.status!=="ACTIVE");
     const cycleTimestamp=cycle=>Date.parse(cycle.closed_at||cycle.started_at||"")||0;
@@ -1820,7 +1838,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     if(!activeCycles.length){
       const message=closedCycles.length
         ?"Brak aktywnych pozycji na mostku."
-        :selectedLedgerAccount
+        :selectedFleetAccount
           ?"Brak cykli dla wybranego konta. Brak aktywnych pozycji na mostku."
           :"Brak aktywnych pozycji na mostku.";
       const empty=add(root,"div","empty",message);
@@ -2602,8 +2620,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     }
   }
   function showLedgerForAccount(accountId) {
-    selectedLedgerAccount=accountId;
-    document.querySelector('[data-tab="ledger"]').click();renderCycles(latestCyclesData,{force:true});
+    applyFleetAccountFilter(accountId);
+    document.querySelector('[data-tab="ledger"]').click();
   }
   let lastAccountsDataSignature=null;
   const accountDrafts=new Map();
