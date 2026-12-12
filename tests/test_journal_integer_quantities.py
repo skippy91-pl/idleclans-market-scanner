@@ -82,9 +82,8 @@ class JournalIntegerQuantityTests(unittest.TestCase):
 
     def test_create_offer_rejects_non_integral_or_non_positive_quantities(self) -> None:
         for index, value in enumerate((1.5, 0, -1, True, float("nan"), float("inf"))):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    create_offer(
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                create_offer(
                         db_path=self.database,
                         offer_id=f"offer-{index}",
                         cycle_id="cycle-1",
@@ -98,9 +97,8 @@ class JournalIntegerQuantityTests(unittest.TestCase):
     def test_fill_delta_must_be_integral_and_valid_integer_fill_is_preserved(self) -> None:
         self.create_valid_offer()
         for value in (0.5, -1, True, float("nan"), float("inf")):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    append_event(
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                append_event(
                         db_path=self.database,
                         offer_id="offer-1",
                         event_type="PARTIAL_FILL",
