@@ -3,8 +3,8 @@ import math
 import os
 import time
 from datetime import UTC, datetime
-from zoneinfo import ZoneInfo
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 # Import biblioteki graficznej z rozszerzeniem bez okna (headless backend)
 import matplotlib
