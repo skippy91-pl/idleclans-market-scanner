@@ -11,7 +11,12 @@ from pathlib import Path
 from hypothesis import given, settings, strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
-from tools.helm_inventory import init_inventory, sell_inventory, undo_sale, upsert_inventory
+from tools.helm_inventory import (
+    init_inventory,
+    sell_inventory,
+    undo_sale,
+    upsert_inventory,
+)
 from tools.replay_ladownia import replay_manifest
 
 
