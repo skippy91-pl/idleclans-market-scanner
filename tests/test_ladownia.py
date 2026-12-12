@@ -329,6 +329,51 @@ class InventoryLedgerTests(unittest.TestCase):
         stale_tax = liquidation_advice(**{**common, "tax_status": "STALE"}, profile="FAST CASH")
         self.assertIsNone(stale_tax["quick_liquidation_covered_net_gp"])
 
+    def test_history_cache_accumulates_seven_day_window_and_expires_old_buckets(self) -> None:
+        now = datetime(2026, 12, 12, 12, tzinfo=UTC)
+        old = parse_trade_history([
+            {"itemId": 17, "timestamp": "2026-12-04T11:00:00Z", "averagePrice": 80,
+             "tradeVolume": 4},
+        ], 17, available_at=now - timedelta(days=7, hours=1))
+        recent = parse_trade_history([
+            {"itemId": 17, "timestamp": "2026-12-12T11:00:00Z", "averagePrice": 100,
+             "tradeVolume": 10},
+        ], 17, available_at=now)
+        save_trade_history(self.cache_db, old)
+        save_trade_history(self.cache_db, recent)
+        loaded = load_trade_history(self.cache_db, 17)
+        self.assertEqual(len(loaded["buckets"]), 1)
+        self.assertEqual(loaded["buckets"][0]["average_price"], "100")
+
+    def test_trend_and_three_way_advice_distinguish_rising_falling_flat_and_warmup(self) -> None:
+        now = datetime(2026, 12, 12, 12, tzinfo=UTC)
+
+        def make_history(recent_price: int, prior_price: int | None) -> dict[str, Any]:
+            rows = [{"itemId": 17, "timestamp": "2026-12-12T11:00:00Z",
+                     "averagePrice": recent_price, "tradeVolume": 100}]
+            if prior_price is not None:
+                rows.append({"itemId": 17, "timestamp": "2026-12-08T11:00:00Z",
+                             "averagePrice": prior_price, "tradeVolume": 100})
+            return parse_trade_history(rows, 17, available_at=now)
+
+        bid = [{"price": 90, "quantity": 100}]
+        common = {"quantity": 100, "bids": bid, "asks": [{"price": 110, "quantity": 100}],
+                  "tax": Decimal("0.05"), "book_status": "fresh", "tradeable": True, "now": now}
+        rising = liquidation_advice(**common, history=make_history(120, 100))
+        falling = liquidation_advice(**common, history=make_history(80, 100))
+        flat = liquidation_advice(**common, history=make_history(100, 100))
+        warming = liquidation_advice(**common, history=make_history(100, None))
+        self.assertEqual(rising["trend_status"], "UP")
+        self.assertEqual(rising["recommended_action"], "HOLD")
+        self.assertEqual(falling["trend_status"], "DOWN")
+        self.assertEqual(falling["recommended_action"], "SELL_NOW")
+        self.assertEqual(flat["trend_status"], "FLAT")
+        self.assertEqual(flat["recommended_action"], "LIST_AND_WAIT")
+        self.assertEqual(warming["trend_status"], "WARMING_UP")
+        self.assertEqual(warming["recommended_action"], "LIST_AND_WAIT")
+        missing = liquidation_advice(**common, history={"status": "MISSING", "buckets": []})
+        self.assertEqual(missing["recommended_action"], "INSUFFICIENT_DATA")
+
     def test_read_only_connection_encodes_special_path_characters(self) -> None:
         database = Path(self.temporary.name) / "market history #1?.db"
         connection = sqlite3.connect(database)

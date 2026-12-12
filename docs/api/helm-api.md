@@ -756,7 +756,9 @@ Zwraca stan pozycji, katalog, cache ksiąg BID i kubełki historii cen, podatek,
 
 Wycena szybkiej likwidacji sumuje widoczne poziomy BID do ilości zapasu i pokazuje pokrytą część netto po podatku. Nie oznacza gwarantowanego fillu. Osobno `historical_bucket_mean_gross_gp` i `historical_bucket_mean_net_gp` pokazują średnią ważoną wolumenem z agregowanych kubełków historii. `estimated_patient_net_gp` skaluje tę referencyjną średnią przez stan pozycji; jest szacunkiem referencyjnym, nie prognozą realizacji. `observed_competitive_ask_gp` pochodzi z ostatniej świeżej księgi ASK i opisuje aktualną konkurencję sprzedających; nie jest ceną transakcji ani automatycznym celem listingu. Wolumen i relacja zapasu do wolumenu nie implikują czasu sprzedaży. Żadne z tych pól nie jest percentylem transakcji.
 
-Pojedynczy element zawiera m.in. `covered_quantity`, `uncovered_quantity`, `quick_liquidation_covered_net_gp`, `history_status`, `liquidity_status`, `recommendation`, `data_status`, `trade_volume_1d`, `stock_to_daily_volume`, `observed_competitive_ask_gp`, `history_fetched_at`, `limitations`, `book_status` oraz dane pozycji. Agregaty to `quick_liquidation_covered_net_gp`, `quick_liquidation_complete`, `estimated_patient_net_gp`, `stock_quantity`, `covered_quantity`, `unpriced_items` i `net_sales_receipts_gp`. Pole `realized_gp` pozostaje zgodnościowym aliasem wpływów netto ze sprzedaży; nie oznacza zysku. Pola P75, `patience_gp` i percentyle nie należą do nowego kontraktu.
+Każda pozycja zawiera `recommended_action`: `SELL_NOW`, `LIST_AND_WAIT`, `HOLD` lub `INSUFFICIENT_DATA`, a także `recommended_quantity`, `decision_quality`, `reason_codes`, `trend_status`, `trend_change_pct` i `history_coverage_days`. Decyzja jest deterministyczną heurystyką profilu opartą o BID netto, bieżący ASK i średnią ważoną wolumenem z kubełków: nie jest prawdopodobieństwem ani prognozą sprzedaży. `bid_unit_net_gp` i `listing_quote_gross_gp` pozwalają porównać opcję szybkiej sprzedaży z aktualną konkurencją; `listing_quote_net_gp` jest jedynie wartością przy bieżącym ASK dla całego stanu, nie oczekiwanym wpływem. Kierunek trendu porównuje kubełki z ostatniej doby z wcześniejszymi kubełkami do 7 dni; po wdrożeniu cache zbiera okna `1d` przez kolejne odświeżenia, więc początkowo może zwracać `WARMING_UP`.
+
+Pojedynczy element zawiera m.in. `recommended_action`, `recommended_quantity`, `decision_quality`, `reason_codes`, `trend_status`, `trend_change_pct`, `history_coverage_days`, `recent_bucket_mean_gross_gp`, `prior_bucket_mean_gross_gp`, `bid_unit_net_gp`, `listing_quote_gross_gp`, `listing_quote_net_gp`, `coverage_ratio`, `covered_quantity`, `uncovered_quantity`, `quick_liquidation_covered_net_gp`, `history_status`, `liquidity_status`, zgodnościowe pole `recommendation`, `data_status`, `trade_volume_1d`, `stock_to_daily_volume`, `observed_competitive_ask_gp`, `history_fetched_at`, `limitations`, `book_status` oraz dane pozycji. Agregaty to `quick_liquidation_covered_net_gp`, `quick_liquidation_complete`, `estimated_patient_net_gp`, `stock_quantity`, `covered_quantity`, `unpriced_items` i `net_sales_receipts_gp`. Pole `realized_gp` pozostaje zgodnościowym aliasem wpływów netto ze sprzedaży; nie oznacza zysku. Pola P75, `patience_gp` i percentyle nie należą do nowego kontraktu.
 
 **Przykładowy kształt**
 
@@ -770,7 +772,20 @@ Pojedynczy element zawiera m.in. `covered_quantity`, `uncovered_quantity`, `quic
     "tradeable":true,
     "catalog_known":true,
     "profile":"BALANCED",
-    "recommendation":"HOLD",
+    "recommendation":"NO_DATA",
+    "recommended_action":"INSUFFICIENT_DATA",
+    "recommended_quantity":null,
+    "decision_quality":"LOW",
+    "reason_codes":["FRESH_TRADEABLE_BOOK_AND_TAX_REQUIRED"],
+    "trend_status":"WARMING_UP",
+    "trend_change_pct":null,
+    "history_coverage_days":"0",
+    "recent_bucket_mean_gross_gp":"12",
+    "prior_bucket_mean_gross_gp":null,
+    "bid_unit_net_gp":null,
+    "listing_quote_gross_gp":null,
+    "listing_quote_net_gp":null,
+    "coverage_ratio":"0",
     "liquidity_status":"UNKNOWN",
     "data_quality":"OK",
     "history_status":"OK",

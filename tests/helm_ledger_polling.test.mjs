@@ -1647,7 +1647,9 @@ test('inventory view exposes liquidation profiles, current bids and aggregate hi
   assert.match(html, /data-tab="inventory">Ładownia<\/button>/);
   assert.match(html, /\.active\{[^}]*border-color:var\(--action\)/);
   assert.match(script, /button\.scrollIntoView\(\{behavior:"smooth",block:"nearest",inline:"center"\}\)/);
-  assert.match(html, /Najniższy widoczny ASK/);
+  assert.match(html, /ASK konkurencji/);
+  assert.match(script, /SELL_NOW:"🟢 SPRZEDAJ TERAZ",LIST_AND_WAIT:"🔵 WYSTAW I CZEKAJ",HOLD:"🟣 TRZYMAJ"/);
+  assert.match(script, /history_coverage_days/);
   assert.match(html, /inventoryProfile/);
   assert.match(html, /FAST CASH/);
   assert.match(script, /const inventoryEditDrafts = new Map\(\)/);
@@ -1737,6 +1739,18 @@ test('inventory card quantity editor preserves drafts across polling and handles
     covered_quantity: 10,
     estimated_patient_net_gp: '100',
     history_status: 'OK',
+    recommended_action: 'HOLD',
+    recommended_quantity: 10,
+    decision_quality: 'HIGH',
+    reason_codes: ['RECENT_BUCKET_MEAN_RISING_VS_PRIOR_WINDOW'],
+    trend_status: 'UP',
+    trend_change_pct: '12',
+    history_coverage_days: '4',
+    recent_bucket_mean_gross_gp: '12',
+    prior_bucket_mean_gross_gp: '10',
+    bid_unit_net_gp: '9.5',
+    listing_quote_gross_gp: '13',
+    listing_quote_net_gp: '123.5',
     q_max: 10,
     q_sellable: 10,
     signal_state: 'HOLD',
@@ -1812,6 +1826,9 @@ test('inventory card quantity editor preserves drafts across polling and handles
   vm.runInContext(script.slice(inventoryStart, inventoryEnd), inventoryContext);
 
   await vm.runInContext('loadInventory()', inventoryContext);
+  assert.ok(findAll(inventoryRoot, node => node.textContent.includes('TRZYMAJ')).length > 0);
+  assert.ok(findAll(inventoryRoot, node => node.textContent.includes('trend: UP')).length > 0);
+  assert.ok(findAll(inventoryRoot, node => node.textContent.includes('ASK konkurencji')).length > 0);
   let editor = findClass(inventoryRoot, 'inventory-edit');
   let summary = findClass(inventoryRoot, 'inventory-edit-summary');
   let quantity = findClass(inventoryRoot, 'inventory-edit-input');

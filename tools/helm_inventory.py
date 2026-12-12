@@ -16,6 +16,8 @@ from tools.helm_dashboard_storage import connect_read_only
 TAX_FALLBACK = Decimal("0.05")
 TAX_TTL_SECONDS = 3600
 TRADE_HISTORY_TTL_SECONDS = 21600
+TRADE_HISTORY_RETENTION_DAYS = 7
+TRADE_TREND_MIN_CHANGE_PCT = Decimal("5")
 
 
 def decimal_value(value: object, field: str) -> Decimal:
@@ -199,7 +201,7 @@ def parse_trade_history(
 
 
 def save_trade_history(db_path: str | Path, result: dict[str, Any]) -> None:
-    """Idempotently replace a complete history window; retain rows on bad reads."""
+    """Merge refreshed buckets into the rolling cache; retain rows on bad reads."""
     item_id = int(result["item_id"])
     period = str(result["period"])
     fetched_at = str(result["fetched_at"])
@@ -209,10 +211,6 @@ def save_trade_history(db_path: str | Path, result: dict[str, Any]) -> None:
     with _connection(db_path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         if status == "OK":
-            connection.execute(
-                "DELETE FROM helm_inventory_trade_buckets WHERE item_id=? AND period=?",
-                (item_id, period),
-            )
             connection.executemany(
                 "INSERT INTO helm_inventory_trade_buckets(item_id,period,bucket_timestamp,"
                 "average_price,trade_volume,lowest_sell_price,highest_sell_price,available_at) "
@@ -223,6 +221,15 @@ def save_trade_history(db_path: str | Path, result: dict[str, Any]) -> None:
                 [(item_id, period, row["timestamp"], row["average_price"], row["trade_volume"],
                   row["lowest_sell_price"], row["highest_sell_price"], row["available_at"])
                  for row in result["buckets"]],
+            )
+            cutoff = (
+                datetime.fromisoformat(fetched_at.replace("Z", "+00:00")).astimezone(UTC)
+                - timedelta(days=TRADE_HISTORY_RETENTION_DAYS)
+            ).isoformat()
+            connection.execute(
+                "DELETE FROM helm_inventory_trade_buckets WHERE item_id=? AND period=? "
+                "AND bucket_timestamp<?",
+                (item_id, period, cutoff),
             )
         connection.execute(
             "INSERT INTO helm_inventory_history_state(item_id,period,status,fetched_at,row_count,error_type) "
@@ -264,7 +271,7 @@ def load_trade_history(db_path: str | Path, item_id: int) -> dict[str, Any]:
 
 
 def history_reference(history: dict[str, Any], tax: Decimal, *, now: datetime | None = None) -> dict[str, Any]:
-    """Return a bucket-volume-weighted mean; never a trade-level percentile."""
+    """Compare recent and prior bucket means; never infer trade-level percentiles."""
     current = (now or datetime.now(UTC)).astimezone(UTC)
     status = str(history.get("status", "MISSING"))
     fetched = history.get("fetched_at")
@@ -293,30 +300,78 @@ def history_reference(history: dict[str, Any], tax: Decimal, *, now: datetime | 
                 buckets.append(row)
         except (KeyError, TypeError, ValueError):
             continue
-    weighted = Decimal("0")
-    volume = Decimal("0")
+    one_day_ago = current - timedelta(days=1)
+    seven_days_ago = current - timedelta(days=TRADE_HISTORY_RETENTION_DAYS)
+    recent_weighted = Decimal("0")
+    recent_volume = Decimal("0")
+    prior_weighted = Decimal("0")
+    prior_volume = Decimal("0")
     lowest_ask: Decimal | None = None
+    recent_count = 0
+    prior_count = 0
     for row in buckets:
         try:
+            stamp = datetime.fromisoformat(str(row["timestamp"]).replace("Z", "+00:00")).astimezone(UTC)
             price = decimal_value(row.get("average_price"), "average_price")
             units = decimal_value(row.get("trade_volume"), "trade_volume")
             if price <= 0 or units < 0:
                 continue
-            weighted += price * units
-            volume += units
+            if stamp >= one_day_ago:
+                recent_weighted += price * units
+                recent_volume += units
+                recent_count += 1
+            elif stamp >= seven_days_ago:
+                prior_weighted += price * units
+                prior_volume += units
+                prior_count += 1
             ask = row.get("lowest_sell_price")
             ask_value = decimal_value(ask, "lowest_sell_price") if ask is not None else None
             if ask_value is not None and ask_value > 0:
                 lowest_ask = ask_value if lowest_ask is None else min(lowest_ask, ask_value)
         except (TypeError, ValueError):
             continue
-    gross = weighted / volume if volume > 0 else None
+    recent_gross = recent_weighted / recent_volume if recent_volume > 0 else None
+    prior_gross = prior_weighted / prior_volume if prior_volume > 0 else None
+    trend_change = (
+        (recent_gross / prior_gross - Decimal("1")) * Decimal("100")
+        if recent_gross is not None and prior_gross is not None and prior_gross > 0
+        else None
+    )
+    coverage_days = 0.0
+    valid_times = []
+    for row in buckets:
+        try:
+            valid_times.append(
+                datetime.fromisoformat(str(row["timestamp"]).replace("Z", "+00:00")).astimezone(UTC)
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+    if len(valid_times) > 1:
+        coverage_days = max(0.0, (max(valid_times) - min(valid_times)).total_seconds() / 86400)
+    if status != "OK":
+        trend_status = status
+    elif recent_volume <= 0:
+        trend_status = "NO_VOLUME"
+    elif prior_gross is None or coverage_days < 2:
+        trend_status = "WARMING_UP"
+    elif trend_change is not None and trend_change >= TRADE_TREND_MIN_CHANGE_PCT:
+        trend_status = "UP"
+    elif trend_change is not None and trend_change <= -TRADE_TREND_MIN_CHANGE_PCT:
+        trend_status = "DOWN"
+    else:
+        trend_status = "FLAT"
     return {"data_status": status, "fetched_at": fetched, "age_seconds": age_seconds,
-            "sample_count": len(buckets),
-            "trade_volume": volume if status == "OK" else None,
+            "sample_count": recent_count,
+            "prior_sample_count": prior_count,
+            "coverage_days": Decimal(str(round(coverage_days, 3))),
+            "trend_status": trend_status,
+            "trend_change_pct": trend_change if status == "OK" else None,
+            "recent_bucket_mean_gross_gp": recent_gross if status == "OK" else None,
+            "prior_bucket_mean_gross_gp": prior_gross if status == "OK" else None,
+            "trade_volume": recent_volume if status == "OK" else None,
             "volume_unit": "items" if status == "OK" else None,
-            "historical_bucket_mean_gross_gp": gross if status == "OK" else None,
-            "historical_bucket_mean_net_gp": gross * (Decimal("1") - tax) if status == "OK" and gross is not None else None,
+            "historical_bucket_mean_gross_gp": recent_gross if status == "OK" else None,
+            "historical_bucket_mean_net_gp": recent_gross * (Decimal("1") - tax) if status == "OK" and recent_gross is not None else None,
             "observed_competitive_ask_gp": lowest_ask}
 
 
@@ -376,17 +431,73 @@ def liquidation_advice(
         liquidity = "PARTIAL"
     else:
         liquidity = "ILLIQUID"
-    if tax_status != "OK":
-        recommendation = "HOLD"
-    elif profile == "FAST CASH":
-        recommendation = "SELL_NOW" if liquidity == "LIQUID" else "REDUCE" if liquidity == "PARTIAL" else "HOLD"
-    elif profile == "PATIENT":
-        recommendation = "LIST" if reference["data_status"] == "OK" and reference["historical_bucket_mean_net_gp"] is not None else "HOLD"
+    profile_rules = {
+        "FAST CASH": (Decimal("0.40"), Decimal("0.15"), Decimal("0.90")),
+        "BALANCED": (Decimal("0.75"), Decimal("0.08"), Decimal("0.95")),
+        "PATIENT": (Decimal("0.95"), Decimal("0.03"), Decimal("1.00")),
+    }
+    min_sell_coverage, sell_discount, list_discount = profile_rules[profile]
+    coverage_ratio = Decimal(covered) / Decimal(quantity) if quantity > 0 else Decimal("0")
+    bid_unit_net = quick_net / Decimal(covered) if quick_net is not None and covered > 0 else None
+    recent_net = reference["historical_bucket_mean_net_gp"]
+    recent_gross = reference["historical_bucket_mean_gross_gp"]
+    history_ready = (
+        reference["data_status"] == "OK"
+        and recent_net is not None
+        and recent_gross is not None
+        and reference["trade_volume"] is not None
+        and reference["trade_volume"] > 0
+    )
+    sell_now_supported = (
+        history_ready
+        and bid_unit_net is not None
+        and coverage_ratio >= min_sell_coverage
+        and bid_unit_net >= recent_net * (Decimal("1") - sell_discount)
+    )
+    list_supported = (
+        history_ready
+        and current_competitive_ask is not None
+        and current_competitive_ask >= recent_gross * (Decimal("1") - list_discount)
+    )
+    reason_codes: list[str] = []
+    if not tradeable or not book_valid or tax_status != "OK":
+        recommended_action = "INSUFFICIENT_DATA"
+        reason_codes.append("FRESH_TRADEABLE_BOOK_AND_TAX_REQUIRED")
+    elif sell_now_supported:
+        recommended_action = "SELL_NOW"
+        reason_codes.append("BID_COVERAGE_AND_NET_PRICE_ACCEPTABLE")
+    elif reference["trend_status"] == "UP" and history_ready:
+        recommended_action = "HOLD"
+        reason_codes.append("RECENT_BUCKET_MEAN_RISING_VS_PRIOR_WINDOW")
+    elif list_supported and reference["trend_status"] != "DOWN":
+        recommended_action = "LIST_AND_WAIT"
+        reason_codes.append("ASK_COMPETES_NEAR_RECENT_BUCKET_MEAN")
+    elif reference["trend_status"] == "DOWN" and covered > 0:
+        recommended_action = "SELL_NOW"
+        reason_codes.append("FALLING_BUCKET_TREND_AND_VISIBLE_BID")
+    elif list_supported:
+        recommended_action = "LIST_AND_WAIT"
+        reason_codes.append("ASK_COMPETES_NEAR_RECENT_BUCKET_MEAN")
     else:
-        recommendation = "REDUCE" if liquidity == "PARTIAL" else (
-            "LIST" if reference["data_status"] == "OK" and reference["historical_bucket_mean_net_gp"] is not None
-            else "SELL_NOW" if liquidity == "LIQUID" else "HOLD"
-        )
+        recommended_action = "INSUFFICIENT_DATA"
+        reason_codes.append("NO_ACTION_HAS_ENOUGH_MARKET_EVIDENCE")
+    if reference["trend_status"] == "WARMING_UP":
+        reason_codes.append("TREND_CACHE_WARMING_UP")
+    elif reference["trend_status"] == "NO_VOLUME":
+        reason_codes.append("NO_RECENT_TRADE_VOLUME")
+    elif reference["trend_status"] in {"MISSING", "PARTIAL", "ERROR", "STALE"}:
+        reason_codes.append("HISTORY_NOT_CURRENT_AND_COMPLETE")
+    legacy_recommendation = {
+        "SELL_NOW": "SELL_NOW" if covered >= quantity else "REDUCE",
+        "LIST_AND_WAIT": "LIST",
+        "HOLD": "HOLD",
+        "INSUFFICIENT_DATA": "NO_DATA",
+    }[recommended_action]
+    decision_quality = (
+        "HIGH" if history_ready and reference["trend_status"] in {"UP", "DOWN", "FLAT"}
+        else "MEDIUM" if history_ready
+        else "LOW"
+    )
     data_status = reference["data_status"]
     if tax_status == "MISSING":
         data_status = "MISSING"
@@ -400,7 +511,23 @@ def liquidation_advice(
     stock_vs_daily_volume = Decimal(quantity) / volume if volume is not None and volume > 0 else None
     return {"profile": profile, "data_status": data_status,
             "history_status": reference["data_status"], "liquidity_status": liquidity,
-            "recommendation": recommendation, "quantity": quantity,
+            "recommendation": legacy_recommendation,
+            "recommended_action": recommended_action,
+            "recommended_quantity": covered if recommended_action == "SELL_NOW" else quantity
+            if recommended_action in {"LIST_AND_WAIT", "HOLD"} else None,
+            "decision_quality": decision_quality,
+            "reason_codes": reason_codes,
+            "trend_status": reference["trend_status"],
+            "trend_change_pct": reference["trend_change_pct"],
+            "history_coverage_days": reference["coverage_days"],
+            "recent_bucket_mean_gross_gp": reference["recent_bucket_mean_gross_gp"],
+            "prior_bucket_mean_gross_gp": reference["prior_bucket_mean_gross_gp"],
+            "bid_unit_net_gp": bid_unit_net,
+            "listing_quote_gross_gp": current_competitive_ask,
+            "listing_quote_net_gp": current_competitive_ask * Decimal(quantity) * (Decimal("1") - tax)
+            if current_competitive_ask is not None and tax_status == "OK" else None,
+            "coverage_ratio": coverage_ratio,
+            "quantity": quantity,
             "covered_quantity": covered if book_valid else None,
             "uncovered_quantity": max(0, quantity - covered) if book_valid else None,
             "quick_liquidation_covered_net_gp": quick_net,
