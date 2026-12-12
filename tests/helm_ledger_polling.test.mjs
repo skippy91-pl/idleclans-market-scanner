@@ -2612,3 +2612,96 @@ test('manual skip requires confirmation and calls the explicit skip endpoint', a
   failureStatus = 0;
   confirmationResult = true;
 });
+
+test('fleet account selection is shared by opportunities and ledger, and clears from either view', async () => {
+  const fleetRoot = new Element('div');
+  const opportunityFilterRoot = new Element('div');
+  const ledgerFilterRoot = new Element('div');
+  const roots = new Map([
+    ['#cycleList', root],
+    ['#fleetBar', fleetRoot],
+    ['#opportunityAccountFilter', opportunityFilterRoot],
+    ['#ledgerAccountFilter', ledgerFilterRoot],
+    ['#opportunityList', new Element('div')],
+    ['#opportunities', new Element('section')],
+  ]);
+  context.$ = selector => roots.get(selector) || null;
+  document.activeElement = null;
+  vm.runInContext('selectedFleetAccount=null; latestFleetAccounts=[]; latestOpportunitiesData=null; renderedLedgerFilterAccount=undefined; renderOpportunities=()=>{};', run);
+
+  const accounts = [
+    { account_id: 'main', label: 'Main', occupied_slots: 1, max_slots: 6, budget_gp: '1000', free_budget_gp: '750', free_budget_label: '750 GP' },
+    { account_id: 'alt1', label: 'Alt 1', occupied_slots: 0, max_slots: 3, budget_gp: '500', free_budget_gp: '500', free_budget_label: '500 GP' },
+    { account_id: 'alt2', label: 'Alt 2', occupied_slots: 0, max_slots: 3, budget_gp: '250', free_budget_gp: '250', free_budget_label: '250 GP' },
+  ];
+  context.accounts = accounts;
+  vm.runInContext('renderFleetHeader(accounts)', run);
+  const mainCycle = { ...cycle, cycle_id: 'main-cycle', item_name: 'Main-only item', account_id: 'main' };
+  const altCycle = { ...cycle, cycle_id: 'alt-cycle', item_name: 'Alt-only item', account_id: 'alt1' };
+  render([mainCycle, altCycle], { force: true });
+
+  const textTree = node => [node.textContent, ...node.children.flatMap(textTree)].join(' ');
+  const fleetButton = accountId => fleetRoot.children.find(button => button.dataset.accountId === accountId);
+
+  await fleetButton('main').dispatchEvent('click');
+  assert.equal(vm.runInContext('selectedFleetAccount', run), 'main');
+  assert.equal(fleetButton('main')['aria-pressed'], 'true');
+  assert.equal(ledgerFilterRoot.hidden, false);
+  assert.equal(ledgerFilterRoot.children[0].textContent, 'Filtr: Konto 1 · główne ✕');
+  assert.equal(root.children.length, 1, 'the Ledger must show only cycles belonging to the selected account');
+  assert.match(textTree(root), /Main-only item/);
+  assert.doesNotMatch(textTree(root), /Alt-only item/);
+
+  await fleetButton('alt1').dispatchEvent('click');
+  assert.equal(vm.runInContext('selectedFleetAccount', run), 'alt1');
+  assert.equal(fleetButton('alt1')['aria-pressed'], 'true');
+  assert.equal(ledgerFilterRoot.children[0].textContent, 'Filtr: Konto 2 · alt1 ✕');
+  assert.equal(root.children.length, 1);
+  assert.match(textTree(root), /Alt-only item/);
+  assert.doesNotMatch(textTree(root), /Main-only item/);
+
+  await ledgerFilterRoot.children[0].dispatchEvent('click');
+  assert.equal(vm.runInContext('selectedFleetAccount', run), null, 'clearing the Ledger chip must clear the shared account selection');
+  assert.equal(ledgerFilterRoot.hidden, true);
+  assert.equal(opportunityFilterRoot.hidden, true);
+  assert.ok(fleetRoot.children.every(button => button['aria-pressed'] === 'false'));
+  assert.equal(root.children.length, 2, 'clearing the shared filter must restore all Ledger cycles');
+});
+
+test('selected fleet account does not block opportunity polling, while active edits still do', () => {
+  const guardStart = script.indexOf('  function shouldPreserveOpportunityDom(root) {');
+  const guardEnd = script.indexOf('\n  function renderOpportunities', guardStart);
+  assert.notEqual(guardStart, -1, 'opportunity polling guard must exist');
+  assert.notEqual(guardEnd, -1, 'opportunity polling guard boundary must exist');
+  const opportunitySection = new Element('section');
+  const previewRoot = { querySelector: () => null };
+  const guardContext = vm.createContext({
+    $: selector => selector === '#opportunities' ? opportunitySection : null,
+    document: { activeElement: null },
+    opportunityDirtyKeys: new Set(),
+    selectedFleetAccount: 'main',
+  });
+  vm.runInContext(script.slice(guardStart, guardEnd), guardContext);
+  guardContext.previewRoot = previewRoot;
+  assert.equal(
+    vm.runInContext('shouldPreserveOpportunityDom(previewRoot)', guardContext),
+    false,
+    'an account selection alone must not freeze background data refresh',
+  );
+
+  const focusedControl = new Element('button');
+  opportunitySection.append(focusedControl);
+  guardContext.document.activeElement = focusedControl;
+  assert.equal(
+    vm.runInContext('shouldPreserveOpportunityDom(previewRoot)', guardContext),
+    true,
+    'active interaction must still preserve the opportunity DOM',
+  );
+  guardContext.document.activeElement = null;
+  guardContext.opportunityDirtyKeys.add('main:item:quantity');
+  assert.equal(
+    vm.runInContext('shouldPreserveOpportunityDom(previewRoot)', guardContext),
+    true,
+    'dirty sizing drafts must still preserve the opportunity DOM',
+  );
+});
