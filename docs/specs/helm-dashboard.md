@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Opis architektury, widoków, operacji i granic bezpieczeństwa dashboardu HELM.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-10  
+> **Ostatnia merytoryczna zmiana:** 2026-12-12  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM — prywatny dashboard IdleClans
@@ -10,6 +10,16 @@ HELM jest lekkim, jednoprocesowym panelem FastAPI z jednym dokumentem HTML/CSS/J
 Bieżący stan repozytorium i wdrożenia jest prowadzony w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md). Opisane niżej instrukcje nie oznaczają, że usługa systemd jest automatycznie instalowana lub uruchamiana przez pipeline.
 
 Pełny kontrakt HTTP opisuje [specyfikacja HELM API](../api/helm-api.md), a prostsze omówienie tras, JSON i skutków operacji zawiera [wizualny przewodnik Barney'a](../api/helm-api-barney.md).
+
+## Wspólny filtr konta — Okazje i Ledger
+
+Trzy przyciski kont w nagłówku HELM sterują jednym lokalnym wyborem konta dla widoków **Okazje & sizing** i **Ledger cykli**. Przy braku wyboru oba widoki pokazują dane wszystkich kont; wybór `main`, `alt1` albo `alt2` ogranicza jednocześnie karty okazji do wyceny tego konta oraz cykle Ledgera do rekordów z tym samym `account_id`.
+
+- Kliknięcie aktywnego przycisku ponownie wyłącza filtr. Chip filtra w Okazjach albo Ledgerze również czyści wspólny wybór.
+- Skrót z kafla zajętości slotów w widoku Konta & budżety ustawia ten sam wybór i otwiera Ledger.
+- Skarbiec Skippy'ego zachowuje niezależny filtr konta, a formularze budżetów nadal edytują wybrane konto niezależnie od filtra.
+- Wybór obowiązuje w bieżącym dokumencie strony; nie jest zapisywany jako ustawienie konta ani wysyłany jako osobne żądanie API.
+- Polling co 15 sekund aktualizuje oferty, cykle i metryki kont bez kasowania wyboru. Ochrona DOM nadal obowiązuje podczas aktywnego fokusu, edycji sizingu i rozwiniętych podglądów.
 
 ## Granice bezpieczeństwa
 
