@@ -66,7 +66,7 @@ INVENTORY_FIXTURE = {
 }
 
 ANALYTICS_FIXTURE = {
-    "kpi": {},
+    "kpi": {"total_closed_count": 3, "total_net_profit_gp": "102677.08"},
     "operational_counts": {},
     "by_source": {},
     "by_account": [],
