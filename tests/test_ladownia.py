@@ -149,6 +149,18 @@ class InventoryLedgerTests(unittest.TestCase):
             row = connection.execute("SELECT item_name,tradeable,discontinued FROM helm_item_catalog WHERE item_id=101").fetchone()
         self.assertEqual(row, ("Spruce Plank", 1, 0))
 
+    def test_inventory_alert_requires_timestamped_api_tax(self) -> None:
+        self.assertTrue(helm_dashboard_module._inventory_tax_allows_alert({
+            "source": "api_cache", "fetched_at": "2026-12-12T12:00:00+00:00",
+        }))
+        for tax_info in (
+            {"source": "api_cache", "fetched_at": None},
+            {"source": "stale_cache", "fetched_at": "2026-12-12T11:00:00+00:00"},
+            {"source": "fallback", "fetched_at": None},
+        ):
+            with self.subTest(tax_info=tax_info):
+                self.assertFalse(helm_dashboard_module._inventory_tax_allows_alert(tax_info))
+
     def test_inventory_book_refresh_fetches_missing_and_expired_books_only(self) -> None:
         upsert_inventory(self.helm_db, 17, "Pine plank", 10)
         now = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
