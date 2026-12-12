@@ -181,23 +181,31 @@ class MarketApiConsumerContractTests(unittest.TestCase):
         )
 
     def test_analyzer_comprehensive_timeout_returns_none(self):
-        with patch.object(
-            trend.requests, "get", side_effect=requests.Timeout("simulated timeout")
-        ) as http_get:
+        with (
+            patch.object(
+                trend.requests, "get", side_effect=requests.Timeout("simulated timeout")
+            ) as http_get,
+            patch("idleclans_market_flipper.api.time.sleep"),
+        ):
             depth = trend.get_comprehensive_depth_and_capital(42)
 
         self.assertIsNone(depth)
-        http_get.assert_called_once_with(
-            f"{trend.BASE_URL}/api/PlayerMarket/items/prices/latest/comprehensive/42",
-            timeout=5,
-        )
+        self.assertEqual(http_get.call_count, 3)
+        self.assertEqual(http_get.call_args.kwargs["timeout"], 5)
 
     def test_analyzer_comprehensive_http_errors_return_none(self):
         for status_code in (429, 500, 503):
             with self.subTest(status_code=status_code):
                 response = MagicMock(status_code=status_code)
-                with patch.object(trend.requests, "get", return_value=response):
+                response.raise_for_status.side_effect = requests.HTTPError(
+                    f"simulated HTTP {status_code}", response=response
+                )
+                with (
+                    patch.object(trend.requests, "get", return_value=response) as http_get,
+                    patch("idleclans_market_flipper.api.time.sleep"),
+                ):
                     self.assertIsNone(trend.get_comprehensive_depth_and_capital(42))
+                self.assertEqual(http_get.call_count, 3)
 
     def test_analyzer_comprehensive_invalid_json_and_payloads_return_none(self):
         invalid_json_response = MagicMock(status_code=200)
@@ -227,15 +235,21 @@ class MarketApiConsumerContractTests(unittest.TestCase):
         for consumer, timeout in cases:
             with self.subTest(consumer=consumer.__name__):
                 response = MagicMock()
+                response.status_code = 429
+                response.headers = {"Retry-After": "0"}
                 response.raise_for_status.side_effect = requests.HTTPError(
-                    "simulated HTTP 429"
+                    "simulated HTTP 429", response=response
                 )
                 session = MagicMock()
                 session.get.return_value = response
 
-                with self.assertRaisesRegex(requests.HTTPError, "HTTP 429"):
+                with (
+                    patch("idleclans_market_flipper.api.time.sleep"),
+                    self.assertRaisesRegex(scanner.MarketApiError, "HTTPError"),
+                ):
                     consumer(session)
 
+                self.assertEqual(session.get.call_count, 3)
                 self.assertEqual(session.get.call_args.kwargs["timeout"], timeout)
 
 
