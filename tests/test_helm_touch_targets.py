@@ -19,7 +19,7 @@ import urllib.request
 
 REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[1]
 HELM_HTML = REPOSITORY_ROOT / "tools" / "helm.html"
-VIEWPORT_WIDTHS = (360, 390, 559, 760, 1280, 1600)
+VIEWPORT_WIDTHS = (360, 390, 559, 560, 620, 760, 1024, 1200, 1280, 1600)
 
 BROWSER_SCRIPT = r"""
 (() => {
@@ -148,6 +148,14 @@ BROWSER_SCRIPT = r"""
     'input:not([type="checkbox"]):not([type="hidden"])',
   ];
 
+  const rankingFixture = document.createElement('div');
+  rankingFixture.className = 'vault-table-wrap';
+  rankingFixture.style.cssText = 'width:calc(100% - 28px);max-width:1136px;margin:20px auto';
+  rankingFixture.innerHTML = '<table class="vault-table"><thead><tr><th>Item</th><th>Cycles</th><th>Uncosted</th><th>Qty</th><th>Proceeds</th><th>Uncosted proceeds</th><th>Profit</th><th>ROI</th><th>GP/hour</th></tr></thead><tbody><tr><td data-label="Item">Mahogany plank</td><td data-label="Cycles">16</td><td data-label="Uncosted">2</td><td data-label="Qty">171 828</td><td data-label="Proceeds">72,61M GP</td><td data-label="Uncosted proceeds">3,95M GP</td><td data-label="Profit">102 677,08 GP</td><td data-label="ROI">130,47%</td><td data-label="GP/hour">1 234,56</td></tr></tbody></table>';
+  document.body.append(rankingFixture);
+  const rankingTableDisplay = getComputedStyle(rankingFixture.querySelector('.vault-table')).display;
+  const rankingFieldCount = rankingFixture.querySelectorAll('.vault-table tbody td').length;
+
   const measurements = [];
   const missing = [];
   for (const selector of selectors) {
@@ -223,6 +231,8 @@ BROWSER_SCRIPT = r"""
     encodeURIComponent(JSON.stringify({
       viewportWidth: window.innerWidth,
       clientWidth: document.documentElement.clientWidth,
+      rankingTableDisplay,
+      rankingFieldCount,
       measurements,
       missing,
       groups,
@@ -925,6 +935,14 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+
+    def test_vault_ranking_switches_to_cards_at_content_width(self) -> None:
+        for width in VIEWPORT_WIDTHS:
+            with self.subTest(viewport_width=width):
+                result = self.measure_viewport(width)
+                self.assertEqual(result["clientWidth"], width)
+                self.assertEqual(result["rankingTableDisplay"], "block")
+                self.assertEqual(result["rankingFieldCount"], 9)
 
     def test_interactive_targets_are_at_least_44_by_44_css_pixels(self) -> None:
         for width in VIEWPORT_WIDTHS:
