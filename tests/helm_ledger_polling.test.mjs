@@ -81,7 +81,12 @@ const context = {
   skippyModeEnabled: true,
   cycleAccordionState: new Map(),
   latestCyclesData: [],
-  selectedLedgerAccount: null,
+  selectedFleetAccount: null,
+  ACCOUNT_LABELS: {
+    main: 'Konto 1 · główne',
+    alt1: 'Konto 2 · alt1',
+    alt2: 'Konto 3 · alt2',
+  },
   accountDisplayName: accountId => ({
     main: 'Konto 1 · główne',
     alt1: 'Konto 2 · alt1',
@@ -2395,7 +2400,7 @@ test('partial BUY action verifies POST contract and keeps drafts after HTTP 409,
   const partialCycle = { ...cycle, quantity: 3, filled_quantity: 0 };
   for (const status of [409, 422, 500]) {
     document.activeElement = null;
-    context.selectedLedgerAccount = null;
+    context.selectedFleetAccount = null;
     context.cycleAccordionState.clear();
     render([partialCycle], { force: true });
     const findPartialAccordion = () => {
@@ -2456,7 +2461,7 @@ test('BUY phase records a real SELL directly and retains the idempotency key aft
     available_output_qty: 1,
   });
   document.activeElement = null;
-  context.selectedLedgerAccount = null;
+  context.selectedFleetAccount = null;
   context.cycleAccordionState.clear();
   render([filledCycle], { force: true });
   let controls = inputs();
@@ -2481,7 +2486,7 @@ test('BUY phase records a real SELL directly and retains the idempotency key aft
 
   for (const status of [409, 422, 500]) {
     document.activeElement = null;
-    context.selectedLedgerAccount = null;
+    context.selectedFleetAccount = null;
     context.cycleAccordionState.clear();
     render([filledCycle], { force: true });
     controls = inputs();
@@ -2518,7 +2523,7 @@ test('SELL phase keeps the advanced manual close form available for exceptional 
     sold_quantity: 0,
   });
   document.activeElement = null;
-  context.selectedLedgerAccount = null;
+  context.selectedFleetAccount = null;
   render([sellingCycle], { force: true });
   const initialRequestCount = requests.length;
   const findCloseAccordion = () => {
