@@ -2908,7 +2908,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     inventoryTextStat(root,"Lider ładowni",data.leader?.item_name||"n/d");
     const taxPercent=decimalPercentString(data.tax_rate);
     const taxLabel=data.tax_source==="fallback"?"fallback 5% · "+(data.tax_source_reason||"brak danych"):data.tax_source==="stale_cache"?"ostatnia znana stawka · cache nieaktualny":"API";
-    $("#inventoryTax").textContent=taxPercent+"% · "+taxLabel;
+    const taxFetched=data.tax_fetched_at?" · pobrano "+data.tax_fetched_at.replace("T"," ").replace("+00:00"," UTC"):"";
+    $("#inventoryTax").textContent=taxPercent+"% · "+taxLabel+taxFetched;
     const slots=$("#inventorySlots");
     if(data.slots?.slots_unavailable){slots.textContent="⚠ Stan slotów niedostępny — błąd odczytu Ledgera";slots.className="warning";return;}
     slots.className="muted";
