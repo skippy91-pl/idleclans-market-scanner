@@ -16,7 +16,7 @@ from uuid import uuid4
 from .sqlite_utils import connect_sqlite
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 HELM_SCHEMA_VERSION = 6
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
 EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"}
@@ -85,47 +85,200 @@ def _connection(db_path: str | Path) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _create_journal_tables(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """CREATE TABLE offers (
+            offer_id TEXT PRIMARY KEY,
+            cycle_id TEXT NOT NULL,
+            item_id INTEGER NOT NULL CHECK(item_id > 0),
+            side TEXT NOT NULL CHECK(side IN ('BUY', 'SELL')),
+            listed_at TEXT NOT NULL,
+            limit_price REAL NOT NULL CHECK(limit_price > 0),
+            quantity INTEGER NOT NULL CHECK(typeof(quantity) = 'integer' AND quantity > 0),
+            filled_quantity INTEGER NOT NULL DEFAULT 0
+                CHECK(typeof(filled_quantity) = 'integer' AND filled_quantity >= 0),
+            status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'PARTIAL', 'COMPLETED', 'CANCELLED')),
+            closed_at TEXT,
+            note TEXT
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE offer_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            offer_id TEXT NOT NULL REFERENCES offers(offer_id) ON DELETE RESTRICT,
+            event_type TEXT NOT NULL CHECK(event_type IN ('LISTED', 'PARTIAL_FILL', 'PRICE_CHANGED', 'CANCELLED', 'COMPLETED', 'COLLECTED')),
+            event_at TEXT NOT NULL,
+            limit_price REAL,
+            fill_quantity_delta INTEGER NOT NULL DEFAULT 0
+                CHECK(typeof(fill_quantity_delta) = 'integer' AND fill_quantity_delta >= 0),
+            actual_gold_delta REAL,
+            note TEXT
+        )"""
+    )
+    conn.execute(
+        "CREATE INDEX idx_flipper_offers_cycle ON offers(cycle_id)"
+    )
+    conn.execute(
+        "CREATE INDEX idx_flipper_events_offer ON offer_events(offer_id, event_at)"
+    )
+
+
+def _legacy_integer_quantity(value: Any, *, field: str, record_id: Any) -> int:
+    try:
+        quantity = _decimal(value, field=field, nonnegative=True)
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Cannot migrate Journal: {field} in record {record_id!r} is invalid."
+        ) from exc
+    if quantity != quantity.to_integral_value():
+        raise RuntimeError(
+            f"Cannot migrate Journal: {field} in record {record_id!r} is fractional; "
+            "preserve the database and resolve this value explicitly before retrying."
+        )
+    integer = int(quantity)
+    if integer > 9_223_372_036_854_775_807:
+        raise RuntimeError(
+            f"Cannot migrate Journal: {field} in record {record_id!r} exceeds SQLite INTEGER."
+        )
+    return integer
+
+
+def _validate_legacy_quantities(conn: sqlite3.Connection) -> None:
+    for row in conn.execute(
+        "SELECT offer_id, quantity, filled_quantity FROM offers"
+    ):
+        _legacy_integer_quantity(
+            row["quantity"], field="offers.quantity", record_id=row["offer_id"]
+        )
+        _legacy_integer_quantity(
+            row["filled_quantity"],
+            field="offers.filled_quantity",
+            record_id=row["offer_id"],
+        )
+    for row in conn.execute(
+        "SELECT event_id, fill_quantity_delta FROM offer_events"
+    ):
+        _legacy_integer_quantity(
+            row["fill_quantity_delta"],
+            field="offer_events.fill_quantity_delta",
+            record_id=row["event_id"],
+        )
+
+
+def _migrate_journal_v1_to_v2(conn: sqlite3.Connection) -> None:
+    _validate_legacy_quantities(conn)
+    sequence = conn.execute(
+        "SELECT seq FROM sqlite_sequence WHERE name='offer_events'"
+    ).fetchone()
+    last_event_id = 0 if sequence is None else int(sequence["seq"])
+    conn.execute(
+        """CREATE TABLE offers_v2 (
+            offer_id TEXT PRIMARY KEY,
+            cycle_id TEXT NOT NULL,
+            item_id INTEGER NOT NULL CHECK(item_id > 0),
+            side TEXT NOT NULL CHECK(side IN ('BUY', 'SELL')),
+            listed_at TEXT NOT NULL,
+            limit_price REAL NOT NULL CHECK(limit_price > 0),
+            quantity INTEGER NOT NULL CHECK(typeof(quantity) = 'integer' AND quantity > 0),
+            filled_quantity INTEGER NOT NULL DEFAULT 0
+                CHECK(typeof(filled_quantity) = 'integer' AND filled_quantity >= 0),
+            status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'PARTIAL', 'COMPLETED', 'CANCELLED')),
+            closed_at TEXT,
+            note TEXT
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE offer_events_v2 (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            offer_id TEXT NOT NULL REFERENCES offers_v2(offer_id) ON DELETE RESTRICT,
+            event_type TEXT NOT NULL CHECK(event_type IN ('LISTED', 'PARTIAL_FILL', 'PRICE_CHANGED', 'CANCELLED', 'COMPLETED', 'COLLECTED')),
+            event_at TEXT NOT NULL,
+            limit_price REAL,
+            fill_quantity_delta INTEGER NOT NULL DEFAULT 0
+                CHECK(typeof(fill_quantity_delta) = 'integer' AND fill_quantity_delta >= 0),
+            actual_gold_delta REAL,
+            note TEXT
+        )"""
+    )
+    conn.execute(
+        """INSERT INTO offers_v2
+           (offer_id, cycle_id, item_id, side, listed_at, limit_price, quantity,
+            filled_quantity, status, closed_at, note)
+           SELECT offer_id, cycle_id, item_id, side, listed_at, limit_price,
+                  CAST(quantity AS INTEGER), CAST(filled_quantity AS INTEGER),
+                  status, closed_at, note FROM offers"""
+    )
+    conn.execute(
+        """INSERT INTO offer_events_v2
+           (event_id, offer_id, event_type, event_at, limit_price,
+            fill_quantity_delta, actual_gold_delta, note)
+           SELECT event_id, offer_id, event_type, event_at, limit_price,
+                  CAST(fill_quantity_delta AS INTEGER), actual_gold_delta, note
+           FROM offer_events"""
+    )
+    conn.execute("DROP TABLE offer_events")
+    conn.execute("DROP TABLE offers")
+    conn.execute("ALTER TABLE offers_v2 RENAME TO offers")
+    conn.execute("ALTER TABLE offer_events_v2 RENAME TO offer_events")
+    conn.execute(
+        "CREATE INDEX idx_flipper_offers_cycle ON offers(cycle_id)"
+    )
+    conn.execute(
+        "CREATE INDEX idx_flipper_events_offer ON offer_events(offer_id, event_at)"
+    )
+    updated_sequence = conn.execute(
+        "SELECT seq FROM sqlite_sequence WHERE name='offer_events'"
+    ).fetchone()
+    if updated_sequence is None:
+        conn.execute(
+            "INSERT INTO sqlite_sequence(name, seq) VALUES ('offer_events', ?)",
+            (last_event_id,),
+        )
+    elif int(updated_sequence["seq"]) < last_event_id:
+        conn.execute(
+            "UPDATE sqlite_sequence SET seq=? WHERE name='offer_events'",
+            (last_event_id,),
+        )
+
+
 def init_journal(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
-    """Create or validate the journal schema and return its database path."""
+    """Create or safely migrate the journal schema and return its database path."""
     path = Path(db_path).expanduser()
-    with _connection(path) as conn:
-        version = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn = _connect(path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
         if version > SCHEMA_VERSION:
             raise RuntimeError(
                 f"Journal schema version {version} is newer than this application supports."
             )
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS offers (
-                offer_id TEXT PRIMARY KEY,
-                cycle_id TEXT NOT NULL,
-                item_id INTEGER NOT NULL CHECK(item_id > 0),
-                side TEXT NOT NULL CHECK(side IN ('BUY', 'SELL')),
-                listed_at TEXT NOT NULL,
-                limit_price REAL NOT NULL CHECK(limit_price > 0),
-                quantity REAL NOT NULL CHECK(quantity > 0),
-                filled_quantity REAL NOT NULL DEFAULT 0 CHECK(filled_quantity >= 0),
-                status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'PARTIAL', 'COMPLETED', 'CANCELLED')),
-                closed_at TEXT,
-                note TEXT
-            );
-            CREATE INDEX IF NOT EXISTS idx_flipper_offers_cycle ON offers(cycle_id);
-            CREATE TABLE IF NOT EXISTS offer_events (
-                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                offer_id TEXT NOT NULL REFERENCES offers(offer_id) ON DELETE RESTRICT,
-                event_type TEXT NOT NULL CHECK(event_type IN ('LISTED', 'PARTIAL_FILL', 'PRICE_CHANGED', 'CANCELLED', 'COMPLETED', 'COLLECTED')),
-                event_at TEXT NOT NULL,
-                limit_price REAL,
-                fill_quantity_delta REAL NOT NULL DEFAULT 0 CHECK(fill_quantity_delta >= 0),
-                actual_gold_delta REAL,
-                note TEXT
-            );
-            CREATE INDEX IF NOT EXISTS idx_flipper_events_offer ON offer_events(offer_id, event_at);
-            PRAGMA user_version = 1;
-            """
-        )
+        tables = {
+            row["name"]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        if version == 0:
+            if "offers" in tables or "offer_events" in tables:
+                raise RuntimeError(
+                    "Journal tables exist without a schema version; refusing an unsafe migration."
+                )
+            _create_journal_tables(conn)
+            conn.execute("PRAGMA user_version = 2")
+        elif version == 1:
+            if not {"offers", "offer_events"}.issubset(tables):
+                raise RuntimeError(
+                    "Journal schema version 1 is missing expected tables; refusing migration."
+                )
+            _migrate_journal_v1_to_v2(conn)
+            conn.execute("PRAGMA user_version = 2")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
     return path
-
 
 def create_offer(
     *,
@@ -152,6 +305,8 @@ def create_offer(
         raise ValueError("side must be BUY or SELL.")
     price = _decimal(limit_price, field="limit_price", positive=True)
     qty = _decimal(quantity, field="quantity", positive=True)
+    if qty != qty.to_integral_value():
+        raise ValueError("quantity must be a whole number.")
     timestamp = utc_timestamp(listed_at)
     with _connection(db_path) as conn:
         conn.execute(
@@ -165,7 +320,7 @@ def create_offer(
                 side,
                 timestamp,
                 float(price),
-                float(qty),
+                int(qty),
                 note,
             ),
         )
@@ -192,6 +347,8 @@ def _validate_event_values(
     fill_delta = _decimal(
         fill_quantity_delta, field="fill_quantity_delta", nonnegative=True
     )
+    if fill_delta != fill_delta.to_integral_value():
+        raise ValueError("fill_quantity_delta must be a whole number.")
     gold_delta = (
         None
         if actual_gold_delta is None
@@ -334,7 +491,7 @@ def _insert_journal_event(
             event_type,
             timestamp,
             event_price,
-            float(fill_delta),
+            int(fill_delta),
             float(gold_delta) if gold_delta is not None else None,
             note,
         ),
@@ -378,7 +535,7 @@ def append_event(
         )
         conn.execute(
             "UPDATE offers SET limit_price = ?, filled_quantity = ?, status = ?, closed_at = ? WHERE offer_id = ?",
-            (current_price, float(new_filled), new_status, closed_at, offer_id),
+            (current_price, int(new_filled), new_status, closed_at, offer_id),
         )
 
 
