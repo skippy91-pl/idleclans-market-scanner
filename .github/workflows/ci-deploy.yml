@@ -62,9 +62,7 @@ jobs:
       - name: Audit production, test and offline dependencies
         run: pip-audit -r requirements-test.txt -r requirements-offline.txt
       - name: Run Ruff static analysis
-        run: |
-          ruff check --diff --select I tests/test_ladownia_replay.py tools/helm_dashboard.py || true
-          ruff check --output-format=github .
+        run: ruff check --output-format=github .
       - name: Run Ruff security and simplification checks
         run: |
           ruff check --extend-select S,SIM,C4 idleclans_market_flipper tools

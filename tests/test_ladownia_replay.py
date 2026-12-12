@@ -8,7 +8,8 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from hypothesis import given, settings, strategies as st
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
 from tools.helm_inventory import (
@@ -18,7 +19,6 @@ from tools.helm_inventory import (
     upsert_inventory,
 )
 from tools.replay_ladownia import replay_manifest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests" / "fixtures" / "ladownia_replay" / "manifest.json"
