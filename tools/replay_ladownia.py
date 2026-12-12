@@ -1,3 +1,4 @@
+Warning: content was declared with const; use let for reassignable variables.
 """Deterministic, offline replay for the HELM inventory liquidation advisor."""
 
 from __future__ import annotations

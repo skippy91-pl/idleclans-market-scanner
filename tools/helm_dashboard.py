@@ -1,3 +1,4 @@
+Warning: content was declared with const; use let for reassignable variables.
 """FastAPI app for the private, passive HELM dashboard."""
 
 from __future__ import annotations

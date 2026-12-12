@@ -1,3 +1,4 @@
+Warning: content was declared with const; use let for reassignable variables.
 {
   "metadata": {
     "source_type": "synthetic",

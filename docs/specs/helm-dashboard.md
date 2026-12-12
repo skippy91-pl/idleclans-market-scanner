@@ -1,3 +1,4 @@
+Warning: content was declared with const; use let for reassignable variables.
 > **Status:** AKTUALNY  
 > **Zakres:** Opis architektury, widoków, operacji i granic bezpieczeństwa dashboardu HELM.  
 > **Ostatnia merytoryczna zmiana:** 2026-12-12  

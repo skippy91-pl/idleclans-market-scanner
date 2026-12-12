@@ -1,6 +1,4 @@
-Warning: truncated output (original token count: 61006)
-Total output lines: 6036
-
+Warning: content was declared with const; use let for reassignable variables.
 """HELM API, C-lite, ledger, SQLite telemetry and Tailscale boundary tests."""
 
 from __future__ import annotations
@@ -2550,7 +2548,1102 @@ class HelmLedgerTests(unittest.TestCase):
             db_path=self.database,
             cycle_id="partial-output-cycle",
             quantity=2,
-        …11006 tokens truncated…          opportunity_id="crafting:analytics-partial-cogs",
+            total_revenue_gp="350",
+        )
+        self.assertEqual(closed["status"], "CLOSED_PARTIAL")
+        self.assertEqual(closed["sold_quantity"], 2)
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("300"))
+        self.assertEqual(Decimal(closed["cogs_gp"]), Decimal("100"))
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("250"))
+        self.assertEqual(Decimal(closed["realized_roi_pct"]), Decimal("250"))
+        payload = helm_dashboard_module._cycle_payload(closed)
+        self.assertEqual(Decimal(payload["buy_unit_price_gp"]), Decimal("100"))
+        self.assertEqual(
+            Decimal(payload["break_even_sell_unit_gp"]),
+            Decimal("300") / Decimal("6") * Decimal("100") / Decimal("95"),
+        )
+
+    def test_partial_sell_auto_close_requires_actual_buy_cost(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="missing-actual-cost",
+            account_id="main",
+            opportunity_id="flipper:missing-cost",
+            scanner="flipper",
+            item_id=45,
+            item_name="Missing cost item",
+            quantity=2,
+            predicted_cost_gp="200",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="missing-actual-cost",
+            quantity=2,
+            total_cost_gp="200",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
+                ("missing-actual-cost",),
+            )
+        advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="missing-actual-cost",
+            sell_price_gp="120",
+            quantity=2,
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            "Cannot auto-close: actual BUY cost is missing. Record partial BUY fills or close manually.",
+        ):
+            add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="missing-actual-cost",
+                quantity=2,
+                total_revenue_gp="240",
+            )
+        unchanged = get_helm_cycle("missing-actual-cost", db_path=self.database)
+        self.assertEqual(unchanged["status"], "ACTIVE")
+        self.assertEqual(unchanged["sold_quantity"], 0)
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+
+    def test_partial_fill_weighted_average_and_sell_phase_are_persisted(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            account_id="main",
+            opportunity_id="crafting:partial-fill",
+            scanner="crafting",
+            item_id=42,
+            item_name="Partial fill item",
+            quantity=5,
+            predicted_cost_gp="500",
+            predicted_profit_gp="50",
+            sell_tax_percentage="5",
+            started_at="2026-11-20T10:00:00+00:00",
+            predicted_sell_price_gp="120",
+            sell_units_per_cycle=2,
+            ingredients=[
+                {
+                    "item_id": 1042,
+                    "item_name": "Partial fill ingredient",
+                    "required_qty": 5,
+                    "qty_per_craft": "1",
+                    "est_unit_buy_price_gp": "100",
+                }
+            ],
+        )
+        for amount in ("0", "-1"):
+            with self.assertRaises(ValueError):
+                add_helm_cycle_partial_fill(
+                    db_path=self.database,
+                    cycle_id="partial-fill-cycle",
+                    quantity=1,
+                    total_cost_gp=amount,
+                )
+        first = add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            quantity=2,
+            total_cost_gp="200.50",
+        )
+        self.assertEqual(first["filled_quantity"], 2)
+        second = add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            quantity=1,
+            total_cost_gp="100.75",
+        )
+        self.assertEqual(second["filled_quantity"], 3)
+        self.assertEqual(second["sell_units_per_cycle"], 2)
+        self.assertEqual(Decimal(second["actual_cost_gp"]), Decimal("301.25"))
+        payload = helm_dashboard_module._cycle_payload(second)
+        self.assertIsNone(payload["buy_unit_price_gp"])
+        self.assertEqual(
+            Decimal(second["ingredients"][0]["avg_unit_buy_price_gp"]),
+            Decimal("301.25") / Decimal("3"),
+        )
+        self.assertEqual(
+            Decimal(payload["break_even_sell_unit_gp"]),
+            Decimal("301.25") / Decimal("6") * Decimal("100") / Decimal("95"),
+        )
+        self.assertEqual(
+            Decimal(second["actual_cost_gp"]) / Decimal(second["filled_quantity"]),
+            (Decimal("100.25") * 2 + Decimal("100.75")) / Decimal("3"),
+        )
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            add_helm_cycle_partial_fill(
+                db_path=self.database,
+                cycle_id="partial-fill-cycle",
+                quantity=3,
+                total_cost_gp="99",
+            )
+
+        with self.assertRaisesRegex(ValueError, "cannot exceed"):
+            advance_helm_cycle_to_sell(
+                db_path=self.database,
+                cycle_id="partial-fill-cycle",
+                sell_price_gp="121",
+                quantity=7,
+                allow_partial=True,
+            )
+        moved = advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            sell_price_gp="120.5",
+            quantity=2,
+            allow_partial=True,
+            phase_changed_at="2026-11-20T11:00:00+00:00",
+        )
+        self.assertEqual(moved["phase"], "SELL")
+        self.assertEqual(moved["sell_quantity"], 2)
+        self.assertEqual(moved["sell_price_gp"], "120.5")
+        self.assertEqual(moved["phase_changed_at"], "2026-11-20T11:00:00Z")
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-fill-cycle",
+            actual_received_net_gp="400",
+            status="FULL",
+            closed_at="2026-11-20T12:00:00+00:00",
+        )
+        self.assertEqual(closed["status"], "CLOSED_PARTIAL")
+        self.assertEqual(closed["sold_quantity"], 2)
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("301.25"))
+        allocated_cost = Decimal("301.25") * Decimal("2") / Decimal("6")
+        self.assertEqual(Decimal(closed["cogs_gp"]), allocated_cost)
+        self.assertEqual(
+            Decimal(closed["realized_profit_gp"]),
+            Decimal("400") - allocated_cost,
+        )
+
+    def test_partial_sell_accumulates_revenue_unlocks_budget_and_auto_closes(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            account_id="main",
+            opportunity_id="flipper:partial-sell",
+            scanner="flipper",
+            item_id=42,
+            item_name="Partial sell item",
+            quantity=3,
+            predicted_cost_gp="300",
+            predicted_profit_gp="30",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            quantity=3,
+            total_cost_gp="301.25",
+        )
+        with self.assertRaisesRegex(ValueError, "SELL phase"):
+            add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="partial-sell-cycle",
+                quantity=1,
+                total_revenue_gp="100",
+            )
+        moved = advance_helm_cycle_to_sell(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            sell_price_gp="120",
+            quantity=3,
+            phase_changed_at="2026-11-20T11:00:00+00:00",
+        )
+        self.assertEqual(moved["sold_quantity"], 0)
+        with self.assertRaisesRegex(ValueError, "remaining SELL quantity"):
+            add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="partial-sell-cycle",
+                quantity=4,
+                total_revenue_gp="400",
+            )
+        for amount in ("0", "-1"):
+            with self.assertRaises(ValueError):
+                add_helm_cycle_partial_sell(
+                    db_path=self.database,
+                    cycle_id="partial-sell-cycle",
+                    quantity=1,
+                    total_revenue_gp=amount,
+                )
+
+        first = add_helm_cycle_partial_sell(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            quantity=1,
+            total_revenue_gp="100",
+            sold_at="2026-11-20T12:00:00+00:00",
+        )
+        self.assertEqual(first["status"], "ACTIVE")
+        self.assertEqual(first["sold_quantity"], 1)
+        self.assertEqual(Decimal(first["actual_received_net_gp"]), Decimal("100"))
+        with self.assertRaisesRegex(ValueError, "remaining SELL quantity"):
+            add_helm_cycle_partial_sell(
+                db_path=self.database,
+                cycle_id="partial-sell-cycle",
+                quantity=3,
+                total_revenue_gp="300",
+            )
+        with patch.object(
+            helm_dashboard_module,
+            "_paths",
+            return_value=(self.database, self.database, self.database, self.database),
+        ):
+            fleet, reserved = helm_dashboard_module._fleet_accounts(
+                [{"account_id": "main", "budget_gp": "1000", "max_slots": 6}],
+                [first],
+            )
+        self.assertEqual(Decimal(fleet[0]["free_budget_gp"]), Decimal("798.75"))
+        self.assertEqual(reserved["main"], 2)
+
+        closed = add_helm_cycle_partial_sell(
+            db_path=self.database,
+            cycle_id="partial-sell-cycle",
+            quantity=2,
+            total_revenue_gp="250",
+            sold_at="2026-11-20T13:00:00+00:00",
+        )
+        self.assertEqual(closed["status"], "CLOSED_FULL")
+        self.assertEqual(closed["sold_quantity"], 3)
+        self.assertEqual(Decimal(closed["actual_received_net_gp"]), Decimal("350"))
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("301.25"))
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("48.75"))
+        self.assertEqual(closed["closed_at"], "2026-11-20T13:00:00Z")
+        with patch.object(
+            helm_dashboard_module,
+            "_paths",
+            return_value=(self.database, self.database, self.database, self.database),
+        ):
+            released, released_slots = helm_dashboard_module._fleet_accounts(
+                [{"account_id": "main", "budget_gp": "1000", "max_slots": 6}],
+                [closed],
+            )
+        self.assertEqual(Decimal(released[0]["free_budget_gp"]), Decimal("1000"))
+        self.assertEqual(released[0]["occupied_slots"], 0)
+        self.assertEqual(released_slots, {})
+
+    def test_actual_purchase_cost_recalculates_profit_roi_and_slot_hour(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="actual-cost-cycle",
+            account_id="main",
+            opportunity_id="flipper:actual-cost",
+            scanner="flipper",
+            item_id=42,
+            item_name="Actual cost item",
+            quantity=10,
+            predicted_cost_gp="1000.00",
+            predicted_profit_gp="200.00",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="actual-cost-cycle",
+            quantity=10,
+            total_cost_gp="1100",
+        )
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="actual-cost-cycle",
+            actual_received_net_gp="1250.00",
+            actual_cost_gp="1100.00",
+            status="FULL",
+            closed_at="2026-11-18T12:00:00+00:00",
+        )
+        self.assertEqual(closed["predicted_cost_gp"], "1000.00")
+        self.assertEqual(Decimal(closed["actual_cost_gp"]), Decimal("1100.00"))
+        self.assertEqual(Decimal(closed["realized_profit_gp"]), Decimal("150.00"))
+        self.assertEqual(
+            Decimal(closed["realized_roi_pct"]),
+            Decimal("150") / Decimal("1100") * Decimal("100"),
+        )
+        self.assertEqual(Decimal(closed["realized_gp_per_hour"]), Decimal("37.50"))
+        self.assertEqual(Decimal(closed["forecast_deviation_gp"]), Decimal("50.00"))
+
+    def test_legacy_ledger_migration_preserves_existing_closed_rows(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="legacy-cycle",
+            account_id="main",
+            opportunity_id="flipper:legacy",
+            scanner="flipper",
+            item_id=9,
+            item_name="Legacy item",
+            quantity=1,
+            predicted_cost_gp="10.00",
+            predicted_profit_gp="5.00",
+            sell_tax_percentage="0",
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="legacy-cycle",
+            quantity=1,
+            total_cost_gp="10",
+        )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="legacy-cycle",
+            actual_received_net_gp="15.00",
+            status="FULL",
+            closed_at="2026-11-18T11:00:00+00:00",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("ALTER TABLE helm_cycles DROP COLUMN actual_cost_gp")
+        init_helm_ledger(self.database)
+        migrated = get_helm_cycle("legacy-cycle", db_path=self.database)
+        self.assertIn("actual_cost_gp", migrated)
+        self.assertIsNone(migrated["actual_cost_gp"])
+        self.assertEqual(migrated["predicted_cost_gp"], "10.00")
+        self.assertEqual(migrated["realized_profit_gp"], "5.00")
+
+    def test_ledger_rejects_invalid_cycle_inputs(self) -> None:
+        base = {
+            "db_path": self.database,
+            "cycle_id": "validation-cycle",
+            "account_id": "main",
+            "opportunity_id": "opportunity-1",
+            "scanner": "flipper",
+            "item_id": 7,
+            "item_name": "Test item",
+            "quantity": 1,
+            "predicted_cost_gp": "10",
+            "predicted_profit_gp": "2",
+            "sell_tax_percentage": "5",
+            "reserved_slots": 1,
+        }
+        invalid_cases = [
+            {"scanner": "unknown"},
+            {"cycle_id": " "},
+            {"account_id": ""},
+            {"opportunity_id": ""},
+            {"item_name": " "},
+            {"quantity": 0},
+            {"quantity": True},
+            {"quantity": 1.5},
+            {"item_id": -1},
+            {"item_id": True},
+            {"reserved_slots": 0},
+            {"reserved_slots": True},
+            {"predicted_cost_gp": "0"},
+            {"predicted_cost_gp": "NaN"},
+            {"predicted_profit_gp": "Infinity"},
+            {"sell_tax_percentage": "-0.1"},
+            {"sell_tax_percentage": "100.01"},
+        ]
+        for index, updates in enumerate(invalid_cases):
+            arguments = {**base, **updates}
+            if "cycle_id" not in updates:
+                arguments["cycle_id"] = f"invalid-{index}"
+            with self.subTest(updates=updates), self.assertRaises(ValueError):
+                create_helm_cycle(**arguments)
+
+    def test_ledger_partial_close_zero_elapsed_and_zero_forecast(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-zero",
+            account_id="alt2",
+            opportunity_id="flipper:zero",
+            scanner="flipper",
+            item_id=3,
+            item_name="Zero forecast recipe",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="0",
+            sell_tax_percentage="0",
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="partial-zero",
+            quantity=1,
+            total_cost_gp="0",
+        )
+        closed = close_helm_cycle(
+            db_path=self.database,
+            cycle_id="partial-zero",
+            actual_received_net_gp="0",
+            actual_cost_gp="0",
+            status="PARTIAL",
+            closed_at="2026-11-20T10:00:00+00:00",
+        )
+        self.assertEqual(closed["status"], "CLOSED_PARTIAL")
+        self.assertEqual(closed["actual_cost_gp"], "0")
+        self.assertEqual(closed["cogs_gp"], "0")
+        self.assertEqual(closed["realized_profit_gp"], "0")
+        self.assertIsNone(closed["realized_roi_pct"])
+        self.assertIsNone(closed["realized_gp_per_hour"])
+        self.assertIsNone(closed["forecast_deviation_pct"])
+
+    def test_ledger_rejects_invalid_or_duplicate_closures(self) -> None:
+        with self.assertRaises(ValueError):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="missing",
+                actual_received_net_gp="0",
+                status="FULL",
+            )
+        with self.assertRaises(ValueError):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="missing",
+                actual_received_net_gp="-1",
+                status="FULL",
+            )
+        with self.assertRaises(ValueError):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="missing",
+                actual_received_net_gp="0",
+                status="UNKNOWN",
+            )
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="close-once",
+            account_id="main",
+            opportunity_id="flipper:close-once",
+            scanner="flipper",
+            item_id=3,
+            item_name="Close once",
+            quantity=1,
+            predicted_cost_gp="1",
+            predicted_profit_gp="1",
+            sell_tax_percentage="0",
+            started_at="2026-11-20T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="close-once",
+            quantity=1,
+            total_cost_gp="1",
+        )
+        with self.assertRaisesRegex(ValueError, "cannot precede"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="close-once",
+                actual_received_net_gp="1",
+                status="FULL",
+                closed_at="2026-11-20T09:00:00+00:00",
+            )
+        close_helm_cycle(
+            db_path=self.database,
+            cycle_id="close-once",
+            actual_received_net_gp="2",
+            status="FULL",
+            closed_at="2026-11-20T11:00:00+00:00",
+        )
+        with self.assertRaisesRegex(ValueError, "Only an ACTIVE"):
+            close_helm_cycle(
+                db_path=self.database,
+                cycle_id="close-once",
+                actual_received_net_gp="2",
+                status="FULL",
+            )
+
+    def test_manual_skip_rejects_compare_and_swap_conflicts(self) -> None:
+        cycle_id = "cas-skip-race"
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id=cycle_id,
+            account_id="main",
+            opportunity_id="flipper:cas-skip-race",
+            scanner="flipper",
+            item_id=42,
+            item_name="CAS skip race item",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+            started_at="2026-12-03T10:00:00+00:00",
+        )
+        init_helm_ledger(self.database)
+        database = self.database
+        original_connect = journal_module._connect
+        race_triggered = False
+
+        class BufferedCursor:
+            def __init__(self, row: sqlite3.Row | None) -> None:
+                self.row = row
+
+            def fetchone(self) -> sqlite3.Row | None:
+                row = self.row
+                self.row = None
+                return row
+
+        class RacingConnection:
+            def __init__(self, connection: sqlite3.Connection) -> None:
+                self.connection = connection
+
+            def execute(self, sql: str, parameters: tuple[Any, ...] = ()) -> Any:
+                nonlocal race_triggered
+                cursor = self.connection.execute(sql, parameters)
+                if sql.lstrip().startswith("SELECT status FROM helm_cycles"):
+                    row = cursor.fetchone()
+                    with closing(sqlite3.connect(database)) as concurrent, concurrent:
+                        concurrent.execute(
+                            "UPDATE helm_cycles SET status=?,closed_at=?,skip_reason=? "
+                            "WHERE cycle_id=?",
+                            (
+                                "CLOSED_PARTIAL",
+                                "2026-12-03T19:00:00Z",
+                                "concurrent close won",
+                                cycle_id,
+                            ),
+                        )
+                    race_triggered = True
+                    return BufferedCursor(row)
+                return cursor
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self.connection, name)
+
+        with (
+            patch.object(
+                journal_module,
+                "_connect",
+                side_effect=lambda path: RacingConnection(original_connect(path)),
+            ),
+            self.assertRaisesRegex(
+                journal_module.CycleConflictError,
+                "Cycle changed while it was being skipped",
+            ),
+        ):
+            skip_helm_cycle(db_path=self.database, cycle_id=cycle_id)
+
+        self.assertTrue(race_triggered)
+        raced = get_helm_cycle(cycle_id, db_path=self.database)
+        self.assertEqual(raced["status"], "CLOSED_PARTIAL")
+        self.assertEqual(raced["closed_at"], "2026-12-03T19:00:00Z")
+        self.assertEqual(raced["skip_reason"], "concurrent close won")
+
+    def test_manual_skip_preserves_buy_progress_and_rejects_non_active_cycles(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="manual-skip-cycle",
+            account_id="alt1",
+            opportunity_id="flipper:manual-skip",
+            scanner="flipper",
+            item_id=42,
+            item_name="Manual skip item",
+            quantity=3,
+            predicted_cost_gp="300",
+            predicted_profit_gp="60",
+            sell_tax_percentage="5",
+            reserved_slots=2,
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="manual-skip-cycle",
+            quantity=1,
+            total_cost_gp="95",
+        )
+
+        skipped = skip_helm_cycle(
+            db_path=self.database,
+            cycle_id="manual-skip-cycle",
+            reason="operator stopped this order",
+            skipped_at="2026-12-03T10:00:00+00:00",
+        )
+
+        self.assertEqual(skipped["status"], "SKIPPED")
+        self.assertEqual(skipped["skip_reason"], "operator stopped this order")
+        self.assertEqual(skipped["closed_at"], "2026-12-03T10:00:00Z")
+        self.assertEqual(skipped["filled_quantity"], 1)
+        self.assertEqual(skipped["actual_cost_gp"], "95")
+        self.assertEqual(skipped["reserved_slots"], 2)
+        for field in (
+            "cogs_gp",
+            "realized_profit_gp",
+            "realized_roi_pct",
+            "slot_hours",
+            "realized_gp_per_hour",
+            "forecast_deviation_gp",
+            "forecast_deviation_pct",
+        ):
+            self.assertIsNone(skipped[field])
+
+        with self.assertRaisesRegex(journal_module.CycleConflictError, "Only an ACTIVE"):
+            skip_helm_cycle(db_path=self.database, cycle_id="manual-skip-cycle")
+        with self.assertRaisesRegex(ValueError, "Unknown HELM cycle"):
+            skip_helm_cycle(db_path=self.database, cycle_id="missing-cycle")
+
+    def test_old_active_cycle_is_not_skipped_without_an_operator_action(self) -> None:
+        create_helm_cycle(
+            db_path=self.database,
+            cycle_id="old-active-cycle",
+            account_id="main",
+            opportunity_id="crafting:old-active",
+            scanner="crafting",
+            item_id=None,
+            item_name="Long crafting order",
+            quantity=1,
+            predicted_cost_gp="10",
+            predicted_profit_gp="2",
+            sell_tax_percentage="5",
+            started_at="2026-11-18T10:00:00+00:00",
+        )
+        cycle = get_helm_cycle("old-active-cycle", db_path=self.database)
+        self.assertEqual(cycle["status"], "ACTIVE")
+        self.assertIsNone(cycle["closed_at"])
+
+
+class HelmApiIntegrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.helm_db = self.root / "helm.sqlite"
+        self.journal_db = self.root / "journal.sqlite"
+        self.cache_db = self.root / "cache.sqlite"
+        self.history_db = self.root / "history.sqlite"
+        self.environment = patch.dict(
+            os.environ,
+            {
+                "HELM_DB_PATH": str(self.helm_db),
+                "HELM_JOURNAL_DB_PATH": str(self.journal_db),
+                "IDLECLANS_CACHE_DB": str(self.cache_db),
+                "MARKET_HISTORY_DB_PATH": str(self.history_db),
+                "HELM_SYSTEMD_UNITS": "",
+            },
+        )
+        self.environment.start()
+        helm_dashboard_module._refresh_last_started_monotonic = None
+        helm_dashboard_module._refresh_future = None
+        helm_dashboard_module._refresh_state.update(
+            {
+                "state": "idle",
+                "job_id": None,
+                "started_at": None,
+                "finished_at": None,
+                "message": None,
+                "scanners": [],
+                "completed_scanners": [],
+                "cooldown_until": None,
+            }
+        )
+        init_helm_storage(self.helm_db)
+        update_account("main", budget_gp="100", free_slots=6, db_path=self.helm_db)
+        save_scan_run(
+            "flipper",
+            metrics={"wall_time_s": "1.25", "http_requests_made": 4, "cache_hits": 0},
+            opportunities=[
+                {
+                    "item_id": 7,
+                    "name": "Test commodity",
+                    "scanner": "flipper",
+                    "max_qty": 5,
+                    "sell_tax_percentage": "5",
+                    "visible_ask_levels": [{"price": "15", "quantity": "5"}],
+                    "visible_bid_levels": [{"price": "10", "quantity": "5"}],
+                }
+            ],
+            db_path=self.helm_db,
+            captured_at="2026-11-20T08:00:00+00:00",
+        )
+        self.client = TestClient(app, client=("100.100.100.10", 12345))
+
+    def tearDown(self) -> None:
+        self.client.close()
+        self.environment.stop()
+        self.temporary.cleanup()
+
+    def test_inventory_catalog_refresh_closes_http_session_on_success_and_failure(self) -> None:
+        for api_error, expected in (
+            (None, 7),
+            (helm_dashboard_module.MarketApiError("temporary API failure"), 0),
+        ):
+            with self.subTest(api_error=api_error):
+                session = MagicMock()
+                session.__enter__.return_value = session
+                with (
+                    patch.object(
+                        helm_dashboard_module.requests,
+                        "Session",
+                        return_value=session,
+                    ),
+                    patch.object(
+                        helm_dashboard_module,
+                        "get_json",
+                        side_effect=api_error,
+                        return_value=[],
+                    ),
+                    patch.object(
+                        helm_dashboard_module,
+                        "inventory_replace_item_catalog",
+                        return_value=7,
+                    ),
+                ):
+                    self.assertEqual(
+                        helm_dashboard_module._refresh_inventory_catalog(), expected
+                    )
+                session.__exit__.assert_called_once()
+
+    def test_shutdown_tracks_and_cancels_both_inventory_refresh_tasks(self) -> None:
+        async def exercise_lifecycle() -> tuple[asyncio.Task[Any], asyncio.Task[Any]]:
+            await helm_dashboard_module.initialize_helm_databases()
+            catalog_task = app.state.inventory_catalog_refresh_task
+            market_task = app.state.inventory_market_refresh_task
+            await helm_dashboard_module.stop_inventory_refresh_tasks()
+            return catalog_task, market_task
+
+        catalog_task, market_task = asyncio.run(exercise_lifecycle())
+        self.assertTrue(catalog_task.cancelled())
+        self.assertTrue(market_task.cancelled())
+
+    def test_dashboard_read_does_not_issue_game_http_requests(self) -> None:
+        with patch("requests.Session.request", side_effect=AssertionError("unexpected game HTTP")):
+            response = self.client.get("/api/dashboard")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(len(payload["opportunities"]), 1)
+        self.assertEqual(payload["accounts"][0]["account_id"], "main")
+        self.assertEqual(payload["accounts"][0]["max_slots"], 6)
+        self.assertEqual(payload["last_scan_at"], "2026-11-20T08:00:00+00:00")
+        self.assertEqual(payload["accounts"][0]["free_budget_gp"], "100")
+        self.assertEqual(payload["accounts"][0]["free_budget_label"], "100")
+
+    def test_manual_refresh_runs_both_scanners_and_updates_dashboard_opportunities(self) -> None:
+        captured = {
+            "crafting": "2026-11-23T23:00:00+00:00",
+            "flipper": "2026-11-23T23:01:00+00:00",
+        }
+        commands: list[str] = []
+
+        def fake_run(command: list[str], **_kwargs: Any) -> SimpleNamespace:
+            script_name = Path(command[1]).name
+            commands.append(script_name)
+            if script_name == "run_crafting_alert.py":
+                self.assertIn("--helm-store", command)
+                self.assertIn("--skip-discord", command)
+                self.assertNotIn("--skip-fetch", command)
+                self.assertNotIn("--dry-run", command)
+            if script_name == "fetch_crafting_snapshot.py":
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            if script_name == "run_crafting_alert.py":
+                run_id = save_scan_run(
+                    "crafting",
+                    metrics={"wall_time_s": "2"},
+                    opportunities=[
+                        {
+                            "item_id": 101,
+                            "name": "Fresh Crafting opportunity",
+                            "max_qty": 0,
+                        }
+                    ],
+                    captured_at=captured["crafting"],
+                    db_path=self.helm_db,
+                )
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout="",
+                    stderr=f"HELM: saved crafting run {run_id}",
+                )
+            if script_name == "market_flipper.py":
+                run_id = save_scan_run(
+                    "flipper",
+                    metrics={"wall_time_s": "1"},
+                    opportunities=[
+                        {
+                            "item_id": 202,
+                            "name": "Fresh Flipper opportunity",
+                            "max_qty": 0,
+                            "sell_tax_percentage": "0",
+                            "visible_ask_levels": [{"price": "15", "quantity": "5"}],
+                            "visible_bid_levels": [{"price": "10", "quantity": "5"}],
+                        }
+                    ],
+                    captured_at=captured["flipper"],
+                    db_path=self.helm_db,
+                )
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout="",
+                    stderr=f"HELM: saved Market Flipper run {run_id}",
+                )
+            raise AssertionError(f"Unexpected scanner command: {script_name}")
+
+        with (
+            patch("tools.helm_dashboard.subprocess.run", side_effect=fake_run),
+            patch("tools.helm_dashboard.update_scan_run_metrics"),
+        ):
+            result = helm_dashboard_module._run_scan(["crafting", "flipper"])
+
+        self.assertEqual(commands, [
+            "run_crafting_alert.py",
+            "market_flipper.py",
+        ])
+        self.assertEqual(result["scanners"], ["crafting", "flipper"])
+
+        dashboard = self.client.get("/api/dashboard")
+        self.assertEqual(dashboard.status_code, 200, dashboard.text)
+        payload = dashboard.json()
+        self.assertEqual(
+            {row["scanner"] for row in payload["opportunities"]},
+            {"crafting", "flipper"},
+        )
+        self.assertEqual(
+            {row["name"] for row in payload["opportunities"]},
+            {"Fresh Crafting opportunity", "Fresh Flipper opportunity"},
+        )
+        self.assertEqual(payload["last_scan_at"], captured["flipper"])
+
+    def test_opportunity_quote_endpoint_recalculates_quantity_from_visible_depth(self) -> None:
+        opportunity_id = self.client.get("/api/dashboard").json()["opportunities"][0]["opportunity_id"]
+        response = self.client.post(
+            "/api/opportunities/quote",
+            json={"opportunity_id": opportunity_id, "account_id": "main", "quantity": 2},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        quote = response.json()
+        self.assertEqual(Decimal(quote["required_capital_gp"]), Decimal("20"))
+        self.assertEqual(Decimal(quote["net_profit_gp"]), Decimal("8.5"))
+        self.assertEqual(Decimal(quote["buy_unit_cost_gp"]), Decimal("10"))
+        self.assertEqual(Decimal(quote["sell_unit_price_gp"]), Decimal("15"))
+
+    def test_accounts_api_uses_open_cycles_for_available_slots_and_edits_slot_limit(self) -> None:
+        opportunity_id = self.client.get("/api/dashboard").json()["opportunities"][0]["opportunity_id"]
+        created = self.client.post(
+            "/api/cycles",
+            json={"opportunity_id": opportunity_id, "account_id": "main", "quantity": 1, "reserved_slots": 2},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        current = self.client.get("/api/accounts").json()["accounts"][0]
+        self.assertEqual(current["occupied_slots"], 2)
+        self.assertEqual(current["available_slots"], 4)
+        updated = self.client.put(
+            "/api/accounts/main",
+            json={"budget_gp": "100", "max_slots": 3},
+        )
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(updated.json()["max_slots"], 3)
+        self.assertEqual(updated.json()["occupied_slots"], 2)
+        self.assertEqual(updated.json()["available_slots"], 1)
+        legacy = self.client.put(
+            "/api/accounts/main",
+            json={"budget_gp": "125", "free_slots": 0},
+        )
+        self.assertEqual(legacy.status_code, 200, legacy.text)
+        self.assertEqual(legacy.json()["max_slots"], 3)
+        self.assertEqual(legacy.json()["available_slots"], 1)
+
+    def test_partial_sell_auto_close_missing_actual_cost_returns_http_422(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-missing-actual-cost",
+            account_id="main",
+            opportunity_id="flipper:api-missing-cost",
+            scanner="flipper",
+            item_id=46,
+            item_name="API missing cost item",
+            quantity=2,
+            predicted_cost_gp="200",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="api-missing-actual-cost",
+            quantity=2,
+            total_cost_gp="200",
+        )
+        with sqlite3.connect(self.journal_db) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET actual_cost_gp=NULL WHERE cycle_id=?",
+                ("api-missing-actual-cost",),
+            )
+        advance_helm_cycle_to_sell(
+            db_path=self.journal_db,
+            cycle_id="api-missing-actual-cost",
+            sell_price_gp="120",
+            quantity=2,
+        )
+        response = self.client.post(
+            "/api/cycles/api-missing-actual-cost/partial-sell",
+            json={"quantity": 2, "total_revenue_gp": "240"},
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(
+            response.json()["detail"],
+            "Cannot auto-close: actual BUY cost is missing. Record partial BUY fills or close manually.",
+        )
+        unchanged = get_helm_cycle("api-missing-actual-cost", db_path=self.journal_db)
+        self.assertEqual(unchanged["sold_quantity"], 0)
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+
+    def test_partial_buy_and_sell_api_reject_non_decimal_gp_formats(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="invalid-decimal-buy",
+            account_id="main",
+            opportunity_id="flipper:invalid-decimal-buy",
+            scanner="flipper",
+            item_id=42,
+            item_name="Invalid decimal BUY",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="10",
+            sell_tax_percentage="5",
+        )
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="invalid-decimal-sell",
+            account_id="main",
+            opportunity_id="flipper:invalid-decimal-sell",
+            scanner="flipper",
+            item_id=43,
+            item_name="Invalid decimal SELL",
+            quantity=1,
+            predicted_cost_gp="100",
+            predicted_profit_gp="10",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="invalid-decimal-sell",
+            quantity=1,
+            total_cost_gp="100",
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.journal_db,
+            cycle_id="invalid-decimal-sell",
+            sell_price_gp="120",
+        )
+        invalid_amounts = ("1e5", "1E5", "1_0", "1 000")
+        for amount in invalid_amounts:
+            with self.subTest(endpoint="partial-fill", amount=amount):
+                response = self.client.post(
+                    "/api/cycles/invalid-decimal-buy/partial-fill",
+                    json={"quantity": 1, "total_cost_gp": amount},
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertEqual(
+                    response.json()["detail"][0]["type"],
+                    "string_pattern_mismatch",
+                )
+            with self.subTest(endpoint="partial-sell", amount=amount):
+                response = self.client.post(
+                    "/api/cycles/invalid-decimal-sell/partial-sell",
+                    json={"quantity": 1, "total_revenue_gp": amount},
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertEqual(
+                    response.json()["detail"][0]["type"],
+                    "string_pattern_mismatch",
+                )
+
+    def test_partial_close_rejects_zero_sold_quantity_with_positive_proceeds(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-zero-sold-proceeds",
+            account_id="main",
+            opportunity_id="flipper:api-zero-sold-proceeds",
+            scanner="flipper",
+            item_id=42,
+            item_name="Zero sold proceeds",
+            quantity=2,
+            predicted_cost_gp="200",
+            predicted_profit_gp="20",
+            sell_tax_percentage="5",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="api-zero-sold-proceeds",
+            quantity=2,
+            total_cost_gp="200",
+        )
+        advance_helm_cycle_to_sell(
+            db_path=self.journal_db,
+            cycle_id="api-zero-sold-proceeds",
+            sell_price_gp="120",
+        )
+        response = self.client.post(
+            "/api/cycles/api-zero-sold-proceeds/close",
+            json={
+                "actual_received_net_gp": "50",
+                "status": "PARTIAL",
+                "sold_quantity": 0,
+            },
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(
+            response.json()["detail"],
+            "sold_quantity must be positive when proceeds were received.",
+        )
+        unchanged = get_helm_cycle(
+            "api-zero-sold-proceeds",
+            db_path=self.journal_db,
+        )
+        self.assertEqual(unchanged["status"], "ACTIVE")
+        self.assertEqual(unchanged["sold_quantity"], 0)
+        self.assertIsNone(unchanged["actual_received_net_gp"])
+        self.assertIsNone(unchanged["cogs_gp"])
+        self.assertIsNone(unchanged["realized_profit_gp"])
+
+    def test_partial_flipper_close_exposes_remaining_inventory_through_cycles_api(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="decimal-partial-inventory",
+            account_id="main",
+            opportunity_id="flipper:decimal-partial-inventory",
+            scanner="flipper",
+            item_id=943,
+            item_name="Decimal partial inventory",
+            quantity=3,
+            predicted_cost_gp="10",
+            predicted_profit_gp="1",
+            sell_tax_percentage="0",
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="decimal-partial-inventory",
+            quantity=3,
+            total_cost_gp="10",
+        )
+        closed = close_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="decimal-partial-inventory",
+            actual_received_net_gp="4",
+            status="PARTIAL",
+            sold_quantity=1,
+        )
+        self.assertEqual(
+            Decimal(closed["cogs_gp"]),
+            Decimal("3.333333333333333333333333333"),
+        )
+
+        response = self.client.get("/api/cycles")
+        self.assertEqual(response.status_code, 200, response.text)
+        cycle = next(
+            item
+            for item in response.json()["cycles"]
+            if item["cycle_id"] == "decimal-partial-inventory"
+        )
+        self.assertEqual(Decimal(cycle["purchases_total_gp"]), Decimal("10"))
+        self.assertEqual(
+            Decimal(cycle["cogs_sold_gp"]),
+            Decimal("3.333333333333333333333333333"),
+        )
+        self.assertEqual(
+            Decimal(cycle["inventory_left_gp"]),
+            Decimal("6.666666666666666666666666667"),
+        )
+        self.assertEqual(
+            Decimal(cycle["cogs_sold_gp"]) + Decimal(cycle["inventory_left_gp"]),
+            Decimal(cycle["purchases_total_gp"]),
+        )
+
+    def test_partial_close_analytics_uses_allocated_actual_cogs(self) -> None:
+        create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="analytics-partial-cogs",
+            account_id="main",
+            opportunity_id="crafting:analytics-partial-cogs",
             scanner="crafting",
             item_id=44,
             item_name="Analytics partial COGS",

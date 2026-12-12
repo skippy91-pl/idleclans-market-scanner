@@ -1,6 +1,4 @@
-Warning: truncated output (original token count: 50479)
-Total output lines: 3128
-
+Warning: content was declared with const; use let for reassignable variables.
 <!doctype html>
 <html lang="pl">
 <head>
@@ -1369,7 +1367,44 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
         add(shoppingListBlock,"summary","","Lista zakupów (BUY)");
       }
       const shoppingListRows=shoppingListBlock
-        ?add(shoppingListBlock,"div","opport…479 tokens truncated…r-minus","−");
+        ?add(shoppingListBlock,"div","opportunity-shopping-items"):null;
+      if(shoppingListBlock){
+        shoppingListBlock.open=remembered?.shoppingListOpen===true;
+        shoppingListBlock.addEventListener("toggle",()=>{
+          const current=opportunityInputValues.get(opportunityKey)||{};
+          opportunityInputValues.set(opportunityKey,{...current,shoppingListOpen:shoppingListBlock.open});
+        });
+      }
+      function renderShoppingList(rows) {
+        if(!shoppingListRows)return;
+        shoppingListRows.replaceChildren();
+        if(!Array.isArray(rows)||!rows.length){shoppingListBlock.hidden=true;return;}
+        shoppingListBlock.hidden=false;
+        for(const ingredient of rows){
+          const price=ingredient.est_unit_buy_price_gp==null
+            ?"n/d":fmt2(ingredient.est_unit_buy_price_gp)+" GP/szt.";
+          const line=add(shoppingListRows,"div","small opportunity-shopping-row");
+          add(line,"span","",fmt(ingredient.required_qty)+" × ");
+          add(line,"span","",ingredient.item_name+" (~"+price+") ");
+          addCopyAction(line,ingredient.item_name,"nazwa");
+          addCopyAction(line,String(ingredient.required_qty),"ilość");
+        }
+      }
+      const snapshotQuote={
+        quantity:summarySizing?.optimal_qty,
+        required_capital_gp:summarySizing?.optimal_invested_gp,
+        total_input_cost_gp:summarySizing?.optimal_invested_gp,
+        net_profit_gp:summarySizing?.optimal_net_profit_gp,
+        buy_unit_cost_gp:initialBuy,
+        sell_unit_price_gp:initialSell,
+        shopping_list:null
+      };
+      let liveQuote={...snapshotQuote};
+      const maxQuantity=Math.max(0,Number(summarySizing?.max_qty)||0);
+      const controls=add(card,"div","opportunity-controls");
+      const quantityLabel=add(controls,"label","quantity-field","Ilość");
+      const stepper=add(quantityLabel,"div","quantity-stepper");
+      const minus=add(stepper,"button","secondary stepper-minus","−");
       minus.type="button";minus.setAttribute("aria-label","Zmniejsz ilość");
       const quantity=add(stepper,"input");
       quantity.type="number";quantity.inputMode="numeric";quantity.min="1";
