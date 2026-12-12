@@ -11,6 +11,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
+from idleclans_market_flipper.api import MarketApiError, get_json
 from idleclans_market_flipper.sqlite_utils import (
     connect_sqlite,
     market_history_db_path,
@@ -35,6 +36,11 @@ MIN_HISTORY_POINTS = 3
 ANTI_PUMP_MULTIPLIER = 1.6
 MAX_DEPTH_SNAPSHOT_ITEMS = 5
 DEPTH_REQUEST_TIMEOUT_SECONDS = 5
+
+
+def _get_api_json(session, path, *, timeout):
+    """Use the shared bounded GET retry policy for market API reads."""
+    return get_json(session, base_url=BASE_URL, path=path, timeout=timeout)
 
 
 def init_db():
@@ -233,18 +239,14 @@ def parse_market_depth_payload(payload):
 def fetch_market_depth_snapshot(session, item_id):
     """Fetch one order book using GET only. Caller limits requests per scan."""
     try:
-        response = session.get(
-            f"{BASE_URL}/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+        payload = _get_api_json(
+            session,
+            f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
             timeout=DEPTH_REQUEST_TIMEOUT_SECONDS,
         )
-        response.raise_for_status()
-    except requests.RequestException:
+    except MarketApiError:
         return _empty_market_depth_snapshot("request_error")
 
-    try:
-        payload = response.json()
-    except (ValueError, TypeError):
-        return _empty_market_depth_snapshot("invalid_payload")
     return parse_market_depth_payload(payload)
 
 
@@ -293,11 +295,7 @@ def send_push_to_uptime_kuma():
 
 def get_market_tax(session):
     """Zwraca potwierdzony podatek; przy błędzie zatrzymuje skan."""
-    response = session.get(
-        f"{BASE_URL}/api/Configuration/market-settings", timeout=10
-    )
-    response.raise_for_status()
-    data = response.json()
+    data = _get_api_json(session, "/api/Configuration/market-settings", timeout=10)
 
     if not isinstance(data, dict) or "sellTaxPercentage" not in data:
         raise RuntimeError("API nie zwróciło pola sellTaxPercentage.")
@@ -310,9 +308,7 @@ def get_market_tax(session):
 
 
 def get_all_items_catalog(session):
-    response = session.get(f"{BASE_URL}/api/Items/metadata", timeout=10)
-    response.raise_for_status()
-    data = response.json()
+    data = _get_api_json(session, "/api/Items/metadata", timeout=10)
 
     if not isinstance(data, list) or not data:
         raise RuntimeError("API katalogu zwróciło nieprawidłową lub pustą listę.")
@@ -354,12 +350,9 @@ def persist_items_catalog(catalog, path=None):
 
 def get_market_volumes(session):
     """Pobiera wolumeny; błąd endpointu nie jest zamieniany na pusty słownik."""
-    response = session.get(
-        f"{BASE_URL}/api/PlayerMarket/items/prices/summary?period=1d",
-        timeout=15,
+    data = _get_api_json(
+        session, "/api/PlayerMarket/items/prices/summary?period=1d", timeout=15
     )
-    response.raise_for_status()
-    data = response.json()
     volumes = {}
 
     if isinstance(data, dict):
@@ -394,12 +387,9 @@ def get_7d_price_averages(session):
     Liczy średnią 7d ważoną tradeVolume z rekordów averagePrice.
     Wymaga co najmniej MIN_HISTORY_POINTS prawidłowych rekordów na przedmiot.
     """
-    response = session.get(
-        f"{BASE_URL}/api/PlayerMarket/items/prices/history?period=7d",
-        timeout=15,
+    data = _get_api_json(
+        session, "/api/PlayerMarket/items/prices/history?period=7d", timeout=15
     )
-    response.raise_for_status()
-    data = response.json()
     grouped = {}
 
     if isinstance(data, dict):
@@ -588,13 +578,11 @@ def scan_all_market_opportunities():
             volumes = get_market_volumes(session)
             averages_7d = get_7d_price_averages(session)
 
-            response = session.get(
-                f"{BASE_URL}/api/PlayerMarket/items/prices/latest"
-                "?includeAveragePrice=true",
+            market_data = _get_api_json(
+                session,
+                "/api/PlayerMarket/items/prices/latest?includeAveragePrice=true",
                 timeout=15,
             )
-            response.raise_for_status()
-            market_data = response.json()
 
             if not isinstance(market_data, list) or not market_data:
                 raise RuntimeError("API cen zwróciło nieprawidłową lub pustą listę.")
