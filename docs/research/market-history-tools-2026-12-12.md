@@ -1,9 +1,9 @@
 # Publiczna historia rynku Idle Clans — rozpoznanie narzędzi
 
-**Status:** CZĘŚCIOWY  
-**Zakres:** Rozpoznanie publicznych danych historii rynku i narzędzi społeczności (Issue #148).  
-**Ostatnia merytoryczna zmiana:** 2026-12-12  
-**Uwaga:** Brak surowych odpowiedzi JSON i pełnego audytu kodu Dee/Sentinel. To rozpoznanie nie jest kontraktem API ani zgodą na implementację.
+> **Status:** CZĘŚCIOWY  
+> **Zakres:** Rozpoznanie publicznych danych historii rynku i narzędzi społeczności (Issue #148).  
+> **Ostatnia merytoryczna zmiana:** 2026-12-12  
+> **Uwaga:** Brak surowych odpowiedzi JSON i pełnego audytu kodu Dee/Sentinel. To rozpoznanie nie jest kontraktem API ani zgodą na implementację.
 
 ## Wnioski
 
