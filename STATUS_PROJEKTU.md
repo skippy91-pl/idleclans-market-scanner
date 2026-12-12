@@ -2,37 +2,29 @@
 
 > **FEATURE FREEZE — aktywny od 2026-11-24.** Wstrzymujemy inicjowanie i implementację nowych modułów funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych i potwierdzenia działania istniejących usług w produkcji. Dozwolone są wyłącznie `fix/*` (błędy, telemetria, połączenia read-only), `test/*` (integracja cross-module) i `docs/*` (synchronizacja dokumentacji).
 
-**Stan na:** 2026-12-10
-**Snapshot GitHub:** PR #231 scalony 2026-12-10 merge commitem `e881fb3cd2c26b809488c294dcf6ef102446a4fe`. Post-merge workflow #1286 zakończył się SUCCESS dla dokładnego SHA `e881fb3cd2c26b809488c294dcf6ef102446a4fe`. PR #230 wdrożył priorytetyzację pobierania ksiąg Crafting, a PR #231 ujednolicił TTL cache składników z limitem świeżości 180 s. Joby deploy/SSH/audytów produkcyjnych w #1286 pozostały SKIPPED.
+**Stan na:** 2026-12-12  
+**Snapshot GitHub:** weryfikacja 2026-12-12. `main` wskazywał SHA `d9a8923482cdc91308e568a090b37db84965f4ea` po scaleniu PR #251. CI workflow [#1348](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/49028509304) zakończył się SUCCESS dla tego SHA; testy Python/coverage, Chromium/Firefox/WebKit, static quality/HELM DOM i izolacja HELM przeszły. Joby deploy, SSH i audytów produkcyjnych zostały SKIPPED. PR #252 był w toku i nie jest częścią tego snapshotu.
 
-**Aktualny `main`:** `e881fb3cd2c26b809488c294dcf6ef102446a4fe` — merge commit PR #231, scalony 2026-12-10 17:59:47 UTC. Poprzednie scalenia: PR #230 `2858b6df7b7ef5b522244956ecbaaf871502ebb2`; PR #229 `c1396277bfe79144461c1353e88eb4d447b7b3a6`; PR #228 `7736eb419dfb8ec2d6680910edabad3b612c18eb`.
+**Aktualny stan GitHub:** [gałąź main](https://github.com/skippy91-pl/idleclans-market-scanner/commits/main), [otwarte Issues](https://github.com/skippy91-pl/idleclans-market-scanner/issues?q=is%3Aissue+is%3Aopen), [otwarte Pull Requesty](https://github.com/skippy91-pl/idleclans-market-scanner/pulls?q=is%3Apr+is%3Aopen). Linki są dynamiczne; poniższe szczegóły statusu repozytorium opisują migawkę z czasu weryfikacji.
 
-**Ostatni potwierdzony CI dla `main`:** workflow #1286 `SUCCESS` dla SHA `e881fb3cd2c26b809488c294dcf6ef102446a4fe`. Joby Python/coverage, Chromium/Firefox/WebKit, static quality/HELM DOM i HELM isolation: SUCCESS. Joby deploy, SSH i audytów produkcyjnych: SKIPPED.
+**Ostatnie potwierdzone wdrożenie:** workflow #1340 zakończył się sukcesem dla wdrożenia po PR #249. Późniejsze merge PR #250 i #251 nie uruchomiły deployu; aktualny stan VPS i działającego dashboardu pozostaje niezweryfikowany.
 
-**Ostatni historycznie potwierdzony sukces joba deploy:** workflow #913 dla wcześniejszego SHA `1c90622e34836743993b948f60ea87a7b30a4f07`. Nie jest to dowód wdrożenia aktualnego `main`.
+**HELM / VPS:** nie wykonywano SSH, odczytu VPS ani operacji na produkcyjnych bazach podczas tej synchronizacji. Joby operacyjne #1348 były pominięte.
 
-**HELM / VPS:** bieżący stan procesu `helm-dashboard.service`, dostępność dashboardu, stan danych telemetrycznych i konfiguracja runtime pozostają niezweryfikowane. Weryfikacja post-merge była wyłącznie GitHub-side; nie wykonywano SSH, odczytu VPS ani operacji na produkcyjnych bazach.
-
-**Pull Requesty:** Brak otwartych PR przed niniejszą zmianą (weryfikacja GitHub 2026-12-10). Ostatnie scalenia: #231, #230, #229, #228, #225, #224. PR #229 jest scalony (`c1396277bfe79144461c1353e88eb4d447b7b3a6`).
-
-**Otwarte Issues — ostatnia weryfikacja 2026-12-10:** #223 (Crafting freshness; etapy 1–4 wdrożone przez PR #224/#228/#230/#231, Issue nadal OPEN do odbioru telemetryki i kryteriów akceptacji), #226 (audyt SSH read-only oczekuje na kompletne dane lub osobną autoryzację), #227 (audyt Docker/containerd read-only oczekuje na wyniki). Pozostałe historyczne pozycje w dalszej części dokumentu wymagają ponownego uzgodnienia z GitHub; nie traktować ich snapshotu z 2026-12-06 jako bieżącego.
-
-**Źródło prawdy:** wyłącznie ten dokument. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/specs/script-specifications.md).
+**Źródło prawdy:** ten dokument opisuje migawkę projektu; aktualne stany Issues i PR pobieraj z dynamicznych widoków GitHub powyżej. Szczegóły interfejsów i zachowania skryptów znajdują się w [specyfikacji skryptów](docs/specs/script-specifications.md).
 
 ## 1. Bieżący stan repozytorium
 
 | Element | Stan |
 |---|---|
 | Gałąź główna | `main` |
-| Bazowy HEAD `main` | `e881fb3cd2c26b809488c294dcf6ef102446a4fe` |
-| Ostatni commit | `fix(crafting): align cache TTL with freshness guard (#231)` |
-| Otwarte Pull Requesty | Brak (stan na 2026-12-10) |
-| Ostatni scalony PR | #231 — spójność TTL cache i limitu świeżości Crafting |
-| Poprzednie scalone PR | #192 — poprawka GP/slot-hour; #191 — synchronizacja statusu; #188 i #187 — reorganizacja dokumentacji; #186 i #185 — migracja raportów i indeks; #181 — HELM D3 Stage 3 |
-| Ostatni potwierdzony CI dla `main` | workflow #1286 SUCCESS dla SHA `e881fb3cd2c26b809488c294dcf6ef102446a4fe` |
-| Ostatni PR dokumentacyjny | #229 — scalony (`c1396277bfe79144461c1353e88eb4d447b7b3a6`); synchronizacja po PR #231 przygotowana w niniejszym PR |
-| Deploy / SSH / audyty produkcyjne w run #1286 | SKIPPED |
-| Ostatnio zweryfikowane otwarte Issues | #223, #226, #227; historyczna tabela sekcji 8 wymaga dalszego triage |
+| Bazowy HEAD `main` w chwili weryfikacji | `d9a8923482cdc91308e568a090b37db84965f4ea` |
+| Ostatni scalony PR | #251 — etykiety czasu wykresów w strefie Europe/Warsaw |
+| Otwarty PR w chwili weryfikacji | #252 — brakująca poprawka responsywności rankingu Skarbca |
+| Ostatni potwierdzony CI | workflow #1348 SUCCESS dla SHA `d9a8923482cdc91308e568a090b37db84965f4ea` |
+| Deploy / SSH / audyty produkcyjne w run #1348 | SKIPPED |
+| Bieżące Issues i PR | [dynamiczne Issues OPEN](https://github.com/skippy91-pl/idleclans-market-scanner/issues?q=is%3Aissue+is%3Aopen) · [dynamiczne PR OPEN](https://github.com/skippy91-pl/idleclans-market-scanner/pulls?q=is%3Apr+is%3Aopen) |
+| Ograniczenie migawki | SHA i CI opisują stan przed scaleniem niniejszej dokumentacji; dynamiczne linki wskazują stan bieżący |
 
 ### Ostatnie scalenia
 
@@ -86,25 +78,16 @@
 
 ### Ostatnie potwierdzenia CI i deployu
 
-- **Główny commit:** `e881fb3cd2c26b809488c294dcf6ef102446a4fe` (merge PR #231).
-- **CI main:** workflow #1286 `SUCCESS` dla dokładnego SHA `e881fb3cd2c26b809488c294dcf6ef102446a4fe`.
-- Job „Lint, tests and syntax” oraz wszystkie kroki jakościowe zakończyły się `SUCCESS`, w tym Python suite/branch coverage, Ruff, mypy, vulture, xenon, pip-audit, HELM DOM i py_compile.
-- Joby jakościowe #1286: Python/coverage, przeglądarki Chromium/Firefox/WebKit, static quality/HELM DOM i izolacja HELM — `SUCCESS`.
-- Krok `Measure Ruff formatting baseline (informational)` jest informacyjny i nie stanowi blokującej bramki formatowania.
-- Joby deploy, SSH i audytów produkcyjnych w #1286 zakończyły się `SKIPPED`.
-- Run #1118 potwierdza jakość kodu na dokładnym SHA `main`. Nie potwierdza wdrożenia, stanu VPS, usługi HELM ani telemetryki produkcyjnej.
+- **Główny commit w chwili weryfikacji:** `d9a8923482cdc91308e568a090b37db84965f4ea` (PR #251).
+- **CI main:** workflow [#1348](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/49028509304) SUCCESS dla dokładnego SHA `d9a8923482cdc91308e568a090b37db84965f4ea`.
+- Python/coverage, Chromium/Firefox/WebKit, static quality/HELM DOM i izolacja HELM zakończyły się SUCCESS.
+- Deploy, SSH i audyty produkcyjne w #1348: SKIPPED.
+- **Ostatni potwierdzony deploy:** workflow #1340 po PR #249; późniejsze PR #250 i #251 nie zostały wdrożone. To nie potwierdza aktualnego stanu VPS ani działania dashboardu.
 
 ### Bieżący stan wdrożenia
 
-- `main` zawiera wcześniejsze pakiety HELM oraz PR #224, #225 i #228. Ostatni merge: #228.
-- W run #1277 joby SSH, audytów produkcyjnych i deployu zostały pominięte (`SKIPPED`).
-- Stan `systemd`, endpointu HELM, ACL Tailscale, RSS procesu, konfiguracji runtime i danych telemetrycznych pozostaje niezweryfikowany.
-- W tej weryfikacji nie wykonywano SSH, nie uruchamiano deployu ani nie odczytywano lub modyfikowano produkcyjnych baz danych.
-### Market-depth pilot
-
-Siedmiodniowe okno zbierania danych zakończyło się **2026-11-04 23:17 UTC**. Werdykt pilotażu pozostaje **NO-GO** dla zmian produkcyjnego rankingu i progów; szczegóły są w [raporcie końcowym](docs/pilots/market-depth/results-2026-11-05.md).
-
-Przed tym housekeeping PR workflow [run #439](https://github.com/skippy91-pl/idleclans-market-scanner/actions/runs/44918617598) zakończył się statusem SUCCESS, ale bramka czasu pominęła checkout, capture i upload artefaktów. W tym PR pozostawiono wyłącznie ręczny wyzwalacz `workflow_dispatch`; ręczny dispatch jawnie omija historyczną bramkę dat pilota. Harmonogram godzinowy został usunięty. Skrypt `tools/capture_market_depth_snapshot.py` oraz jego testy regresyjne pozostają bez zmian i mogą być uruchamiane ręcznie.
+- Stan systemd, endpointu HELM, ACL Tailscale, RSS, konfiguracji runtime i danych telemetrycznych pozostaje niezweryfikowany.
+- Synchronizacja dokumentacji nie odczytuje ani nie modyfikuje VPS lub produkcyjnych baz.
 
 ## 3. Architektura i decyzje produkcyjne
 
@@ -233,49 +216,32 @@ Podstawowa komenda regresji: `python -m unittest discover -s tests -v`. Pełny z
 
 ## 8. Następny punkt pracy
 
-### Ostatni checkpoint (2026-12-10)
+### Ostatni checkpoint (2026-12-12)
 
-- PR #230 i #231 scalone; post-merge CI #1286 SUCCESS dla `e881fb3cd2c26b809488c294dcf6ef102446a4fe`.
-- Issue #223 pozostaje OPEN: etapy 1–4 wdrożone przez PR #224/#228/#230/#231. Pozostaje potwierdzenie zachowania na rzeczywistym przebiegu, analiza telemetryki freshness rejection i odbiór operatora.
-- Issues #226 i #227 pozostają zadaniami audytowymi read-only; wymagają danych operatora lub osobnej autoryzacji dostępu do VPS.
-- Deploy, SSH i audyty produkcyjne w run #1286: SKIPPED. Brak nowego potwierdzenia stanu VPS lub wdrożenia SHA #231.
+- Main w chwili weryfikacji: `d9a8923482cdc91308e568a090b37db84965f4ea`; CI #1348 SUCCESS dla dokładnego SHA.
+- Workflow #1340 potwierdza udany deploy po PR #249. Merge PR #250 i #251 nie był wdrażany; brak dowodu o stanie produkcji po tych zmianach.
+- Weryfikacja dokumentacyjna sprawdziła wszystkie Issues OPEN w GitHub 2026-12-12. Pełny, aktualizowany widok: [otwarte Issues](https://github.com/skippy91-pl/idleclans-market-scanner/issues?q=is%3Aissue+is%3Aopen).
+- Otwarty PR #252 dotyczy pozostałej poprawki responsywności #247; CI dla PR jest sprawdzane oddzielnie i nie jest wynikiem CI `main`.
 
+**FEATURE FREEZE — aktywny.** Dozwolone pozostają naprawy istniejących zachowań, testy integracyjne i synchronizacja dokumentacji. Nowe funkcje wymagają odrębnej decyzji; deploy, SSH i operacje produkcyjne wymagają jednoznacznego upoważnienia.
 
-**FEATURE FREEZE — aktywny.** Nie planujemy nowych modułów ani rozszerzeń funkcjonalnych do czasu pełnej stabilizacji, zakończenia testów integracyjnych cross-module oraz potwierdzenia działania istniejących usług w produkcji.
+### Issues OPEN w chwili weryfikacji
 
-Dozwolone prace w tym okresie:
+| Issue | Zakres / warunek |
+|---|---|
+| [#147](https://github.com/skippy91-pl/idleclans-market-scanner/issues/147) | Import prywatnej historii wymaga odpowiedzi twórcy i zniesienia FEATURE FREEZE. |
+| [#148](https://github.com/skippy91-pl/idleclans-market-scanner/issues/148) | Badanie publicznej historii rynku; praca badawczo-dokumentacyjna. |
+| [#226](https://github.com/skippy91-pl/idleclans-market-scanner/issues/226) | Audyt SSH wymaga kompletnych zanonimizowanych danych lub osobnej autoryzacji VPS. |
+| [#227](https://github.com/skippy91-pl/idleclans-market-scanner/issues/227) | Audyt Docker/containerd wymaga danych operatora lub osobnej autoryzacji VPS. |
+| [#235](https://github.com/skippy91-pl/idleclans-market-scanner/issues/235) | Ujednolicenie zaokrąglania podatku; wymaga audytu wskazanego w #153 przed zmianą finansową. |
+| [#238](https://github.com/skippy91-pl/idleclans-market-scanner/issues/238) | Integralne ilości Journal; migracja wymaga bezpiecznej obsługi historycznych wartości. |
+| [#239](https://github.com/skippy91-pl/idleclans-market-scanner/issues/239) | Weryfikacja dokładności Decimal w SQLite Journal. |
+| [#241](https://github.com/skippy91-pl/idleclans-market-scanner/issues/241) | Synchronizacja dokumentacji jest realizowana w bieżącym PR. |
+| [#246](https://github.com/skippy91-pl/idleclans-market-scanner/issues/246) | Ładownia per konto jest zablokowana przez FEATURE FREEZE i decyzję o danych legacy. |
+| [#247](https://github.com/skippy91-pl/idleclans-market-scanner/issues/247) | Responsywność HELM; PR #252 uzupełnia ranking Skarbca. |
 
-1. `fix/*` — naprawa błędów, telemetrii i połączeń read-only.
-2. `test/*` — testy integracyjne pomiędzy istniejącymi modułami.
-3. `docs/*` — synchronizacja dokumentacji ze stanem repozytorium i wdrożeń.
+Ta lista jest migawką, nie drugim dynamicznym źródłem statusu. Przed rozpoczęciem pracy odśwież [widok Issues OPEN w GitHub](https://github.com/skippy91-pl/idleclans-market-scanner/issues?q=is%3Aissue+is%3Aopen).
 
-### Otwarte prace i warunki domknięcia
-
-| [#227](https://github.com/skippy91-pl/idleclans-market-scanner/issues/227) | OPEN | Odczytowo potwierdzić stan Docker Engine/containerd i kontenerów po restarcie; wymaga danych operatora lub osobnej autoryzacji VPS. |
-| [#226](https://github.com/skippy91-pl/idleclans-market-scanner/issues/226) | OPEN | Uzgodnić pełne zdarzenia SSH `Accepted` i efektywną konfigurację sshd/Fail2ban; wymaga kompletnych zanonimizowanych danych lub osobnej autoryzacji VPS. |
-| [#223](https://github.com/skippy91-pl/idleclans-market-scanner/issues/223) | OPEN / PARTIAL | Etapy 1–3 wykonane przez PR #224 i #228; etap 4 odroczony przez FEATURE FREEZE. Zebrać dane telemetryczne i przeprowadzić odbiór przed zamknięciem. |
-
-Pozostałe pozycje poniżej pochodzą z wcześniejszego snapshotu i wymagają osobnego uzgodnienia z bieżącym GitHub.
-
-| Issue | Stan | Następny warunek |
-|---|---|---|
-| [#162](https://github.com/skippy91-pl/idleclans-market-scanner/issues/162) | OPEN | Osobny raport i próg branch coverage; zmiana workflow wymaga osobnej zgody. |
-| [#160](https://github.com/skippy91-pl/idleclans-market-scanner/issues/160) | OPEN | Zmierzyć baseline coverage i przygotować bramki dla pozostałych krytycznych modułów; zmiana workflow wymaga zgody. |
-| [#157](https://github.com/skippy91-pl/idleclans-market-scanner/issues/157) | OPEN | Oznaczać księgi z odrzuconymi poziomami jako niekompletne. |
-| [#154](https://github.com/skippy91-pl/idleclans-market-scanner/issues/154) | OPEN | Zweryfikować jednostkę tradeVolume przed użyciem w C-lite sizing. |
-| [#153](https://github.com/skippy91-pl/idleclans-market-scanner/issues/153) | OPEN | Ujednolicić regułę zaokrąglania podatku między V3 i V3.1. |
-| [#151](https://github.com/skippy91-pl/idleclans-market-scanner/issues/151) | CLOSED | Poprawka GP/slot-hour zintegrowana przez PR #192 (`a18d60e...`). |
-| [#148](https://github.com/skippy91-pl/idleclans-market-scanner/issues/148) | OPEN | Badanie publicznej historii transakcji rynku IdleClans i narzędzi społeczności. |
-| [#147](https://github.com/skippy91-pl/idleclans-market-scanner/issues/147) | OPEN | Automatyczny import własnej historii transakcji; funkcjonalność odroczona przez Feature Freeze. |
-| [#135](https://github.com/skippy91-pl/idleclans-market-scanner/issues/135) | OPEN | Audyt bezpieczeństwa deployu i odzyskiwania usługi systemd po restarcie. |
-| [#134](https://github.com/skippy91-pl/idleclans-market-scanner/issues/134) | OPEN | Audyt izolacji testów, ostrzeżeń pytest i złożoności. |
-| [#131](https://github.com/skippy91-pl/idleclans-market-scanner/issues/131) | OPEN | Audyt zasobów runtime, odporności API i zachowania systemd. |
-| [#130](https://github.com/skippy91-pl/idleclans-market-scanner/issues/130) | OPEN | Audyt integralności SQLite, WAL, współbieżności i CAS. |
-| [#115](https://github.com/skippy91-pl/idleclans-market-scanner/issues/115) | OPEN | Potwierdzić odbiór telemetrii oneshot/timer i formalnie zamknąć Issue. |
-| [#113](https://github.com/skippy91-pl/idleclans-market-scanner/issues/113) | OPEN | Potwierdzić produkcyjną ścieżkę bazy historii i telemetrykę; wymaga osobnej diagnostyki read-only. |
-| [#112](https://github.com/skippy91-pl/idleclans-market-scanner/issues/112) | OPEN | Potwierdzić odbiór poprawki korekty ilości BUY z PR #145 i formalnie zamknąć Issue. |
-
-PR #193 scalony po dwóch niezależnych werdyktach APPROVE i zielonych bramkach CI. Uwagi NOTE Nagathy obsłużone: zero-sale / positive proceeds ma wzmocniony test API, a pozostały koszt Flippera jest sprawdzany przez endpoint `/api/cycles`. Issue #173 zamknięte jako `completed` 2026-12-06 po odbiorze operatora. Audyty #130, #131, #134 i #135 pozostają kolejnymi zadaniami stabilizacyjnymi. Issue #113 nadal wymaga osobnej diagnostyki produkcyjnej read-only; zmiany workflow, diagnostyka VPS, migracje produkcyjnej bazy i deploy wymagają osobnej, jednoznacznej autoryzacji.
 ## 9. Dokumenty referencyjne
 
 - [Kontrakt operacyjny agenta](AGENTS.md)
