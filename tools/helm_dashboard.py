@@ -1987,6 +1987,9 @@ def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
                 "quantity": row["quantity"], "tradeable": tradeable and not discontinued,
                 "catalog_known": catalog_known,
                 "profile": advice["profile"], "data_status": advice["data_status"],
+                "tax_source": tax_info["source"],
+                "tax_source_reason": tax_info.get("fallback_reason"),
+                "tax_fetched_at": tax_info["fetched_at"],
                 "history_status": advice["history_status"],
                 "liquidity_status": advice["liquidity_status"],
                 "recommendation": advice["recommendation"],
@@ -2634,6 +2637,11 @@ def _inventory_history_is_stale(
     return age < -5 or age >= TRADE_HISTORY_TTL_SECONDS
 
 
+def _inventory_tax_allows_alert(tax_info: dict[str, Any]) -> bool:
+    """Require a timestamped API tax value before emitting inventory alerts."""
+    return tax_info.get("source") == "api_cache" and bool(tax_info.get("fetched_at"))
+
+
 def _refresh_inventory_market_data(
     *,
     now: datetime | None = None,
@@ -2765,6 +2773,7 @@ def _refresh_inventory_market_data(
             should_alert = (
                 send_alerts
                 and bool(item[4])
+                and _inventory_tax_allows_alert(tax_info)
                 and advice["data_status"] == "OK"
                 and advice["recommendation"] in {"SELL_NOW", "REDUCE"}
                 and advice["quick_liquidation_covered_net_gp"] is not None
