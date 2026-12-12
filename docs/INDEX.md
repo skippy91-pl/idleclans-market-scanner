@@ -86,7 +86,7 @@ Data **Ostatnia merytoryczna zmiana** pochodzi z historii Git i nie oznacza daty
 | [economic-microstructure-roadmap.md](research/economic-microstructure-roadmap.md) | AKTUALNY | Kierunki badań ekonomicznych Market Flippera i Crafting Arbitrage. | 2026-11-23 |
 | [market-depth-snapshot-collection.md](research/market-depth-snapshot-collection.md) | HISTORYCZNY | Mechanizm snapshotów głębokości rynku użyty w eksperymencie. | 2026-10-25 |
 | [market-history-name-enrichment.md](research/market-history-name-enrichment.md) | AKTUALNY | Offline wzbogacanie raportów historii rynku o nazwy przedmiotów. | 2026-10-25 |
-| [market-history-trend-analysis.md](research/market-history-trend-analysis.md) | AKTUALNY | Deterministyczna analiza trendów na lokalnych danych historii cen. | 2026-11-18 |\n| [market-history-tools-2026-12-12.md](research/market-history-tools-2026-12-12.md) | CZĘŚCIOWY | Publiczna historia rynku i porównanie narzędzi społeczności; API payloady i licencje wymagają dalszej weryfikacji. | 2026-12-12 |
+| [market-history-trend-analysis.md](research/market-history-trend-analysis.md) | AKTUALNY | Deterministyczna analiza trendów na lokalnych danych historii cen. | 2026-11-18 |\n| [market-history-tools-2026-12-12.md](research/market-history-tools-2026-12-12.md) | AKTUALNY | Publiczna historia rynku i porównanie narzędzi społeczności; API payloady i licencje wymagają dalszej weryfikacji. | 2026-12-12 |
 
 ### Pilotaże i eksperymenty
 
