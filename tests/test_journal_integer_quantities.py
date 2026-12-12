@@ -203,5 +203,91 @@ class JournalIntegerQuantityTests(unittest.TestCase):
             )
 
 
+    def test_journal_rejects_a_newer_shared_user_version(self) -> None:
+        init_journal(self.database)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("PRAGMA user_version = 9")
+        with self.assertRaisesRegex(RuntimeError, "user_version 9"):
+            init_journal(self.database)
+
+    def test_incomplete_legacy_schema_is_refused(self) -> None:
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "CREATE TABLE offers (offer_id TEXT PRIMARY KEY)"
+            )
+            connection.execute("PRAGMA user_version = 1")
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            init_journal(self.database)
+
+    def test_newer_journal_metadata_version_is_refused(self) -> None:
+        init_journal(self.database)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE flipper_journal_schema SET version=3 "
+                "WHERE schema_name='manual_offer_journal'"
+            )
+        with self.assertRaisesRegex(RuntimeError, "version 3"):
+            init_journal(self.database)
+
+    def test_explicit_v1_journal_metadata_migrates(self) -> None:
+        self.create_legacy_v1(3.0, 1.0, 1.0)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """CREATE TABLE flipper_journal_schema (
+                    schema_name TEXT PRIMARY KEY,
+                    version INTEGER NOT NULL
+                )"""
+            )
+            connection.execute(
+                "INSERT INTO flipper_journal_schema VALUES "
+                "('manual_offer_journal', 1)"
+            )
+        init_journal(self.database)
+        with sqlite3.connect(self.database) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT version FROM flipper_journal_schema "
+                    "WHERE schema_name='manual_offer_journal'"
+                ).fetchone()[0],
+                2,
+            )
+
+    def test_v2_metadata_with_missing_journal_table_is_refused(self) -> None:
+        init_journal(self.database)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TABLE offer_events")
+        with self.assertRaisesRegex(RuntimeError, "version 2 is missing"):
+            init_journal(self.database)
+
+    def test_migration_refuses_values_outside_sqlite_integer_range(self) -> None:
+        too_large = float(9_223_372_036_854_775_807)
+        self.create_legacy_v1(too_large, 0.0, 0.0)
+        with self.assertRaisesRegex(RuntimeError, "exceeds SQLite INTEGER"):
+            init_journal(self.database)
+        with sqlite3.connect(self.database) as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertIsNone(
+                connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='offers_v2'"
+                ).fetchone()
+            )
+
+    def test_migration_preserves_sequence_when_legacy_events_are_empty(self) -> None:
+        self.create_legacy_v1(3.0, 0.0, 0.0)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DELETE FROM offer_events")
+        init_journal(self.database)
+        with sqlite3.connect(self.database) as connection:
+            self.assertEqual(
+                connection.execute(
+                    """INSERT INTO offer_events
+                       (offer_id, event_type, event_at, fill_quantity_delta)
+                       VALUES ('offer-1', 'PRICE_CHANGED',
+                               '2026-12-12T10:02:00Z', 0)"""
+                ).lastrowid,
+                100,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
