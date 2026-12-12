@@ -1,8 +1,9 @@
 # Publiczna historia rynku Idle Clans — rozpoznanie narzędzi
 
-> **Status:** Częściowe rozpoznanie; brak surowych odpowiedzi JSON i pełnego audytu kodu Dee/Sentinel.  
-> **Zakres:** Issue [#148](https://github.com/skippy91-pl/idleclans-market-scanner/issues/148).  
-> **Sprawdzone:** 2026-12-12. Dokument nie jest kontraktem API ani zgodą na implementację.
+**Status:** CZĘŚCIOWY  
+**Zakres:** Rozpoznanie publicznych danych historii rynku i narzędzi społeczności (Issue #148).  
+**Ostatnia merytoryczna zmiana:** 2026-12-12  
+**Uwaga:** Brak surowych odpowiedzi JSON i pełnego audytu kodu Dee/Sentinel. To rozpoznanie nie jest kontraktem API ani zgodą na implementację.
 
 ## Wnioski
 
