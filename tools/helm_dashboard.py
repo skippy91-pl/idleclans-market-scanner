@@ -72,7 +72,6 @@ from tools.helm_dashboard_storage import (
     update_scan_run_metrics,
 )
 from tools.helm_inventory import (
-    TRADE_HISTORY_TTL_SECONDS,
     cached_tax,
     decimal_value as inventory_decimal,
     init_inventory,
@@ -84,6 +83,7 @@ from tools.helm_inventory import (
     save_trade_history as inventory_save_trade_history,
     seed_recipe_catalog as inventory_seed_recipe_catalog,
     sell_inventory,
+    TRADE_HISTORY_TTL_SECONDS,
     undo_sale,
     upsert_inventory,
 )
