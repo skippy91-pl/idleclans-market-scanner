@@ -14,7 +14,7 @@ REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[1]
 HELM_HTML = REPOSITORY_ROOT / "tools" / "helm.html"
 ARTIFACT_DIRECTORY = REPOSITORY_ROOT / "artifacts" / "helm-browser"
 BROWSER_ENGINES = ("chromium", "firefox", "webkit")
-VIEWPORT_WIDTHS = (360, 390, 559, 760, 1280)
+VIEWPORT_WIDTHS = (360, 390, 559, 560, 620, 760, 1024, 1280, 1600)
 
 CYCLE_FIXTURE = {
     "cycle_id": "cycle-a",
@@ -70,7 +70,29 @@ ANALYTICS_FIXTURE = {
     "operational_counts": {},
     "by_source": {},
     "by_account": [],
-    "top_items": [],
+    "top_items": [
+        {
+            "item_id": 26, "item_name": "Mahogany plank",
+            "cycles_count": 16, "uncosted_cycles_count": 2, "total_qty": 171828,
+            "total_net_proceeds_gp": "72610000", "uncosted_net_proceeds_gp": "3950000",
+            "net_profit_gp": "102677.08", "weighted_roi_pct": "130.47",
+            "avg_gp_per_slot_hour": "102677.08", "slot_hours_missing_cycles_count": 0,
+        },
+        {
+            "item_id": 25, "item_name": "Teak plank",
+            "cycles_count": 14, "uncosted_cycles_count": 4, "total_qty": 106000,
+            "total_net_proceeds_gp": "40410000", "uncosted_net_proceeds_gp": "8290000",
+            "net_profit_gp": "53760.37", "weighted_roi_pct": "306.19",
+            "avg_gp_per_slot_hour": "53760.37", "slot_hours_missing_cycles_count": 1,
+        },
+        {
+            "item_id": 156, "item_name": "Cooked anglerfish",
+            "cycles_count": 5, "uncosted_cycles_count": 0, "total_qty": 20208,
+            "total_net_proceeds_gp": "14350000", "uncosted_net_proceeds_gp": "0",
+            "net_profit_gp": "85493.36", "weighted_roi_pct": "154.72",
+            "avg_gp_per_slot_hour": "85493.36", "slot_hours_missing_cycles_count": 0,
+        },
+    ],
     "daily_series": [],
 }
 
@@ -263,6 +285,14 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
                     "(element) => element.hidden"
                 )
 
+                with page.expect_response(
+                    lambda response: urlsplit(response.url).path == "/api/analytics"
+                ) as analytics_response:
+                    page.get_by_role("tab", name="Skarbiec Skippy'ego").click()
+                assert analytics_response.value.status == 200
+                page.locator(".vault-table tbody tr").first.wait_for()
+                assert page.locator(".vault-table tbody tr").count() == 3
+
                 for width in VIEWPORT_WIDTHS:
                     page.set_viewport_size({"width": width, "height": 844})
                     geometry = page.evaluate(
@@ -298,6 +328,19 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
                             }
                           }
                           const form = document.querySelector("#inventoryForm").getBoundingClientRect();
+                          const ranking = document.querySelector(".vault-table");
+                          const rankingWrap = document.querySelector(".vault-table-wrap");
+                          const rankingCells = Array.from(ranking?.querySelectorAll("tbody td") || []);
+                          const rankingOverflow = rankingCells.filter(cell =>
+                            cell.scrollWidth > cell.clientWidth + 1
+                          ).map(cell => ({
+                            label: cell.getAttribute("data-label"),
+                            scrollWidth: cell.scrollWidth,
+                            clientWidth: cell.clientWidth
+                          }));
+                          const rankingLabels = rankingCells.map(cell =>
+                            getComputedStyle(cell, "::before").content
+                          );
                           return {
                             viewportWidth: window.innerWidth,
                             clientWidth: document.documentElement.clientWidth,
@@ -305,7 +348,12 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
                             measurements,
                             navCollisions,
                             formWithinViewport: form.left >= 0 &&
-                              form.right <= document.documentElement.clientWidth + 0.5
+                              form.right <= document.documentElement.clientWidth + 0.5,
+                            rankingWidth: ranking.getBoundingClientRect().width,
+                            rankingWrapWidth: rankingWrap.clientWidth,
+                            rankingBodyDisplay: getComputedStyle(ranking.tBodies[0]).display,
+                            rankingOverflow,
+                            rankingLabels
                           };
                         }"""
                     )
@@ -333,6 +381,19 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
                     )
                     assert geometry["formWithinViewport"], (
                         f"{browser_name} inventory form exceeds viewport at {width}px"
+                    )
+                    assert geometry["rankingWidth"] <= geometry["rankingWrapWidth"] + 1, (
+                        f"{browser_name} vault ranking exceeds its card at {width}px: {geometry}"
+                    )
+                    assert geometry["rankingBodyDisplay"] == "grid", (
+                        f"{browser_name} vault ranking did not reflow into labeled rows at {width}px"
+                    )
+                    assert not geometry["rankingOverflow"], (
+                        f"{browser_name} vault ranking cells overflow at {width}px: "
+                        f"{geometry['rankingOverflow']}"
+                    )
+                    assert all(label not in {"none", "normal", '""'} for label in geometry["rankingLabels"]), (
+                        f"{browser_name} vault ranking is missing visible data labels at {width}px"
                     )
 
                 assert not external_requests, (
