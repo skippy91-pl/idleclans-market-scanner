@@ -14,6 +14,7 @@ from tools.helm_dashboard_storage import connect_read_only
 
 TAX_FALLBACK = Decimal("0.05")
 TAX_TTL_SECONDS = 3600
+TRADE_HISTORY_TTL_SECONDS = 21600
 
 
 def decimal_value(value: object, field: str) -> Decimal:
@@ -111,8 +112,309 @@ def init_market_cache(db_path: str | Path) -> None:
                 asks_json TEXT NOT NULL,
                 captured_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS helm_inventory_history_state (
+                item_id INTEGER PRIMARY KEY,
+                period TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('OK','PARTIAL','MISSING','ERROR')),
+                fetched_at TEXT NOT NULL,
+                row_count INTEGER NOT NULL DEFAULT 0,
+                error_type TEXT NULL
+            );
+            CREATE TABLE IF NOT EXISTS helm_inventory_trade_buckets (
+                item_id INTEGER NOT NULL,
+                period TEXT NOT NULL,
+                bucket_timestamp TEXT NOT NULL,
+                average_price TEXT NOT NULL,
+                trade_volume TEXT NOT NULL,
+                lowest_sell_price TEXT NULL,
+                highest_sell_price TEXT NULL,
+                available_at TEXT NOT NULL,
+                PRIMARY KEY(item_id, period, bucket_timestamp)
+            );
+            CREATE INDEX IF NOT EXISTS idx_inventory_trade_buckets_window
+                ON helm_inventory_trade_buckets(item_id, period, bucket_timestamp);
             """
         )
+
+
+def parse_trade_history(
+    payload: object,
+    item_id: int,
+    *,
+    period: str = "1d",
+    available_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Validate API history buckets without treating them as individual trades."""
+    if period not in {"1d", "7d", "30d", "1y"}:
+        raise ValueError("unsupported trade history period")
+    if not isinstance(payload, list):
+        raise ValueError("trade history response must be a list")
+    received = (available_at or datetime.now(UTC)).astimezone(UTC).isoformat()
+    buckets: dict[str, dict[str, str | None]] = {}
+    invalid = 0
+    for row in payload:
+        if not isinstance(row, dict):
+            invalid += 1
+            continue
+        try:
+            row_id = int(row["itemId"])
+            if row_id != item_id:
+                invalid += 1
+                continue
+            timestamp = datetime.fromisoformat(
+                str(row["timestamp"]).replace("Z", "+00:00")
+            )
+            if timestamp.tzinfo is None:
+                invalid += 1
+                continue
+            stamp = timestamp.astimezone(UTC).isoformat()
+            average = decimal_value(row["averagePrice"], "averagePrice")
+            volume = decimal_value(row["tradeVolume"], "tradeVolume")
+            if average <= 0 or volume < 0:
+                invalid += 1
+                continue
+            low = row.get("lowesSellPrice")
+            high = row.get("highestSellPrice")
+            low_value = decimal_value(low, "lowesSellPrice") if low is not None else None
+            high_value = decimal_value(high, "highestSellPrice") if high is not None else None
+            if (low_value is not None and low_value < 0) or (high_value is not None and high_value < 0):
+                invalid += 1
+                continue
+            buckets[stamp] = {
+                "timestamp": stamp,
+                "average_price": str(average),
+                "trade_volume": str(volume),
+                "lowest_sell_price": str(low_value) if low_value is not None else None,
+                "highest_sell_price": str(high_value) if high_value is not None else None,
+                "available_at": received,
+            }
+        except (KeyError, TypeError, ValueError):
+            invalid += 1
+    rows = [buckets[key] for key in sorted(buckets)]
+    status = "MISSING" if not rows else "PARTIAL" if invalid else "OK"
+    return {"item_id": item_id, "period": period, "status": status,
+            "fetched_at": received, "row_count": len(rows), "buckets": rows,
+            "invalid_row_count": invalid}
+
+
+def save_trade_history(db_path: str | Path, result: dict[str, Any]) -> None:
+    """Idempotently replace a complete history window; retain rows on bad reads."""
+    item_id = int(result["item_id"])
+    period = str(result["period"])
+    fetched_at = str(result["fetched_at"])
+    status = str(result["status"])
+    if status not in {"OK", "PARTIAL", "MISSING", "ERROR"}:
+        raise ValueError("invalid history state")
+    with _connection(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if status == "OK":
+            connection.execute(
+                "DELETE FROM helm_inventory_trade_buckets WHERE item_id=? AND period=?",
+                (item_id, period),
+            )
+            connection.executemany(
+                "INSERT INTO helm_inventory_trade_buckets(item_id,period,bucket_timestamp,"
+                "average_price,trade_volume,lowest_sell_price,highest_sell_price,available_at) "
+                "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(item_id,period,bucket_timestamp) DO UPDATE SET "
+                "average_price=excluded.average_price,trade_volume=excluded.trade_volume,"
+                "lowest_sell_price=excluded.lowest_sell_price,highest_sell_price=excluded.highest_sell_price,"
+                "available_at=excluded.available_at",
+                [(item_id, period, row["timestamp"], row["average_price"], row["trade_volume"],
+                  row["lowest_sell_price"], row["highest_sell_price"], row["available_at"])
+                 for row in result["buckets"]],
+            )
+        connection.execute(
+            "INSERT INTO helm_inventory_history_state(item_id,period,status,fetched_at,row_count,error_type) "
+            "VALUES(?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET period=excluded.period,"
+            "status=excluded.status,fetched_at=excluded.fetched_at,row_count=excluded.row_count,"
+            "error_type=excluded.error_type",
+            (item_id, period, status, fetched_at, int(result.get("row_count", 0)),
+             result.get("error_type")),
+        )
+
+
+def load_trade_history(db_path: str | Path, item_id: int) -> dict[str, Any]:
+    """Read a cached 1d series and preserve missing/stale/partial as distinct states."""
+    try:
+        with contextlib.closing(connect_read_only(db_path)) as connection:
+            state = connection.execute(
+                "SELECT period,status,fetched_at,row_count,error_type "
+                "FROM helm_inventory_history_state WHERE item_id=?", (item_id,)
+            ).fetchone()
+            if state is None:
+                return {"status": "MISSING", "buckets": [], "fetched_at": None}
+            rows = connection.execute(
+                "SELECT bucket_timestamp,average_price,trade_volume,lowest_sell_price,"
+                "highest_sell_price,available_at FROM helm_inventory_trade_buckets "
+                "WHERE item_id=? AND period=? ORDER BY bucket_timestamp",
+                (item_id, state["period"]),
+            ).fetchall()
+    except (OSError, sqlite3.Error):
+        return {"status": "ERROR", "buckets": [], "fetched_at": None}
+    return {"status": str(state["status"]), "period": str(state["period"]),
+            "fetched_at": str(state["fetched_at"]), "row_count": int(state["row_count"]),
+            "error_type": state["error_type"], "buckets": [
+                {"timestamp": str(row["bucket_timestamp"]),
+                 "average_price": str(row["average_price"]),
+                 "trade_volume": str(row["trade_volume"]),
+                 "lowest_sell_price": row["lowest_sell_price"],
+                 "highest_sell_price": row["highest_sell_price"],
+                 "available_at": str(row["available_at"])} for row in rows]}
+
+
+def history_reference(history: dict[str, Any], tax: Decimal, *, now: datetime | None = None) -> dict[str, Any]:
+    """Return a bucket-volume-weighted mean; never a trade-level percentile."""
+    current = (now or datetime.now(UTC)).astimezone(UTC)
+    status = str(history.get("status", "MISSING"))
+    fetched = history.get("fetched_at")
+    age_seconds = None
+    if fetched:
+        try:
+            fetched_dt = datetime.fromisoformat(str(fetched).replace("Z", "+00:00"))
+            if fetched_dt.tzinfo is None:
+                raise ValueError("history timestamp lacks timezone")
+            age_seconds = max(0, int((current - fetched_dt.astimezone(UTC)).total_seconds()))
+            if (current - fetched_dt.astimezone(UTC)).total_seconds() < -5:
+                status = "ERROR"
+            elif age_seconds >= TRADE_HISTORY_TTL_SECONDS and status == "OK":
+                status = "STALE"
+        except (TypeError, ValueError):
+            status = "ERROR"
+    raw_buckets = history.get("buckets", [])
+    buckets: list[dict[str, Any]] = []
+    for row in raw_buckets if isinstance(raw_buckets, list) else []:
+        try:
+            stamp = datetime.fromisoformat(str(row["timestamp"]).replace("Z", "+00:00"))
+            available = datetime.fromisoformat(str(row["available_at"]).replace("Z", "+00:00"))
+            if stamp.tzinfo is None or available.tzinfo is None:
+                continue
+            if stamp.astimezone(UTC) <= current and available.astimezone(UTC) <= current:
+                buckets.append(row)
+        except (KeyError, TypeError, ValueError):
+            continue
+    weighted = Decimal("0")
+    volume = Decimal("0")
+    lowest_ask: Decimal | None = None
+    for row in buckets:
+        try:
+            price = decimal_value(row.get("average_price"), "average_price")
+            units = decimal_value(row.get("trade_volume"), "trade_volume")
+            if price <= 0 or units < 0:
+                continue
+            weighted += price * units
+            volume += units
+            ask = row.get("lowest_sell_price")
+            ask_value = decimal_value(ask, "lowest_sell_price") if ask is not None else None
+            if ask_value is not None and ask_value > 0:
+                lowest_ask = ask_value if lowest_ask is None else min(lowest_ask, ask_value)
+        except (TypeError, ValueError):
+            continue
+    gross = weighted / volume if volume > 0 else None
+    return {"data_status": status, "fetched_at": fetched, "age_seconds": age_seconds,
+            "sample_count": len(buckets),
+            "trade_volume": volume if status == "OK" else None,
+            "volume_unit": "items" if status == "OK" else None,
+            "historical_bucket_mean_gross_gp": gross if status == "OK" else None,
+            "historical_bucket_mean_net_gp": gross * (Decimal("1") - tax) if status == "OK" and gross is not None else None,
+            "observed_competitive_ask_gp": lowest_ask}
+
+
+def liquidation_advice(
+    *, quantity: int, bids: list[dict[str, Any]], tax: Decimal,
+    asks: list[dict[str, Any]] | None = None,
+    history: dict[str, Any], profile: str = "BALANCED", book_status: str = "fresh",
+    tradeable: bool = True, tax_status: str = "OK", now: datetime | None = None,
+) -> dict[str, Any]:
+    """Produce separate liquidation, history-reference, coverage, and action statuses."""
+    profile = profile.upper()
+    if profile not in {"FAST CASH", "BALANCED", "PATIENT"}:
+        raise ValueError("profile must be FAST CASH, BALANCED or PATIENT")
+    reference = history_reference(history, tax, now=now)
+    sweep = sweep_bids(bids, quantity, tax)
+    current_competitive_ask: Decimal | None = None
+    for level in asks or []:
+        try:
+            price = decimal_value(level.get("price"), "ask price")
+            if price > 0 and (current_competitive_ask is None or price < current_competitive_ask):
+                current_competitive_ask = price
+        except ValueError:
+            continue
+    book_valid = book_status == "fresh"
+    covered = sweep["q_sellable"] if book_valid else 0
+    gross = Decimal("0")
+    remaining = covered
+    bid_rows: list[tuple[Decimal, int]] = []
+    for level in bids if book_valid else []:
+        try:
+            price = decimal_value(level.get("price"), "bid price")
+            units = decimal_value(level.get("quantity"), "bid quantity")
+            if price >= 0 and units >= 0 and units == units.to_integral_value():
+                bid_rows.append((price, int(units)))
+        except ValueError:
+            continue
+    for price, units in sorted(bid_rows, key=lambda pair: pair[0], reverse=True):
+        take = min(remaining, units)
+        gross += take * price
+        remaining -= take
+        if remaining <= 0:
+            break
+    quick_net = gross * (Decimal("1") - tax) if book_valid and tax_status == "OK" else None
+    patient_reference = reference["historical_bucket_mean_net_gp"]
+    patient_net: Decimal | None
+    if quantity == 0:
+        patient_net = Decimal("0")
+    elif patient_reference is not None:
+        patient_net = patient_reference * quantity
+    else:
+        patient_net = None
+    if not tradeable or not book_valid:
+        liquidity = "UNKNOWN"
+    elif covered >= quantity:
+        liquidity = "LIQUID"
+    elif covered > 0:
+        liquidity = "PARTIAL"
+    else:
+        liquidity = "ILLIQUID"
+    if tax_status != "OK":
+        recommendation = "HOLD"
+    elif profile == "FAST CASH":
+        recommendation = "SELL_NOW" if liquidity == "LIQUID" else "REDUCE" if liquidity == "PARTIAL" else "HOLD"
+    elif profile == "PATIENT":
+        recommendation = "LIST" if reference["data_status"] == "OK" and reference["historical_bucket_mean_net_gp"] is not None else "HOLD"
+    else:
+        recommendation = "REDUCE" if liquidity == "PARTIAL" else (
+            "LIST" if reference["data_status"] == "OK" and reference["historical_bucket_mean_net_gp"] is not None
+            else "SELL_NOW" if liquidity == "LIQUID" else "HOLD"
+        )
+    data_status = reference["data_status"]
+    if tax_status == "MISSING":
+        data_status = "MISSING"
+    elif tax_status == "STALE" and data_status == "OK":
+        data_status = "STALE"
+    if not book_valid and book_status in {"stale", "invalid"} and data_status == "OK":
+        data_status = "STALE"
+    elif not tradeable and data_status == "OK":
+        data_status = "PARTIAL"
+    volume = reference["trade_volume"]
+    stock_vs_daily_volume = Decimal(quantity) / volume if volume is not None and volume > 0 else None
+    return {"profile": profile, "data_status": data_status,
+            "history_status": reference["data_status"], "liquidity_status": liquidity,
+            "recommendation": recommendation, "quantity": quantity,
+            "covered_quantity": covered if book_valid else None,
+            "uncovered_quantity": max(0, quantity - covered) if book_valid else None,
+            "quick_liquidation_covered_net_gp": quick_net,
+            "historical_bucket_mean_gross_gp": reference["historical_bucket_mean_gross_gp"],
+            "estimated_patient_net_gp": patient_net if tax_status == "OK" and reference["data_status"] == "OK" else None,
+            "historical_bucket_mean_net_gp": reference["historical_bucket_mean_net_gp"] if tax_status == "OK" else None,
+            "observed_competitive_ask_gp": current_competitive_ask,
+            "trade_volume_1d": volume, "stock_to_daily_volume": stock_vs_daily_volume,
+            "tax_rate": tax, "history_sample_count": reference["sample_count"],
+            "history_fetched_at": reference["fetched_at"],
+            "book_status": book_status, "limitations": [
+                "Visible BID coverage is a point-in-time liquidation estimate, not a fill guarantee.",
+                "Historical values are volume-weighted bucket averages, not individual trade prices or percentiles.",
+                "Stock-to-volume is a relative scale only; it is not an ETA.",
+            ]}
 
 
 def recipe_catalog(recipe_path: str | Path) -> list[dict[str, Any]]:

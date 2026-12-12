@@ -72,18 +72,20 @@ from tools.helm_dashboard_storage import (
     update_scan_run_metrics,
 )
 from tools.helm_inventory import (
+    TRADE_HISTORY_TTL_SECONDS,
     cached_tax,
+    history_reference as inventory_history_reference,
     init_inventory,
     init_market_cache,
+    liquidation_advice as inventory_liquidation_advice,
+    load_trade_history as inventory_load_trade_history,
+    parse_trade_history as inventory_parse_trade_history,
+    save_trade_history as inventory_save_trade_history,
     sell_inventory,
     undo_sale,
     upsert_inventory,
 )
-from tools.helm_inventory import decide as inventory_decide
 from tools.helm_inventory import decimal_value as inventory_decimal
-from tools.helm_inventory import (
-    percentiles as inventory_percentiles,
-)
 from tools.helm_inventory import (
     replace_item_catalog as inventory_replace_item_catalog,
 )
@@ -1881,8 +1883,8 @@ async def dashboard() -> dict[str, Any]:
 
 
 
-def _inventory_payload() -> dict[str, Any]:
-    helm_db, journal_db, cache_db, history_db = _paths()
+def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
+    helm_db, journal_db, cache_db, _ = _paths()
     tax_info = cached_tax(cache_db)
     try:
         with sqlite3.connect(f"file:{Path(helm_db).expanduser().as_posix()}?mode=ro", uri=True) as connection:
@@ -1902,29 +1904,37 @@ def _inventory_payload() -> dict[str, Any]:
             books = {
                 int(row["item_id"]): {
                     "bids_json": str(row["bids_json"]),
+                    "asks_json": str(row["asks_json"]),
                     "captured_at": str(row["captured_at"]),
                 }
                 for row in connection.execute(
-                    "SELECT item_id,bids_json,captured_at FROM helm_inventory_books"
+                    "SELECT item_id,bids_json,asks_json,captured_at FROM helm_inventory_books"
                 )
             }
     except sqlite3.Error as exc:
         raise HTTPException(status_code=503, detail="Inventory or market cache database is unavailable") from exc
     rows: list[dict[str, Any]] = []
-    net_now = Decimal("0")
-    potential = Decimal("0")
-    potential_complete = True
+    quick_total = Decimal("0")
+    quick_complete = True
+    patient_total = Decimal("0")
+    patient_complete = True
+    stock_total = 0
+    covered_total = 0
+    unknown_items = 0
     leader: dict[str, Any] | None = None
     catalog_by_id = {int(item["item_id"]): item for item in catalog}
     for row in items:
-        stats = inventory_percentiles(history_db, int(row["item_id"]))
         cached_book = books.get(int(row["item_id"]))
         try:
             bids = json.loads(cached_book["bids_json"]) if cached_book else []
+            asks = json.loads(cached_book["asks_json"]) if cached_book else []
         except (TypeError, json.JSONDecodeError):
             bids = []
+            asks = []
         if not isinstance(bids, list):
             bids = []
+        if not isinstance(asks, list):
+            asks = []
         book_captured_at = cached_book["captured_at"] if cached_book else None
         book_age_seconds: int | None = None
         book_status = "missing"
@@ -1942,37 +1952,71 @@ def _inventory_payload() -> dict[str, Any]:
                 )
             except (TypeError, ValueError):
                 book_status = "invalid"
+        history = inventory_load_trade_history(cache_db, int(row["item_id"]))
         catalog_row = catalog_by_id.get(int(row["item_id"]))
         catalog_known = catalog_row is not None and catalog_row["tradeable"] is not None
         tradeable = catalog_row is not None and catalog_row["tradeable"] == 1
         discontinued = catalog_row is not None and catalog_row["discontinued"] == 1
-        advice = inventory_decide(quantity=int(row["quantity"]), levels=bids, stats=stats,
-                                  tax=tax_info["rate"], previous_state=row["signal_state"],
-                                  alert_armed=bool(row["alert_armed"]),
-                                  tradeable=tradeable and not discontinued)
+        tax_status = "OK" if tax_info["source"] == "api_cache" else (
+            "STALE" if tax_info["source"] == "stale_cache" else "MISSING"
+        )
+        advice = inventory_liquidation_advice(
+            quantity=int(row["quantity"]), bids=bids,
+            asks=asks if book_status == "fresh" else [], history=history,
+            tax=tax_info["rate"], profile=profile, book_status=book_status,
+            tax_status=tax_status, tradeable=tradeable and not discontinued,
+        )
+        quick_value = advice["quick_liquidation_covered_net_gp"]
+        patient_value = advice["estimated_patient_net_gp"]
+        stock_total += int(row["quantity"])
+        if advice["covered_quantity"] is None:
+            unknown_items += 1
+            quick_complete = False
+        else:
+            covered_total += int(advice["covered_quantity"])
+            if int(advice["uncovered_quantity"] or 0) > 0:
+                quick_complete = False
+        if quick_value is None:
+            quick_complete = False
+        else:
+            quick_total += quick_value
+        if patient_value is None:
+            patient_complete = False
+        else:
+            patient_total += patient_value
+        legacy_signal = {
+            "SELL_NOW": "SELL_NOW", "REDUCE": "LIMIT_SELL",
+            "LIST": "LIMIT_SELL", "HOLD": "HOLD",
+        }.get(advice["recommendation"], "HOLD")
         item = {"item_id": row["item_id"], "item_name": row["item_name"],
                 "quantity": row["quantity"], "tradeable": tradeable and not discontinued,
                 "catalog_known": catalog_known,
-                "signal_state": advice["signal_state"], "data_quality": stats["data_quality"],
-                "samples": stats["samples"], "window_days": stats["window_days"],
-                "percentiles": {key: str(value) if value is not None else None for key, value in stats.items() if key.startswith("p")},
-                "q_max": advice["q_max"], "q_sellable": advice["q_sellable"],
-                "net_now_gp": str(advice["net_proceeds"]),
-                "net_average_gp": str(advice["net_average"]) if advice["net_average"] is not None else None,
-                "target_p75_net_gp": str(advice["p75_net"]) if advice["p75_net"] is not None else None,
-                "potential_p75_gp": str(advice["potential_p75"]) if advice["potential_p75"] is not None else None,
+                "profile": advice["profile"], "data_status": advice["data_status"],
+                "history_status": advice["history_status"],
+                "liquidity_status": advice["liquidity_status"],
+                "recommendation": advice["recommendation"],
+                "signal_state": legacy_signal, "data_quality": advice["data_status"],
+                "samples": advice["history_sample_count"], "window_days": 1,
+                "q_max": advice["covered_quantity"] or 0,
+                "q_sellable": advice["covered_quantity"],
+                "covered_quantity": advice["covered_quantity"],
+                "uncovered_quantity": advice["uncovered_quantity"],
+                "quick_liquidation_covered_net_gp": str(quick_value) if quick_value is not None else None,
+                "net_now_gp": str(quick_value) if quick_value is not None else None,
+                "historical_bucket_mean_gross_gp": str(advice["historical_bucket_mean_gross_gp"]) if advice["historical_bucket_mean_gross_gp"] is not None else None,
+                "historical_bucket_mean_net_gp": str(advice["historical_bucket_mean_net_gp"]) if advice["historical_bucket_mean_net_gp"] is not None else None,
+                "estimated_patient_net_gp": str(patient_value) if patient_value is not None else None,
+                "trade_volume_1d": str(advice["trade_volume_1d"]) if advice["trade_volume_1d"] is not None else None,
+                "stock_to_daily_volume": str(advice["stock_to_daily_volume"]) if advice["stock_to_daily_volume"] is not None else None,
+                "observed_competitive_ask_gp": str(advice["observed_competitive_ask_gp"]) if advice["observed_competitive_ask_gp"] is not None else None,
+                "history_fetched_at": advice["history_fetched_at"],
+                "limitations": advice["limitations"],
                 "bids": bids, "book_status": book_status,
                 "book_captured_at": book_captured_at,
                 "book_age_seconds": book_age_seconds,
                 "last_alert_at": row["last_alert_at"]}
         rows.append(item)
-        net_now += advice["net_proceeds"]
-        if int(row["quantity"]) > 0:
-            if advice["potential_p75"] is None:
-                potential_complete = False
-            else:
-                potential += advice["potential_p75"]
-        if leader is None or advice["net_proceeds"] > Decimal(leader["net_now_gp"]):
+        if leader is None or (quick_value is not None and quick_value > Decimal(leader["net_now_gp"] or "-1")):
             leader = item
     realized = sum((inventory_decimal(row["net_total_gp"], "sale total") for row in sales), Decimal("0"))
     try:
@@ -2002,22 +2046,27 @@ def _inventory_payload() -> dict[str, Any]:
     for entry in catalog_rows:
         entry["catalog_known"] = entry["tradeable"] is not None
     return _safe_json({"items": rows, "catalog": catalog_rows,
+                       "profile": profile.upper(),
                        "tax_rate": str(tax_info["rate"]), "tax_source": tax_info["source"],
                        "tax_source_reason": tax_info.get("fallback_reason"),
-                       "tax_fetched_at": tax_info["fetched_at"], "net_now_gp": str(net_now),
-                       "potential_p75_gp": str(potential) if potential_complete else None,
-                       "patience_gp": (
-                           str(max(Decimal("0"), potential - net_now))
-                           if potential_complete else None
-                       ),
+                       "tax_fetched_at": tax_info["fetched_at"],
+                       "net_now_gp": str(quick_total) if quick_complete else None,
+                       "quick_liquidation_covered_net_gp": str(quick_total),
+                       "quick_liquidation_complete": quick_complete,
+                       "stock_quantity": stock_total, "covered_quantity": covered_total,
+                       "unpriced_items": unknown_items,
+                       "estimated_patient_net_gp": str(patient_total) if patient_complete else None,
+                       "net_sales_receipts_gp": str(realized),
                        "realized_gp": str(realized),
                        "leader": leader, "slots": slots,
                        "book_ttl_seconds": INVENTORY_BOOK_TTL_SECONDS})
 
 
 @app.get("/api/inventory")
-async def inventory() -> dict[str, Any]:
-    return _inventory_payload()
+async def inventory(profile: str = "BALANCED") -> dict[str, Any]:
+    if profile.upper() not in {"FAST CASH", "BALANCED", "PATIENT"}:
+        raise HTTPException(status_code=422, detail="profile must be FAST CASH, BALANCED or PATIENT")
+    return _inventory_payload(profile=profile)
 
 
 @app.post("/api/inventory/upsert")
@@ -2559,14 +2608,32 @@ def _inventory_book_is_stale(
     return age < -5 or age >= INVENTORY_BOOK_TTL_SECONDS
 
 
+def _inventory_history_is_stale(
+    fetched_at: str | None,
+    *,
+    now: datetime,
+    force: bool = False,
+) -> bool:
+    if force or not fetched_at:
+        return True
+    try:
+        fetched = datetime.fromisoformat(fetched_at.replace("Z", "+00:00"))
+        if fetched.tzinfo is None:
+            return True
+        age = (now - fetched.astimezone(UTC)).total_seconds()
+    except (TypeError, ValueError):
+        return True
+    return age < -5 or age >= TRADE_HISTORY_TTL_SECONDS
+
+
 def _refresh_inventory_market_data(
     *,
     now: datetime | None = None,
     force: bool = False,
     send_alerts: bool = False,
 ) -> int:
-    """Refresh missing/expired books for active inventory using background GETs only."""
-    helm_db, _, cache_db, history_db = _paths()
+    """Refresh stale books and per-item history with paced background GETs only."""
+    helm_db, _, cache_db, _ = _paths()
     current = (now or datetime.now(UTC)).astimezone(UTC)
     try:
         with contextlib.closing(connect_read_only(helm_db)) as connection:
@@ -2580,6 +2647,12 @@ def _refresh_inventory_market_data(
                     "SELECT item_id,captured_at FROM helm_inventory_books"
                 )
             }
+            history_states = {
+                int(row[0]): (str(row[1]), str(row[2]))
+                for row in connection.execute(
+                    "SELECT item_id,status,fetched_at FROM helm_inventory_history_state"
+                )
+            }
     except (OSError, sqlite3.Error):
         return 0
 
@@ -2588,23 +2661,31 @@ def _refresh_inventory_market_data(
         for row in active
         if _inventory_book_is_stale(cached.get(int(row[0])), now=current, force=force)
     ]
-    if not stale_ids:
+    stale_history_ids = [
+        int(row[0]) for row in active
+        if _inventory_history_is_stale(
+            history_states.get(int(row[0]), (None, None))[1],
+            now=current, force=force,
+        )
+    ]
+    if not stale_ids and not stale_history_ids:
         return 0
 
     session = requests.Session()
     limiter = SQLiteMarketCache(cache_db)
     try:
-        try:
-            metadata = get_json(
-                session,
-                base_url=DEFAULT_BASE_URL,
-                path="/api/Items/metadata",
-                request_limiter=limiter,
-            )
-            inventory_replace_item_catalog(cache_db, metadata)
-        except (MarketApiError, requests.RequestException, OSError, sqlite3.Error, ValueError):
-            # Catalog refresh is best-effort; an existing book can still be refreshed.
-            pass
+        if stale_ids:
+            try:
+                metadata = get_json(
+                    session,
+                    base_url=DEFAULT_BASE_URL,
+                    path="/api/Items/metadata",
+                    request_limiter=limiter,
+                )
+                inventory_replace_item_catalog(cache_db, metadata)
+            except (MarketApiError, requests.RequestException, OSError, sqlite3.Error, ValueError):
+                # Catalog refresh is best-effort; an existing book can still be refreshed.
+                pass
 
         updated = 0
         for item_id in stale_ids:
@@ -2663,24 +2744,22 @@ def _refresh_inventory_market_data(
                 updated += 1
                 continue
 
-            stats = inventory_percentiles(history_db, item_id)
-            advice = inventory_decide(
-                quantity=int(item[1]),
-                levels=bids,
-                stats=stats,
-                tax=cached_tax(cache_db)["rate"],
-                previous_state=str(item[2]),
-                alert_armed=bool(item[4]),
-                tradeable=catalog is not None and catalog[0] == 1 and catalog[1] != 1,
+            history = inventory_load_trade_history(cache_db, item_id)
+            tax_info = cached_tax(cache_db)
+            advice = inventory_liquidation_advice(
+                quantity=int(item[1]), bids=bids, asks=asks, history=history,
+                tax=tax_info["rate"], profile="BALANCED", book_status="fresh",
+                tax_status="OK" if tax_info["source"] == "api_cache" else (
+                    "STALE" if tax_info["source"] == "stale_cache" else "MISSING"
+                ), tradeable=catalog is not None and catalog[0] == 1 and catalog[1] != 1,
+                now=current,
             )
             should_alert = (
                 send_alerts
                 and bool(item[4])
-                and stats["data_quality"] == "OK"
-                and advice["q_max"] > 0
-                and advice["reference_net"] is not None
-                and advice["p75_net"] is not None
-                and advice["reference_net"] >= advice["p75_net"]
+                and advice["data_status"] == "OK"
+                and advice["recommendation"] in {"SELL_NOW", "REDUCE"}
+                and advice["quick_liquidation_covered_net_gp"] is not None
             )
             last_alert = item[5]
             alert_sent = False
@@ -2697,17 +2776,14 @@ def _refresh_inventory_market_data(
                 if webhook:
                     try:
                         url = validate_webhook_url(webhook)
-                        variant = (
-                            "MOCNY SYGNAŁ"
-                            if advice["signal_state"] == "SELL_NOW_STRONG"
-                            else "SYGNAŁ SPRZEDAŻY"
-                        )
+                        variant = "SYGNAŁ SZYBKIEJ LIKWIDACJI"
                         response = session.post(
                             url,
                             json={
                                 "content": (
-                                    f"{variant}: {item[0]} · wykonalna cena netto "
-                                    f"{advice['reference_net']} GP · Q_max {advice['q_max']}"
+                                    f"{variant}: {item[0]} · widoczne wpływy netto "
+                                    f"{advice['quick_liquidation_covered_net_gp']} GP · "
+                                    f"pokryte {advice['covered_quantity']}/{item[1]} szt."
                                 )
                             },
                             timeout=10,
@@ -2717,18 +2793,22 @@ def _refresh_inventory_market_data(
                         alert_sent = True
                     except (ValueError, requests.RequestException):
                         pass
+            signal_state = {"SELL_NOW": "SELL_NOW", "REDUCE": "LIMIT_SELL",
+                            "LIST": "LIMIT_SELL", "HOLD": "HOLD"}.get(
+                                advice["recommendation"], "HOLD"
+                            )
+            data_quality = "OK" if advice["data_status"] == "OK" else (
+                "LOW_CONFIDENCE" if advice["data_status"] in {"STALE", "PARTIAL"}
+                else "LOW_DATA"
+            )
             with contextlib.closing(sqlite3.connect(helm_db, timeout=5.0)) as connection:
                 connection.execute(
                     "UPDATE player_inventory SET signal_state=?,data_quality=?,alert_armed=?,"
                     "last_alert_at=?,updated_at=? WHERE item_id=?",
                     (
-                        advice["signal_state"],
-                        (
-                            stats["data_quality"]
-                            if stats["data_quality"] in {"OK", "LOW_CONFIDENCE", "LOW_DATA"}
-                            else "LOW_DATA"
-                        ),
-                        int(advice["alert_armed"] if not alert_sent else False),
+                        signal_state,
+                        data_quality,
+                        int(bool(item[4]) if not alert_sent else False),
                         last_alert,
                         timestamp,
                         item_id,
@@ -2736,6 +2816,30 @@ def _refresh_inventory_market_data(
                 )
                 connection.commit()
             updated += 1
+        for item_id in stale_history_ids:
+            try:
+                response = get_json(
+                    session,
+                    base_url=DEFAULT_BASE_URL,
+                    path=f"/api/PlayerMarket/items/prices/history/{item_id}?period=1d",
+                    request_limiter=limiter,
+                )
+                result = inventory_parse_trade_history(
+                    response, item_id, period="1d", available_at=current
+                )
+            except (
+                MarketApiError, requests.RequestException, OSError,
+                sqlite3.Error, TypeError, ValueError,
+            ) as exc:
+                result = {
+                    "item_id": item_id, "period": "1d", "status": "ERROR",
+                    "fetched_at": current.isoformat(), "row_count": 0,
+                    "buckets": [], "error_type": type(exc).__name__,
+                }
+            try:
+                inventory_save_trade_history(cache_db, result)
+            except (sqlite3.Error, OSError, ValueError):
+                continue
         return updated
     finally:
         session.close()

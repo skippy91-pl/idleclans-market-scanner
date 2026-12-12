@@ -1643,11 +1643,13 @@ test('manual refresh waits for Crafting and Flipper before reloading dashboard d
   assert.deepEqual(toasts, []);
 });
 
-test('inventory view exposes mobile navigation, offer history labels and isolated input polling', () => {
+test('inventory view exposes liquidation profiles, current bids and aggregate history labels', () => {
   assert.match(html, /data-tab="inventory">Ładownia<\/button>/);
   assert.match(html, /\.active\{[^}]*border-color:var\(--action\)/);
   assert.match(script, /button\.scrollIntoView\(\{behavior:"smooth",block:"nearest",inline:"center"\}\)/);
-  assert.match(html, /Obserwowane ceny ofertowe 7d\/14d/);
+  assert.match(html, /Najniższy widoczny ASK/);
+  assert.match(html, /inventoryProfile/);
+  assert.match(html, /FAST CASH/);
   assert.match(script, /const inventoryEditDrafts = new Map\(\)/);
   assert.match(script, /function inventoryFrozen\(\)[\s\S]*?inventoryRoot\?\.contains\(active\)/);
   assert.match(script, /inventoryEditDrafts\.set\(editKey,[\s\S]*?value:quantityInput\.value/);
@@ -1730,8 +1732,11 @@ test('inventory card quantity editor preserves drafts across polling and handles
     catalog_known: true,
     data_quality: 'OK',
     samples: 36,
-    window_days: 7,
-    net_now_gp: '100',
+    window_days: 1,
+    quick_liquidation_covered_net_gp: '100',
+    covered_quantity: 10,
+    estimated_patient_net_gp: '100',
+    history_status: 'OK',
     q_max: 10,
     q_sellable: 10,
     signal_state: 'HOLD',
@@ -1782,7 +1787,7 @@ test('inventory card quantity editor preserves drafts across polling and handles
     openInventorySale: () => {},
     api: async (path, options = {}) => {
       requests.push({ path, options });
-      if (path === '/api/inventory') return response();
+    if (path.startsWith('/api/inventory?profile=')) return response();
       if (path === '/api/inventory/upsert') {
         if (failWrite) {
           const error = new Error('Nieprawidłowa ilość');
@@ -1896,7 +1901,7 @@ test('inventory card quantity editor preserves drafts across polling and handles
   );
 });
 
-test('inventory P75 and patience aggregates render null as n/d without a GP suffix', () => {
+test('inventory liquidation estimates render null as n/d without a GP suffix', () => {
   const formatterStart = script.indexOf('  const fmt = value => {');
   const formatterEnd = script.indexOf('  const ACCOUNT_LABELS', formatterStart);
   const statsStart = script.indexOf('  function inventoryStat(parent,label,value){');
@@ -1927,10 +1932,11 @@ test('inventory P75 and patience aggregates render null as n/d without a GP suff
   vm.runInContext(script.slice(formatterStart, formatterEnd), inventoryContext);
   vm.runInContext(script.slice(statsStart, statsEnd), inventoryContext);
   inventoryContext.data = {
-    net_now_gp: '80',
-    potential_p75_gp: null,
-    patience_gp: null,
-    realized_gp: '12',
+    quick_liquidation_covered_net_gp: null,
+    estimated_patient_net_gp: null,
+    net_sales_receipts_gp: '12',
+    covered_quantity: 0,
+    stock_quantity: 5,
     leader: null,
     tax_rate: '0',
     tax_source: 'api_cache',
@@ -1941,15 +1947,14 @@ test('inventory P75 and patience aggregates render null as n/d without a GP suff
   const tile = label => inventoryStats.children.find(
     candidate => candidate.children[0]?.textContent === label,
   );
-  for (const label of ['Potencjał Target P75', 'Zysk z cierpliwości']) {
+  for (const label of ['Szybka likwidacja · pokryta część netto', 'Szacunek netto przy średniej kubełków']) {
     const stat = tile(label);
     assert.ok(stat, label + ' tile must render');
     assert.equal(stat.children[1].children[0].textContent, 'n/d');
     assert.equal(stat.children[1].children.length, 1, 'unknown values must not receive a GP suffix');
   }
-  assert.equal(tile('Wycena netto teraz').children[1].children[0].textContent, '80');
-  assert.equal(tile('Wycena netto teraz').children[1].children[1].textContent, 'GP');
-  assert.equal(tile('Zysk zrealizowany ze skarbca').children[1].children[1].textContent, 'GP');
+  assert.equal(tile('Znane wpływy netto ze sprzedaży').children[1].children[0].textContent, '12');
+  assert.equal(tile('Znane wpływy netto ze sprzedaży').children[1].children[1].textContent, 'GP');
 });
 
 
@@ -2106,7 +2111,7 @@ test('dashboard, inventory and vault loaders coalesce overlapping polling reques
   assert.equal(opportunityRenders.at(-1)[1].force, true, 'queued manual refresh options must be retained');
 
   const inventoryApi = makeDeferredApi();
-  const inventoryRoot = { textContent: 'existing focused editor' };
+  const inventoryRoot = { textContent: 'existing focused editor', addEventListener() {} };
   const inventoryStart = script.indexOf('  async function loadInventory(){');
   const inventoryEnd = script.indexOf('\n  function openInventorySale(item)', inventoryStart);
   assert.notEqual(inventoryStart, -1, 'inventory loader must exist');

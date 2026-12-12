@@ -16,13 +16,18 @@ from tools.helm_dashboard_storage import connect_read_only, market_history_statu
 from tools.helm_inventory import (
     cached_tax,
     decide,
+    history_reference,
     init_inventory,
     init_market_cache,
+    liquidation_advice,
+    load_trade_history,
     normalize_tax,
+    parse_trade_history,
     percentiles,
     recipe_catalog,
     replace_item_catalog,
     save_tax,
+    save_trade_history,
     seed_recipe_catalog,
     sell_inventory,
     sweep_bids,
@@ -153,6 +158,10 @@ class InventoryLedgerTests(unittest.TestCase):
             calls.append(path)
             if path == "/api/Items/metadata":
                 return [{"id": 17, "name": "Pine plank", "tradeable": True, "discontinued": False}]
+            if "/prices/history/" in path:
+                return [{"itemId": 17, "timestamp": now.isoformat(),
+                         "averagePrice": 105, "tradeVolume": 50,
+                         "lowesSellPrice": 100, "highestSellPrice": 110}]
             return {
                 "itemId": 17,
                 "highestBuyPricesWithVolume": [{"key": "100", "value": "5"}],
@@ -164,13 +173,16 @@ class InventoryLedgerTests(unittest.TestCase):
             helm_dashboard_module, "get_json", side_effect=fake_get_json
         ):
             self.assertEqual(helm_dashboard_module._refresh_inventory_market_data(now=now), 1)
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(calls), 3)
             with sqlite3.connect(self.cache_db) as connection:
                 first = connection.execute(
                     "SELECT bids_json,captured_at FROM helm_inventory_books WHERE item_id=17"
                 ).fetchone()
             self.assertEqual(first[0], '[{"price": "100", "quantity": "5"}]')
             self.assertEqual(first[1], now.isoformat())
+            history = load_trade_history(self.cache_db, 17)
+            self.assertEqual(history["status"], "OK")
+            self.assertEqual(history["row_count"], 1)
 
             calls.clear()
             self.assertEqual(
@@ -262,6 +274,60 @@ class InventoryLedgerTests(unittest.TestCase):
         self.assertEqual(result["samples"], 12)
         self.assertEqual(result["window_days"], 7)
         self.assertIsInstance(result["p75"], Decimal)
+
+    def test_trade_history_parser_distinguishes_empty_partial_and_error_shapes(self) -> None:
+        now = datetime(2026, 12, 12, 12, tzinfo=UTC)
+        sample = {"itemId": 17, "timestamp": "2026-12-12T11:30:00Z",
+                  "averagePrice": 110, "tradeVolume": 25,
+                  "lowesSellPrice": 100, "highestSellPrice": 120}
+        parsed = parse_trade_history([sample], 17, available_at=now)
+        self.assertEqual(parsed["status"], "OK")
+        self.assertEqual(parsed["buckets"][0]["lowest_sell_price"], "100")
+        partial = parse_trade_history([sample, {"itemId": 17}], 17, available_at=now)
+        self.assertEqual(partial["status"], "PARTIAL")
+        self.assertEqual(parse_trade_history([], 17, available_at=now)["status"], "MISSING")
+        with self.assertRaises(ValueError):
+            parse_trade_history({"17": [sample]}, 17, available_at=now)
+
+    def test_history_cache_is_idempotent_and_reference_is_bucket_mean_not_percentile(self) -> None:
+        now = datetime(2026, 12, 12, 12, tzinfo=UTC)
+        payload = [
+            {"itemId": 17, "timestamp": "2026-12-12T11:00:00Z", "averagePrice": 100,
+             "tradeVolume": 1000, "lowesSellPrice": 80, "highestSellPrice": 150},
+            {"itemId": 17, "timestamp": "2026-12-12T11:30:00Z", "averagePrice": 10000,
+             "tradeVolume": 1, "lowesSellPrice": 9000, "highestSellPrice": 11000},
+        ]
+        result = parse_trade_history(payload, 17, available_at=now)
+        save_trade_history(self.cache_db, result)
+        save_trade_history(self.cache_db, result)
+        loaded = load_trade_history(self.cache_db, 17)
+        self.assertEqual(loaded["row_count"], 2)
+        reference = history_reference(loaded, Decimal("0.05"), now=now)
+        expected = (Decimal("100") * 1000 + Decimal("10000")) / 1001
+        self.assertEqual(reference["historical_bucket_mean_gross_gp"], expected)
+        self.assertNotEqual(reference["historical_bucket_mean_gross_gp"], Decimal("10000"))
+        self.assertEqual(reference["trade_volume"], Decimal("1001"))
+
+    def test_liquidation_advice_separates_partial_coverage_and_profiles(self) -> None:
+        now = datetime(2026, 12, 12, 12, tzinfo=UTC)
+        history = parse_trade_history([
+            {"itemId": 17, "timestamp": "2026-12-12T11:30:00Z", "averagePrice": 100,
+             "tradeVolume": 50, "lowesSellPrice": 110, "highestSellPrice": 130},
+        ], 17, available_at=now)
+        common = {"quantity": 500, "bids": [{"price": "100", "quantity": "180"}],
+                  "asks": [{"price": "115", "quantity": "10"}, {"price": "120", "quantity": "20"}],
+                  "tax": Decimal("0.05"), "history": history, "book_status": "fresh",
+                  "tradeable": True, "now": now}
+        balanced = liquidation_advice(**common, profile="BALANCED")
+        patient = liquidation_advice(**common, profile="PATIENT")
+        self.assertEqual(balanced["covered_quantity"], 180)
+        self.assertEqual(balanced["uncovered_quantity"], 320)
+        self.assertEqual(balanced["liquidity_status"], "PARTIAL")
+        self.assertEqual(balanced["recommendation"], "REDUCE")
+        self.assertEqual(patient["recommendation"], "LIST")
+        self.assertEqual(patient["observed_competitive_ask_gp"], Decimal("115"))
+        stale_tax = liquidation_advice(**{**common, "tax_status": "STALE"}, profile="FAST CASH")
+        self.assertIsNone(stale_tax["quick_liquidation_covered_net_gp"])
 
     def test_read_only_connection_encodes_special_path_characters(self) -> None:
         database = Path(self.temporary.name) / "market history #1?.db"
