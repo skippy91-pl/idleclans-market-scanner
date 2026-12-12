@@ -1,0 +1,105 @@
+{
+  "metadata": {
+    "source_type": "synthetic",
+    "description": "Synthetic deterministic F1-F9 snapshots; not a dump from the API and not market ground truth."
+  },
+  "snapshots": [
+    {
+      "scenario_id": "F1-thin-bid-high-ask",
+      "decision_at": "2026-12-12T12:00:00Z",
+      "quantity": 500,
+      "tax_rate": "0.05",
+      "tax_status": "OK",
+      "tradeable": true,
+      "profile": "FAST CASH",
+      "book_status": "fresh",
+      "bids": [{"price": "100", "quantity": 10}],
+      "ask_history": ["900", "1000", "3000", "5000", "7000"],
+      "history": {"status": "OK", "fetched_at": "2026-12-12T11:55:00Z", "buckets": [
+        {"timestamp": "2026-12-12T11:00:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "110", "trade_volume": "100"},
+        {"timestamp": "2026-12-12T11:30:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "120", "trade_volume": "100"}
+      ]}
+    },
+    {
+      "scenario_id": "F2-partial-bid-coverage",
+      "decision_at": "2026-12-12T12:00:00Z",
+      "quantity": 500,
+      "tax_rate": "0.05",
+      "tax_status": "OK",
+      "tradeable": true,
+      "profile": "BALANCED",
+      "book_status": "fresh",
+      "bids": [{"price": "100", "quantity": 100}, {"price": "90", "quantity": 80}],
+      "ask_history": ["100", "105", "110", "115", "1000"],
+      "history": {"status": "OK", "fetched_at": "2026-12-12T11:55:00Z", "buckets": [
+        {"timestamp": "2026-12-12T11:00:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "105", "trade_volume": "200"}
+      ]}
+    },
+    {
+      "scenario_id": "F3-tax-changes-no-retroactive-sale-rewrite",
+      "decision_at": "2026-12-12T12:00:00Z",
+      "quantity": 20,
+      "tax_rate": "0.01",
+      "tax_status": "OK",
+      "tradeable": true,
+      "profile": "FAST CASH",
+      "book_status": "fresh",
+      "bids": [{"price": "100", "quantity": 20}],
+      "ask_history": ["90", "95", "100", "105", "110"],
+      "history": {"status": "OK", "fetched_at": "2026-12-12T11:55:00Z", "buckets": [
+        {"timestamp": "2026-12-12T11:00:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "101", "trade_volume": "50"}
+      ]}
+    },
+    {
+      "scenario_id": "F3-tax-changes-current-higher-tax",
+      "decision_at": "2026-12-12T12:10:00Z",
+      "quantity": 20,
+      "tax_rate": "0.05",
+      "tax_status": "OK",
+      "tradeable": true,
+      "profile": "FAST CASH",
+      "book_status": "fresh",
+      "bids": [{"price": "100", "quantity": 20}],
+      "ask_history": ["90", "95", "100", "105", "110"],
+      "history": {"status": "OK", "fetched_at": "2026-12-12T12:05:00Z", "buckets": [
+        {"timestamp": "2026-12-12T11:30:00Z", "available_at": "2026-12-12T12:05:00Z", "average_price": "101", "trade_volume": "50"}
+      ]}
+    },
+    {
+      "scenario_id": "F4-history-missing",
+      "decision_at": "2026-12-12T12:00:00Z", "quantity": 1, "tax_rate": "0.05", "tax_status": "OK", "tradeable": true, "profile": "PATIENT", "book_status": "fresh", "bids": [], "ask_history": [], "history": {"status": "MISSING", "fetched_at": "2026-12-12T11:55:00Z", "buckets": []}
+    },
+    {
+      "scenario_id": "F4-history-partial",
+      "decision_at": "2026-12-12T12:00:00Z", "quantity": 1, "tax_rate": "0.05", "tax_status": "OK", "tradeable": true, "profile": "PATIENT", "book_status": "fresh", "bids": [], "ask_history": ["10"], "history": {"status": "PARTIAL", "fetched_at": "2026-12-12T11:55:00Z", "buckets": [{"timestamp": "2026-12-12T11:00:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "10", "trade_volume": "1"}]}
+    },
+    {
+      "scenario_id": "F4-history-error",
+      "decision_at": "2026-12-12T12:00:00Z", "quantity": 1, "tax_rate": "0.05", "tax_status": "OK", "tradeable": true, "profile": "PATIENT", "book_status": "fresh", "bids": [], "ask_history": ["10"], "history": {"status": "ERROR", "fetched_at": "2026-12-12T11:55:00Z", "buckets": []}
+    },
+    {
+      "scenario_id": "F4-zero-volume-is-not-missing",
+      "decision_at": "2026-12-12T12:00:00Z", "quantity": 1, "tax_rate": "0.05", "tax_status": "OK", "tradeable": true, "profile": "PATIENT", "book_status": "fresh", "bids": [], "ask_history": ["10"], "history": {"status": "OK", "fetched_at": "2026-12-12T11:55:00Z", "buckets": [{"timestamp": "2026-12-12T11:00:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "10", "trade_volume": "0"}]}
+    },
+    {
+      "scenario_id": "F5-stale-history-zero-volume",
+      "decision_at": "2026-12-12T12:00:00Z", "quantity": 10000, "tax_rate": "0.05", "tax_status": "OK", "tradeable": true, "profile": "PATIENT", "book_status": "fresh", "bids": [], "ask_history": ["10", "11"], "history": {"status": "OK", "fetched_at": "2026-12-12T04:00:00Z", "buckets": [{"timestamp": "2026-12-12T03:30:00Z", "available_at": "2026-12-12T04:00:00Z", "average_price": "10", "trade_volume": "0"}]}
+    },
+    {
+      "scenario_id": "F6-one-aggregate-item-no-origin-fields",
+      "decision_at": "2026-12-12T12:00:00Z", "quantity": 30, "tax_rate": "0.05", "tax_status": "OK", "tradeable": true, "profile": "BALANCED", "book_status": "fresh", "bids": [{"price": "50", "quantity": 5}], "ask_history": ["50", "60"], "history": {"status": "OK", "fetched_at": "2026-12-12T11:55:00Z", "buckets": [{"timestamp": "2026-12-12T11:00:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "55", "trade_volume": "100"}]}
+    },
+    {
+      "scenario_id": "F7-bucket-average-not-trade-percentile",
+      "decision_at": "2026-12-12T12:00:00Z", "quantity": 10, "tax_rate": "0.05", "tax_status": "OK", "tradeable": true, "profile": "PATIENT", "book_status": "fresh", "bids": [{"price": "90", "quantity": 10}], "ask_history": ["100", "100", "10000", "10000", "10000"], "history": {"status": "OK", "fetched_at": "2026-12-12T11:55:00Z", "buckets": [{"timestamp": "2026-12-12T10:00:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "100", "trade_volume": "1000"}, {"timestamp": "2026-12-12T10:30:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "10000", "trade_volume": "1"}]}
+    },
+    {
+      "scenario_id": "F8-no-lookahead",
+      "decision_at": "2026-12-12T12:00:00Z", "quantity": 10, "tax_rate": "0.05", "tax_status": "OK", "tradeable": true, "profile": "PATIENT", "book_status": "fresh", "bids": [], "ask_history": ["100", "110"], "history": {"status": "OK", "fetched_at": "2026-12-12T11:55:00Z", "buckets": [{"timestamp": "2026-12-12T11:30:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "100", "trade_volume": "100"}, {"timestamp": "2026-12-12T12:30:00Z", "available_at": "2026-12-12T12:45:00Z", "average_price": "1000", "trade_volume": "99999"}]}
+    },
+    {
+      "scenario_id": "F9-stable-signal-under-nonmaterial-value-change",
+      "decision_at": "2026-12-12T12:00:00Z", "quantity": 5, "tax_rate": "0.05", "tax_status": "OK", "tradeable": true, "profile": "BALANCED", "book_status": "fresh", "bids": [{"price": "100", "quantity": 2}, {"price": "99", "quantity": 2}], "ask_history": ["100", "101"], "history": {"status": "OK", "fetched_at": "2026-12-12T11:55:00Z", "buckets": [{"timestamp": "2026-12-12T11:00:00Z", "available_at": "2026-12-12T11:55:00Z", "average_price": "100", "trade_volume": "50"}]}
+    }
+  ]
+}

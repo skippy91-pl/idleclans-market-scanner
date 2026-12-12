@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "source_type": "synthetic",
+  "fixtures": [
+    {
+      "path": "scenarios.json",
+      "sha256": "1d18bd96f9e8a1a3a3792580236958d76611e7ab4559cd0771669bde7cf6823e",
+      "scenarios": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5",
+        "F6",
+        "F7",
+        "F8",
+        "F9"
+      ]
+    }
+  ]
+}

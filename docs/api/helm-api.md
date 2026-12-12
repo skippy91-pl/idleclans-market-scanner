@@ -752,31 +752,55 @@ Znane `actual_received_net_gp` jest raportowane jako wpływy netto niezależnie 
 
 ### `GET /api/inventory`
 
-Zwraca `items`, `catalog`, podatek, sumy GP, lidera i wolne sloty. Pojedynczy item zawiera m.in. `item_id`, `item_name`, `quantity`, `tradeable`, `catalog_known`, `signal_state`, `data_quality`, `samples`, `window_days`, `percentiles`, `q_max`, `q_sellable`, `net_now_gp`, `net_average_gp`, `target_p75_net_gp`, `potential_p75_gp`, `bids`, `book_status`, `book_captured_at`, `book_age_seconds` i `last_alert_at`.
+Zwraca stan pozycji, katalog, cache ksiąg BID i kubełki historii cen, podatek, sumy, lidera oraz wolne sloty. Parametr `profile` przyjmuje `FAST CASH`, `BALANCED` lub `PATIENT`; domyślnie `BALANCED`, nieznana wartość daje 422. Profile wpływają na rekomendację, nie na źródłowe dane ani księgę.
+
+Wycena szybkiej likwidacji sumuje widoczne poziomy BID do ilości zapasu i pokazuje pokrytą część netto po podatku. Nie oznacza gwarantowanego fillu. Osobno `historical_bucket_mean_gross_gp` i `historical_bucket_mean_net_gp` pokazują średnią ważoną wolumenem z agregowanych kubełków historii. `estimated_patient_net_gp` skaluje tę referencyjną średnią przez stan pozycji; jest szacunkiem referencyjnym, nie prognozą realizacji. `observed_competitive_ask_gp` pochodzi z ostatniej świeżej księgi ASK i opisuje aktualną konkurencję sprzedających; nie jest ceną transakcji ani automatycznym celem listingu. Wolumen i relacja zapasu do wolumenu nie implikują czasu sprzedaży. Żadne z tych pól nie jest percentylem transakcji.
+
+Każda pozycja zawiera `recommended_action`: `SELL_NOW`, `LIST_AND_WAIT`, `HOLD` lub `INSUFFICIENT_DATA`, a także `recommended_quantity`, `decision_quality`, `reason_codes`, `trend_status`, `trend_change_pct` i `history_coverage_days`. Decyzja jest deterministyczną heurystyką profilu opartą o BID netto, bieżący ASK i średnią ważoną wolumenem z kubełków: nie jest prawdopodobieństwem ani prognozą sprzedaży. `bid_unit_net_gp` i `listing_quote_gross_gp` pozwalają porównać opcję szybkiej sprzedaży z aktualną konkurencją; `listing_quote_net_gp` jest jedynie wartością przy bieżącym ASK dla całego stanu, nie oczekiwanym wpływem. Kierunek trendu porównuje kubełki z ostatniej doby z wcześniejszymi kubełkami do 7 dni; po wdrożeniu cache zbiera okna `1d` przez kolejne odświeżenia, więc początkowo może zwracać `WARMING_UP`.
+
+Pojedynczy element zawiera m.in. `recommended_action`, `recommended_quantity`, `decision_quality`, `reason_codes`, `trend_status`, `trend_change_pct`, `history_coverage_days`, `recent_bucket_mean_gross_gp`, `prior_bucket_mean_gross_gp`, `bid_unit_net_gp`, `listing_quote_gross_gp`, `listing_quote_net_gp`, `coverage_ratio`, `covered_quantity`, `uncovered_quantity`, `quick_liquidation_covered_net_gp`, `history_status`, `liquidity_status`, zgodnościowe pole `recommendation`, `data_status`, `trade_volume_1d`, `stock_to_daily_volume`, `observed_competitive_ask_gp`, `history_fetched_at`, `limitations`, `book_status` oraz dane pozycji. Agregaty to `quick_liquidation_covered_net_gp`, `quick_liquidation_complete`, `estimated_patient_net_gp`, `stock_quantity`, `covered_quantity`, `unpriced_items` i `net_sales_receipts_gp`. Pole `realized_gp` pozostaje zgodnościowym aliasem wpływów netto ze sprzedaży; nie oznacza zysku. Pola P75, `patience_gp` i percentyle nie należą do nowego kontraktu.
 
 **Przykładowy kształt**
 
 ```json
 {
+  "profile":"BALANCED",
   "items":[{
     "item_id":42,
     "item_name":"Iron ore",
     "quantity":5,
     "tradeable":true,
     "catalog_known":true,
-    "signal_state":"HOLD",
+    "profile":"BALANCED",
+    "recommendation":"NO_DATA",
+    "recommended_action":"INSUFFICIENT_DATA",
+    "recommended_quantity":null,
+    "decision_quality":"LOW",
+    "reason_codes":["FRESH_TRADEABLE_BOOK_AND_TAX_REQUIRED"],
+    "trend_status":"WARMING_UP",
+    "trend_change_pct":null,
+    "history_coverage_days":"0",
+    "recent_bucket_mean_gross_gp":"12",
+    "prior_bucket_mean_gross_gp":null,
+    "bid_unit_net_gp":null,
+    "listing_quote_gross_gp":null,
+    "listing_quote_net_gp":null,
+    "coverage_ratio":"0",
+    "liquidity_status":"UNKNOWN",
     "data_quality":"OK",
-    "samples":20,
-    "window_days":7,
-    "percentiles":{"p25":"10","p50":"12","p60":"13","p75":"15","p85":"17"},
-    "q_max":5,
-    "q_sellable":5,
-    "net_now_gp":"50",
-    "net_average_gp":"12",
-    "target_p75_net_gp":"14.25",
-    "potential_p75_gp":"71.25",
+    "history_status":"OK",
+    "samples":48,
+    "covered_quantity":null,
+    "uncovered_quantity":null,
+    "quick_liquidation_covered_net_gp":null,
+    "historical_bucket_mean_gross_gp":"12",
+    "historical_bucket_mean_net_gp":"11.4",
+    "estimated_patient_net_gp":"57",
+    "observed_competitive_ask_gp":null,
+    "trade_volume_1d":"1200",
+    "stock_to_daily_volume":"0.004166666666666666666666666667",
     "bids":[],
-    "book_status":"fresh",
+    "book_status":"missing",
     "book_captured_at":"2026-11-28T09:00:00Z",
     "book_age_seconds":60,
     "last_alert_at":null
@@ -786,9 +810,13 @@ Zwraca `items`, `catalog`, podatek, sumy GP, lidera i wolne sloty. Pojedynczy it
   "tax_source":"api_cache",
   "tax_source_reason":null,
   "tax_fetched_at":"2026-11-28T09:00:00Z",
-  "net_now_gp":"50",
-  "potential_p75_gp":"71.25",
-  "patience_gp":"21.25",
+  "net_now_gp":null,
+  "quick_liquidation_covered_net_gp":"0",
+  "quick_liquidation_complete":false,
+  "stock_quantity":5,
+  "covered_quantity":0,
+  "estimated_patient_net_gp":"57",
+  "net_sales_receipts_gp":"0",
   "realized_gp":"0",
   "leader":{"item_id":42,"item_name":"Iron ore","net_now_gp":"50"},
   "slots":{"slots_unavailable":false,"accounts":[]},
@@ -796,10 +824,10 @@ Zwraca `items`, `catalog`, podatek, sumy GP, lidera i wolne sloty. Pojedynczy it
 }
 ```
 
-Nullable są percentyle, wartości P75/średniej i czasy cache. `items=[]` jest poprawną pustą Ładownią; sumy wynoszą wtedy `"0"`. Jeśli choć jeden aktywny item nie ma wiarygodnego P75, agregaty `potential_p75_gp` i `patience_gp` są null (fail-closed); `net_now_gp` pozostaje policzalne.
+Historia jest odświeżana w tle maksymalnie co 6 godzin; błędna odpowiedź nie usuwa ostatnich kompletnych wierszy, ale jej status nie pozwala traktować ich jako aktualnej referencji. `items=[]` jest poprawną pustą Ładownią; sumy wycen wynoszą `"0"`. Jeśli brakuje świeżej księgi lub podatku, szybka wycena nie jest uznawana za kompletne znane saldo. `net_sales_receipts_gp` zawiera wyłącznie znane ręcznie zarejestrowane wpływy netto i nie jest COGS, ROI ani PnL.
 
 **Statusy:** 200; 503 — baza HELM lub cache niedostępne; 500 — nieoczekiwany błąd.  
-**SQLite:** read-only `player_inventory`, `player_inventory_sales`, `helm_item_catalog`, `helm_inventory_books`, rezerwacje Ledgera i historia `price_history`.
+**SQLite:** read-only `player_inventory`, `player_inventory_sales`, `helm_item_catalog`, `helm_inventory_books`, rezerwacje Ledgera; historia jest czytana z osobnego cache `helm_inventory_trade_buckets` i `helm_inventory_history_state`. Odczyt endpointu nie wykonuje zapytań do zewnętrznego API; worker cache używa wyłącznie GET.
 
 ### `POST /api/inventory/upsert`
 

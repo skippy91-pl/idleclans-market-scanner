@@ -53,7 +53,9 @@ from tools.helm_inventory import (
     cached_tax,
     init_inventory,
     init_market_cache,
+    parse_trade_history,
     save_tax,
+    save_trade_history,
     upsert_inventory,
 )
 from tools.market_flipper import persist_helm_flipper_run, persist_helm_market_tax
@@ -5819,22 +5821,13 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
             )
         if history_base is None:
             return
-        with sqlite3.connect(self.history_db) as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS price_history("
-                "item_id INTEGER,timestamp TEXT,lowest_sell TEXT)"
-            )
-            connection.executemany(
-                "INSERT INTO price_history(item_id,timestamp,lowest_sell) VALUES(?,?,?)",
-                [
-                    (
-                        item_id,
-                        (self.now - timedelta(hours=index)).isoformat(),
-                        str(history_base + index),
-                    )
-                    for index in range(30)
-                ],
-            )
+        history = parse_trade_history(
+            [{"itemId": item_id, "timestamp": (self.now - timedelta(minutes=30)).isoformat(),
+              "averagePrice": history_base, "tradeVolume": 100,
+              "lowesSellPrice": history_base + 1, "highestSellPrice": history_base + 10}],
+            item_id, period="1d", available_at=self.now,
+        )
+        save_trade_history(self.cache_db, history)
 
     def _inventory_payload(self) -> dict[str, Any]:
         response = self.client.get("/api/inventory")
@@ -5863,7 +5856,7 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         self.assertEqual(sale.status_code, 200, sale.text)
         after_sale = self._inventory_payload()
         self.assertEqual(after_sale["realized_gp"], "25")
-        unit_p75 = Decimal(after_sale["items"][0]["target_p75_net_gp"])
+        unit_reference = Decimal(after_sale["items"][0]["historical_bucket_mean_net_gp"])
 
         correction = self.client.post(
             "/api/inventory/upsert",
@@ -5874,13 +5867,10 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         self.assertEqual(corrected["items"][0]["quantity"], 4)
         self.assertEqual(corrected["net_now_gp"], "40")
         self.assertEqual(
-            Decimal(corrected["potential_p75_gp"]),
-            unit_p75 * 4,
+            Decimal(corrected["estimated_patient_net_gp"]),
+            unit_reference * 4,
         )
-        self.assertEqual(
-            Decimal(corrected["patience_gp"]),
-            Decimal(corrected["potential_p75_gp"]) - Decimal(corrected["net_now_gp"]),
-        )
+        self.assertNotIn("patience_gp", corrected)
         self.assertEqual(corrected["realized_gp"], "25")
 
         zero = self.client.post(
@@ -5891,8 +5881,8 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         emptied = self._inventory_payload()
         self.assertEqual(emptied["items"], [])
         self.assertEqual(emptied["net_now_gp"], "0")
-        self.assertEqual(emptied["potential_p75_gp"], "0")
-        self.assertEqual(emptied["patience_gp"], "0")
+        self.assertEqual(emptied["estimated_patient_net_gp"], "0")
+        self.assertEqual(emptied["estimated_patient_net_gp"], "0")
         self.assertEqual(emptied["realized_gp"], "25")
         with sqlite3.connect(self.helm_db) as connection:
             inventory_row = connection.execute(
@@ -5947,8 +5937,8 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
             )
 
         initial = self._inventory_payload()
-        self.assertIsNone(initial["potential_p75_gp"])
-        self.assertIsNone(initial["patience_gp"])
+        self.assertIsNone(initial["estimated_patient_net_gp"])
+        self.assertNotIn("patience_gp", initial)
         self.assertEqual(initial["net_now_gp"], "80")
 
         correction = self.client.post(
@@ -5957,8 +5947,8 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         )
         self.assertEqual(correction.status_code, 200, correction.text)
         still_incomplete = self._inventory_payload()
-        self.assertIsNone(still_incomplete["potential_p75_gp"])
-        self.assertIsNone(still_incomplete["patience_gp"])
+        self.assertIsNone(still_incomplete["estimated_patient_net_gp"])
+        self.assertNotIn("patience_gp", still_incomplete)
         self.assertEqual(still_incomplete["net_now_gp"], "100")
 
         remove_unknown = self.client.post(
@@ -5970,14 +5960,14 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         self.assertEqual(len(complete["items"]), 1)
         self.assertEqual(complete["items"][0]["item_id"], 900012)
         self.assertEqual(complete["net_now_gp"], "40")
-        self.assertIsNotNone(complete["potential_p75_gp"])
-        self.assertIsNotNone(complete["patience_gp"])
+        self.assertIsNotNone(complete["estimated_patient_net_gp"])
+        self.assertIsNotNone(complete["estimated_patient_net_gp"])
 
     def test_inventory_aggregates_are_zero_for_empty_inventory(self) -> None:
         payload = self._inventory_payload()
         self.assertEqual(payload["items"], [])
-        self.assertEqual(payload["potential_p75_gp"], "0")
-        self.assertEqual(payload["patience_gp"], "0")
+        self.assertEqual(payload["estimated_patient_net_gp"], "0")
+        self.assertNotIn("patience_gp", payload)
         self.assertEqual(payload["net_now_gp"], "0")
 
     def test_inventory_aggregates_sum_complete_p75_values_with_decimal(self) -> None:
@@ -5996,8 +5986,8 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
             history_base=200,
         )
         payload = self._inventory_payload()
-        self.assertEqual(payload["potential_p75_gp"], "910")
-        self.assertEqual(payload["patience_gp"], "830")
+        self.assertEqual(payload["estimated_patient_net_gp"], "800")
+        self.assertNotIn("patience_gp", payload)
         self.assertEqual(payload["net_now_gp"], "80")
 
     def test_inventory_missing_one_p75_invalidates_aggregates_not_current_value(self) -> None:
@@ -6016,8 +6006,8 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
             history_base=None,
         )
         payload = self._inventory_payload()
-        self.assertIsNone(payload["potential_p75_gp"])
-        self.assertIsNone(payload["patience_gp"])
+        self.assertIsNone(payload["estimated_patient_net_gp"])
+        self.assertNotIn("patience_gp", payload)
         self.assertEqual(payload["net_now_gp"], "80")
 
     def test_inventory_unavailable_history_invalidates_all_p75_aggregates(self) -> None:
@@ -6037,8 +6027,8 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         )
         payload = self._inventory_payload()
         self.assertFalse(self.history_db.exists())
-        self.assertIsNone(payload["potential_p75_gp"])
-        self.assertIsNone(payload["patience_gp"])
+        self.assertIsNone(payload["estimated_patient_net_gp"])
+        self.assertNotIn("patience_gp", payload)
         self.assertEqual(payload["net_now_gp"], "80")
 
 
