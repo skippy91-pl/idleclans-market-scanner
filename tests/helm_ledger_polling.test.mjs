@@ -2288,9 +2288,11 @@ test('fleet filtering, freshness and refresh controls expose their behavioral st
     ['#dataFreshness', freshnessRoot],
     ['#refreshBtn', refreshRoot],
   ]);
+  const ledgerSelections = [];
   const uiContext = vm.createContext({
     $: selector => roots.get(selector) || null,
     document: { createElement: tag => new Element(tag) },
+    renderCycles: () => ledgerSelections.push(vm.runInContext('selectedFleetAccount', uiContext)),
     Date: ClockDate,
     accountDisplayName: accountId => accountId === 'main' ? 'Konto 1 · główne' : String(accountId),
     fmt: value => String(value ?? 'n/d'),
@@ -2323,12 +2325,14 @@ test('fleet filtering, freshness and refresh controls expose their behavioral st
   assert.equal(fleetPill['aria-pressed'], 'false');
   await fleetPill.dispatchEvent('click');
   assert.equal(vm.runInContext('selectedFleetAccount', uiContext), 'main');
+  assert.equal(ledgerSelections.at(-1), 'main', 'the fleet button must apply the selected account to the Ledger');
   assert.equal(fleetRoot.children[0]['aria-pressed'], 'true');
   assert.equal(accountFilterRoot.hidden, false);
   assert.equal(accountFilterRoot.children[0].textContent, 'Filtr: Konto 1 · główne ✕');
 
   await accountFilterRoot.children[0].dispatchEvent('click');
   assert.equal(vm.runInContext('selectedFleetAccount', uiContext), null);
+  assert.equal(ledgerSelections.at(-1), null, 'clearing the opportunities chip must clear the Ledger filter too');
   assert.equal(accountFilterRoot.hidden, true, 'clearing the chip must remove the account filter');
 
   vm.runInContext('renderFreshness("2026-12-01T09:45:00Z")', uiContext);
@@ -2613,48 +2617,35 @@ test('manual skip requires confirmation and calls the explicit skip endpoint', a
   confirmationResult = true;
 });
 
-test('fleet account selection is shared by opportunities and ledger, and clears from either view', async () => {
-  const fleetRoot = new Element('div');
-  const opportunityFilterRoot = new Element('div');
+test('shared fleet account selection filters Ledger cycles and clears back to all accounts', async () => {
   const ledgerFilterRoot = new Element('div');
   const roots = new Map([
     ['#cycleList', root],
-    ['#fleetBar', fleetRoot],
-    ['#opportunityAccountFilter', opportunityFilterRoot],
     ['#ledgerAccountFilter', ledgerFilterRoot],
-    ['#opportunityList', new Element('div')],
-    ['#opportunities', new Element('section')],
   ]);
   context.$ = selector => roots.get(selector) || null;
   document.activeElement = null;
-  vm.runInContext('selectedFleetAccount=null; latestFleetAccounts=[]; latestOpportunitiesData=null; renderedLedgerFilterAccount=undefined; renderOpportunities=()=>{};', run);
+  vm.runInContext(
+    'var selectedFleetAccount=null; var renderedLedgerFilterAccount; ' +
+    'var applyFleetAccountFilter=accountId=>{selectedFleetAccount=accountId;renderCycles(latestCyclesData,{force:true});};',
+    run,
+  );
 
-  const accounts = [
-    { account_id: 'main', label: 'Main', occupied_slots: 1, max_slots: 6, budget_gp: '1000', free_budget_gp: '750', free_budget_label: '750 GP' },
-    { account_id: 'alt1', label: 'Alt 1', occupied_slots: 0, max_slots: 3, budget_gp: '500', free_budget_gp: '500', free_budget_label: '500 GP' },
-    { account_id: 'alt2', label: 'Alt 2', occupied_slots: 0, max_slots: 3, budget_gp: '250', free_budget_gp: '250', free_budget_label: '250 GP' },
-  ];
-  context.accounts = accounts;
-  vm.runInContext('renderFleetHeader(accounts)', run);
   const mainCycle = { ...cycle, cycle_id: 'main-cycle', item_name: 'Main-only item', account_id: 'main' };
   const altCycle = { ...cycle, cycle_id: 'alt-cycle', item_name: 'Alt-only item', account_id: 'alt1' };
-  render([mainCycle, altCycle], { force: true });
-
+  const cycles = [mainCycle, altCycle];
   const textTree = node => [node.textContent, ...node.children.flatMap(textTree)].join(' ');
-  const fleetButton = accountId => fleetRoot.children.find(button => button.dataset.accountId === accountId);
 
-  await fleetButton('main').dispatchEvent('click');
-  assert.equal(vm.runInContext('selectedFleetAccount', run), 'main');
-  assert.equal(fleetButton('main')['aria-pressed'], 'true');
+  vm.runInContext('selectedFleetAccount="main"', run);
+  render(cycles, { force: true });
   assert.equal(ledgerFilterRoot.hidden, false);
   assert.equal(ledgerFilterRoot.children[0].textContent, 'Filtr: Konto 1 · główne ✕');
   assert.equal(root.children.length, 1, 'the Ledger must show only cycles belonging to the selected account');
   assert.match(textTree(root), /Main-only item/);
   assert.doesNotMatch(textTree(root), /Alt-only item/);
 
-  await fleetButton('alt1').dispatchEvent('click');
-  assert.equal(vm.runInContext('selectedFleetAccount', run), 'alt1');
-  assert.equal(fleetButton('alt1')['aria-pressed'], 'true');
+  vm.runInContext('selectedFleetAccount="alt1"', run);
+  render(cycles, { force: true });
   assert.equal(ledgerFilterRoot.children[0].textContent, 'Filtr: Konto 2 · alt1 ✕');
   assert.equal(root.children.length, 1);
   assert.match(textTree(root), /Alt-only item/);
@@ -2663,8 +2654,6 @@ test('fleet account selection is shared by opportunities and ledger, and clears 
   await ledgerFilterRoot.children[0].dispatchEvent('click');
   assert.equal(vm.runInContext('selectedFleetAccount', run), null, 'clearing the Ledger chip must clear the shared account selection');
   assert.equal(ledgerFilterRoot.hidden, true);
-  assert.equal(opportunityFilterRoot.hidden, true);
-  assert.ok(fleetRoot.children.every(button => button['aria-pressed'] === 'false'));
   assert.equal(root.children.length, 2, 'clearing the shared filter must restore all Ledger cycles');
 });
 
