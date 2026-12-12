@@ -353,9 +353,9 @@ def liquidation_advice(
                 bid_rows.append((price, int(units)))
         except ValueError:
             continue
-    for price, units in sorted(bid_rows, key=lambda pair: pair[0], reverse=True):
-        take = min(remaining, units)
-        gross += take * price
+    for bid_price, bid_units in sorted(bid_rows, key=lambda pair: pair[0], reverse=True):
+        take = min(remaining, bid_units)
+        gross += take * bid_price
         remaining -= take
         if remaining <= 0:
             break

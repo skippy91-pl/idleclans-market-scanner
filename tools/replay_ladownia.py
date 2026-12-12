@@ -86,7 +86,7 @@ def replay_manifest(path: str | Path) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("schema_version") != 1 or manifest.get("source_type") not in {"synthetic", "captured_api"}:
         raise ValueError("Unsupported Ladownia Replay manifest")
-    reports = []
+    reports: list[dict[str, Any]] = []
     for entry in manifest.get("fixtures", []):
         fixture_path = manifest_path.parent / entry["path"]
         raw = fixture_path.read_bytes()
