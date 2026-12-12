@@ -73,6 +73,28 @@ BROWSER_SCRIPT = r"""
     '</div>'
   ].join("");
   document.body.append(fixture);
+  const opportunityLayout = document.createElement("div");
+  opportunityLayout.id = "opportunity-layout-fixture";
+  opportunityLayout.className = "grid";
+  opportunityLayout.style.cssText = "width:calc(100% - 28px);max-width:1136px;margin:20px auto";
+  opportunityLayout.innerHTML = [
+    '<article class="card opportunity-card"><div class="opportunity-summary">',
+    '<div class="opportunity-metric opportunity-metric--profit"><span class="small">Zysk netto</span><strong>859 248.00 GP</strong><button class="tap-to-copy copy-action" type="button">⧉</button></div>',
+    '<div class="opportunity-metric opportunity-metric--capital"><span class="small">Kapitał</span><strong>46,13M GP</strong><button class="tap-to-copy copy-action" type="button">⧉</button></div>',
+    '<div class="opportunity-metric opportunity-metric--volume"><span class="small">★ Wolumen · Konto 1 · główne</span><strong>1 craftów</strong><button class="tap-to-copy copy-action" type="button">⧉</button></div>',
+    '</div></article>',
+    '<article class="card opportunity-card"><div class="opportunity-summary">',
+    '<div class="opportunity-metric opportunity-metric--profit"><span class="small">Zysk netto</span><strong>11,26M GP</strong><button class="tap-to-copy copy-action" type="button">⧉</button></div>',
+    '<div class="opportunity-metric opportunity-metric--capital"><span class="small">Kapitał</span><strong>31,35M GP</strong><button class="tap-to-copy copy-action" type="button">⧉</button></div>',
+    '<div class="opportunity-metric opportunity-metric--volume"><span class="small">★ Wolumen · Konto 1 · główne</span><strong>4 148 craftów</strong><button class="tap-to-copy copy-action" type="button">⧉</button></div>',
+    '</div></article>',
+    '<article class="card opportunity-card"><div class="opportunity-summary">',
+    '<div class="opportunity-metric opportunity-metric--profit"><span class="small">Zysk netto</span><strong>4,28M GP</strong><button class="tap-to-copy copy-action" type="button">⧉</button></div>',
+    '<div class="opportunity-metric opportunity-metric--capital"><span class="small">Kapitał</span><strong>14,48M GP</strong><button class="tap-to-copy copy-action" type="button">⧉</button></div>',
+    '<div class="opportunity-metric opportunity-metric--volume"><span class="small">★ Wolumen · Konto 1 · główne</span><strong>3 609 craftów</strong><button class="tap-to-copy copy-action" type="button">⧉</button></div>',
+    '</div></article>'
+  ].join("");
+  document.body.append(opportunityLayout);
   // Keep the transient toast in normal flow so it cannot cover unrelated controls.
   fixture.querySelector(".toast").style.setProperty("position", "static", "important");
   fixture.querySelector(".toast").style.setProperty("inset", "auto", "important");
@@ -204,7 +226,19 @@ BROWSER_SCRIPT = r"""
       measurements,
       missing,
       groups,
-      collisions
+      collisions,
+      opportunityMetrics: [...opportunityLayout.querySelectorAll(".opportunity-metric")].map(metric => {
+        const metricRect = metric.getBoundingClientRect();
+        const valueRect = metric.querySelector("strong").getBoundingClientRect();
+        const buttonRect = metric.querySelector("button").getBoundingClientRect();
+        return {
+          width: metricRect.width, height: metricRect.height,
+          value: {left: valueRect.left, right: valueRect.right, top: valueRect.top, bottom: valueRect.bottom},
+          button: {left: buttonRect.left, right: buttonRect.right, top: buttonRect.top, bottom: buttonRect.bottom,
+            width: buttonRect.width, height: buttonRect.height},
+          bounds: {left: metricRect.left, right: metricRect.right, top: metricRect.top, bottom: metricRect.bottom}
+        };
+      })
     }))
   );
   const inventoryInput = document.querySelector("#inventoryItem");
@@ -916,6 +950,27 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
                     [],
                     f"Targets obscured at {width}px: {blocked}",
                 )
+
+    def test_opportunity_metric_copy_actions_do_not_overlap_values(self) -> None:
+        for width in VIEWPORT_WIDTHS:
+            with self.subTest(viewport_width=width):
+                result = self.measure_viewport(width)
+                self.assertEqual(len(result["opportunityMetrics"]), 9)
+                for metric in result["opportunityMetrics"]:
+                    value = metric["value"]
+                    button = metric["button"]
+                    bounds = metric["bounds"]
+                    self.assertGreaterEqual(button["width"], 44)
+                    self.assertGreaterEqual(button["height"], 44)
+                    self.assertGreaterEqual(button["left"], bounds["left"])
+                    self.assertLessEqual(button["right"], bounds["right"])
+                    self.assertGreaterEqual(button["top"], bounds["top"])
+                    self.assertLessEqual(button["bottom"], bounds["bottom"])
+                    overlaps = (
+                        min(value["right"], button["right"]) > max(value["left"], button["left"]) + 0.5
+                        and min(value["bottom"], button["bottom"]) > max(value["top"], button["top"]) + 0.5
+                    )
+                    self.assertFalse(overlaps, f"Metric value overlaps copy action at {width}px: {metric}")
 
     def test_inventory_combobox_exposes_accessible_keyboard_and_pointer_states(self) -> None:
         result = self.measure_viewport(390)
