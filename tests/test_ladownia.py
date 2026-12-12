@@ -315,14 +315,14 @@ class InventoryLedgerTests(unittest.TestCase):
             {"itemId": 17, "timestamp": "2026-12-12T11:30:00Z", "averagePrice": 100,
              "tradeVolume": 50, "lowesSellPrice": 110, "highestSellPrice": 130},
         ], 17, available_at=now)
-        common = {"quantity": 500, "bids": [{"price": "100", "quantity": "180"}],
+        common = {"quantity": 200, "bids": [{"price": "100", "quantity": "180"}],
                   "asks": [{"price": "115", "quantity": "10"}, {"price": "120", "quantity": "20"}],
                   "tax": Decimal("0.05"), "history": history, "book_status": "fresh",
                   "tradeable": True, "now": now}
         balanced = liquidation_advice(**common, profile="BALANCED")
         patient = liquidation_advice(**common, profile="PATIENT")
         self.assertEqual(balanced["covered_quantity"], 180)
-        self.assertEqual(balanced["uncovered_quantity"], 320)
+        self.assertEqual(balanced["uncovered_quantity"], 20)
         self.assertEqual(balanced["liquidity_status"], "PARTIAL")
         self.assertEqual(balanced["recommendation"], "REDUCE")
         self.assertEqual(patient["recommendation"], "LIST")
