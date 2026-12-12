@@ -143,16 +143,46 @@ class MarketApiFailureTests(unittest.TestCase):
         with (
             requests.Session() as session,
             patch.object(session, "get", side_effect=requests.ConnectionError("offline")),
-            self.assertRaises(requests.ConnectionError),
+            self.assertRaises(scanner.MarketApiError),
+            patch("idleclans_market_flipper.api.time.sleep"),
         ):
             scanner.get_market_tax(session)
+
+    def test_market_tax_retries_rate_limit_then_returns_valid_data(self):
+        limited = self.response({"error": "rate limited"})
+        limited.status_code = 429
+        limited.headers = {"Retry-After": "0"}
+        limited.raise_for_status.side_effect = requests.HTTPError("429")
+        success = self.response({"sellTaxPercentage": 1})
+        with (
+            requests.Session() as session,
+            patch.object(session, "get", side_effect=[limited, success]) as get,
+            patch("idleclans_market_flipper.api.time.sleep") as sleep,
+        ):
+            self.assertEqual(scanner.get_market_tax(session), 1.0)
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(0.0)
+
+    def test_market_tax_does_not_retry_permanent_http_error(self):
+        bad_request = self.response()
+        bad_request.status_code = 400
+        bad_request.raise_for_status.side_effect = requests.HTTPError("400")
+        with (
+            requests.Session() as session,
+            patch.object(session, "get", return_value=bad_request) as get,
+            patch("idleclans_market_flipper.api.time.sleep") as sleep,
+            self.assertRaises(scanner.MarketApiError),
+        ):
+            scanner.get_market_tax(session)
+        get.assert_called_once()
+        sleep.assert_not_called()
 
     def test_market_tax_rejects_invalid_json(self):
         response = self.response(json_error=ValueError("invalid JSON"))
         with (
             requests.Session() as session,
             patch.object(session, "get", return_value=response),
-            self.assertRaises(ValueError),
+            self.assertRaises(scanner.MarketApiError),
         ):
             scanner.get_market_tax(session)
 
