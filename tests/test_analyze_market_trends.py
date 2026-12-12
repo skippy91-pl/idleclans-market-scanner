@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import ExitStack
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -92,6 +93,19 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(trend._read_min_daily_volume("abc"), 10)
         self.assertEqual(trend._read_min_daily_volume("-1"), 10)
         self.assertEqual(trend._read_min_daily_volume("0"), 0)
+
+
+class ChartTimezoneTests(unittest.TestCase):
+    def test_chart_labels_use_explicit_warsaw_timezone_across_dst(self):
+        cases = (
+            (datetime(2026, 3, 29, 0, 30, tzinfo=UTC).timestamp(), "03-29 01:30 CET"),
+            (datetime(2026, 3, 29, 1, 30, tzinfo=UTC).timestamp(), "03-29 03:30 CEST"),
+            (datetime(2026, 10, 25, 0, 30, tzinfo=UTC).timestamp(), "10-25 02:30 CEST"),
+            (datetime(2026, 10, 25, 1, 30, tzinfo=UTC).timestamp(), "10-25 02:30 CET"),
+        )
+        for timestamp, expected in cases:
+            with self.subTest(timestamp=timestamp):
+                self.assertEqual(trend._format_chart_datetime(timestamp), expected)
 
 
 class DatabaseTests(unittest.TestCase):
@@ -200,6 +214,7 @@ class DatabaseTests(unittest.TestCase):
         with patch.object(trend.plt, "subplots", return_value=(fig, ax)):
             self.assertTrue(trend.generate_price_chart(1, "Test item"))
         self.assertEqual(ax.plot.call_args.args[1], list(range(11, 61)))
+        self.assertEqual(ax.set_xlabel.call_args.args[0], "Czas (Europe/Warsaw)")
         fig.savefig.assert_called_once()
 
 
