@@ -2,7 +2,8 @@ import json
 import math
 import os
 import time
-from datetime import datetime
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 # Import biblioteki graficznej z rozszerzeniem bez okna (headless backend)
@@ -27,6 +28,7 @@ load_dotenv(PROJECT_DIR / ".env")
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")
 UPTIME_KUMA_PUSH_URL = os.getenv("UPTIME_KUMA_MARKET_TRENDS_PUSH_URL", "")
 BASE_URL = "https://query.idleclans.com"
+CHART_TIMEZONE = ZoneInfo("Europe/Warsaw")
 
 
 def _get_api_json(path, *, timeout):
@@ -421,6 +423,13 @@ def calculate_rsi(item_id, periods=14):
     rsi = 100.0 - (100.0 / (1.0 + rs))
     return round(rsi, 1)
 
+def _format_chart_datetime(timestamp):
+    """Format Unix timestamps in the project's explicit chart timezone."""
+    return datetime.fromtimestamp(timestamp, tz=UTC).astimezone(CHART_TIMEZONE).strftime(
+        "%m-%d %H:%M %Z"
+    )
+
+
 def generate_price_chart(item_id, item_name):
     """Rysuje wykres z 50 najnowszych pomiarów w kolejności chronologicznej."""
     conn = connect_sqlite(DB_FILE)
@@ -434,13 +443,13 @@ def generate_price_chart(item_id, item_name):
     rows.reverse()
     if len(rows) < 2:
         return False
-    dates = [datetime.fromtimestamp(r[0]).strftime("%m-%d %H:%M") for r in rows]
+    dates = [_format_chart_datetime(row[0]) for row in rows]
     prices = [r[1] for r in rows]
     fig, ax = plt.subplots(figsize=(8, 4))
     try:
         ax.plot(dates, prices, marker="o", color="#2ecc71", linewidth=2, markersize=4)
         ax.set_title(f"Trend cenowy: {item_name}", fontsize=12, fontweight="bold", color="white")
-        ax.set_xlabel("Czas", fontsize=9, color="white")
+        ax.set_xlabel("Czas (Europe/Warsaw)", fontsize=9, color="white")
         ax.set_ylabel("Cena (Gold)", fontsize=9, color="white")
         ax.tick_params(axis="x", labelrotation=45, colors="white", labelsize=8)
         ax.tick_params(axis="y", colors="white", labelsize=8)
