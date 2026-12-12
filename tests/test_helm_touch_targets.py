@@ -19,7 +19,7 @@ import urllib.request
 
 REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[1]
 HELM_HTML = REPOSITORY_ROOT / "tools" / "helm.html"
-VIEWPORT_WIDTHS = (360, 390, 559, 760, 1280)
+VIEWPORT_WIDTHS = (360, 390, 559, 760, 1280, 1600)
 
 BROWSER_SCRIPT = r"""
 (() => {
