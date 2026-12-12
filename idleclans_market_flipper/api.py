@@ -211,16 +211,19 @@ def capture_market_flipper_snapshot(
         "candidate_selection": {
             "limit": limit,
             "selected_count": len(selected_ids),
-            "selection_metric": "raw tradeVolume descending; unit and aggregation semantics unverified",
+            "selection_metric": "tradeVolume item units traded over 1d descending",
         },
-        "trade_volume_semantics": "unverified; do not convert to units per hour or ETA",
+        "trade_volume_semantics": (
+            "item units traded over the requested period; this scan requests 1d; "
+            "not a fill probability or ETA"
+        ),
         "queue_semantics": "same-price priority unknown; no FIFO or fill probability is inferred",
         "candidates": candidates,
         "item_errors": errors,
         "limitations": [
             "Top-of-book prices and quantities are a point-in-time observation, not a fill guarantee.",
             "Displayed same-price quantities do not reveal exact queue position or time priority.",
-            "tradeVolume is preserved as a raw activity field; its unit is not inferred.",
+            "tradeVolume is item units traded in the 1d window; it does not predict current offer fills or ETA.",
             "Potential net profit assumes passive fills at the observed best bid and ask; it is not realized PnL.",
             "Top-level quantity coverage is not a probability of fill and does not model changes while an offer is open.",
         ],

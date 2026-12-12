@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Instrukcja obsługi CLI Market Flipper, skanu GET-only, powiadomień i dziennika.  
-> **Ostatnia merytoryczna zmiana:** 2026-11-21  
+> **Ostatnia merytoryczna zmiana:** 2026-12-12
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Market Flipper — instrukcja obsługi
@@ -66,7 +66,7 @@ Raport zawiera między innymi:
 5. estimated_entry_price i estimated_exit_price są VWAP z natychmiastowego marketable sweepu: zakup przechodzi po ask, a sprzedaż po bid. To inny scenariusz niż pasywne BUY/SELL po Top 1 i dlatego może wykazać stratę nawet przy dodatnim pasywnym spreadzie.
 6. execution_feasibility używa wyłącznie widocznych poziomów z jednej migawki. Nie jest prawdopodobieństwem ani gwarancją fillu i nie jest zapisem zrealizowanej transakcji. PnL sweepu jest podawany tylko wtedy, gdy obie strony pokrywają całą ilość.
 7. Ilość na tej samej cenie jest widoczną konkurencją. Reguła pierwszeństwa ofert o tej samej cenie nie jest potwierdzona, więc aplikacja nie podaje pozycji FIFO ani ETA.
-8. tradeVolume jest sortowane wyłącznie jako surowa wartość selekcji kandydatów. Jednostka i agregacja nie są potwierdzone; aplikacja nie przelicza go na sztuki/godzinę ani czas realizacji.
+8. `tradeVolume` w summary `1d` oznacza liczbę sztuk przedmiotu będących przedmiotem obrotu w ostatnich 24 godzinach. Jednostkę potwierdza live weryfikacja opisana w [DATA-PROVENANCE Dee IdleClans Market](https://github.com/letiendat1002/dee-idleclans-market/blob/6c0abc4607b79a34c6d1f87de5deeefefa6e39c1/docs/DATA-PROVENANCE.md); próbka API z 2026-12-12 miała `tradeVolume` równy sumie kubełków `volumes`. HELM C-lite może ograniczyć pojedynczy cykl do 15% dodatniego wolumenu z ostatniej doby, dodatkowo ograniczonego budżetem i widoczną głębokością. To ograniczenie ilościowe nie prognozuje fillu ani czasu realizacji; nieznana jednostka nie jest używana jako limit.
 9. API zwraca maksymalnie 10 poziomów na stronę. To nie musi być pełna księga.
 10. Odczyty są wykonywane sekwencyjnie, a nie jako atomowa migawka.
 

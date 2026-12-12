@@ -37,7 +37,7 @@ from idleclans_market_flipper.journal import (
     list_helm_cycles,
     skip_helm_cycle,
 )
-from tools.helm_dashboard import app, calculate_c_lite
+from tools.helm_dashboard import _daily_trade_volume, app, calculate_c_lite
 from tools.helm_dashboard_server import resolve_bind_host
 from tools.helm_dashboard_storage import (
     cache_telemetry,
@@ -249,14 +249,50 @@ class HelmStorageAndSizingTests(unittest.TestCase):
             ],
         }
         cases = (
-            ({"trade_volume_1d_raw": "1000"}, 150),
-            ({"trade_volume_1d_raw": "0", "volume_24h": "6"}, 1),
+            ({"trade_volume_1d_raw": "1000", "trade_volume_unit": "items"}, 150),
+            (
+                {"trade_volume_1d_raw": "1000", "trade_volume_unit": "unverified"},
+                1000,
+            ),
+            (
+                {
+                    "trade_volume_1d_raw": "0",
+                    "volume_24h": "6",
+                    "trade_volume_unit": "items",
+                },
+                1000,
+            ),
+            ({"volume_24h": "6", "trade_volume_unit": "items"}, 1),
         )
         for volume_fields, expected_quantity in cases:
             with self.subTest(volume_fields=volume_fields):
                 result = calculate_c_lite({**book, **volume_fields}, account)
                 self.assertEqual(result["max_qty"], expected_quantity)
                 self.assertEqual(result["optimal_qty"], expected_quantity)
+
+    def test_daily_trade_volume_preserves_zero_and_rejects_unknown_units(self) -> None:
+        self.assertEqual(
+            _daily_trade_volume(
+                {"trade_volume_1d_raw": "0", "trade_volume_unit": "items"}
+            ),
+            Decimal("0"),
+        )
+        self.assertIsNone(
+            _daily_trade_volume(
+                {"trade_volume_1d_raw": "1000", "trade_volume_unit": "unverified"}
+            )
+        )
+        self.assertIsNone(_daily_trade_volume({"trade_volume_1d_raw": "1000"}))
+        self.assertIsNone(
+            _daily_trade_volume(
+                {"trade_volume_1d_raw": "invalid", "trade_volume_unit": "items"}
+            )
+        )
+        self.assertIsNone(
+            _daily_trade_volume(
+                {"trade_volume_1d_raw": "-1", "trade_volume_unit": "items"}
+            )
+        )
 
     def test_flipper_c_lite_finds_profit_when_deeper_passive_spread_covers_tax(self) -> None:
         account = update_account(
@@ -4421,7 +4457,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
             name="Tomato",
             depth=depth,
             sell_tax_percentage=1.0,
-            activity={"trade_volume_1d_raw": 6000, "trade_volume_unit": "unverified"},
+            activity={"trade_volume_1d_raw": 6000, "trade_volume_unit": "items"},
             quantities=(1,),
             undercut_ticks=0,
         )
@@ -4434,7 +4470,7 @@ class HelmApiIntegrationTests(unittest.TestCase):
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0]["sell_tax_percentage"], "1.0")
         self.assertEqual(stored[0]["trade_volume_1d_raw"], 6000)
-        self.assertEqual(stored[0]["trade_volume_unit"], "unverified")
+        self.assertEqual(stored[0]["trade_volume_unit"], "items")
         self.assertEqual(
             stored[0]["visible_bid_levels"],
             [{"price": "100.0", "quantity": "50.0"}],

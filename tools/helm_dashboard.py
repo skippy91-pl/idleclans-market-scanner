@@ -433,7 +433,9 @@ def _max_flipper_qty(
 
 
 def _daily_trade_volume(opportunity: dict[str, Any]) -> Decimal | None:
-    """Return an available positive raw 24h volume without assuming its unit."""
+    """Return a non-negative 24h volume only when its unit is item quantity."""
+    if opportunity.get("trade_volume_unit") != "items":
+        return None
     for key in ("trade_volume_1d_raw", "volume_24h"):
         value = opportunity.get(key)
         if value is None:
@@ -442,7 +444,7 @@ def _daily_trade_volume(opportunity: dict[str, Any]) -> Decimal | None:
             volume = _decimal(value, "daily trade volume")
         except ValueError:
             continue
-        if volume > 0:
+        if volume >= 0:
             return volume
     return None
 
@@ -453,7 +455,7 @@ def _flipper_cycle_qty_cap(
     budget_qty: int,
     daily_volume: Decimal | None,
 ) -> int:
-    """Cap one cycle to budget, top-two book depth and 15% of raw daily volume."""
+    """Cap one cycle to budget, top-two book depth and 15% of daily item units."""
     limits = [
         max(0, budget_qty),
         _depth_units(bids[:2]),

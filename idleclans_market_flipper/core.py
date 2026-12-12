@@ -87,7 +87,7 @@ def parse_catalog(payload: Any) -> dict[int, dict[str, Any]]:
 
 
 def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
-    """Parse raw 24h activity without assuming the unit of tradeVolume."""
+    """Parse 24h activity; tradeVolume is the total number of item units traded."""
     if isinstance(payload, dict):
         rows = [(key, value) for key, value in payload.items()]
     elif isinstance(payload, list):
@@ -113,7 +113,7 @@ def parse_activity_summary(payload: Any) -> dict[int, dict[str, Any]]:
                 if positive_number(row.get("maxTradePrice"))
                 else None
             ),
-            "trade_volume_unit": "unverified",
+            "trade_volume_unit": "items",
         }
     if not activity:
         raise ValueError("Market summary contains no valid item tradeVolume values.")
@@ -502,7 +502,7 @@ def _initial_order_book_result(
         "best_bid_quantity": _level_value(best_bid, "quantity"),
         "sell_tax_percentage": float(depth.get("sell_tax_percentage", 0) or 0),
         "trade_volume_1d_raw": (activity or {}).get("trade_volume_1d_raw"),
-        "trade_volume_unit": "unverified",
+        "trade_volume_unit": (activity or {}).get("trade_volume_unit"),
         "last_trade_timestamp": (activity or {}).get("last_trade_timestamp"),
         "visible_ask_depth_quantity_returned": sum(
             level["quantity"] for level in sells

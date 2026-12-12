@@ -1,12 +1,12 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Kontrakty wejść, CLI, wyjść i skutków ubocznych skryptów repozytorium.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-10  
+> **Ostatnia merytoryczna zmiana:** 2026-12-12
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Specyfikacja skryptów — IdleClans Market Suite
 
-**Wersja dokumentacji:** 2026-11-21  
-**Zweryfikowany kod:** bazowy `main` po PR #91–#93 / `bd3b96f21bbe1f65b4284d5a561e7533317ed31f`  
+**Wersja dokumentacji:** 2026-12-12
+**Zweryfikowany kod:** bazowy `main` `885cca7459211a953702684bce7720bcc543f63d`; aktualizacja zachowania Market Flipper/C-lite w Issue #154.
 **Zakres:** wejścia, argumenty CLI, wyjścia, tryb sieciowy i skutki uboczne skryptów dostępnych w repozytorium.
 
 To jest dokument techniczny interfejsów skryptów. Bieżący status, deployment i decyzje produkcyjne opisuje wyłącznie [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md). Oficjalny i kliencki kontrakt API opisuje [MARKET_API_CONTRACT.md](../api/market-api-contract.md).
@@ -79,7 +79,7 @@ python tools/market_flipper.py scan [opcje]
 | `--discord-change-threshold-pct` | 5% | Minimalna zmiana zysku względem ostatniego skutecznego alertu |
 | `--discord-cooldown-minutes` | 120 | Cooldown dla rekomendacji |
 
-Skan pobiera ustawienia rynku, metadata, summary 1d oraz comprehensive depth dla wybranych kandydatów. Kandydaci są wybierani według surowego `tradeVolume`; jednostka i semantyka agregacji nie są potwierdzone. Raport oznacza tę niepewność i nie wyprowadza z niej ETA ani fill probability.
+Skan pobiera ustawienia rynku, metadata, summary 1d oraz comprehensive depth dla wybranych kandydatów. `tradeVolume` w summary `1d` oznacza liczbę sztuk będących przedmiotem obrotu w ostatnich 24 godzinach. Jednostkę potwierdza live weryfikacja opisana w [DATA-PROVENANCE Dee IdleClans Market](https://github.com/letiendat1002/dee-idleclans-market/blob/6c0abc4607b79a34c6d1f87de5deeefefa6e39c1/docs/DATA-PROVENANCE.md); próbka API z 2026-12-12 potwierdziła sumę kubełków `volumes` dla wszystkich 569 zwróconych przedmiotów. Kandydaci są wybierani malejąco według tego wolumenu. HELM C-lite używa go jako limitu 15% ilości dla pojedynczego cyklu, obok budżetu i widocznej głębokości. Nie jest to prognoza fillu ani ETA; brak lub nieznana jednostka nie zasila limitu.
 
 Bez `--discord` skrypt nie wykonuje POST do Discorda. Z `--discord` wymagany jest `DISCORD_WEBHOOK_URL`. Dodatkowa ilość `--discord-quantity` trafia do scenariuszy snapshotu i stanu.
 

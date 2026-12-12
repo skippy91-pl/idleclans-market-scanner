@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Kontrakt danych API rynku obserwowany i konsumowany przez klientów repozytorium.  
-> **Ostatnia merytoryczna zmiana:** 2026-11-21  
+> **Ostatnia merytoryczna zmiana:** 2026-12-12
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # Kontrakt klienta API rynku Idle Clans
@@ -15,7 +15,8 @@
 2. Dostarczony plik `swagger.json` opisuje OpenAPI 3.0.1, tytuł `IdleClansLeaderboardsService`, wersję `v1` oraz 43 operacje. Określa schematy dla `MarketSettingsInfo` i `ItemMetadata`, ale wiele operacji PlayerMarket ma odpowiedź `200` bez schematu.
 3. Ręczny, tylko do odczytu test z Androida/Google Colab otrzymał HTTP 200 dla wszystkich sześciu endpointów dnia 2026-10-25. Próbka potwierdziła nazwy pól i kształty opisane poniżej. Zapisano jedynie skrócony raport kształtu, nie pełne payloady.
 4. Dodatkowo 2026-11-21 ponownie sprawdzono przekazany egzemplarz OpenAPI: nadal deklaruje wersję 3.0.1, API `v1` i 43 operacje. `MarketSettingsInfo` oraz `ItemMetadata` mają jawne schematy, natomiast odpowiedzi 200 większości endpointów PlayerMarket nadal nie opisują schematu JSON. Ten przegląd specyfikacji nie jest nowym testem na żywo i nie potwierdza zmian zachowania API.
-4. Wnioski o semantyce, której próbka nie dowodzi (np. kolejność próbek cenowych), pozostają oznaczone jako niepotwierdzone. Testy na syntetycznych fixture'ach nadal nie dowodzą zgodności całego payloadu serwera.
+5. Wnioski o semantyce, której próbka nie dowodzi (np. dokładna metoda obliczenia średniej ceny), pozostają oznaczone jako niepotwierdzone. Testy na syntetycznych fixture'ach nadal nie dowodzą zgodności całego payloadu serwera.
+6. Jednostkę `tradeVolume` jako ilość sztuk potwierdza live weryfikacja opisana w [DATA-PROVENANCE Dee IdleClans Market](https://github.com/letiendat1002/dee-idleclans-market/blob/6c0abc4607b79a34c6d1f87de5deeefefa6e39c1/docs/DATA-PROVENANCE.md). Nasz odczyt `summary?period=1d` z 2026-12-12 zwrócił 569 rekordów; dla każdego `tradeVolume` było równe sumie kubełków `volumes`. Oficjalny Swagger opisuje łączny wolumen okresu, ale nie deklaruje jednostki w schemacie.
 
 ## Wspólne zasady
 
@@ -32,7 +33,7 @@
 | `GET /api/Configuration/market-settings` | Scanner i Analyzer pobierają stawkę podatku | Obiekt z numerycznym `sellTaxPercentage` w zakresie 0–100 | Swagger definiuje `MarketSettingsInfo`; pole nie jest oznaczone jako wymagane w schemacie, ale kod wymaga go do dalszej pracy |
 | `GET /api/Items/metadata` | Nazwy i metadane przedmiotów | Niepusta lista obiektów z całkowitoliczbowym `id`; `name` może być null/nieobecne | Swagger definiuje `ItemMetadata` |
 | `GET /api/PlayerMarket/items/prices/latest?includeAveragePrice=true` | Scanner | Lista obiektów; do obliczeń potrzebne są `itemId`, `lowestSellPrice` i `dailyAveragePrice` | Swagger opisuje najniższą/najwyższą cenę i opcjonalną średnią, ale odpowiedź `200` nie ma schematu; dokładne nazwy pól wymagają potwierdzenia |
-| `GET /api/PlayerMarket/items/prices/summary?period=1d` | Scanner: wolumen; Analyzer: przebieg cen w okresie | Scanner akceptuje obiekt indeksowany ID przedmiotu (`tradeVolume`) lub listę (`itemId`, `tradeVolume`). Analyzer wymaga obiektu indeksowanego ID, a wewnątrz `tradeVolume` i listy numerycznej `prices` zawierającej co najmniej 2 wartości | Swagger opisuje wolumen, czas ostatniej transakcji, najwyższą transakcję oraz równoległe tablice cen/volumenów ułożone od najstarszych, ale nie definiuje schematu ani nazw tych pól |
+| `GET /api/PlayerMarket/items/prices/summary?period=1d` | Scanner: wolumen; Analyzer: przebieg cen w okresie | Scanner akceptuje obiekt indeksowany ID przedmiotu (`tradeVolume`) lub listę (`itemId`, `tradeVolume`). Analyzer wymaga obiektu indeksowanego ID, a wewnątrz `tradeVolume` i listy numerycznej `prices` zawierającej co najmniej 2 wartości. `tradeVolume` to liczba sztuk przedmiotu będących przedmiotem obrotu w okresie; `1d` obejmuje ostatnie 24 godziny. | Swagger opisuje wolumen całkowity, czas ostatniej transakcji, najwyższą transakcję oraz równoległe tablice cen/wolumenów, ale nie definiuje schematu ani jednostki. Jednostkę potwierdza live weryfikacja społeczności; zrzut z 2026-12-12 potwierdził sumę kubełków dla 569 rekordów. |
 | `GET /api/PlayerMarket/items/prices/history?period=7d` | Scanner: średnia ważona 7 dni | Preferowany kształt obiektu: klucz ID → lista wpisów `averagePrice` + `tradeVolume`; kod ma też ścieżkę kompatybilności dla listy z `itemId`. Co najmniej 3 poprawne punkty na przedmiot; cena i wolumen muszą być dodatnie | Swagger opisuje wynik pogrupowany po ID przedmiotu, ale odpowiedź `200` nie ma schematu; nazwy pól wynikają z oczekiwań kodu |
 | `GET /api/PlayerMarket/items/prices/latest/comprehensive/{itemId}` | Analyzer: głębokość rynku | Obiekt z `itemId`, `lowestSellPricesWithVolume`, `highestBuyPricesWithVolume`, `averagePrice1Day`, `averagePrice7Days`, `averagePrice30Days`, `tradeVolume1Day` | **Potwierdzono rzeczywistą próbą** nazwy pól najwyższego poziomu. Zapisany raport nie zawiera pól wewnątrz tablic ofert, więc ich strukturę trzeba jeszcze pobrać przed poprawą parsera |
 
@@ -55,11 +56,13 @@
 - `dailyAveragePrice`: cena używana jako średnia 24h do szacowania wartości sprzedaży przed podatkiem.
 - Oba pola cenowe muszą być dodatnie i skończone. Przed zmianą nazewnictwa lub mapowania należy potwierdzić nazwy z rzeczywistą odpowiedzią API.
 
-### Market summary: nazwy potwierdzone, semantyka częściowo niepotwierdzona
+### Market summary: nazwy i jednostka wolumenu potwierdzone
 
-Aktualny Analyzer odczytuje `summary["prices"]`, traktuje pierwszy i ostatni element jako najstarszą i najnowszą próbkę, a średnią liczy arytmetycznie ze wszystkich elementów. Opis Swagger wspomina o dwóch równoległych tablicach średnich cen i wolumenów dla kubełków czasowych, ale nie podaje nazw pól. Rzeczywista próbka z 2026-10-25 potwierdza, że `prices` to tablica liczb, `volumes` to równoległa tablica liczb, a rekord zawiera także `itemId`, `tradeVolume`, `lastTradeTimestamp` i `maxTradePrice`. Dostarczony Swagger opisuje `prices` i `volumes` jako równoległe tablice kubełków średniej ceny i wolumenu ułożone **od najstarszego do najnowszego**; kubełki bez transakcji są pomijane. Zgodnie zatem z dokumentacją, pierwsza/ostatnia próbka może służyć jako początek/koniec przedziału, o ile dane nie są puste. Nadal nieudokumentowane pozostają rozmiar poszczególnego kubełka i dokładna metoda obliczenia średniej ceny. Analyzer liczy średnią arytmetyczną po tablicy `prices`; nie należy traktować jej jako średniej ważonej wolumenem bez dodatkowego potwierdzenia.
+Rzeczywista próbka z 2026-10-25 potwierdza, że `prices` to tablica liczb, `volumes` to równoległa tablica liczb, a rekord zawiera także `itemId`, `tradeVolume`, `lastTradeTimestamp` i `maxTradePrice`. Oficjalny opis endpointu mówi, że `tradeVolume` to łączny wolumen handlu w żądanym okresie, a `prices` i `volumes` są kubełkami ułożonymi od najstarszych; kubełki bez transakcji są pomijane. Live weryfikacja opisana przez Dee IdleClans Market potwierdza, że wolumen oznacza liczbę sztuk, nie ilość ofert ASK. Nasz odczyt z 2026-12-12 otrzymał 569 rekordów i w każdym `tradeVolume` równało się sumie `volumes`. Zapisany pojedynczy rekord służy jako fixture w `tests/fixtures/market_api/prices_summary_1d_live_sample.json`.
 
-Scanner potrzebuje z tego endpointu tylko `tradeVolume`. Wspólny endpoint nie oznacza, że oba moduły mają identyczne wymagania dotyczące całego payloadu.
+Rozmiar kubełka i dokładna metoda obliczenia średniej ceny nadal nie są zadeklarowane dla tego endpointu. Analyzer traktuje pierwszy i ostatni element `prices` jako najstarszą i najnowszą próbkę, a średnią liczy arytmetycznie ze wszystkich elementów; nie należy uważać jej za średnią ważoną wolumenem bez odrębnego potwierdzenia.
+
+Scanner potrzebuje z tego endpointu `tradeVolume` oraz wykorzystuje je do sortowania kandydatów. HELM C-lite używa 15% potwierdzonej ilości sztuk z 24-godzinnego okresu jako jednego z limitów pojedynczego cyklu. To limit sizingu, nie przewidywanie płynności przyszłej ani czasu sprzedaży. Wspólny endpoint nie oznacza, że oba moduły mają identyczne wymagania dotyczące całego payloadu.
 
 ### Price history 7d
 
@@ -111,10 +114,10 @@ Skrypt nie zapisuje plików, nie otwiera bazy SQLite, nie ładuje stanu projektu
 
 ## Kwestie nierozstrzygnięte
 
-1. Zweryfikować semantykę i jednostki tablic `prices` i `volumes` w odpowiedzi `summary` (wartości kubełków, kolejność, granice okresu).
-3. Ustalić, które operacje wymagają `X-Api-Key`, jakie są limity żądań i czy istnieje nagłówek/field informujący o limitach.
-4. Ustalić, czy odpowiedzi mają metadane czasu generowania, aby klient mógł odrzucać dane nieaktualne.
-5. Po potwierdzeniu odpowiedzi upstream rozszerzyć źródłowy OpenAPI lub utrzymywać uzgodnione rozszerzenie kontraktu, z jawnym źródłem i datą weryfikacji.
+1. Potwierdzić dokładną granularność kubełków `summary` i metodę agregacji cen. Jednostkę `volumes` i `tradeVolume` ustalono jako ilość sztuk; bieżący Swagger nie opisuje jednak schematu odpowiedzi.
+2. Ustalić, które operacje wymagają `X-Api-Key`, jakie są limity żądań i czy istnieje nagłówek/field informujący o limitach.
+3. Ustalić, czy odpowiedzi mają metadane czasu generowania, aby klient mógł odrzucać dane nieaktualne.
+4. Po potwierdzeniu odpowiedzi upstream rozszerzyć źródłowy OpenAPI lub utrzymywać uzgodnione rozszerzenie kontraktu, z jawnym źródłem i datą weryfikacji.
 
 ## Zamrożona migawka z głębokością rynku
 

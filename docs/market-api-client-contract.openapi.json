@@ -3,7 +3,7 @@
   "info": {
     "title": "IdleClans Market Scanner — consumer-side API contract",
     "version": "1.0.0",
-    "description": "Consumer-side contract based on repository code and a live read-only shape probe on 2026-10-25. The probe confirmed the top-level names for latest, summary, history, and comprehensive responses; it did not capture complete payloads. Comprehensive offer entries were subsequently confirmed as objects with numeric `key` (price) and `value` (quantity). This remains a consumer supplement, not the upstream server specification."
+    "description": "Consumer-side contract based on repository code and live read-only probes. The 2026-10-25 probe confirmed response shapes. A 2026-12-12 summary probe confirmed tradeVolume equals the sum of volumes buckets; the unit (item units traded) is supported by live verification documented in Dee IdleClans Market DATA-PROVENANCE.md. This remains a consumer supplement, not the upstream server specification."
   },
   "servers": [
     {
@@ -103,7 +103,7 @@
       "get": {
         "operationId": "getMarketPriceSummary",
         "summary": "Read per-item market summary",
-        "description": "Live read-only probe on 2026-10-25 confirmed object keyed by item ID; sampled entries include itemId, tradeVolume, lastTradeTimestamp, maxTradePrice, prices (numeric array), and volumes (numeric array). The supplied Swagger description confirms that prices and volumes are parallel arrays of average price and volume per bucket, ordered oldest-first, with buckets having no trades omitted. Bucket duration and exact aggregation method are not specified by the provided Swagger.",
+        "description": "Live read-only probes confirmed an object keyed by item ID. Each tradeVolume is total item units traded over the requested period; for period=1d it equals the sum of the corresponding volumes buckets (confirmed for 569 rows on 2026-12-12). Unit evidence: https://github.com/letiendat1002/dee-idleclans-market/blob/6c0abc4607b79a34c6d1f87de5deeefefa6e39c1/docs/DATA-PROVENANCE.md. Prices and volumes are parallel oldest-first bucket arrays; bucket duration and exact price aggregation are not specified by Swagger.",
         "parameters": [
           {
             "name": "period",
@@ -309,7 +309,8 @@
         "properties": {
           "tradeVolume": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Total item units traded over the requested period. For the 1d request, this is item quantity traded in the last 24 hours; one live response confirmed it equals the sum of the volumes buckets."
           },
           "prices": {
             "type": "array",
@@ -337,7 +338,7 @@
               "type": "number",
               "minimum": 0
             },
-            "description": "Numeric volume samples parallel to prices by index, ordered oldest-first according to upstream Swagger; buckets with no trades are omitted."
+            "description": "Item units traded per bucket, parallel to prices by index and ordered oldest-first according to upstream Swagger; buckets with no trades are omitted."
           }
         },
         "x-upstream-schema-present": false
@@ -368,7 +369,8 @@
           "tradeVolume": {
             "type": "number",
             "exclusiveMinimum": true,
-            "minimum": 0
+            "minimum": 0,
+            "description": "Item units traded in this historical bucket."
           },
           "itemId": {
             "type": "integer",
@@ -432,7 +434,8 @@
           },
           "tradeVolume1Day": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Item units traded over the past 1 day."
           }
         },
         "x-upstream-schema-present": false
