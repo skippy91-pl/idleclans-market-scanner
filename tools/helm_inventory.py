@@ -1,4 +1,3 @@
-Warning: content was declared with const; use let for reassignable variables.
 """Isolated player inventory ledger and Decimal based market advice."""
 
 from __future__ import annotations

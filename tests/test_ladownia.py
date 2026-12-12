@@ -1,4 +1,3 @@
-Warning: content was declared with const; use let for reassignable variables.
 """Regression checks for the isolated HELM player inventory ledger."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-Warning: content was declared with const; use let for reassignable variables.
 """HELM API, C-lite, ledger, SQLite telemetry and Tailscale boundary tests."""
 
 from __future__ import annotations

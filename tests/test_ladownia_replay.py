@@ -1,4 +1,3 @@
-Warning: content was declared with const; use let for reassignable variables.
 """Offline replay and property checks for the HELM inventory advisor."""
 
 from __future__ import annotations

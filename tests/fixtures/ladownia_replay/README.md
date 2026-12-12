@@ -1,4 +1,3 @@
-Warning: content was declared with const; use let for reassignable variables.
 # Ładownia Replay fixtures
 
 `scenarios.json` contains synthetic snapshots for F1–F9 from Issue #242. No row is a capture from IdleClans. The fixture deliberately mixes BID books, ASK observations and volume-weighted bucket averages so the runner can compare Baseline and Candidate without treating unlike values as accuracy labels.
