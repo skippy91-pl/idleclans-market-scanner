@@ -16,7 +16,7 @@ from uuid import uuid4
 from .sqlite_utils import connect_sqlite
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 1
 HELM_SCHEMA_VERSION = 6
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
 EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"}
@@ -241,16 +241,47 @@ def _migrate_journal_v1_to_v2(conn: sqlite3.Connection) -> None:
         )
 
 
+def _journal_schema_version(conn: sqlite3.Connection) -> int | None:
+    table_exists = conn.execute(
+        """SELECT 1 FROM sqlite_master
+           WHERE type='table' AND name='flipper_journal_schema'"""
+    ).fetchone()
+    if table_exists is None:
+        return None
+    row = conn.execute(
+        """SELECT version FROM flipper_journal_schema
+           WHERE schema_name='manual_offer_journal'"""
+    ).fetchone()
+    if row is None or type(row["version"]) is not int:
+        raise RuntimeError("Journal schema version metadata is invalid.")
+    return row["version"]
+
+
+def _set_journal_schema_version(conn: sqlite3.Connection, version: int) -> None:
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS flipper_journal_schema (
+            schema_name TEXT PRIMARY KEY,
+            version INTEGER NOT NULL CHECK(version > 0)
+        )"""
+    )
+    conn.execute(
+        """INSERT INTO flipper_journal_schema (schema_name, version)
+           VALUES ('manual_offer_journal', ?)
+           ON CONFLICT(schema_name) DO UPDATE SET version=excluded.version""",
+        (version,),
+    )
+
+
 def init_journal(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
     """Create or safely migrate the journal schema and return its database path."""
     path = Path(db_path).expanduser()
     conn = _connect(path)
     try:
         conn.execute("BEGIN IMMEDIATE")
-        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        if version > SCHEMA_VERSION:
+        user_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if user_version > SCHEMA_VERSION:
             raise RuntimeError(
-                f"Journal schema version {version} is newer than this application supports."
+                f"SQLite user_version {user_version} is newer than this application supports."
             )
         tables = {
             row["name"]
@@ -258,20 +289,44 @@ def init_journal(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-        if version == 0:
-            if "offers" in tables or "offer_events" in tables:
+        has_offers = "offers" in tables
+        has_events = "offer_events" in tables
+        journal_version = _journal_schema_version(conn)
+
+        if journal_version is None:
+            if has_offers != has_events:
                 raise RuntimeError(
-                    "Journal tables exist without a schema version; refusing an unsafe migration."
+                    "Journal schema is incomplete; refusing an unsafe migration."
                 )
-            _create_journal_tables(conn)
-            conn.execute("PRAGMA user_version = 2")
-        elif version == 1:
-            if not {"offers", "offer_events"}.issubset(tables):
+            if has_offers:
+                if user_version != 1:
+                    raise RuntimeError(
+                        "Journal tables exist without version metadata; refusing an unsafe migration."
+                    )
+                _migrate_journal_v1_to_v2(conn)
+            else:
+                _create_journal_tables(conn)
+            _set_journal_schema_version(conn, 2)
+        elif journal_version > 2:
+            raise RuntimeError(
+                f"Journal schema version {journal_version} is newer than this application supports."
+            )
+        elif journal_version == 1:
+            if not has_offers or not has_events:
                 raise RuntimeError(
                     "Journal schema version 1 is missing expected tables; refusing migration."
                 )
             _migrate_journal_v1_to_v2(conn)
-            conn.execute("PRAGMA user_version = 2")
+            _set_journal_schema_version(conn, 2)
+        elif not has_offers or not has_events:
+            raise RuntimeError(
+                "Journal schema version 2 is missing expected tables."
+            )
+
+        # SQLite user_version is shared with the HELM database contract. Keep its
+        # legacy value stable and version this journal in its own metadata table.
+        if user_version == 0:
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     except Exception:
         conn.rollback()
