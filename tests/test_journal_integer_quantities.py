@@ -127,11 +127,30 @@ class JournalIntegerQuantityTests(unittest.TestCase):
                 (1, "integer"),
             )
 
+    def test_new_journal_keeps_shared_user_version_and_tracks_its_own_version(self) -> None:
+        init_journal(self.database)
+        with sqlite3.connect(self.database) as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(
+                connection.execute(
+                    "SELECT version FROM flipper_journal_schema "
+                    "WHERE schema_name='manual_offer_journal'"
+                ).fetchone()[0],
+                2,
+            )
+
     def test_v1_integral_quantities_migrate_without_changing_event_ids(self) -> None:
         self.create_legacy_v1(3.0, 1.0, 1.0)
         init_journal(self.database)
         with sqlite3.connect(self.database) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(
+                connection.execute(
+                    "SELECT version FROM flipper_journal_schema "
+                    "WHERE schema_name='manual_offer_journal'"
+                ).fetchone()[0],
+                2,
+            )
             self.assertEqual(
                 connection.execute(
                     "SELECT quantity, typeof(quantity), filled_quantity, "
