@@ -23,6 +23,35 @@ class MarketTaxFailClosedTests(unittest.TestCase):
         with patch.object(trend.requests, "get", return_value=response):
             self.assertEqual(trend.get_market_tax(), 7.0)
 
+    def test_market_tax_retries_transient_server_error(self):
+        unavailable = MagicMock()
+        unavailable.status_code = 503
+        unavailable.headers = {"Retry-After": "0"}
+        unavailable.raise_for_status.side_effect = requests.HTTPError("503")
+        success = MagicMock()
+        success.status_code = 200
+        success.raise_for_status.return_value = None
+        success.json.return_value = {"sellTaxPercentage": 7}
+        with (
+            patch.object(trend.requests, "get", side_effect=[unavailable, success]) as get,
+            patch("idleclans_market_flipper.api.time.sleep") as sleep,
+        ):
+            self.assertEqual(trend.get_market_tax(), 7.0)
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(0.0)
+
+    def test_market_tax_does_not_retry_permanent_http_error(self):
+        bad_request = MagicMock()
+        bad_request.status_code = 400
+        bad_request.raise_for_status.side_effect = requests.HTTPError("400")
+        with (
+            patch.object(trend.requests, "get", return_value=bad_request) as get,
+            patch("idleclans_market_flipper.api.time.sleep") as sleep,
+        ):
+            self.assertIsNone(trend.get_market_tax())
+        get.assert_called_once()
+        sleep.assert_not_called()
+
     def test_market_tax_missing_field_returns_none(self):
         response = MagicMock()
         response.json.return_value = {}
@@ -31,7 +60,8 @@ class MarketTaxFailClosedTests(unittest.TestCase):
 
     def test_market_tax_request_failure_returns_none(self):
         import requests
-        with patch.object(trend.requests, "get", side_effect=requests.RequestException("offline")):
+        with patch.object(trend.requests, "get", side_effect=requests.RequestException("offline")), \
+             patch("idleclans_market_flipper.api.time.sleep"):
             self.assertIsNone(trend.get_market_tax())
 
     def test_analyzer_stops_before_database_or_catalog_when_tax_unknown(self):
@@ -188,6 +218,7 @@ class AnalyzerApiFailureIsolationTests(unittest.TestCase):
             with (
                 self.subTest(response=response),
                 patch.object(trend.requests, "get", return_value=response),
+                patch("idleclans_market_flipper.api.time.sleep"),
             ):
                 self.assertIsNone(trend.get_market_tax())
 
@@ -196,8 +227,10 @@ class AnalyzerApiFailureIsolationTests(unittest.TestCase):
             cache_path = Path(temp_dir) / "items_cache.json"
             with patch.object(trend, "CACHE_FILE", cache_path), \
                  patch.object(trend.os.path, "exists", return_value=False), \
-                 patch.object(trend.requests, "get", side_effect=requests.ConnectionError("offline")):
-                self.assertEqual(trend.get_item_catalog(), {})
+                 patch.object(trend.requests, "get", side_effect=requests.ConnectionError("offline")), \
+                 patch("idleclans_market_flipper.api.time.sleep"), \
+                 self.assertRaises(trend.MarketApiError):
+                trend.get_item_catalog()
             self.assertFalse(cache_path.exists())
 
     def test_push_is_skipped_when_no_url_is_configured(self):

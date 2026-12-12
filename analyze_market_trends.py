@@ -10,6 +10,7 @@ import matplotlib
 import requests
 from dotenv import load_dotenv
 
+from idleclans_market_flipper.api import MarketApiError, get_json
 from idleclans_market_flipper.sqlite_utils import (
     connect_sqlite,
     market_history_db_path,
@@ -26,6 +27,13 @@ load_dotenv(PROJECT_DIR / ".env")
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")
 UPTIME_KUMA_PUSH_URL = os.getenv("UPTIME_KUMA_MARKET_TRENDS_PUSH_URL", "")
 BASE_URL = "https://query.idleclans.com"
+
+
+def _get_api_json(path, *, timeout):
+    """Use the shared bounded GET retry policy for market API reads."""
+    return get_json(requests, base_url=BASE_URL, path=path, timeout=timeout)
+
+
 CACHE_FILE = PROJECT_DIR / "items_cache.json"
 CACHE_TTL = 86400
 DB_FILE = market_history_db_path(PROJECT_DIR)
@@ -489,15 +497,13 @@ def is_delta_significant(top_losers):
 def get_market_tax():
     """Zwraca potwierdzony podatek; przy braku danych nie zgaduje stawki."""
     try:
-        res = requests.get(f"{BASE_URL}/api/Configuration/market-settings", timeout=10)
-        res.raise_for_status()
-        payload = res.json()
+        payload = _get_api_json("/api/Configuration/market-settings", timeout=10)
         if not isinstance(payload, dict) or "sellTaxPercentage" not in payload:
             return None
         tax = payload["sellTaxPercentage"]
         if _finite_number(tax, minimum=0) and float(tax) <= 100:
             return float(tax)
-    except (requests.RequestException, ValueError, TypeError, AttributeError):
+    except (requests.RequestException, ValueError, TypeError, AttributeError, RuntimeError):
         pass
     return None
 
@@ -512,15 +518,22 @@ def get_item_catalog():
             except Exception:
                 pass
 
+    payload = _get_api_json("/api/Items/metadata", timeout=10)
+    if not isinstance(payload, list):
+        raise MarketApiError("GET /api/Items/metadata returned an invalid catalog schema.")
+    catalog = {
+        item["id"]: item.get("name", f"Item #{item['id']}")
+        for item in payload
+        if isinstance(item, dict) and isinstance(item.get("id"), int)
+    }
+    if not catalog:
+        raise MarketApiError("GET /api/Items/metadata returned no valid catalog items.")
     try:
-        res = requests.get(f"{BASE_URL}/api/Items/metadata", timeout=10)
-        res.raise_for_status()
-        catalog = {item["id"]: item.get("name", f"Item #{item['id']}") for item in res.json()}
         with open(CACHE_FILE, "w", encoding="utf-8") as f:
             json.dump(catalog, f, ensure_ascii=False, indent=2)
-        return catalog
-    except Exception:
-        return {}
+    except OSError as exc:
+        print(f"⚠️ Nie udało się zapisać cache katalogu: {type(exc).__name__}")
+    return catalog
 
 def get_comprehensive_depth_and_capital(item_id):
     """Return depth metrics, or None when the API result is unavailable/invalid.
@@ -530,14 +543,10 @@ def get_comprehensive_depth_and_capital(item_id):
     unknown rather than being represented as fabricated zero prices/volume.
     """
     try:
-        res = requests.get(
-            f"{BASE_URL}/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+        data = _get_api_json(
+            f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
             timeout=5,
         )
-        if res.status_code != 200:
-            return None
-
-        data = res.json()
         if not isinstance(data, dict):
             return None
 
@@ -608,6 +617,7 @@ def get_comprehensive_depth_and_capital(item_id):
         }
     except (
         requests.RequestException,
+        RuntimeError,
         ValueError,
         TypeError,
         KeyError,
@@ -627,9 +637,9 @@ def analyze_market_trends():
 
     print("📈 Pobieranie podsumowania trendów rynkowych (1d)...")
     try:
-        res = requests.get(f"{BASE_URL}/api/PlayerMarket/items/prices/summary?period=1d", timeout=10)
-        res.raise_for_status()
-        data = res.json()
+        data = _get_api_json(
+            "/api/PlayerMarket/items/prices/summary?period=1d", timeout=10
+        )
     except Exception as e:
         print(f"❌ Wyjątek podczas pobierania trendów: {e}")
         return

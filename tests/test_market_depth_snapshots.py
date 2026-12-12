@@ -2,7 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import requests
 
@@ -72,12 +72,13 @@ class MarketDepthParserTests(unittest.TestCase):
         session = MagicMock()
         session.get.side_effect = requests.Timeout("simulated timeout")
 
-        result = scanner.fetch_market_depth_snapshot(session, 42)
+        with patch("idleclans_market_flipper.api.time.sleep"):
+            result = scanner.fetch_market_depth_snapshot(session, 42)
 
         self.assertEqual(result["depth_status"], "request_error")
         self.assertIsNone(result["top1_sell_price"])
         self.assertIsNone(result["top1_buy_price"])
-        session.get.assert_called_once()
+        self.assertEqual(session.get.call_count, 3)
         self.assertEqual(
             session.get.call_args.kwargs["timeout"],
             scanner.DEPTH_REQUEST_TIMEOUT_SECONDS,
