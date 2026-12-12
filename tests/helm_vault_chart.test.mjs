@@ -652,6 +652,7 @@ test('renderOpportunities keeps one shared card, routes account actions and hide
 test('HELM mobile layout uses card rows, wrapped filters and accessible touch targets', () => {
   assert.match(html, /@media\(max-width:559px\)\{[\s\S]*?nav\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(html, /@container\(max-width:1120px\)\{[\s\S]*?\.vault-table\{display:block;width:100%;min-width:0/);
+  assert.match(html, /@media\(max-width:760px\)\{\.head\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
   assert.match(html, /\.vault-table td::before\{content:attr\(data-label\)[^}]*font:700 11px/);
   assert.equal((html.match(/@media\(max-width:559px\)/g)||[]).length, 1, 'mobile 559px rules must share one media block');
   assert.match(html, /textarea:focus-visible,summary:focus-visible,a\[href\]:focus-visible,\[tabindex\]:not\(\[tabindex="-1"\]\):focus-visible/);
