@@ -416,7 +416,7 @@ z zachowanymi wpływami wcześniejszych transz.
 
 **Statusy:** 200; 404 — nieznany cykl; 409 — cykl nie jest zamknięty jako
 `CLOSED_FULL`/`CLOSED_PARTIAL` albo ma historię korekt kosztu; 422 —
-nieprawidłowy czas ponownego otwarcia; 500 — nieoczekiwany błąd.
+niepoprawny zapisany timestamp zamknięcia cyklu; 500 — nieoczekiwany błąd.
 
 **SQLite:** jedna transakcja `BEGIN IMMEDIATE` dopisuje niezmienny wpis
 `helm_cycle_reopen_events` i porównawczo aktualizuje projekcję

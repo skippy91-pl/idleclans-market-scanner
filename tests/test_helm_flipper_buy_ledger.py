@@ -191,7 +191,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             ).fetchone()[0]
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
             foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
-        self.assertEqual(version, 6)
+        self.assertEqual(version, 7)
         self.assertEqual(integrity, "ok")
         self.assertEqual(foreign_key_errors, [])
 
@@ -690,7 +690,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
                    WHERE schema_name='helm_ledger'"""
             ).fetchone()[0]
             integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
-        self.assertEqual(version, 6)
+        self.assertEqual(version, 7)
         self.assertEqual(integrity, "ok")
 
 

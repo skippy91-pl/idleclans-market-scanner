@@ -3239,7 +3239,7 @@ def reconcile_helm_cycle_buy(
     return get_helm_cycle(cycle_id, db_path=db_path)
 
 
-def _cycle_slot_hours(
+def _helm_cycle_slot_hours(
     conn: sqlite3.Connection,
     row: sqlite3.Row | dict[str, Any],
     closed_at: str,
@@ -3288,7 +3288,7 @@ def _close_helm_cycle_in_transaction(
     accounting_cost = cogs
     realized_profit = actual_received - accounting_cost
     roi = realized_profit / accounting_cost * Decimal("100") if accounting_cost > 0 else None
-    slot_hours = _cycle_slot_hours(conn, row, timestamp)
+    slot_hours = _helm_cycle_slot_hours(conn, row, timestamp)
     gp_per_hour = (
         realized_profit / slot_hours
         if slot_hours is not None and slot_hours > 0
@@ -4953,7 +4953,6 @@ def _closed_edit_money_state(
 
 
 def _closed_edit_metrics(
-    conn: sqlite3.Connection,
     row: sqlite3.Row,
     row_values: dict[str, Any],
     *,
@@ -4964,7 +4963,8 @@ def _closed_edit_metrics(
     max_output_quantity: int,
     component_progress: dict[int, tuple[int, Decimal]] | None,
     closed_at: str,
-    cycle_id: str,
+    conn: sqlite3.Connection | None = None,
+    cycle_id: str | None = None,
     cogs_override: Decimal | None = None,
 ) -> dict[str, Decimal | None]:
     component_cycle = row["ingredients_json"] is not None
@@ -4997,7 +4997,16 @@ def _closed_edit_metrics(
     )
     realized_profit = actual_received - cogs
     roi = realized_profit / cogs * Decimal("100") if cogs > 0 else None
-    slot_hours = _cycle_slot_hours(conn, {**dict(row), "cycle_id": cycle_id}, closed_at)
+    if conn is None or cycle_id is None:
+        slot_hours = _elapsed_hours(str(row["started_at"]), closed_at) * int(
+            row["reserved_slots"]
+        )
+    else:
+        slot_hours = _helm_cycle_slot_hours(
+            conn,
+            {**dict(row), "cycle_id": cycle_id},
+            closed_at,
+        )
     gp_per_hour = (
         realized_profit / slot_hours
         if slot_hours is not None and slot_hours > 0
@@ -5220,7 +5229,6 @@ def edit_closed_helm_cycle(
                 raise ValueError("Cost adjustment would make realized COGS negative.")
 
         metrics = _closed_edit_metrics(
-            conn,
             row,
             row_values,
             status=quantity_state["status"],
@@ -5230,6 +5238,7 @@ def edit_closed_helm_cycle(
             max_output_quantity=quantity_state["max_output_quantity"],
             component_progress=component_progress,
             closed_at=closed_at,
+            conn=conn,
             cycle_id=cycle_id,
             cogs_override=adjusted_cogs,
         )
