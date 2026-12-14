@@ -78,7 +78,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             connection.execute("ALTER TABLE helm_cycles DROP COLUMN cost_source")
             connection.execute("DROP TABLE helm_schema_versions")
 
-    def test_empty_database_migrates_to_schema_v6_without_changing_user_version(self) -> None:
+    def test_empty_database_migrates_to_schema_v7_without_changing_user_version(self) -> None:
         with sqlite3.connect(self.database) as connection:
             user_version = connection.execute("PRAGMA user_version").fetchone()[0]
             ledger_version = connection.execute(
@@ -93,9 +93,13 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             foreign_keys = connection.execute(
                 "PRAGMA foreign_key_list(helm_flipper_buy_fills)"
             ).fetchall()
+            reopen_table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='helm_cycle_reopen_events'"
+            ).fetchone()
 
         self.assertEqual(user_version, 1)
-        self.assertEqual(ledger_version, 6)
+        self.assertEqual(ledger_version, 7)
+        self.assertIsNotNone(reopen_table)
         self.assertTrue(
             {
                 "fill_id",
@@ -1181,7 +1185,7 @@ class HelmFlipperBuyLedgerTests(unittest.TestCase):
             connection.execute(
                 """CREATE TRIGGER ignore_helm_schema_version_update
                    BEFORE UPDATE OF version ON helm_schema_versions
-                   WHEN NEW.schema_name='helm_ledger' AND NEW.version=6
+                   WHEN NEW.schema_name='helm_ledger' AND NEW.version=7
                    BEGIN SELECT RAISE(IGNORE); END"""
             )
 

@@ -2097,10 +2097,11 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           const partialSellForm=cycleAccordion(card,cycle.cycle_id,"partial-sell","+ Zarejestruj SELL");
           const partialSellGrid=add(partialSellForm,"div","cycle-inline-grid");
           const partialSellQtyLabel=add(partialSellGrid,"label","","Ilość sprzedana");
+          add(partialSellGrid,"div","small cycle-sell-remaining","Pozostało do sprzedaży: "+fmt(remaining)+" szt.");
           const partialSellQty=add(partialSellQtyLabel,"input");
           partialSellQty.type="number";partialSellQty.id="partial-sell-qty-"+cycle.cycle_id;
-          partialSellQty.min="1";partialSellQty.max=String(Math.max(1,remaining));partialSellQty.step="1";
-          partialSellQty.value=draft.partial_sell_quantity??String(Math.max(1,remaining));
+          partialSellQty.min="1";partialSellQty.max=String(remaining);partialSellQty.step="1";
+          partialSellQty.value=draft.partial_sell_quantity??"";
           partialSellQtyLabel.htmlFor=partialSellQty.id;
           const totalRevenueLabel=add(partialSellGrid,"label","","Łączny wpływ netto GP otrzymany w grze");
           const totalRevenue=add(totalRevenueLabel,"input");
@@ -2440,6 +2441,31 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
           await load();
         });
       }else{
+        if(["CLOSED_FULL","CLOSED_PARTIAL"].includes(String(cycle.status||""))){
+          const reopenButton=add(card,"button","secondary cycle-reopen-action","Otwórz cykl ponownie");
+          reopenButton.type="button";reopenButton.id="cycle-reopen-"+cycle.cycle_id;
+          reopenButton.disabled=cycleActionsInFlight.has(cycle.cycle_id);
+          reopenButton.addEventListener("click",async()=>{
+            if(cycleActionsInFlight.has(cycle.cycle_id))return;
+            const confirmed=window.confirm(
+              "Otworzyć ponownie zamknięty cykl? Historia BUY/SELL i dotychczasowe wpływy pozostaną zachowane. Cykl wróci do fazy BUY, a jego slot ponownie zostanie zajęty."
+            );
+            if(!confirmed)return;
+            cycleActionsInFlight.add(cycle.cycle_id);reopenButton.disabled=true;
+            try{
+              await api("/api/cycles/"+encodeURIComponent(cycle.cycle_id)+"/reopen",{method:"POST"});
+            }catch(error){
+              showToast(Number(error?.status)===409
+                ?error.message||"Nie można ponownie otworzyć tego cyklu. Odśwież Ledger."
+                :error.message||"Nie udało się ponownie otworzyć cyklu.","error");
+              reopenButton.disabled=false;return;
+            }finally{cycleActionsInFlight.delete(cycle.cycle_id);}
+            cycleAccordionState.delete(cycle.cycle_id);
+            cycleDetailsState.set(cycle.cycle_id,true);
+            showToast("Cykl ponownie otwarty · historia transakcji zachowana.","success");
+            await load();
+          });
+        }
         const hasActualCost=cycle.actual_cost_gp!==null&&cycle.actual_cost_gp!==undefined;
         const hasActualCogs=cycle.cogs_gp!==null&&cycle.cogs_gp!==undefined;
         const hasActualCostBasis=hasActualCost||hasActualCogs;
