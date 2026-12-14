@@ -4997,6 +4997,7 @@ def _closed_edit_metrics(
     )
     realized_profit = actual_received - cogs
     roi = realized_profit / cogs * Decimal("100") if cogs > 0 else None
+    slot_hours: Decimal | None
     if conn is None or cycle_id is None:
         slot_hours = _elapsed_hours(str(row["started_at"]), closed_at) * int(
             row["reserved_slots"]
