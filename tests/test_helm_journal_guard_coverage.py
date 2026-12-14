@@ -353,6 +353,62 @@ class JournalGuardCoverageTests(unittest.TestCase):
             journal_module._create_helm_cost_adjustments_ledger(connection)
             self.assertTrue(journal_module._helm_cost_adjustments_ready(connection))
             journal_module._create_helm_sell_ledger(connection)
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "invalid cycle reopen audit ledger",
+            ):
+                journal_module._validate_helm_ledger_integrity(connection)
+            journal_module._create_helm_cycle_reopen_ledger(connection)
+            self.assertTrue(journal_module._helm_cycle_reopen_ledger_ready(connection))
+
+            connection.execute("DROP TRIGGER trg_helm_cycle_reopen_events_no_update")
+            self.assertFalse(journal_module._helm_cycle_reopen_ledger_ready(connection))
+            journal_module._create_helm_cycle_reopen_ledger(connection)
+            connection.execute("DROP TRIGGER trg_helm_cycle_reopen_events_no_delete")
+            self.assertFalse(journal_module._helm_cycle_reopen_ledger_ready(connection))
+            journal_module._create_helm_cycle_reopen_ledger(connection)
+            self.assertTrue(journal_module._helm_cycle_reopen_ledger_ready(connection))
+
+            connection.execute("DROP TABLE helm_cycle_reopen_events")
+            connection.execute(
+                """CREATE TABLE helm_cycle_reopen_events (
+                    reopen_event_id TEXT PRIMARY KEY,
+                    cycle_id TEXT,
+                    previous_status TEXT,
+                    previous_closed_at TEXT,
+                    reopened_at_utc TEXT,
+                    previous_phase TEXT,
+                    previous_sell_quantity INTEGER,
+                    previous_sell_price_gp TEXT,
+                    previous_sold_quantity INTEGER,
+                    previous_actual_received_net_gp TEXT,
+                    previous_actual_cost_gp TEXT,
+                    previous_cogs_gp TEXT,
+                    previous_realized_profit_gp TEXT,
+                    previous_realized_roi_pct TEXT,
+                    previous_slot_hours TEXT,
+                    previous_realized_gp_per_hour TEXT,
+                    previous_forecast_deviation_gp TEXT,
+                    previous_forecast_deviation_pct TEXT,
+                    reason TEXT
+                )"""
+            )
+            connection.execute(
+                """CREATE TRIGGER trg_helm_cycle_reopen_events_no_update
+                   BEFORE UPDATE ON helm_cycle_reopen_events BEGIN SELECT 1; END"""
+            )
+            connection.execute(
+                """CREATE TRIGGER trg_helm_cycle_reopen_events_no_delete
+                   BEFORE DELETE ON helm_cycle_reopen_events BEGIN SELECT 1; END"""
+            )
+            self.assertFalse(journal_module._helm_cycle_reopen_ledger_ready(connection))
+            connection.execute("DROP TABLE helm_cycle_reopen_events")
+            connection.execute(
+                "CREATE TABLE helm_cycle_reopen_events (reopen_event_id TEXT PRIMARY KEY)"
+            )
+            self.assertFalse(journal_module._helm_cycle_reopen_ledger_ready(connection))
+            connection.execute("DROP TABLE helm_cycle_reopen_events")
+            journal_module._create_helm_cycle_reopen_ledger(connection)
             journal_module._validate_helm_ledger_integrity(connection)
 
             connection.execute("DROP TRIGGER trg_helm_flipper_buy_fills_no_delete")

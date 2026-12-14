@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Opis architektury, widoków, operacji i granic bezpieczeństwa dashboardu HELM.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-12  
+> **Ostatnia merytoryczna zmiana:** 2026-12-15  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM — prywatny dashboard IdleClans
@@ -120,7 +120,7 @@ W ledgerze HELM kwoty są przechowywane jako tekstowe wartości Decimal, a oblic
 
 ### Pochodzenie i zapis BUY
 
-HELM Ledger używa wersjonowanego schematu HELM v5. `helm_cycles.cost_source` przechowuje jedno z jawnych źródeł: `FLIPPER_BUY_FILLS`, `CRAFTING_BUY_TRANCHES`, `MANUAL_BUY`, `MIXED` albo `UNKNOWN`. Historyczne źródło nie jest wyprowadzane z samego `actual_cost_gp` ani z wartości `filled_quantity`.
+HELM Ledger używa wersjonowanego schematu HELM v7. `helm_cycles.cost_source` przechowuje jedno z jawnych źródeł: `FLIPPER_BUY_FILLS`, `CRAFTING_BUY_TRANCHES`, `MANUAL_BUY`, `MIXED` albo `UNKNOWN`. Historyczne źródło nie jest wyprowadzane z samego `actual_cost_gp` ani z wartości `filled_quantity`.
 
 Dla zwykłego Flippera każde BUY jest osobnym, append-only zdarzeniem w `helm_flipper_buy_fills`. Zwykły partial fill zapisuje `OBSERVED_FILL`; ręczny BUY przez `POST /api/cycles/{cycle_id}/manual-buy` zapisuje `MANUAL_ENTRY` i wymaga dodatniej ilości, nieujemnego decimal string kosztu (jawne zero jest prawidłowe), czasu zdarzenia ISO-8601 z offsetem, uzasadnienia i klucza idempotencji. Insert zdarzenia oraz aktualizacja agregatów `filled_quantity`, `actual_cost_gp` i `cost_source` są wykonywane atomowo w `BEGIN IMMEDIATE` z compare-and-swap. Identyczny retry jest no-op; ponowne użycie klucza z innym payloadem jest konfliktem.
 
@@ -133,6 +133,21 @@ Crafting nadal zapisuje osobne transze składników w `helm_buy_tranches`; nie s
 Reconcile częściowy (`complete=false`) dopisuje dowody, ale nie promuje `cost_source` i nie odblokowuje zamknięcia. Finalizacja (`complete=true`) jest dozwolona dopiero po uzgodnieniu ilości oraz sum Decimal z historycznymi agregatami; dla Craftingu ilości składników muszą również wspierać zarejestrowaną liczbę wyprodukowanych craftów. Przy zamkniętym cyklu istniejący `actual_cost_gp` musi już być zapisany i zgodny z ledgerem; reconcile nie przelicza historycznego PnL. Identyczny retry nie tworzy duplikatu, a zmieniony payload pod tym samym kluczem powoduje konflikt.
 
 Zamknięcie cyklu korzysta wyłącznie z potwierdzonego ledgeru Flippera albo kompletnego ledgeru transz Craftingu. `actual_cost_gp` przesłany w `POST /api/cycles/{cycle_id}/close` jest opcjonalną asercją: jeśli różni się od sumy ledgeru, API zwraca HTTP 422 i wycofuje transakcję. Brak ledgeru, niekompletna proweniencja lub `cost_source=UNKNOWN` również blokują zamknięcie. Koszt prognozowany nigdy nie zastępuje kosztu rzeczywistego.
+
+### Ponowne otwieranie i korekty zamkniętych cykli
+
+`POST /api/cycles/{cycle_id}/reopen` ponownie otwiera wyłącznie cykle
+`CLOSED_FULL` i `CLOSED_PARTIAL`. Operacja zachowuje niezmienne zdarzenia
+BUY/SELL, dotychczasowe ilości i wpływy, przełącza cykl do fazy BUY, resetuje
+cel SELL oraz czyści pochodne metryki zamknięcia. Status ACTIVE ponownie
+rezerwuje slot. Nowe zakupy i sprzedaże dopisują się do istniejących historii,
+a wpływy netto są sumowane. Każde otwarcie pozostawia append-only wpis w
+`helm_cycle_reopen_events`; poprzednie okresy zamknięcia nie są zaliczane do
+czasu zajęcia slotów.
+
+Cykle z wpisami `helm_cost_adjustments` pozostają zablokowane dla ponownego
+otwarcia, ponieważ snapshoty korekt odnoszą się do konkretnego zamkniętego
+stanu. `SKIPPED` również pozostaje stanem terminalnym.
 
 ### Korekty kosztu zamkniętych cykli
 

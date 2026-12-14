@@ -5095,6 +5095,48 @@ class HelmApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(invalid_amount.status_code, 422)
 
+    def test_reopen_endpoint_restores_active_buy_phase_and_preserves_history(self) -> None:
+        journal_module.create_helm_cycle(
+            db_path=self.journal_db,
+            cycle_id="api-reopen-cycle",
+            account_id="main",
+            opportunity_id="flipper:api-reopen",
+            scanner="flipper",
+            item_id=78,
+            item_name="API reopen item",
+            quantity=2,
+            predicted_cost_gp="100",
+            predicted_profit_gp="30",
+            sell_tax_percentage="5",
+        )
+        journal_module.add_helm_cycle_partial_fill(
+            db_path=self.journal_db,
+            cycle_id="api-reopen-cycle",
+            quantity=2,
+            total_cost_gp="100",
+            idempotency_key="api-reopen-buy",
+        )
+        journal_module.record_helm_cycle_sale(
+            db_path=self.journal_db,
+            cycle_id="api-reopen-cycle",
+            quantity=2,
+            total_revenue_gp="130",
+            idempotency_key="api-reopen-sale",
+        )
+
+        response = self.client.post("/api/cycles/api-reopen-cycle/reopen")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "ACTIVE")
+        self.assertEqual(response.json()["phase"], "BUY")
+        self.assertIsNone(response.json()["closed_at"])
+        self.assertEqual(response.json()["sold_quantity"], 2)
+        self.assertEqual(response.json()["actual_received_net_gp"], "130")
+
+        retry = self.client.post("/api/cycles/api-reopen-cycle/reopen")
+        self.assertEqual(retry.status_code, 409)
+        missing = self.client.post("/api/cycles/missing-api-reopen/reopen")
+        self.assertEqual(missing.status_code, 404)
+
 
 
 class HelmBindHostTests(unittest.TestCase):

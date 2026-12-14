@@ -487,7 +487,7 @@ test('FULL close sends null sold quantity and PARTIAL blocks zero proceeds and p
   assert.match(toasts.at(-1).message, /docelowej puli/);
 });
 
-test('SELL form defaults to the unsold balance and records one-step idempotent sale data', async () => {
+test('SELL form starts blank and records one-step idempotent sale data', async () => {
   const sellingCycle = {
     ...cycle,
     phase: 'SELL',
@@ -503,7 +503,7 @@ test('SELL form defaults to the unsold balance and records one-step idempotent s
   const sellQty = controls.find(node => node.id === 'partial-sell-qty-active-cycle-42');
   const revenue = controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42');
   assert.ok(sellQty && revenue);
-  assert.equal(sellQty.value, '3', 'SELL quantity defaults to the unsold remainder');
+  assert.equal(sellQty.value, '', 'SELL quantity must require an explicit operator entry');
   sellQty.value = '2';
   sellQty.dispatchEvent('input');
   revenue.value = '275,50';
@@ -883,7 +883,7 @@ test('Crafting SELL asks only for sold quantity and total net proceeds', () => {
   const quantity = controls.find(node => node.id === 'partial-sell-qty-component-sell-cycle');
   const revenue = controls.find(node => node.id === 'partial-sell-revenue-component-sell-cycle');
   assert.ok(quantity && revenue);
-  assert.equal(quantity.value, '15');
+  assert.equal(quantity.value, '', 'component SELL quantity must not default to the full remainder');
   assert.equal(controls.some(node => node.id === 'sell-price-component-sell-cycle'), false);
   assert.equal(byClass(root, 'component-break-even-preview'), null);
   quantity.value = '10';
@@ -1292,6 +1292,50 @@ test('Ledger separates active cycles from closed history and preserves expansion
   assert.equal(find(root, 'DETAILS').open, false);
 });
  
+test('closed cycles can be reopened after explicit confirmation while skipped cycles stay terminal', async () => {
+  const closedCycle = confirmedCycle({
+    cycle_id: 'closed-cycle-reopen',
+    status: 'CLOSED_PARTIAL',
+    phase: 'SELL',
+    filled_quantity: 2,
+    sell_quantity: 2,
+    sold_quantity: 2,
+    actual_received_net_gp: '250',
+    cogs_gp: '200',
+    closed_at: '2026-12-10T12:00:00Z',
+  });
+  const skippedCycle = {
+    ...cycle,
+    cycle_id: 'skipped-cycle-reopen',
+    status: 'SKIPPED',
+    closed_at: '2026-12-10T12:00:00Z',
+  };
+  confirmationResult = false;
+  const beforeCancel = requests.length;
+  render([closedCycle, skippedCycle], { force: true });
+  let controls = inputs();
+  const reopen = controls.find(node => node.id === 'cycle-reopen-closed-cycle-reopen');
+  assert.ok(reopen);
+  assert.equal(controls.some(node => node.id === 'cycle-reopen-skipped-cycle-reopen'), false);
+  await reopen.dispatchEvent('click');
+  assert.equal(requests.length, beforeCancel, 'cancelled confirmation must not call the API');
+  assert.match(confirmationPrompts.at(-1), /Historia BUY.*pozostaną zachowane/);
+
+  confirmationResult = true;
+  const beforeOpen = requests.length;
+  const previousLoads = loadCalls;
+  controls = inputs();
+  await controls.find(node => node.id === 'cycle-reopen-closed-cycle-reopen').dispatchEvent('click');
+  assert.equal(requests.length, beforeOpen + 1);
+  assert.equal(requests.at(-1).path, '/api/cycles/closed-cycle-reopen/reopen');
+  assert.equal(requests.at(-1).options.method, 'POST');
+  assert.equal(Object.hasOwn(requests.at(-1).options, 'body'), false);
+  assert.equal(loadCalls, previousLoads + 1);
+  assert.equal(toasts.at(-1).type, 'success');
+  assert.match(toasts.at(-1).message, /historia transakcji zachowana/);
+  confirmationResult = true;
+});
+
 test('Crafting quote validation during background polling does not toast when C-lite limit is exceeded', async () => {
   const errorMessage = 'Ilość przekracza aktualny limit C-lite wybranego konta.';
   assert.ok(
@@ -2491,7 +2535,9 @@ test('BUY phase records a real SELL directly and retains the idempotency key aft
   const revenue = controls.find(node => node.id === 'partial-sell-revenue-active-cycle-42');
   const save = controls.find(node => node.tagName === 'BUTTON' && node.textContent === 'Zarejestruj SELL');
   assert.ok(quantity && revenue && save);
-  assert.equal(quantity.value, '1');
+  assert.equal(quantity.value, '');
+  quantity.value = '1';
+  quantity.dispatchEvent('input');
   revenue.value = '155,75';
   revenue.dispatchEvent('input');
   const requestCount = requests.length;

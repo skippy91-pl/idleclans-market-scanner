@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Techniczny kontrakt prywatnego HTTP API dashboardu HELM.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-08  
+> **Ostatnia merytoryczna zmiana:** 2026-12-15  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM API — specyfikacja techniczna
@@ -401,6 +401,29 @@ Zamyka cykl na podstawie faktycznego przychodu netto oraz kosztu rzeczywistego. 
 **Statusy:** 200; 422 — cykl nie jest ACTIVE, brak rzeczywistego kosztu BUY, koszt Craftingu różni się od sumy transz albo ilość/status/przychód są niespójne; 500 — nieoczekiwany błąd.
 
 **SQLite:** atomowa transakcja `BEGIN IMMEDIATE`; koszt jest wyliczany wyłącznie z potwierdzonych zdarzeń/transz, a żądany koszt — jeśli podano — jest asercją. Rozbieżność lub błąd walidacji powoduje rollback całej operacji. Prognozowany koszt nigdy nie jest zapisywany jako `actual_cost_gp`.
+
+### `POST /api/cycles/{cycle_id}/reopen`
+
+Ponownie otwiera cykl zamknięty statusem `CLOSED_FULL` lub `CLOSED_PARTIAL`.
+Endpoint nie przyjmuje body; dashboard wymaga jawnego potwierdzenia operatora.
+
+**Response 200:** cykl ze statusem `ACTIVE` i fazą `BUY`. Historia BUY/SELL,
+dotychczasowe `filled_quantity`, `sold_quantity`, `actual_received_net_gp`
+oraz potwierdzony koszt BUY pozostają zachowane. HELM czyści wyłącznie
+pochodne metryki zamknięcia, resetuje cel SELL i przywraca rezerwację slotów.
+Operator może dopisać kolejne BUY, a następnie SELL; nowe wpływy sumują się
+z zachowanymi wpływami wcześniejszych transz.
+
+**Statusy:** 200; 404 — nieznany cykl; 409 — cykl nie jest zamknięty jako
+`CLOSED_FULL`/`CLOSED_PARTIAL` albo ma historię korekt kosztu; 422 —
+niepoprawny zapisany timestamp zamknięcia cyklu; 500 — nieoczekiwany błąd.
+
+**SQLite:** jedna transakcja `BEGIN IMMEDIATE` dopisuje niezmienny wpis
+`helm_cycle_reopen_events` i porównawczo aktualizuje projekcję
+`helm_cycles`. Źródłowe BUY, SELL i wcześniejsze wpływy nie są edytowane.
+W czasie slotów uwzględniane są wyłącznie aktywne okresy przed i po ponownym
+otwarciu. Cykli z wpisami `helm_cost_adjustments` nie można obecnie otworzyć,
+ponieważ ich snapshoty oczekiwanego stanu są związane z zamkniętym cyklem.
 
 ### `POST /api/cycles/{cycle_id}/edit-closed`
 

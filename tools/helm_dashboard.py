@@ -52,6 +52,7 @@ from idleclans_market_flipper.journal import (
     list_helm_cycles,
     reconcile_helm_cycle_buy,
     record_helm_cycle_sale,
+    reopen_helm_cycle,
     skip_helm_cycle,
 )
 from tools.helm_dashboard_storage import (
@@ -2450,6 +2451,19 @@ async def skip_cycle(cycle_id: str) -> dict[str, Any]:
     _, journal_db, _, _ = _paths()
     try:
         result = skip_helm_cycle(db_path=journal_db, cycle_id=cycle_id)
+    except CycleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        status_code = 404 if str(exc).startswith("Unknown HELM cycle:") else 422
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    return _safe_json(_cycle_payload(result))
+
+
+@app.post("/api/cycles/{cycle_id}/reopen")
+async def reopen_cycle(cycle_id: str) -> dict[str, Any]:
+    _, journal_db, _, _ = _paths()
+    try:
+        result = reopen_helm_cycle(db_path=journal_db, cycle_id=cycle_id)
     except CycleConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:

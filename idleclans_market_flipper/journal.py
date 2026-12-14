@@ -17,7 +17,7 @@ from .sqlite_utils import connect_sqlite
 
 DEFAULT_DB_PATH = Path.home() / ".idleclans-market-flipper" / "market_flipper.db"
 SCHEMA_VERSION = 1
-HELM_SCHEMA_VERSION = 6
+HELM_SCHEMA_VERSION = 7
 TERMINAL_STATUSES = {"COMPLETED", "CANCELLED"}
 EVENT_TYPES = {"PARTIAL_FILL", "PRICE_CHANGED", "CANCELLED", "COMPLETED", "COLLECTED"}
 
@@ -1215,6 +1215,115 @@ def _helm_sell_ledger_ready(conn: sqlite3.Connection) -> bool:
     }.issubset(triggers)
 
 
+def _create_helm_cycle_reopen_ledger(conn: sqlite3.Connection) -> None:
+    """Create the append-only audit ledger for closed-cycle reopen operations."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS helm_cycle_reopen_events (
+            reopen_event_id TEXT PRIMARY KEY NOT NULL
+                CHECK(length(trim(reopen_event_id)) BETWEEN 1 AND 128),
+            cycle_id TEXT NOT NULL
+                REFERENCES helm_cycles(cycle_id) ON DELETE RESTRICT,
+            previous_status TEXT NOT NULL
+                CHECK(previous_status IN ('CLOSED_FULL', 'CLOSED_PARTIAL')),
+            previous_closed_at TEXT NOT NULL,
+            reopened_at_utc TEXT NOT NULL,
+            previous_phase TEXT NOT NULL CHECK(previous_phase IN ('BUY', 'SELL')),
+            previous_sell_quantity INTEGER,
+            previous_sell_price_gp TEXT,
+            previous_sold_quantity INTEGER NOT NULL CHECK(previous_sold_quantity >= 0),
+            previous_actual_received_net_gp TEXT,
+            previous_actual_cost_gp TEXT,
+            previous_cogs_gp TEXT,
+            previous_realized_profit_gp TEXT,
+            previous_realized_roi_pct TEXT,
+            previous_slot_hours TEXT,
+            previous_realized_gp_per_hour TEXT,
+            previous_forecast_deviation_gp TEXT,
+            previous_forecast_deviation_pct TEXT,
+            reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 1000)
+        )"""
+    )
+    conn.execute(
+        """CREATE INDEX IF NOT EXISTS idx_helm_cycle_reopen_events_cycle_time
+           ON helm_cycle_reopen_events(cycle_id, reopened_at_utc, reopen_event_id)"""
+    )
+    conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_cycle_reopen_events_no_update
+           BEFORE UPDATE ON helm_cycle_reopen_events
+           BEGIN
+               SELECT RAISE(ABORT, 'HELM cycle reopen events are immutable.');
+           END"""
+    )
+    conn.execute(
+        """CREATE TRIGGER IF NOT EXISTS trg_helm_cycle_reopen_events_no_delete
+           BEFORE DELETE ON helm_cycle_reopen_events
+           BEGIN
+               SELECT RAISE(ABORT, 'HELM cycle reopen events are immutable.');
+           END"""
+    )
+
+
+def _helm_cycle_reopen_ledger_ready(conn: sqlite3.Connection) -> bool:
+    """Return whether the cycle reopen audit ledger has its required constraints."""
+    table = conn.execute(
+        """SELECT 1 FROM sqlite_master
+           WHERE type='table' AND name='helm_cycle_reopen_events'"""
+    ).fetchone()
+    if table is None:
+        return False
+    required = {
+        "reopen_event_id",
+        "cycle_id",
+        "previous_status",
+        "previous_closed_at",
+        "reopened_at_utc",
+        "previous_phase",
+        "previous_sell_quantity",
+        "previous_sell_price_gp",
+        "previous_sold_quantity",
+        "previous_actual_received_net_gp",
+        "previous_actual_cost_gp",
+        "previous_cogs_gp",
+        "previous_realized_profit_gp",
+        "previous_realized_roi_pct",
+        "previous_slot_hours",
+        "previous_realized_gp_per_hour",
+        "previous_forecast_deviation_gp",
+        "previous_forecast_deviation_pct",
+        "reason",
+    }
+    columns = {
+        str(row["name"])
+        for row in conn.execute(
+            "PRAGMA table_info(helm_cycle_reopen_events)"
+        ).fetchall()
+    }
+    if not required.issubset(columns):
+        return False
+    foreign_keys = conn.execute(
+        "PRAGMA foreign_key_list(helm_cycle_reopen_events)"
+    ).fetchall()
+    if not any(
+        row["table"] == "helm_cycles"
+        and row["from"] == "cycle_id"
+        and row["to"] == "cycle_id"
+        and row["on_delete"] == "RESTRICT"
+        for row in foreign_keys
+    ):
+        return False
+    triggers = {
+        str(row["name"])
+        for row in conn.execute(
+            """SELECT name FROM sqlite_master
+               WHERE type='trigger' AND tbl_name='helm_cycle_reopen_events'"""
+        ).fetchall()
+    }
+    return {
+        "trg_helm_cycle_reopen_events_no_update",
+        "trg_helm_cycle_reopen_events_no_delete",
+    }.issubset(triggers)
+
+
 def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
     """Return whether an existing HELM ledger already has the supported schema."""
     metadata_exists = conn.execute(
@@ -1259,6 +1368,7 @@ def _helm_ledger_schema_is_current(conn: sqlite3.Connection) -> bool:
         and _helm_buy_tranches_schema_is_current(conn)
         and _helm_cost_adjustments_ready(conn)
         and _helm_sell_ledger_ready(conn)
+        and _helm_cycle_reopen_ledger_ready(conn)
     )
 
 
@@ -1473,6 +1583,10 @@ def _apply_helm_schema_migrations(
             raise RuntimeError(
                 "HELM ledger schema metadata reports a version without cost_source."
             )
+        if not _helm_cycle_reopen_ledger_ready(conn):
+            raise RuntimeError(
+                "HELM ledger schema metadata reports a version without a valid cycle reopen audit ledger."
+            )
         return
     if "cost_source" not in columns:
         conn.execute(
@@ -1500,6 +1614,7 @@ def _apply_helm_schema_migrations(
     _migrate_helm_buy_tranches_v4(conn)
     _create_helm_cost_adjustments_ledger(conn)
     _create_helm_sell_ledger(conn)
+    _create_helm_cycle_reopen_ledger(conn)
     cursor = conn.execute(
         """UPDATE helm_schema_versions SET version=?
            WHERE schema_name='helm_ledger' AND version=?""",
@@ -1526,6 +1641,10 @@ def _validate_helm_ledger_integrity(conn: sqlite3.Connection) -> None:
     if not _helm_sell_ledger_ready(conn):
         raise RuntimeError(
             "HELM ledger schema metadata reports an invalid SELL ledger."
+        )
+    if not _helm_cycle_reopen_ledger_ready(conn):
+        raise RuntimeError(
+            "HELM ledger schema metadata reports an invalid cycle reopen audit ledger."
         )
     if conn.execute("PRAGMA foreign_key_check").fetchall():
         raise RuntimeError("HELM ledger migration detected foreign-key violations.")
@@ -3120,6 +3239,39 @@ def reconcile_helm_cycle_buy(
     return get_helm_cycle(cycle_id, db_path=db_path)
 
 
+def _helm_cycle_slot_hours(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row | dict[str, Any],
+    closed_at: str,
+) -> Decimal | None:
+    """Accumulate only the periods during which the cycle reserved its slots."""
+    reopened = conn.execute(
+        """SELECT reopened_at_utc,previous_slot_hours
+           FROM helm_cycle_reopen_events
+           WHERE cycle_id=?
+           ORDER BY rowid DESC LIMIT 1""",
+        (str(row["cycle_id"]),),
+    ).fetchone()
+    reserved_slots = int(row["reserved_slots"])
+    if reopened is None:
+        return _elapsed_hours(str(row["started_at"]), closed_at) * reserved_slots
+    if reopened["previous_slot_hours"] is None:
+        return None
+    reopened_at = str(reopened["reopened_at_utc"])
+    if datetime.fromisoformat(closed_at.replace("Z", "+00:00")) < datetime.fromisoformat(
+        reopened_at.replace("Z", "+00:00")
+    ):
+        raise ValueError("closed_at cannot precede the latest cycle reopen timestamp.")
+    previous_hours = _decimal(
+        reopened["previous_slot_hours"],
+        field="previous_slot_hours",
+        nonnegative=True,
+    )
+    return previous_hours + (
+        _elapsed_hours(reopened_at, closed_at) * reserved_slots
+    )
+
+
 def _close_helm_cycle_in_transaction(
     conn: sqlite3.Connection,
     row: sqlite3.Row | dict[str, Any],
@@ -3136,10 +3288,12 @@ def _close_helm_cycle_in_transaction(
     accounting_cost = cogs
     realized_profit = actual_received - accounting_cost
     roi = realized_profit / accounting_cost * Decimal("100") if accounting_cost > 0 else None
-    slot_hours = _elapsed_hours(str(row["started_at"]), timestamp) * int(
-        row["reserved_slots"]
+    slot_hours = _helm_cycle_slot_hours(conn, row, timestamp)
+    gp_per_hour = (
+        realized_profit / slot_hours
+        if slot_hours is not None and slot_hours > 0
+        else None
     )
-    gp_per_hour = realized_profit / slot_hours if slot_hours > 0 else None
     predicted_profit = Decimal(str(row["predicted_profit_gp"]))
     deviation = abs(realized_profit - predicted_profit)
     deviation_pct = (
@@ -3162,7 +3316,7 @@ def _close_helm_cycle_in_transaction(
             str(cogs),
             str(realized_profit),
             str(roi) if roi is not None else None,
-            str(slot_hours),
+            str(slot_hours) if slot_hours is not None else None,
             str(gp_per_hour) if gp_per_hour is not None else None,
             str(deviation),
             str(deviation_pct) if deviation_pct is not None else None,
@@ -4809,6 +4963,8 @@ def _closed_edit_metrics(
     max_output_quantity: int,
     component_progress: dict[int, tuple[int, Decimal]] | None,
     closed_at: str,
+    conn: sqlite3.Connection | None = None,
+    cycle_id: str | None = None,
     cogs_override: Decimal | None = None,
 ) -> dict[str, Decimal | None]:
     component_cycle = row["ingredients_json"] is not None
@@ -4841,8 +4997,22 @@ def _closed_edit_metrics(
     )
     realized_profit = actual_received - cogs
     roi = realized_profit / cogs * Decimal("100") if cogs > 0 else None
-    slot_hours = _elapsed_hours(str(row["started_at"]), closed_at) * int(row["reserved_slots"])
-    gp_per_hour = realized_profit / slot_hours if slot_hours > 0 else None
+    slot_hours: Decimal | None
+    if conn is None or cycle_id is None:
+        slot_hours = _elapsed_hours(str(row["started_at"]), closed_at) * int(
+            row["reserved_slots"]
+        )
+    else:
+        slot_hours = _helm_cycle_slot_hours(
+            conn,
+            {**dict(row), "cycle_id": cycle_id},
+            closed_at,
+        )
+    gp_per_hour = (
+        realized_profit / slot_hours
+        if slot_hours is not None and slot_hours > 0
+        else None
+    )
     predicted_profit = Decimal(str(row["predicted_profit_gp"]))
     deviation = abs(realized_profit - predicted_profit)
     deviation_pct = (
@@ -5069,6 +5239,8 @@ def edit_closed_helm_cycle(
             max_output_quantity=quantity_state["max_output_quantity"],
             component_progress=component_progress,
             closed_at=closed_at,
+            conn=conn,
+            cycle_id=cycle_id,
             cogs_override=adjusted_cogs,
         )
         _persist_closed_helm_cycle_edit(
@@ -5086,6 +5258,111 @@ def edit_closed_helm_cycle(
             metrics=metrics,
         )
     return get_helm_cycle(cycle_id, db_path=db_path)
+
+def reopen_helm_cycle(
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    cycle_id: str,
+    reopened_at: str | None = None,
+) -> dict[str, Any]:
+    """Reopen a closed cycle while preserving every original BUY and SELL event."""
+    timestamp = utc_timestamp(reopened_at)
+    init_helm_ledger(db_path)
+    with _connection(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM helm_cycles WHERE cycle_id=?",
+            (cycle_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown HELM cycle: {cycle_id}.")
+        if row["status"] not in {"CLOSED_FULL", "CLOSED_PARTIAL"}:
+            raise CycleConflictError(
+                "Only CLOSED_FULL or CLOSED_PARTIAL cycles can be reopened."
+            )
+        if row["closed_at"] is None:
+            raise CycleConflictError("Closed cycle is missing closed_at.")
+        closed_at = utc_timestamp(str(row["closed_at"]))
+        if datetime.fromisoformat(timestamp.replace("Z", "+00:00")) < datetime.fromisoformat(
+            closed_at.replace("Z", "+00:00")
+        ):
+            raise ValueError("reopened_at cannot precede closed_at.")
+        adjustment = conn.execute(
+            "SELECT 1 FROM helm_cost_adjustments WHERE cycle_id=? LIMIT 1",
+            (cycle_id,),
+        ).fetchone()
+        if adjustment is not None:
+            raise CycleConflictError(
+                "Cycles with audited cost adjustments cannot be reopened; "
+                "the adjustment snapshot chain must remain closed."
+            )
+        previous_phase = str(row["phase"] or "BUY")
+        if previous_phase not in {"BUY", "SELL"}:
+            raise CycleConflictError("Closed cycle has an unsupported phase.")
+        conn.execute(
+            """INSERT INTO helm_cycle_reopen_events (
+                reopen_event_id,cycle_id,previous_status,previous_closed_at,
+                reopened_at_utc,previous_phase,previous_sell_quantity,
+                previous_sell_price_gp,previous_sold_quantity,
+                previous_actual_received_net_gp,previous_actual_cost_gp,
+                previous_cogs_gp,previous_realized_profit_gp,
+                previous_realized_roi_pct,previous_slot_hours,
+                previous_realized_gp_per_hour,previous_forecast_deviation_gp,
+                previous_forecast_deviation_pct,reason
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                uuid4().hex,
+                cycle_id,
+                str(row["status"]),
+                closed_at,
+                timestamp,
+                previous_phase,
+                row["sell_quantity"],
+                row["sell_price_gp"],
+                int(row["sold_quantity"] or 0),
+                row["actual_received_net_gp"],
+                row["actual_cost_gp"],
+                row["cogs_gp"],
+                row["realized_profit_gp"],
+                row["realized_roi_pct"],
+                row["slot_hours"],
+                row["realized_gp_per_hour"],
+                row["forecast_deviation_gp"],
+                row["forecast_deviation_pct"],
+                "operator reopened cycle",
+            ),
+        )
+        cursor = conn.execute(
+            """UPDATE helm_cycles SET
+                   status='ACTIVE',closed_at=NULL,phase='BUY',phase_changed_at=?,
+                   sell_quantity=NULL,sell_price_gp=NULL,cogs_gp=NULL,
+                   realized_profit_gp=NULL,realized_roi_pct=NULL,slot_hours=NULL,
+                   realized_gp_per_hour=NULL,forecast_deviation_gp=NULL,
+                   forecast_deviation_pct=NULL,skip_reason=NULL
+               WHERE cycle_id=? AND status=? AND closed_at IS ?
+                 AND filled_quantity IS ? AND sold_quantity IS ?
+                 AND actual_received_net_gp IS ? AND actual_cost_gp IS ?
+                 AND cogs_gp IS ? AND phase IS ? AND sell_quantity IS ?""",
+            (
+                timestamp,
+                cycle_id,
+                row["status"],
+                row["closed_at"],
+                row["filled_quantity"],
+                row["sold_quantity"],
+                row["actual_received_net_gp"],
+                row["actual_cost_gp"],
+                row["cogs_gp"],
+                row["phase"],
+                row["sell_quantity"],
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise CycleConflictError(
+                "Cycle changed while reopening; reload and retry."
+            )
+    return get_helm_cycle(cycle_id, db_path=db_path)
+
 
 def skip_helm_cycle(
     *,
