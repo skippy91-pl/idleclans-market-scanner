@@ -407,6 +407,131 @@ class HelmCycleSaleTests(unittest.TestCase):
         with self.assertRaisesRegex(CycleConflictError, "Only CLOSED_FULL or CLOSED_PARTIAL"):
             reopen_helm_cycle(db_path=self.database, cycle_id="sale-cycle")
 
+    def test_reopen_rejects_pre_close_timestamp_and_missing_closed_at(self) -> None:
+        self.create_cycle(
+            started_at="2026-12-01T08:00:00Z",
+        )
+        record_helm_cycle_sale(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            quantity=5,
+            total_revenue_gp="625",
+            idempotency_key="sale-before-invalid-reopen",
+            sold_at="2026-12-01T09:00:00Z",
+        )
+
+        with self.assertRaisesRegex(ValueError, "reopened_at cannot precede closed_at"):
+            reopen_helm_cycle(
+                db_path=self.database,
+                cycle_id="sale-cycle",
+                reopened_at="2026-12-01T08:59:59Z",
+            )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET closed_at=NULL WHERE cycle_id='sale-cycle'"
+            )
+        with self.assertRaisesRegex(CycleConflictError, "missing closed_at"):
+            reopen_helm_cycle(db_path=self.database, cycle_id="sale-cycle")
+
+    def test_reopened_cycle_keeps_unknown_slot_hours_unknown(self) -> None:
+        self.create_cycle(
+            quantity=5,
+            fill_quantity=5,
+            started_at="2026-12-01T08:00:00Z",
+        )
+        record_helm_cycle_sale(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            quantity=5,
+            total_revenue_gp="625",
+            idempotency_key="sale-before-unknown-slot-reopen",
+            sold_at="2026-12-01T09:00:00Z",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE helm_cycles SET slot_hours=NULL WHERE cycle_id='sale-cycle'"
+            )
+
+        reopen_helm_cycle(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            reopened_at="2026-12-02T10:00:00Z",
+        )
+        edit_active_helm_cycle_buy_plan(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            expected_quantity=5,
+            quantity=6,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            quantity=1,
+            total_cost_gp="100",
+            occurred_at="2026-12-02T10:15:00Z",
+            idempotency_key="buy-after-unknown-slot-reopen",
+        )
+        closed = record_helm_cycle_sale(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            quantity=1,
+            total_revenue_gp="125",
+            idempotency_key="sell-after-unknown-slot-reopen",
+            sold_at="2026-12-02T11:00:00Z",
+        )
+        self.assertEqual(closed["status"], "CLOSED_FULL")
+        self.assertIsNone(closed["slot_hours"])
+        self.assertIsNone(closed["realized_gp_per_hour"])
+
+    def test_sell_before_latest_reopen_timestamp_rolls_back(self) -> None:
+        self.create_cycle(
+            quantity=2,
+            fill_quantity=2,
+            started_at="2026-12-01T08:00:00Z",
+        )
+        record_helm_cycle_sale(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            quantity=2,
+            total_revenue_gp="250",
+            idempotency_key="sale-before-clock-guard",
+            sold_at="2026-12-01T09:00:00Z",
+        )
+        reopen_helm_cycle(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            reopened_at="2026-12-02T10:00:00Z",
+        )
+        edit_active_helm_cycle_buy_plan(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            expected_quantity=2,
+            quantity=3,
+        )
+        add_helm_cycle_partial_fill(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            quantity=1,
+            total_cost_gp="100",
+            occurred_at="2026-12-02T10:15:00Z",
+            idempotency_key="buy-after-clock-guard",
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            "closed_at cannot precede the latest cycle reopen timestamp",
+        ):
+            record_helm_cycle_sale(
+                db_path=self.database,
+                cycle_id="sale-cycle",
+                quantity=1,
+                total_revenue_gp="125",
+                idempotency_key="sell-before-reopen-clock",
+                sold_at="2026-12-02T09:59:59Z",
+            )
+        cycle = get_helm_cycle("sale-cycle", db_path=self.database)
+        self.assertEqual(cycle["status"], "ACTIVE")
+        self.assertEqual(cycle["sold_quantity"], 2)
+
     def test_reopen_rolls_back_audit_event_when_cycle_projection_update_fails(self) -> None:
         self.create_cycle()
         record_helm_cycle_sale(
