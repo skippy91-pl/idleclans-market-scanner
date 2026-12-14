@@ -532,6 +532,37 @@ class HelmCycleSaleTests(unittest.TestCase):
         self.assertEqual(cycle["status"], "ACTIVE")
         self.assertEqual(cycle["sold_quantity"], 2)
 
+    def test_reopen_compare_and_swap_conflict_rolls_back_audit_event(self) -> None:
+        self.create_cycle()
+        record_helm_cycle_sale(
+            db_path=self.database,
+            cycle_id="sale-cycle",
+            quantity=5,
+            total_revenue_gp="625",
+            idempotency_key="sale-before-reopen-cas-conflict",
+        )
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """CREATE TRIGGER ignore_cycle_reopen_projection
+                   BEFORE UPDATE OF status ON helm_cycles
+                   WHEN OLD.cycle_id='sale-cycle'
+                   BEGIN SELECT RAISE(IGNORE); END"""
+            )
+
+        with self.assertRaisesRegex(
+            CycleConflictError,
+            "Cycle changed while reopening",
+        ):
+            reopen_helm_cycle(db_path=self.database, cycle_id="sale-cycle")
+
+        cycle = get_helm_cycle("sale-cycle", db_path=self.database)
+        self.assertEqual(cycle["status"], "CLOSED_FULL")
+        with sqlite3.connect(self.database) as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM helm_cycle_reopen_events WHERE cycle_id='sale-cycle'"
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+
     def test_reopen_rolls_back_audit_event_when_cycle_projection_update_fails(self) -> None:
         self.create_cycle()
         record_helm_cycle_sale(
