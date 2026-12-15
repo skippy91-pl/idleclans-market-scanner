@@ -30,6 +30,7 @@ BROWSER_SCRIPT = r"""
   /* HELM_NAVIGATION_SOURCE */
   const fixture = document.createElement("div");
   fixture.id = "touch-target-test-fixture";
+  fixture.style.cssText = "width:calc(100% - 28px);max-width:1136px;margin:20px auto";
   fixture.innerHTML = [
     '<div class="opportunity-price-chips">',
     '<button type="button" class="price-chip">BUY 12 GP</button>',
@@ -55,6 +56,23 @@ BROWSER_SCRIPT = r"""
     '<button type="button" class="primary">Sell</button>',
     '<button type="button" class="secondary">More</button>',
     '</div>',
+    '<article class="card inventory-card inventory-card-fixture">',
+    '<div class="inventory-copy">',
+    '<div class="inventory-card-title-row"><h2 class="inventory-item-name">Legendary Ancient Dragonbone Longblade of the Forgotten Kingdom</h2><span class="inventory-recommendation inventory-recommendation--none">⚪ BRAK REKOMENDACJI</span></div>',
+    '<div class="inventory-state-row"><span>Stan: <strong>10 000 szt.</strong></span><span>Pokrycie BID: <strong>100%</strong></span></div>',
+    '<p class="inventory-reason">Brak wystarczających danych rynkowych do rekomendacji.</p>',
+    '<div class="inventory-metrics">',
+    '<div class="inventory-metric"><span class="inventory-metric-label">BID netto / szt.</span><strong>891 GP</strong></div>',
+    '<div class="inventory-metric"><span class="inventory-metric-label">Wartość netto wg BID</span><strong>8 910 000 GP</strong></div>',
+    '<div class="inventory-metric"><span class="inventory-metric-label">ASK konkurencji</span><strong>n/d</strong></div>',
+    '<div class="inventory-metric"><span class="inventory-metric-label">Średnia cena z historii</span><strong>946,61 GP</strong></div>',
+    '</div>',
+    '<div class="inventory-trend-row">Trend niedostępny</div>',
+    '<div class="inventory-book-status">Brak księgi BID</div>',
+    '<details class="inventory-details"><summary>Szczegóły danych rynkowych</summary><div class="inventory-details-grid"><div class="inventory-detail"><span>Profil</span><strong>Zrównoważony</strong></div></div></details>',
+    '</div>',
+    '<div class="inventory-actions"><div class="inventory-copy-actions"><button type="button" class="secondary">⧉ nazwa</button><button type="button" class="secondary">⧉ pokryta partia</button></div><div class="inventory-manual-actions"><button type="button" class="primary">✓ sprzedaj</button></div></div>',
+    '</article>',
     '<button type="button" class="account-slot-status">Available slots</button>',
     '<button type="button" class="copy-action">Copy action</button>',
     '<button type="button" class="primary copy-plan">Copy plan</button>',
@@ -233,6 +251,21 @@ BROWSER_SCRIPT = r"""
       clientWidth: document.documentElement.clientWidth,
       rankingTableDisplay,
       rankingFieldCount,
+      inventoryCard: (() => {
+        const card = fixture.querySelector(".inventory-card-fixture");
+        const bounds = card.getBoundingClientRect();
+        const children = [...card.querySelectorAll(".inventory-card-title-row,.inventory-state-row,.inventory-reason,.inventory-metrics,.inventory-trend-row,.inventory-book-status,.inventory-details,.inventory-actions")];
+        const overflowingChildren = children.filter(element => {
+          const rect = element.getBoundingClientRect();
+          return rect.left < bounds.left - 0.5 || rect.right > bounds.right + 0.5;
+        }).map(element => element.className || element.tagName);
+        return {
+          clientWidth: card.clientWidth,
+          scrollWidth: card.scrollWidth,
+          metricCount: card.querySelectorAll(".inventory-metric").length,
+          overflowingChildren
+        };
+      })(),
       measurements,
       missing,
       groups,
@@ -1097,6 +1130,23 @@ class HelmTouchTargetBrowserTests(unittest.TestCase):
 
 
     
+    def test_inventory_cards_reflow_without_horizontal_overflow(self) -> None:
+        for width in VIEWPORT_WIDTHS:
+            with self.subTest(viewport_width=width):
+                result = self.measure_viewport(width)
+                card = result["inventoryCard"]
+                self.assertEqual(card["metricCount"], 4)
+                self.assertLessEqual(
+                    card["scrollWidth"],
+                    card["clientWidth"] + 1,
+                    f"Inventory card overflows horizontally at {width}px: {card}",
+                )
+                self.assertEqual(
+                    card["overflowingChildren"],
+                    [],
+                    f"Inventory card content escaped its bounds at {width}px: {card}",
+                )
+
     def test_ledger_accordion_preserves_keyboard_focus_across_dom_replacements(self) -> None:
         result = self.measure_viewport(390)["ledgerFocus"]
         self.assertTrue(result["initialFocus"])
