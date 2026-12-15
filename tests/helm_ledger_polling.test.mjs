@@ -1716,7 +1716,13 @@ test('inventory view exposes liquidation profiles, current bids and aggregate hi
   assert.match(html, /#inventorySubmit\{grid-column:1\/-1;width:100%;min-height:48px\}/);
   assert.match(html, /\.inventory-stats\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(html, /\.inventory-card\{grid-template-columns:minmax\(0,1fr\)/);
-  assert.ok(html.includes('.inventory-actions{grid-template-columns:repeat(3,minmax(0,1fr))'));
+  assert.ok(html.includes('.inventory-actions{display:flex;align-items:center;justify-content:space-between;'));
+  assert.match(script, /function formatInventoryDecimal\(value,maxFractionDigits=2\)/);
+  assert.match(script, /function formatInventoryTrend\(item\)/);
+  assert.match(script, /⚪ BRAK REKOMENDACJI/);
+  assert.match(script, /Szczegóły danych rynkowych/);
+  assert.match(html, /\.inventory-metrics\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(html, /\.inventory-manual-actions\{display:flex/);
 });
 test('inventory card quantity editor preserves drafts across polling and handles save, cancel and API errors', async () => {
   class InventoryElement {
@@ -1782,7 +1788,10 @@ test('inventory card quantity editor preserves drafts across polling and handles
     quick_liquidation_covered_net_gp: '100',
     covered_quantity: 10,
     estimated_patient_net_gp: '100',
+    data_status: 'OK',
     history_status: 'OK',
+    coverage_ratio: '1',
+    observed_competitive_ask_gp: '13',
     recommended_action: 'HOLD',
     recommended_quantity: 10,
     decision_quality: 'HIGH',
@@ -1871,7 +1880,13 @@ test('inventory card quantity editor preserves drafts across polling and handles
 
   await vm.runInContext('loadInventory()', inventoryContext);
   assert.ok(findAll(inventoryRoot, node => node.textContent.includes('TRZYMAJ')).length > 0);
-  assert.ok(findAll(inventoryRoot, node => node.textContent.includes('trend: UP')).length > 0);
+  assert.ok(findAll(inventoryRoot, node => node.textContent === 'Trend: ↑ +12%').length > 0);
+  assert.ok(findAll(inventoryRoot, node => node.textContent === 'Pokrycie BID: 100%').length > 0);
+  assert.ok(findClass(inventoryRoot, 'inventory-recommendation'));
+  assert.ok(findClass(inventoryRoot, 'inventory-metrics'));
+  assert.ok(findClass(inventoryRoot, 'inventory-details'));
+  assert.ok(findClass(inventoryRoot, 'inventory-copy-actions'));
+  assert.ok(findClass(inventoryRoot, 'inventory-manual-actions'));
   assert.ok(findAll(inventoryRoot, node => node.textContent.includes('ASK konkurencji')).length > 0);
   let editor = findClass(inventoryRoot, 'inventory-edit');
   let summary = findClass(inventoryRoot, 'inventory-edit-summary');
@@ -1960,6 +1975,59 @@ test('inventory card quantity editor preserves drafts across polling and handles
     false,
     'collapsing the editor must remove the uncommitted draft',
   );
+
+  latestItems = [{
+    ...latestItems[0],
+    item_name: 'Legendary Ancient Dragonbone Longblade of the Forgotten Kingdom',
+    recommended_action: 'INSUFFICIENT_DATA',
+    reason_codes: ['FRESH_TRADEABLE_BOOK_AND_TAX_REQUIRED'],
+    data_status: 'MISSING',
+    history_status: 'MISSING',
+    trend_status: 'ERROR',
+    trend_change_pct: null,
+    book_status: 'missing',
+    book_age_seconds: null,
+    covered_quantity: null,
+    coverage_ratio: null,
+    bid_unit_net_gp: null,
+    quick_liquidation_covered_net_gp: null,
+    listing_quote_gross_gp: null,
+    observed_competitive_ask_gp: null,
+    recent_bucket_mean_gross_gp: null,
+    history_coverage_days: null,
+  }];
+  await vm.runInContext('loadInventory()', inventoryContext);
+  const noDataRecommendation = findClass(inventoryRoot, 'inventory-recommendation');
+  assert.equal(noDataRecommendation.textContent, '⚪ BRAK REKOMENDACJI');
+  assert.equal(findClass(inventoryRoot, 'inventory-trend-row').textContent, 'Trend niedostępny');
+  assert.equal(findClass(inventoryRoot, 'inventory-book-status').textContent, 'Brak księgi BID');
+  assert.equal(findClass(inventoryRoot, 'inventory-metric').children[1].textContent, 'n/d');
+  assert.equal(findButton(inventoryRoot, '✓ sprzedaj').disabled, false, 'manual sale remains separate from the system recommendation');
+  assert.equal(findClass(inventoryRoot, 'inventory-copy-actions').children[1].disabled, true, 'unknown BID coverage must not be copied as zero');
+  assert.equal(findClass(inventoryRoot, 'inventory-details').children[0].textContent, 'Szczegóły danych rynkowych');
+});
+
+test('inventory display formatters preserve missing values and use Polish precision', () => {
+  const helperStart = script.indexOf('  function multiplyInventoryDecimal(value,multiplier){');
+  const helperEnd = script.indexOf('\n  function renderInventoryCards(data)', helperStart);
+  assert.notEqual(helperStart, -1, 'inventory formatting helpers must exist');
+  assert.notEqual(helperEnd, -1, 'inventory formatting helpers must be complete');
+  const context = vm.createContext({});
+  vm.runInContext(script.slice(helperStart, helperEnd), context);
+  const format = expression => vm.runInContext(expression, context);
+  const grouped = '1' + String.fromCharCode(160) + '234' + String.fromCharCode(160) + '567,9';
+  assert.equal(format('formatInventoryDecimal("946.61000",2)'), '946,61');
+  assert.equal(format('formatInventoryDecimal("891.000",2)'), '891');
+  assert.equal(format('formatInventoryDecimal("1234567.895",2)'), grouped);
+  assert.equal(format('formatInventoryDecimal(null,2)'), 'n/d');
+  assert.equal(format('formatInventoryDecimal("invalid",2)'), 'n/d');
+  assert.equal(format('formatInventoryPercent("0.9876")'), '98,8%');
+  assert.equal(format('formatInventoryDays("2.8")'), '2,8 dnia');
+  assert.equal(format('formatInventoryDays("1")'), '1 dzień');
+  assert.equal(format('formatInventoryTrend({data_status:"OK",history_status:"OK",trend_status:"UP",trend_change_pct:"12.04"})'), 'Trend: ↑ +12%');
+  assert.equal(format('formatInventoryTrend({data_status:"OK",history_status:"OK",trend_status:"DOWN",trend_change_pct:"-12.34"})'), 'Trend: ↓ -12,3%');
+  assert.equal(format('formatInventoryTrend({data_status:"OK",history_status:"OK",trend_status:"FLAT",trend_change_pct:"0"})'), 'Trend: → 0%');
+  assert.equal(format('formatInventoryTrend({data_status:"MISSING",history_status:"ERROR",trend_status:"ERROR",trend_change_pct:null})'), 'Trend niedostępny');
 });
 
 test('inventory liquidation estimates render null as n/d without a GP suffix', () => {
@@ -2008,7 +2076,7 @@ test('inventory liquidation estimates render null as n/d without a GP suffix', (
   const tile = label => inventoryStats.children.find(
     candidate => candidate.children[0]?.textContent === label,
   );
-  for (const label of ['Szybka likwidacja · pokryta część netto', 'Szacunek netto przy średniej kubełków']) {
+  for (const label of ['Szybka likwidacja · pokryta część netto', 'Szacunek netto przy średniej cenie z historii']) {
     const stat = tile(label);
     assert.ok(stat, label + ' tile must render');
     assert.equal(stat.children[1].children[0].textContent, 'n/d');
