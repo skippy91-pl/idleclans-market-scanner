@@ -308,6 +308,42 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 
     .opportunity-shopping-list summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-weight:850}
 
+    /* Inventory card information hierarchy. */
+    .inventory-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;overflow:visible;scroll-snap-type:none}
+    .inventory-stat{min-width:0;flex:initial;scroll-snap-align:none}
+    .inventory-card{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+    .inventory-copy{display:grid;gap:8px;min-width:0}
+    .inventory-card-title-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;min-width:0}
+    .inventory-item-name{flex:1 1 180px;min-width:0;margin:0;overflow-wrap:anywhere}
+    .inventory-recommendation{display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:5px 9px;border:1px solid var(--border);border-radius:999px;font-size:11px;font-weight:850;line-height:1.3;white-space:normal}
+    .inventory-recommendation--sell{color:var(--positive);border-color:var(--positive);background:rgba(62,230,143,.10)}
+    .inventory-recommendation--list{color:var(--action);border-color:var(--action);background:rgba(89,209,255,.09)}
+    .inventory-recommendation--hold{color:var(--capital);border-color:var(--capital);background:rgba(255,194,77,.09)}
+    .inventory-recommendation--none{color:var(--muted);border-color:var(--border);background:rgba(167,186,204,.07)}
+    .inventory-state-row{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+    .inventory-state-row strong{color:var(--text);font-variant-numeric:tabular-nums}
+    .inventory-reason{margin:0;color:var(--text);font-size:13px;font-weight:650;line-height:1.45;overflow-wrap:anywhere}
+    .inventory-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
+    .inventory-metric{display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+    .inventory-metric-label{color:var(--muted);font-size:11px;line-height:1.3;overflow-wrap:anywhere}
+    .inventory-metric strong{display:block;color:var(--text);font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .inventory-trend-row,.inventory-book-status{color:var(--muted);font-size:12px;line-height:1.4}
+    .inventory-details{min-width:0;border:1px solid var(--border);border-radius:10px;background:rgba(167,186,204,.035)}
+    .inventory-details>summary{display:flex;align-items:center;min-height:44px;padding:7px 10px;color:var(--action);font-size:12px;font-weight:800;cursor:pointer;list-style:none}
+    .inventory-details>summary::-webkit-details-marker{display:none}
+    .inventory-details-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:0 10px 10px}
+    .inventory-detail{display:grid;gap:3px;min-width:0;font-size:11px;line-height:1.35}
+    .inventory-detail strong{font-weight:750;color:var(--text);overflow-wrap:anywhere}
+    .inventory-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-width:0}
+    .inventory-copy-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .inventory-copy-actions button{min-width:44px;min-height:44px;padding:4px 8px;font-size:11px;color:var(--muted);background:transparent}
+    .inventory-manual-actions{display:flex;align-items:center;margin-left:auto}
+    .inventory-manual-actions button{min-width:44px;min-height:44px;padding:7px 12px}
+    .inventory-edit{grid-column:1/-1;min-width:0}
+    @media(min-width:760px){.inventory-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    .inventory-detail{overflow-wrap:anywhere}
+    .inventory-actions{align-items:stretch}
+    .inventory-actions>button{flex:0 0 44px;min-width:44px}
 </style>
 </head>
 <body>
@@ -2928,7 +2964,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function renderInventoryStats(data){
     const root=$("#inventoryStats");if(!root)return;root.replaceChildren();
     inventoryStat(root,"Szybka likwidacja · pokryta część netto",data.quick_liquidation_covered_net_gp);
-    inventoryStat(root,"Szacunek netto przy średniej kubełków",data.estimated_patient_net_gp);
+    inventoryStat(root,"Szacunek netto przy średniej cenie z historii",data.estimated_patient_net_gp);
     inventoryStat(root,"Znane wpływy netto ze sprzedaży",data.net_sales_receipts_gp);
     inventoryTextStat(root,"Pokrycie księgi BID",data.covered_quantity+" / "+data.stock_quantity+" szt.");
     inventoryTextStat(root,"Lider ładowni",data.leader?.item_name||"n/d");
@@ -2942,24 +2978,198 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const accounts=data.slots?.accounts||[];const free=accounts.reduce((sum,row)=>sum+row.free,0),max=accounts.reduce((sum,row)=>sum+row.max,0);
     slots.textContent=(free?"✅":"⚠️")+" Wolne sloty: "+free+"/"+max+" ("+accounts.map((row,index)=>"K"+(index+1)+": "+row.free+"/"+row.max).join(" · ")+")";
   }
+  function multiplyInventoryDecimal(value,multiplier){
+    const match=/^([+-]?)(\d+)(?:\.(\d+))?$/.exec(String(value??"").trim());
+    if(!match||!Number.isSafeInteger(multiplier)||multiplier<0)return null;
+    const fraction=match[3]||"",scale=10n**BigInt(fraction.length);
+    const scaled=BigInt(match[2]+fraction)*BigInt(multiplier),whole=scaled/scale;
+    const remainder=scaled%scale;
+    const decimal=fraction.length?remainder.toString().padStart(fraction.length,"0").replace(/0+$/g,""):"";
+    const sign=match[1]==="-"&&scaled!==0n?"-":"";
+    return sign+whole.toString()+(decimal?"."+decimal:"");
+  }
+  function formatInventoryDecimal(value,maxFractionDigits=2){
+    if(value===null||value===undefined||value==="")return "n/d";
+    const match=/^([+-]?)(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
+    if(!match)return "n/d";
+    const precision=Math.min(10,Math.max(0,Number.isInteger(maxFractionDigits)?maxFractionDigits:2));
+    const fraction=match[3]||"",scale=10n**BigInt(precision);
+    const kept=fraction.slice(0,precision).padEnd(precision,"0");
+    let scaled=BigInt(match[2])*scale+BigInt(kept||"0");
+    if(fraction.length>precision&&fraction[precision]>="5")scaled+=1n;
+    const whole=scaled/scale;
+    const decimal=precision?(scaled%scale).toString().padStart(precision,"0").replace(/0+$/g,""):"";
+    const grouped=whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g,"\u00a0");
+    const sign=match[1]==="-"&&scaled!==0n?"-":"";
+    return sign+grouped+(decimal?","+decimal:"");
+  }
+  function formatInventoryGp(value){
+    const formatted=formatInventoryDecimal(value,2);
+    return formatted==="n/d"?"n/d":formatted+" GP";
+  }
+  function formatInventoryPercent(value){
+    const percent=multiplyInventoryDecimal(value,100);
+    return percent===null?"n/d":formatInventoryDecimal(percent,1)+"%";
+  }
+  function formatInventoryDays(value){
+    const formatted=formatInventoryDecimal(value,1);
+    if(formatted==="n/d")return "n/d";
+    const numeric=Number(value);
+    const unit=Number.isInteger(numeric)?(Math.abs(numeric)===1?"dzień":"dni"):"dnia";
+    return formatted+" "+unit;
+  }
+  function formatInventoryTrend(item){
+    if(!item||item.data_status!=="OK"||item.history_status!=="OK"||
+      !["UP","DOWN","FLAT"].includes(item.trend_status)||
+      item.trend_change_pct===null||item.trend_change_pct===undefined)return "Trend niedostępny";
+    const raw=String(item.trend_change_pct).trim(),negative=raw.startsWith("-");
+    const amount=formatInventoryDecimal(raw.replace(/^[+-]/,""),1);
+    if(amount==="n/d")return "Trend niedostępny";
+    const arrow={UP:"↑",DOWN:"↓",FLAT:"→"}[item.trend_status];
+    const sign=amount==="0"?"":negative?"-":"+";
+    return "Trend: "+arrow+" "+sign+amount+"%";
+  }
+  function formatInventoryBookAge(value){
+    if(value===null||value===undefined||value==="")return "";
+    const seconds=Number(value);
+    if(!Number.isFinite(seconds)||seconds<0)return "";
+    if(seconds<60)return "mniej niż min temu";
+    if(seconds<3600)return Math.floor(seconds/60)+" min temu";
+    if(seconds<86400)return Math.floor(seconds/3600)+" godz. temu";
+    return Math.floor(seconds/86400)+" dni temu";
+  }
+  function formatInventoryBookStatus(item){
+    const labels={fresh:"Księga BID aktualna",stale:"Księga BID nieaktualna",missing:"Brak księgi BID",invalid:"Księga BID nieprawidłowa"};
+    const label=labels[item?.book_status]||"Status księgi BID nieznany";
+    const age=formatInventoryBookAge(item?.book_age_seconds);
+    return label+(age?" · "+age:"");
+  }
+  function formatInventoryDataStatus(value){
+    const labels={OK:"aktualne",PARTIAL:"częściowe",MISSING:"brak",ERROR:"błąd odczytu",STALE:"nieaktualne"};
+    return labels[value]||"n/d";
+  }
+  function formatInventoryHistoryStatus(value){
+    const labels={OK:"aktualna",PARTIAL:"częściowa",MISSING:"brak",ERROR:"błąd odczytu",STALE:"nieaktualna"};
+    return labels[value]||"n/d";
+  }
+  function formatInventoryTrendStatus(value){
+    const labels={UP:"rosnący",DOWN:"spadkowy",FLAT:"płaski",WARMING_UP:"zbieranie próbek",MISSING:"brak danych",ERROR:"błąd odczytu",STALE:"nieaktualny"};
+    return labels[value]||"n/d";
+  }
+  function formatInventoryProfile(value){
+    const labels={"FAST CASH":"Szybka gotówka","BALANCED":"Zrównoważony","PATIENT":"Cierpliwy"};
+    return labels[value]||"n/d";
+  }
+  function formatInventoryQuality(value){
+    const labels={HIGH:"Wysoka",MEDIUM:"Średnia",LOW:"Niska"};
+    return labels[value]||"n/d";
+  }
+  function inventoryReasonLabel(code){
+    const labels={
+      BID_COVERAGE_AND_NET_PRICE_ACCEPTABLE:"Widoczny BID pokrywa stan, a cena netto jest akceptowalna.",
+      ASK_COMPETES_NEAR_RECENT_BUCKET_MEAN:"ASK konkurencji jest blisko ostatniej średniej ceny z historii.",
+      RECENT_BUCKET_MEAN_RISING_VS_PRIOR_WINDOW:"Średnia cena z ostatniej doby rośnie względem wcześniejszych danych.",
+      FALLING_BUCKET_TREND_AND_VISIBLE_BID:"Trend spada, a część zapasu ma widoczne pokrycie po BID.",
+      FRESH_TRADEABLE_BOOK_AND_TAX_REQUIRED:"Potrzebna jest świeża księga BID, handlowalny przedmiot i aktualny podatek.",
+      NO_ACTION_HAS_ENOUGH_MARKET_EVIDENCE:"Brakuje wystarczających danych rynkowych do rekomendacji.",
+      TREND_CACHE_WARMING_UP:"Historia trendu dopiero zbiera próbki.",
+      NO_RECENT_TRADE_VOLUME:"Brak wolumenu obrotu z ostatniej doby.",
+      HISTORY_NOT_CURRENT_AND_COMPLETE:"Historia rynku jest nieaktualna lub niekompletna."
+    };
+    return labels[code]||null;
+  }
+  function inventoryReasonText(item){
+    for(const code of item.reason_codes||[]){
+      const reason=inventoryReasonLabel(code);
+      if(reason)return reason;
+    }
+    if(item.recommended_action==="INSUFFICIENT_DATA"){
+      if(item.book_status!=="fresh")return "Brakuje świeżej księgi BID; nie ma podstaw do rekomendacji.";
+      if(item.history_status!=="OK"||item.data_status!=="OK")return "Dane rynkowe są niekompletne lub nieaktualne; brak rekomendacji.";
+      return "Dostępne dane nie uzasadniają rekomendacji.";
+    }
+    return "Rekomendacja wynika z widocznej księgi i dostępnych danych historycznych.";
+  }
   function renderInventoryCards(data){
     const root=$("#inventoryList");if(!root)return;const fragment=document.createDocumentFragment();
     for(const item of data.items||[]){
-      const card=document.createElement("article");card.className="card inventory-card"+(item.tradeable?"":" inventory-untradeable");
-      const left=add(card,"div","inventory-copy");add(left,"h2","",(item.tradeable?"":"📦 ")+item.item_name);
-      add(left,"div","muted","Stan: "+fmt(item.quantity)+" szt. · BID pokrywa teraz: "+fmt(item.covered_quantity)+" szt. za "+fmt(item.quick_liquidation_covered_net_gp)+" GP netto · profil: "+item.profile);
-      const actionLabels={SELL_NOW:"🟢 SPRZEDAJ TERAZ",LIST_AND_WAIT:"🔵 WYSTAW I CZEKAJ",HOLD:"🟣 TRZYMAJ",INSUFFICIENT_DATA:"⚪ BRAK DANYCH DO DECYZJI"};
-      const reasonLabels={BID_COVERAGE_AND_NET_PRICE_ACCEPTABLE:"BID ma wystarczające pokrycie i akceptowalną cenę netto",ASK_COMPETES_NEAR_RECENT_BUCKET_MEAN:"ASK jest blisko ostatniej średniej kubełków",RECENT_BUCKET_MEAN_RISING_VS_PRIOR_WINDOW:"średnia z ostatniej doby rośnie względem wcześniejszych kubełków",FALLING_BUCKET_TREND_AND_VISIBLE_BID:"trend spada, a część zapasu można sprzedać po widocznym BID",FRESH_TRADEABLE_BOOK_AND_TAX_REQUIRED:"potrzebna jest świeża księga, przedmiot handlowalny i aktualny podatek",NO_ACTION_HAS_ENOUGH_MARKET_EVIDENCE:"brak wystarczających danych rynkowych do jednej z trzech rekomendacji",TREND_CACHE_WARMING_UP:"historia trendu dopiero się zbiera",NO_RECENT_TRADE_VOLUME:"brak wolumenu w ostatniej dobie",HISTORY_NOT_CURRENT_AND_COMPLETE:"historia jest nieaktualna lub niekompletna"};
-      const action=actionLabels[item.recommended_action]||actionLabels.INSUFFICIENT_DATA;
-      const reasons=(item.reason_codes||[]).map(code=>reasonLabels[code]||code).join("; ");
-      add(left,"div","muted",action+" · "+reasons+" · jakość decyzji: "+(item.decision_quality||"LOW")+" · trend: "+(item.trend_status||"n/d")+(item.trend_change_pct===null||item.trend_change_pct===undefined?"":" ("+fmt(item.trend_change_pct)+"%)"));
-      add(left,"div","muted","Porównanie teraz: BID netto/szt. "+fmt(item.bid_unit_net_gp)+" · ASK konkurencji "+fmt(item.listing_quote_gross_gp)+" GP (orientacyjnie "+fmt(item.listing_quote_net_gp)+" GP netto za cały stan; brak gwarancji sprzedaży) · średnia kubełków: "+fmt(item.recent_bucket_mean_gross_gp)+" GP, poprzedni okres: "+fmt(item.prior_bucket_mean_gross_gp)+" GP · pokrycie historii: "+fmt(item.history_coverage_days)+" dni");
-      const bookStatus=item.book_status==="fresh"?"księga BID aktualna":item.book_status==="stale"?"⚠ księga BID nieaktualna":item.book_status==="missing"?"brak księgi BID":"⚠ status księgi nieznany";
-      add(left,"div","muted",bookStatus+(item.book_age_seconds===null||item.book_age_seconds===undefined?"":" · "+Math.floor(item.book_age_seconds/60)+" min temu"));
+      const card=document.createElement("article");
+      card.className="card inventory-card"+(item.tradeable?"":" inventory-untradeable");
+      const left=add(card,"div","inventory-copy");
+      const titleRow=add(left,"div","inventory-card-title-row");
+      add(titleRow,"h2","inventory-item-name",(item.tradeable?"":"📦 ")+item.item_name);
+      const actionLabels={SELL_NOW:"🟢 SPRZEDAJ TERAZ",LIST_AND_WAIT:"🔵 WYSTAW I CZEKAJ",HOLD:"🟣 TRZYMAJ",INSUFFICIENT_DATA:"⚪ BRAK REKOMENDACJI"};
+      const action=item.recommended_action||"INSUFFICIENT_DATA";
+      const actionClasses={SELL_NOW:"sell",LIST_AND_WAIT:"list",HOLD:"hold",INSUFFICIENT_DATA:"none"};
+      const recommendation=add(titleRow,"span","inventory-recommendation inventory-recommendation--"+(actionClasses[action]||"none"),actionLabels[action]||actionLabels.INSUFFICIENT_DATA);
+      recommendation.setAttribute("role","status");
+
+      const stateRow=add(left,"div","inventory-state-row");
+      add(stateRow,"span","","Stan: "+formatInventoryDecimal(item.quantity,0)+" szt.");
+      const coverageAvailable=item.covered_quantity!==null&&item.covered_quantity!==undefined;
+      const coverage=coverageAvailable?formatInventoryPercent(item.coverage_ratio):"n/d";
+      add(stateRow,"span","","Pokrycie BID: "+coverage);
+      add(left,"p","inventory-reason",inventoryReasonText(item));
+
+      const metrics=add(left,"div","inventory-metrics");
+      const metric=(label,value,title)=>{
+        const tile=add(metrics,"div","inventory-metric");
+        add(tile,"span","inventory-metric-label",label);
+        const output=add(tile,"strong","",value);
+        if(title)output.setAttribute("title",title);
+      };
+      metric("BID netto / szt.",formatInventoryGp(item.bid_unit_net_gp));
+      metric("Wartość netto wg BID · pokryta część",formatInventoryGp(item.quick_liquidation_covered_net_gp),
+        "Wartość widocznych poziomów BID po podatku; nie obejmuje niepokrytej ilości i nie gwarantuje realizacji.");
+      const askValue=item.observed_competitive_ask_gp!==null&&item.observed_competitive_ask_gp!==undefined
+        ?item.observed_competitive_ask_gp:item.listing_quote_gross_gp;
+      metric("ASK konkurencji",formatInventoryGp(askValue));
+      metric("Średnia cena z historii",formatInventoryGp(item.recent_bucket_mean_gross_gp));
+
+      add(left,"div","inventory-trend-row",formatInventoryTrend(item));
+      add(left,"div","inventory-book-status",formatInventoryBookStatus(item));
+      const details=add(left,"details","inventory-details");
+      add(details,"summary","","Szczegóły danych rynkowych");
+      const detailGrid=add(details,"div","inventory-details-grid");
+      const detail=(label,value)=>{
+        const row=add(detailGrid,"div","inventory-detail");
+        add(row,"span","muted",label);
+        add(row,"strong","",value===null||value===undefined||value===""?"n/d":String(value));
+      };
+      detail("Profil",formatInventoryProfile(item.profile));
+      detail("Jakość decyzji",formatInventoryQuality(item.decision_quality));
+      detail("Status danych",formatInventoryDataStatus(item.data_status));
+      detail("Status historii",formatInventoryHistoryStatus(item.history_status));
+      detail("Status trendu",formatInventoryTrendStatus(item.trend_status));
+      detail("Średnia poprzedniego okresu",formatInventoryGp(item.prior_bucket_mean_gross_gp));
+      detail("Pokrycie historii",formatInventoryDays(item.history_coverage_days));
+      detail("Wolumen 1d",formatInventoryDecimal(item.trade_volume_1d,0));
+      detail("Próbki historii",formatInventoryDecimal(item.history_sample_count,0));
+      detail("Wiek księgi BID",item.book_age_seconds===null||item.book_age_seconds===undefined
+        ?"n/d":formatInventoryDecimal(item.book_age_seconds,0)+" s");
+      detail("Wartość pokrytej części · dokładnie",formatInventoryGp(item.quick_liquidation_covered_net_gp));
+      const reasons=(item.reason_codes||[]).map(inventoryReasonLabel).filter(Boolean);
+      detail("Uzasadnienie systemowe",reasons.length?reasons.join(" "):inventoryReasonText(item));
+
       const actions=add(card,"div","inventory-actions");
-      const copyName=add(actions,"button","secondary","⧉ nazwa");copyName.type="button";copyName.addEventListener("click",()=>copyText(item.item_name,copyName,"Skopiowano nazwę"));
-      const batch=add(actions,"button","secondary","⧉ pokryta partia");batch.type="button";batch.addEventListener("click",()=>{const qty=Math.min(item.quantity,item.covered_quantity||0);copyText(String(qty),batch,"Skopiowano pokrytą ilość: "+qty+" szt.");});
-      const sell=add(actions,"button","primary","✓ sprzedaj");sell.type="button";sell.disabled=!item.tradeable||item.q_sellable<1;sell.addEventListener("click",()=>openInventorySale(item));
+      const copyActions=add(actions,"div","inventory-copy-actions");
+      const copyName=add(copyActions,"button","secondary","⧉ nazwa");
+      copyName.type="button";copyName.setAttribute("aria-label","Kopiuj nazwę przedmiotu");
+      copyName.addEventListener("click",()=>copyText(item.item_name,copyName,"Skopiowano nazwę"));
+      const batch=add(copyActions,"button","secondary","⧉ pokryta partia");
+      batch.type="button";batch.setAttribute("aria-label","Kopiuj ilość pokrytą przez BID");
+      batch.disabled=!coverageAvailable;
+      batch.addEventListener("click",()=>{
+        if(!coverageAvailable)return;
+        const qty=Math.min(item.quantity,item.covered_quantity);
+        copyText(String(qty),batch,"Skopiowano pokrytą ilość: "+qty+" szt.");
+      });
+      const manualActions=add(actions,"div","inventory-manual-actions");
+      const sell=add(manualActions,"button","primary","✓ sprzedaj");
+      sell.type="button";sell.setAttribute("aria-label","Zarejestruj ręczną sprzedaż");
+      sell.disabled=!item.tradeable||item.q_sellable<1;
+      sell.addEventListener("click",()=>openInventorySale(item));
+
       const editKey=String(item.item_id);
       const savedDraft=inventoryEditDrafts.get(editKey);
       const editor=add(card,"details","inventory-edit");
