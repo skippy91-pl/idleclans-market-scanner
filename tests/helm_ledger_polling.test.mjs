@@ -1996,6 +1996,7 @@ test('inventory card quantity editor preserves drafts across polling and handles
     recent_bucket_mean_gross_gp: null,
     history_coverage_days: null,
   }];
+  document.activeElement = null;
   await vm.runInContext('loadInventory()', inventoryContext);
   const noDataRecommendation = findClass(inventoryRoot, 'inventory-recommendation');
   assert.equal(noDataRecommendation.textContent, '⚪ BRAK REKOMENDACJI');
