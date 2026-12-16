@@ -1,0 +1,80 @@
+version: 2
+
+updates:
+  # Python dependencies
+  - package-ecosystem: "pip"
+    directory: "/"
+
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "06:00"
+      timezone: "Europe/Warsaw"
+
+    open-pull-requests-limit: 5
+    versioning-strategy: "increase"
+
+    labels:
+      - "pr-maintenance"
+
+    pull-request-branch-name:
+      prefix: "fix/deps"
+
+    groups:
+      python-runtime:
+        applies-to: "version-updates"
+        patterns:
+          - "requests"
+          - "python-dotenv"
+          - "matplotlib"
+          - "uvicorn"
+          - "httpx"
+        update-types:
+          - "minor"
+          - "patch"
+
+      python-tests:
+        applies-to: "version-updates"
+        patterns:
+          - "playwright"
+          - "pytest-cov"
+          - "pytest-xdist"
+        update-types:
+          - "minor"
+          - "patch"
+
+      python-offline:
+        applies-to: "version-updates"
+        patterns:
+          - "polars"
+          - "httpx2"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # GitHub Actions dependencies
+  - package-ecosystem: "github-actions"
+    directory: "/"
+
+    schedule:
+      interval: "weekly"
+      day: "thursday"
+      time: "06:00"
+      timezone: "Europe/Warsaw"
+
+    open-pull-requests-limit: 3
+
+    labels:
+      - "pr-maintenance"
+
+    pull-request-branch-name:
+      prefix: "fix/deps"
+
+    groups:
+      actions-nonmajor:
+        applies-to: "version-updates"
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
