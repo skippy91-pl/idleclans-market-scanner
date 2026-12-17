@@ -172,6 +172,38 @@ INVENTORY_FIXTURE = {
     "book_ttl_seconds": 900,
 }
 
+ANALYTICS_FIXTURE = {
+    "kpi": {"total_closed_count": 3, "total_net_profit_gp": "102677.08"},
+    "operational_counts": {},
+    "by_source": {},
+    "by_account": [],
+    "top_items": [
+        {
+            "item_id": 26, "item_name": "Mahogany plank",
+            "cycles_count": 16, "uncosted_cycles_count": 2, "total_qty": 171828,
+            "total_net_proceeds_gp": "72610000", "uncosted_net_proceeds_gp": "3950000",
+            "net_profit_gp": "102677.08", "weighted_roi_pct": "130.47",
+            "avg_gp_per_slot_hour": "102677.08", "slot_hours_missing_cycles_count": 0,
+        },
+        {
+            "item_id": 25, "item_name": "Teak plank",
+            "cycles_count": 14, "uncosted_cycles_count": 4, "total_qty": 106000,
+            "total_net_proceeds_gp": "40410000", "uncosted_net_proceeds_gp": "8290000",
+            "net_profit_gp": "53760.37", "weighted_roi_pct": "306.19",
+            "avg_gp_per_slot_hour": "53760.37", "slot_hours_missing_cycles_count": 1,
+        },
+        {
+            "item_id": 156, "item_name": "Cooked anglerfish",
+            "cycles_count": 5, "uncosted_cycles_count": 0, "total_qty": 20208,
+            "total_net_proceeds_gp": "14350000", "uncosted_net_proceeds_gp": "0",
+            "net_profit_gp": "85493.36", "weighted_roi_pct": "154.72",
+            "avg_gp_per_slot_hour": "85493.36", "slot_hours_missing_cycles_count": 0,
+        },
+    ],
+    "daily_series": [],
+}
+
+
 class HelmFixtureHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path != "/helm":
