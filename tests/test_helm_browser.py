@@ -428,10 +428,15 @@ def test_helm_real_browser_contract(browser_name: str) -> None:
                               const panelRect = panel.getBoundingClientRect();
                               const controls = Array.from(document.querySelectorAll(
                                 'button, summary, input:not([type="checkbox"]):not([type="hidden"]), select'
-                              )).filter(element =>
-                                element.getClientRects().length > 0 &&
-                                getComputedStyle(element).visibility !== "hidden"
-                              );
+                              )).filter(element => {
+                                const collapsedDetails = element.closest("details:not([open])");
+                                const isVisibleSummary = collapsedDetails &&
+                                  element.tagName === "SUMMARY" &&
+                                  collapsedDetails.querySelector(":scope > summary") === element;
+                                return (!collapsedDetails || isVisibleSummary) &&
+                                  element.getClientRects().length > 0 &&
+                                  getComputedStyle(element).visibility !== "hidden";
+                              });
                               const measurements = controls.map(element => {
                                 element.scrollIntoView({block: "center", inline: "nearest"});
                                 const rect = element.getBoundingClientRect();
