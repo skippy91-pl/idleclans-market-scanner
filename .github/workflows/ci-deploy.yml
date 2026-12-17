@@ -135,7 +135,7 @@ jobs:
             exit 1
           fi
       - name: Upload critical-module coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: critical-module-coverage-report
           path: ${{ runner.temp }}/coverage-all.json
@@ -176,7 +176,7 @@ jobs:
         run: pytest -q --durations=20 tests/test_helm_browser.py tests/test_helm_touch_targets.py
       - name: Upload HELM browser failure diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: helm-browser-diagnostics
           path: artifacts/helm-browser/
