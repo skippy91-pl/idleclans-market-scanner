@@ -83,9 +83,7 @@ from tools.helm_inventory import (
 )
 from tools.helm_inventory import decimal_value as inventory_decimal
 from tools.helm_inventory import liquidation_advice as inventory_liquidation_advice
-from tools.helm_inventory import (
-    load_inventory_refresh_states as inventory_load_refresh_states,
-)
+from tools.helm_inventory import load_inventory_refresh_states as inventory_load_refresh_states
 from tools.helm_inventory import load_trade_history as inventory_load_trade_history
 from tools.helm_inventory import parse_trade_history as inventory_parse_trade_history
 from tools.helm_inventory import replace_item_catalog as inventory_replace_item_catalog
