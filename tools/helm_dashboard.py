@@ -77,7 +77,6 @@ from tools.helm_inventory import (
     cached_tax,
     init_inventory,
     init_market_cache,
-    mark_inventory_refresh_in_progress,
     sell_inventory,
     undo_sale,
     upsert_inventory,
@@ -88,6 +87,7 @@ from tools.helm_inventory import (
     load_inventory_refresh_states as inventory_load_refresh_states,
 )
 from tools.helm_inventory import load_trade_history as inventory_load_trade_history
+from tools.helm_inventory import mark_inventory_refresh_in_progress
 from tools.helm_inventory import parse_trade_history as inventory_parse_trade_history
 from tools.helm_inventory import replace_item_catalog as inventory_replace_item_catalog
 from tools.helm_inventory import save_inventory_refresh_state as inventory_save_refresh_state
