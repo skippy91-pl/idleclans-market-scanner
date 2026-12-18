@@ -508,9 +508,9 @@ class MarketApiRetryTests(unittest.TestCase):
                 response = make_response(headers={"Retry-After": value})
                 self.assertGreater(_retry_after_seconds(response), 0)
 
-    def test_get_json_with_zero_attempts_returns_bounded_api_error(self):
+    def test_get_json_rejects_nonpositive_attempt_count(self):
         session = Mock()
-        with self.assertRaises(MarketApiError) as raised:
+        with self.assertRaisesRegex(ValueError, "max_attempts must be positive"):
             get_json(
                 session,
                 base_url="https://example.test",
@@ -518,7 +518,6 @@ class MarketApiRetryTests(unittest.TestCase):
                 max_attempts=0,
             )
         session.get.assert_not_called()
-        self.assertIn("failed after 0 attempts", str(raised.exception))
 
     def test_get_json_success_with_and_without_timing(self):
         session = Mock()
