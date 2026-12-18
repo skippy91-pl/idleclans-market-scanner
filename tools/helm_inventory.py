@@ -210,7 +210,7 @@ def save_inventory_refresh_state(
                 int(previous[0] if previous is not None else 0) + 1,
                 len(INVENTORY_REFRESH_RETRY_DELAYS_SECONDS),
             )
-            delay = INVENTORY_REFRESH_RETRY_DELAYS_SECONDS[failures - 1]
+            delay = float(INVENTORY_REFRESH_RETRY_DELAYS_SECONDS[failures - 1])
             if retry_after_seconds is not None:
                 try:
                     retry_after = float(retry_after_seconds)
