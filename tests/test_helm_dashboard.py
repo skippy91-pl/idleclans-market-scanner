@@ -3370,9 +3370,11 @@ class HelmApiIntegrationTests(unittest.TestCase):
         with (
             patch("tools.helm_dashboard.subprocess.run", side_effect=fake_run),
             patch("tools.helm_dashboard.update_scan_run_metrics"),
+            patch("tools.helm_dashboard._refresh_inventory_market_data") as refresh_inventory,
         ):
             result = helm_dashboard_module._run_scan(["crafting", "flipper"])
 
+        refresh_inventory.assert_called_once_with(send_alerts=True)
         self.assertEqual(commands, [
             "run_crafting_alert.py",
             "market_flipper.py",
@@ -6072,6 +6074,252 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         self.assertIsNone(payload["estimated_patient_net_gp"])
         self.assertNotIn("patience_gp", payload)
         self.assertEqual(payload["net_now_gp"], "80")
+
+
+    def test_refresh_state_schema_migration_preserves_existing_rows(self) -> None:
+        legacy_db = self.root / "legacy-cache.sqlite"
+        with sqlite3.connect(legacy_db) as connection:
+            connection.execute(
+                "CREATE TABLE helm_inventory_refresh_state ("
+                "item_id INTEGER NOT NULL,"
+                "resource TEXT NOT NULL CHECK(resource IN ('book','history')),"
+                "status TEXT NOT NULL CHECK(status IN ('OK','RETRY_WAIT')),"
+                "consecutive_failures INTEGER NOT NULL DEFAULT 0 CHECK(consecutive_failures >= 0),"
+                "last_attempt_at TEXT NOT NULL,next_retry_at TEXT NULL,error_type TEXT NULL,"
+                "PRIMARY KEY(item_id,resource))"
+            )
+            connection.execute(
+                "INSERT INTO helm_inventory_refresh_state VALUES(?,?,?,?,?,?,?)",
+                (901001, "book", "RETRY_WAIT", 3, self.now.isoformat(),
+                 (self.now + timedelta(minutes=5)).isoformat(), "RateLimited"),
+            )
+
+        init_market_cache(legacy_db)
+
+        with sqlite3.connect(legacy_db) as connection:
+            row = connection.execute(
+                "SELECT status,consecutive_failures,last_attempt_at,next_retry_at,error_type "
+                "FROM helm_inventory_refresh_state WHERE item_id=901001 AND resource='book'"
+            ).fetchone()
+            self.assertIn(
+                "'IN_PROGRESS'",
+                connection.execute(
+                    "SELECT sql FROM sqlite_master WHERE name='helm_inventory_refresh_state'"
+                ).fetchone()[0],
+            )
+            connection.execute(
+                "UPDATE helm_inventory_refresh_state SET status='IN_PROGRESS' "
+                "WHERE item_id=901001 AND resource='book'"
+            )
+        self.assertEqual(row[0], "RETRY_WAIT")
+        self.assertEqual(row[1], 3)
+        self.assertEqual(row[2], self.now.isoformat())
+        self.assertEqual(row[3], (self.now + timedelta(minutes=5)).isoformat())
+        self.assertEqual(row[4], "RateLimited")
+
+    def test_invalid_cached_book_side_is_invalid_and_fail_closed(self) -> None:
+        item_id = 901002
+        self._add_item(
+            item_id=item_id, name="Malformed book", quantity=3,
+            bid_price=10, history_base=100,
+        )
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "UPDATE helm_inventory_books SET bids_json=?,asks_json=? WHERE item_id=?",
+                ('[null]', '[{"price":"20","quantity":"100"}]', item_id),
+            )
+
+        item = next(
+            row for row in self._inventory_payload()["items"]
+            if row["item_id"] == item_id
+        )
+        self.assertEqual(item["book_status"], "invalid")
+        self.assertNotIn(item["recommended_action"], {"SELL_NOW", "LIST_AND_WAIT"})
+        self.assertIsNone(item["covered_quantity"])
+
+    def test_invalid_book_refresh_preserves_last_good_snapshot(self) -> None:
+        item_id = 901003
+        self._add_item(
+            item_id=item_id, name="Refresh malformed book", quantity=3,
+            bid_price=10, history_base=100,
+        )
+        with sqlite3.connect(self.cache_db) as connection:
+            before = connection.execute(
+                "SELECT bids_json,asks_json,captured_at FROM helm_inventory_books "
+                "WHERE item_id=?", (item_id,)
+            ).fetchone()
+        invalid_payload = {
+            "itemId": item_id,
+            "highestBuyPricesWithVolume": [None],
+            "lowestSellPricesWithVolume": [{"key": "20", "value": "100"}],
+        }
+
+        with patch.object(
+            helm_dashboard_module, "get_json", return_value=invalid_payload
+        ):
+            refreshed = helm_dashboard_module._refresh_inventory_book(
+                item_id, current=self.now + timedelta(seconds=1),
+                session=MagicMock(), limiter=MagicMock(),
+                helm_db=str(self.helm_db), cache_db=str(self.cache_db),
+                send_alerts=False,
+            )
+
+        self.assertFalse(refreshed)
+        with sqlite3.connect(self.cache_db) as connection:
+            after = connection.execute(
+                "SELECT bids_json,asks_json,captured_at FROM helm_inventory_books "
+                "WHERE item_id=?", (item_id,)
+            ).fetchone()
+            state = connection.execute(
+                "SELECT status,error_type FROM helm_inventory_refresh_state "
+                "WHERE item_id=? AND resource='book'", (item_id,)
+            ).fetchone()
+        self.assertEqual(tuple(after), tuple(before))
+        self.assertEqual(tuple(state), ("RETRY_WAIT", "InvalidResponse"))
+        item = next(
+            row for row in self._inventory_payload()["items"]
+            if row["item_id"] == item_id
+        )
+        self.assertEqual(item["book_status"], "stale")
+        self.assertNotIn(item["recommended_action"], {"SELL_NOW", "LIST_AND_WAIT"})
+
+    def test_invalid_only_history_payload_preserves_last_good_history_and_retries(self) -> None:
+        item_id = 901004
+        self._add_item(
+            item_id=item_id, name="Malformed history", quantity=2,
+            bid_price=10, history_base=100,
+        )
+        with sqlite3.connect(self.cache_db) as connection:
+            before = connection.execute(
+                "SELECT status,fetched_at,row_count FROM helm_inventory_history_state "
+                "WHERE item_id=?", (item_id,)
+            ).fetchone()
+            bucket_count = connection.execute(
+                "SELECT COUNT(*) FROM helm_inventory_trade_buckets WHERE item_id=?",
+                (item_id,),
+            ).fetchone()[0]
+
+        observed_status: list[str] = []
+        def inspect_progress(
+            session: object,
+            *,
+            base_url: str,
+            path: str,
+            request_limiter: object,
+            retry_on_rate_limit: bool,
+        ) -> list[object]:
+            self.assertFalse(retry_on_rate_limit)
+            with sqlite3.connect(self.cache_db) as connection:
+                row = connection.execute(
+                    "SELECT status FROM helm_inventory_refresh_state "
+                    "WHERE item_id=? AND resource='history'", (item_id,)
+                ).fetchone()
+            observed_status.append(str(row[0]))
+            return [{}]
+
+        with patch.object(
+            helm_dashboard_module, "get_json", side_effect=inspect_progress
+        ):
+            refreshed = helm_dashboard_module._refresh_inventory_history(
+                item_id, current=self.now + timedelta(seconds=30),
+                session=MagicMock(), limiter=MagicMock(),
+                cache_db=str(self.cache_db),
+            )
+
+        self.assertFalse(refreshed)
+        self.assertEqual(observed_status, ["IN_PROGRESS"])
+        with sqlite3.connect(self.cache_db) as connection:
+            after = connection.execute(
+                "SELECT status,fetched_at,row_count FROM helm_inventory_history_state "
+                "WHERE item_id=?", (item_id,)
+            ).fetchone()
+            after_bucket_count = connection.execute(
+                "SELECT COUNT(*) FROM helm_inventory_trade_buckets WHERE item_id=?",
+                (item_id,),
+            ).fetchone()[0]
+            retry_state = connection.execute(
+                "SELECT status,error_type,consecutive_failures "
+                "FROM helm_inventory_refresh_state WHERE item_id=? AND resource='history'",
+                (item_id,),
+            ).fetchone()
+        self.assertEqual(after[0], "ERROR")
+        self.assertEqual(after[1], before[1])
+        self.assertEqual(after[2], before[2])
+        self.assertEqual(after_bucket_count, bucket_count)
+        self.assertEqual(tuple(retry_state), ("RETRY_WAIT", "InvalidResponse", 1))
+
+    def test_empty_history_payload_remains_valid_missing_data(self) -> None:
+        item_id = 901005
+        self._add_item(
+            item_id=item_id, name="Empty history", quantity=1,
+            bid_price=10, history_base=100,
+        )
+        with patch.object(helm_dashboard_module, "get_json", return_value=[]):
+            refreshed = helm_dashboard_module._refresh_inventory_history(
+                item_id, current=self.now + timedelta(seconds=10),
+                session=MagicMock(), limiter=MagicMock(),
+                cache_db=str(self.cache_db),
+            )
+        self.assertTrue(refreshed)
+        parsed = parse_trade_history([], item_id, available_at=self.now)
+        self.assertEqual(parsed["status"], "MISSING")
+        self.assertEqual(parsed["invalid_row_count"], 0)
+        with sqlite3.connect(self.cache_db) as connection:
+            state = connection.execute(
+                "SELECT status,consecutive_failures FROM helm_inventory_refresh_state "
+                "WHERE item_id=? AND resource='history'", (item_id,)
+            ).fetchone()
+            history = connection.execute(
+                "SELECT status FROM helm_inventory_history_state WHERE item_id=?",
+                (item_id,),
+            ).fetchone()
+        self.assertEqual(tuple(state), ("OK", 0))
+        self.assertEqual(history[0], "MISSING")
+
+    def test_refresh_candidate_backoff_counts_positions_not_resources(self) -> None:
+        item_id = 901006
+        future = (self.now + timedelta(minutes=2)).isoformat()
+        state = {
+            "status": "RETRY_WAIT",
+            "next_retry_at": future,
+            "error_type": "RateLimited",
+        }
+        candidates, skipped = helm_dashboard_module._inventory_refresh_candidates(
+            [(item_id, 1)],
+            {item_id: (self.now - timedelta(minutes=10)).isoformat()},
+            {item_id: ("ERROR", (self.now - timedelta(hours=7)).isoformat())},
+            {(item_id, "book"): state, (item_id, "history"): state},
+            now=self.now,
+            force=False,
+        )
+        self.assertEqual(candidates, [])
+        self.assertEqual(skipped, 1)
+
+    def test_refresh_telemetry_counts_positions_consistently(self) -> None:
+        refresh_worker = self.market_refresh_patch.temp_original
+        self.market_refresh_patch.stop()
+        try:
+            for index in range(5):
+                upsert_inventory(
+                    self.helm_db, 901100 + index,
+                    f"Pending item {index}", 1,
+                )
+            with (
+                patch.object(helm_dashboard_module, "get_json", return_value=[]),
+                patch.object(helm_dashboard_module, "inventory_replace_item_catalog"),
+                patch.object(helm_dashboard_module, "_refresh_inventory_book", return_value=True),
+                patch.object(helm_dashboard_module, "_refresh_inventory_history", return_value=True),
+            ):
+                updated = refresh_worker(now=self.now)
+        finally:
+            self.market_refresh_patch.start()
+
+        metrics = helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS
+        self.assertEqual(updated, 4)
+        self.assertEqual(metrics["batch_size"], 4)
+        self.assertEqual(metrics["pending"], 1)
+        self.assertEqual(metrics["refreshed"], 4)
+        self.assertEqual(metrics["failed"], 0)
 
 
 if __name__ == "__main__":

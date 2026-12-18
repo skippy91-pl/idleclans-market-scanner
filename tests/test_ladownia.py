@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import tempfile
+import threading
 import unittest
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -21,12 +22,14 @@ from tools.helm_inventory import (
     init_inventory,
     init_market_cache,
     liquidation_advice,
+    load_inventory_refresh_states,
     load_trade_history,
     normalize_tax,
     parse_trade_history,
     percentiles,
     recipe_catalog,
     replace_item_catalog,
+    save_inventory_refresh_state,
     save_tax,
     save_trade_history,
     seed_recipe_catalog,
@@ -46,8 +49,14 @@ class InventoryLedgerTests(unittest.TestCase):
         self.history_db = Path(self.temporary.name) / "market_history.db"
         init_inventory(self.helm_db)
         init_market_cache(self.cache_db)
+        with helm_dashboard_module._inventory_alert_queue_lock:
+            helm_dashboard_module._pending_inventory_alerts.clear()
+            helm_dashboard_module._pending_inventory_alert_ids.clear()
 
     def tearDown(self) -> None:
+        with helm_dashboard_module._inventory_alert_queue_lock:
+            helm_dashboard_module._pending_inventory_alerts.clear()
+            helm_dashboard_module._pending_inventory_alert_ids.clear()
         self.temporary.cleanup()
 
     def test_tax_normalization_validation_cache_ttl_and_fallback(self) -> None:
@@ -167,7 +176,7 @@ class InventoryLedgerTests(unittest.TestCase):
         calls: list[str] = []
 
         def fake_get_json(session: object, *, base_url: str, path: str,
-                          request_limiter: object) -> object:
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
             calls.append(path)
             if path == "/api/Items/metadata":
                 return [{"id": 17, "name": "Pine plank", "tradeable": True, "discontinued": False}]
@@ -226,7 +235,7 @@ class InventoryLedgerTests(unittest.TestCase):
             )
 
         def fake_get_json(session: object, *, base_url: str, path: str,
-                          request_limiter: object) -> object:
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
             if path == "/api/Items/metadata":
                 return [{"id": 18, "name": "Spruce plank", "tradeable": True, "discontinued": False}]
             raise OSError("simulated market API outage")
@@ -245,6 +254,462 @@ class InventoryLedgerTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(cached, (original_bids, captured_at))
 
+
+    def test_inventory_book_and_history_ttl_boundaries_fail_closed(self) -> None:
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        self.assertTrue(helm_dashboard_module._inventory_book_is_stale(None, now=now))
+        self.assertFalse(helm_dashboard_module._inventory_book_is_stale(
+            (now - timedelta(seconds=299)).isoformat(), now=now
+        ))
+        self.assertTrue(helm_dashboard_module._inventory_book_is_stale(
+            (now - timedelta(seconds=300)).isoformat(), now=now
+        ))
+        self.assertTrue(helm_dashboard_module._inventory_book_is_stale(
+            (now + timedelta(seconds=6)).isoformat(), now=now
+        ))
+        self.assertTrue(helm_dashboard_module._inventory_book_is_stale("invalid", now=now))
+        self.assertFalse(helm_dashboard_module._inventory_history_is_stale(
+            (now - timedelta(seconds=helm_dashboard_module.TRADE_HISTORY_TTL_SECONDS - 1)).isoformat(),
+            now=now,
+        ))
+        self.assertTrue(helm_dashboard_module._inventory_history_is_stale(
+            (now - timedelta(seconds=helm_dashboard_module.TRADE_HISTORY_TTL_SECONDS)).isoformat(),
+            now=now,
+        ))
+        self.assertTrue(helm_dashboard_module._inventory_history_is_stale("invalid", now=now))
+
+    def test_inventory_retry_backoff_is_bounded_and_success_resets_failures(self) -> None:
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        expected_delays = (60, 120, 300, 600, 900, 900)
+        for attempt, delay in enumerate(expected_delays):
+            attempted_at = now + timedelta(minutes=attempt * 20)
+            state = save_inventory_refresh_state(
+                self.cache_db, 41, "book", attempted_at=attempted_at,
+                success=False, error_type="RateLimited",
+            )
+            self.assertEqual(state["consecutive_failures"], min(attempt + 1, 5))
+            self.assertEqual(
+                state["next_retry_at"],
+                (attempted_at + timedelta(seconds=delay)).isoformat(),
+            )
+            self.assertEqual(state["status"], "RETRY_WAIT")
+        success_at = now + timedelta(hours=3)
+        recovered = save_inventory_refresh_state(
+            self.cache_db, 41, "book", attempted_at=success_at, success=True
+        )
+        self.assertEqual(recovered["consecutive_failures"], 0)
+        self.assertIsNone(recovered["next_retry_at"])
+        self.assertIsNone(recovered["error_type"])
+        self.assertEqual(recovered["status"], "OK")
+
+    def test_inventory_retry_honors_retry_after_and_caps_it_at_fifteen_minutes(self) -> None:
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        rate_limited = save_inventory_refresh_state(
+            self.cache_db, 42, "history", attempted_at=now, success=False,
+            error_type="RateLimited", retry_after_seconds=120,
+        )
+        self.assertEqual(
+            rate_limited["next_retry_at"], (now + timedelta(seconds=120)).isoformat()
+        )
+        no_header = save_inventory_refresh_state(
+            self.cache_db, 43, "history", attempted_at=now, success=False,
+            error_type="ServerError",
+        )
+        self.assertEqual(
+            no_header["next_retry_at"], (now + timedelta(seconds=60)).isoformat()
+        )
+        long_header = save_inventory_refresh_state(
+            self.cache_db, 44, "history", attempted_at=now, success=False,
+            error_type="RateLimited", retry_after_seconds=3600,
+        )
+        self.assertEqual(
+            long_header["next_retry_at"], (now + timedelta(minutes=15)).isoformat()
+        )
+
+    def test_history_error_preserves_last_good_timestamp_and_buckets(self) -> None:
+        fetched_at = datetime(2026, 12, 18, 10, 0, tzinfo=UTC)
+        attempted_at = datetime(2026, 12, 18, 11, 0, tzinfo=UTC)
+        valid = parse_trade_history(
+            [{
+                "itemId": 51, "timestamp": fetched_at.isoformat(),
+                "averagePrice": 105, "tradeVolume": 50,
+                "lowesSellPrice": 100, "highestSellPrice": 110,
+            }],
+            51, available_at=fetched_at,
+        )
+        save_trade_history(self.cache_db, valid)
+        previous = load_trade_history(self.cache_db, 51)
+        save_trade_history(self.cache_db, {
+            "item_id": 51, "period": "1d", "status": "ERROR",
+            "fetched_at": attempted_at.isoformat(), "row_count": 0,
+            "buckets": [], "error_type": "RateLimited",
+        })
+        failed = load_trade_history(self.cache_db, 51)
+        self.assertEqual(failed["status"], "ERROR")
+        self.assertEqual(failed["fetched_at"], previous["fetched_at"])
+        self.assertEqual(failed["row_count"], previous["row_count"])
+        self.assertEqual(failed["buckets"], previous["buckets"])
+
+    def test_history_error_retries_before_six_hour_ttl_and_recovers(self) -> None:
+        item_id = 52
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        previous_at = now - timedelta(hours=1)
+        upsert_inventory(self.helm_db, item_id, "History retry item", 5)
+        previous = parse_trade_history(
+            [{
+                "itemId": item_id, "timestamp": previous_at.isoformat(),
+                "averagePrice": 105, "tradeVolume": 50,
+                "lowesSellPrice": 100, "highestSellPrice": 110,
+            }],
+            item_id, available_at=previous_at,
+        )
+        save_trade_history(self.cache_db, previous)
+        save_trade_history(self.cache_db, {
+            "item_id": item_id, "period": "1d", "status": "ERROR",
+            "fetched_at": now.isoformat(), "row_count": 0,
+            "buckets": [], "error_type": "Timeout",
+        })
+        save_inventory_refresh_state(
+            self.cache_db, item_id, "history",
+            attempted_at=now - timedelta(minutes=2), success=False,
+            error_type="Timeout",
+        )
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
+                "VALUES(?,?,?,?)",
+                (item_id, '[{"price":"100","quantity":"5"}]', "[]", now.isoformat()),
+            )
+        calls: list[str] = []
+
+        def fake_get_json(session: object, *, base_url: str, path: str,
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
+            calls.append(path)
+            return [{
+                "itemId": item_id, "timestamp": now.isoformat(),
+                "averagePrice": 110, "tradeVolume": 60,
+                "lowesSellPrice": 105, "highestSellPrice": 115,
+            }]
+
+        paths = (str(self.helm_db), str(self.helm_db), str(self.cache_db), str(self.history_db))
+        with patch.object(helm_dashboard_module, "_paths", return_value=paths), patch.object(
+            helm_dashboard_module, "get_json", side_effect=fake_get_json
+        ):
+            helm_dashboard_module._refresh_inventory_market_data(now=now)
+
+        self.assertEqual(calls, [
+            f"/api/PlayerMarket/items/prices/history/{item_id}?period=1d"
+        ])
+        history = load_trade_history(self.cache_db, item_id)
+        self.assertEqual(history["status"], "OK")
+        self.assertEqual(history["fetched_at"], now.isoformat())
+        state = load_inventory_refresh_states(self.cache_db)[(item_id, "history")]
+        self.assertEqual(state["status"], "OK")
+        self.assertEqual(state["consecutive_failures"], 0)
+
+    def test_partial_history_is_retryable_and_preserves_last_good_snapshot(self) -> None:
+        item_id = 53
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        previous_at = now - timedelta(hours=1)
+        upsert_inventory(self.helm_db, item_id, "Partial history retry item", 5)
+        previous = parse_trade_history(
+            [{
+                "itemId": item_id,
+                "timestamp": previous_at.isoformat(),
+                "averagePrice": 105,
+                "tradeVolume": 50,
+                "lowesSellPrice": 100,
+                "highestSellPrice": 110,
+            }],
+            item_id,
+            available_at=previous_at,
+        )
+        save_trade_history(self.cache_db, previous)
+        last_good = load_trade_history(self.cache_db, item_id)
+        partial_payload = [
+            {
+                "itemId": item_id,
+                "timestamp": now.isoformat(),
+                "averagePrice": 110,
+                "tradeVolume": 60,
+                "lowesSellPrice": 105,
+                "highestSellPrice": 115,
+            },
+            {"itemId": item_id},
+        ]
+
+        with patch.object(helm_dashboard_module, "get_json", return_value=partial_payload):
+            refreshed = helm_dashboard_module._refresh_inventory_history(
+                item_id,
+                current=now,
+                session=unittest.mock.MagicMock(),
+                limiter=unittest.mock.MagicMock(),
+                cache_db=str(self.cache_db),
+            )
+
+        self.assertFalse(refreshed)
+        history = load_trade_history(self.cache_db, item_id)
+        self.assertEqual(history["status"], "PARTIAL")
+        self.assertEqual(history["error_type"], "InvalidResponse")
+        self.assertEqual(history["fetched_at"], last_good["fetched_at"])
+        self.assertEqual(history["row_count"], last_good["row_count"])
+        self.assertEqual(history["buckets"], last_good["buckets"])
+
+        retry_state = load_inventory_refresh_states(self.cache_db)[(item_id, "history")]
+        self.assertEqual(retry_state["status"], "RETRY_WAIT")
+        self.assertEqual(retry_state["error_type"], "InvalidResponse")
+        self.assertEqual(retry_state["consecutive_failures"], 1)
+        self.assertEqual(
+            retry_state["next_retry_at"],
+            (now + timedelta(seconds=60)).isoformat(),
+        )
+
+        books = {item_id: (now - timedelta(seconds=30)).isoformat()}
+        history_states = {item_id: ("PARTIAL", history["fetched_at"])}
+        refresh_states = {(item_id, "history"): retry_state}
+        candidates, skipped = helm_dashboard_module._inventory_refresh_candidates(
+            [(item_id, 1)],
+            books,
+            history_states,
+            refresh_states,
+            now=now + timedelta(seconds=30),
+            force=False,
+        )
+        self.assertEqual(candidates, [])
+        self.assertEqual(skipped, 1)
+
+        candidates, skipped = helm_dashboard_module._inventory_refresh_candidates(
+            [(item_id, 1)],
+            books,
+            history_states,
+            refresh_states,
+            now=now + timedelta(seconds=61),
+            force=False,
+        )
+        self.assertEqual(skipped, 0)
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["resources"], ("history",))
+
+    def test_inventory_refresh_batch_prioritizes_armed_then_oldest_and_item_id(self) -> None:
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        ages_hours = {1: 10, 2: 20, 3: 30, 4: 50, 5: 50, 6: 60, 7: 70}
+        for item_id, age_hours in ages_hours.items():
+            upsert_inventory(self.helm_db, item_id, f"Item {item_id}", 5)
+            with sqlite3.connect(self.helm_db) as connection:
+                connection.execute(
+                    "UPDATE player_inventory SET alert_armed=? WHERE item_id=?",
+                    (int(item_id in {6, 7}), item_id),
+                )
+            captured_at = now - timedelta(hours=age_hours)
+            with sqlite3.connect(self.cache_db) as connection:
+                connection.execute(
+                    "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
+                    "VALUES(?,?,?,?)",
+                    (item_id, '[{"price":"100","quantity":"5"}]', "[]", captured_at.isoformat()),
+                )
+            history = parse_trade_history(
+                [{
+                    "itemId": item_id, "timestamp": captured_at.isoformat(),
+                    "averagePrice": 105, "tradeVolume": 50,
+                    "lowesSellPrice": 100, "highestSellPrice": 110,
+                }],
+                item_id, available_at=captured_at,
+            )
+            save_trade_history(self.cache_db, history)
+
+        calls: list[str] = []
+
+        def fake_get_json(session: object, *, base_url: str, path: str,
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
+            calls.append(path)
+            if path == "/api/Items/metadata":
+                return [
+                    {"id": item_id, "name": f"Item {item_id}", "tradeable": True, "discontinued": False}
+                    for item_id in ages_hours
+                ]
+            if "/prices/history/" in path:
+                item_id = int(path.split("/history/")[1].split("?")[0])
+                return [{
+                    "itemId": item_id, "timestamp": now.isoformat(),
+                    "averagePrice": 110, "tradeVolume": 60,
+                    "lowesSellPrice": 105, "highestSellPrice": 115,
+                }]
+            item_id = int(path.rsplit("/", 1)[1])
+            return {
+                "itemId": item_id,
+                "highestBuyPricesWithVolume": [{"key": "100", "value": "5"}],
+                "lowestSellPricesWithVolume": [{"key": "110", "value": "5"}],
+            }
+
+        paths = (str(self.helm_db), str(self.helm_db), str(self.cache_db), str(self.history_db))
+        with patch.object(helm_dashboard_module, "_paths", return_value=paths), patch.object(
+            helm_dashboard_module, "get_json", side_effect=fake_get_json
+        ):
+            refreshed = helm_dashboard_module._refresh_inventory_market_data(now=now)
+
+        book_ids = [
+            int(path.rsplit("/", 1)[1]) for path in calls
+            if "/prices/latest/comprehensive/" in path
+        ]
+        self.assertEqual(refreshed, 4)
+        self.assertEqual(book_ids, [7, 6, 4, 5])
+        self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["batch_size"], 4)
+        self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["pending"], 3)
+        self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["refreshed"], 4)
+
+    def test_inventory_refresh_worker_does_not_duplicate_parallel_requests(self) -> None:
+        upsert_inventory(self.helm_db, 61, "Single flight item", 5)
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        started = threading.Event()
+        release = threading.Event()
+        calls: list[str] = []
+        results: list[int] = []
+
+        def fake_get_json(session: object, *, base_url: str, path: str,
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
+            calls.append(path)
+            if path == "/api/Items/metadata":
+                return [{"id": 61, "name": "Single flight item", "tradeable": True, "discontinued": False}]
+            if "/prices/latest/comprehensive/" in path:
+                started.set()
+                if not release.wait(timeout=2):
+                    raise TimeoutError("test release timed out")
+                return {
+                    "itemId": 61,
+                    "highestBuyPricesWithVolume": [{"key": "100", "value": "5"}],
+                    "lowestSellPricesWithVolume": [{"key": "110", "value": "5"}],
+                }
+            return [{
+                "itemId": 61, "timestamp": now.isoformat(),
+                "averagePrice": 110, "tradeVolume": 60,
+                "lowesSellPrice": 105, "highestSellPrice": 115,
+            }]
+
+        paths = (str(self.helm_db), str(self.helm_db), str(self.cache_db), str(self.history_db))
+        with patch.object(helm_dashboard_module, "_paths", return_value=paths), patch.object(
+            helm_dashboard_module, "get_json", side_effect=fake_get_json
+        ):
+            worker = threading.Thread(
+                target=lambda: results.append(
+                    helm_dashboard_module._refresh_inventory_market_data(now=now)
+                )
+            )
+            worker.start()
+            self.assertTrue(started.wait(timeout=1))
+            self.assertEqual(helm_dashboard_module._refresh_inventory_market_data(now=now), 0)
+            release.set()
+            worker.join(timeout=3)
+
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(results, [1])
+        self.assertEqual(
+            sum("/prices/latest/comprehensive/" in path for path in calls), 1
+        )
+
+    def test_scan_alert_survives_refresh_lock_collision_without_forcing_market_get(self) -> None:
+        item_id = 63
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        upsert_inventory(self.helm_db, item_id, "Queued alert item", 5)
+        previous_at = now - timedelta(hours=1)
+        history = parse_trade_history(
+            [{
+                "itemId": item_id,
+                "timestamp": previous_at.isoformat(),
+                "averagePrice": 105,
+                "tradeVolume": 50,
+                "lowesSellPrice": 100,
+                "highestSellPrice": 110,
+            }],
+            item_id,
+            available_at=previous_at,
+        )
+        save_trade_history(self.cache_db, history)
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
+                "VALUES(?,?,?,?)",
+                (
+                    item_id,
+                    '[{"price":"100","quantity":"5"}]',
+                    '[{"price":"110","quantity":"5"}]',
+                    (now - timedelta(seconds=30)).isoformat(),
+                ),
+            )
+
+        paths = (
+            str(self.helm_db),
+            str(self.helm_db),
+            str(self.cache_db),
+            str(self.history_db),
+        )
+        self.assertTrue(helm_dashboard_module._inventory_market_refresh_lock.acquire(False))
+        try:
+            with patch.object(helm_dashboard_module, "_paths", return_value=paths):
+                skipped = helm_dashboard_module._refresh_inventory_market_data(
+                    now=now,
+                    send_alerts=True,
+                )
+        finally:
+            helm_dashboard_module._inventory_market_refresh_lock.release()
+
+        self.assertEqual(skipped, 0)
+        with helm_dashboard_module._inventory_alert_queue_lock:
+            self.assertIn(item_id, helm_dashboard_module._pending_inventory_alert_ids)
+
+        with (
+            patch.object(helm_dashboard_module, "_paths", return_value=paths),
+            patch.object(helm_dashboard_module, "_evaluate_inventory_item", return_value=True) as evaluate,
+            patch.object(
+                helm_dashboard_module,
+                "get_json",
+                side_effect=AssertionError("alert delivery must not force another market GET"),
+            ),
+        ):
+            refreshed = helm_dashboard_module._refresh_inventory_market_data(
+                now=now + timedelta(seconds=1),
+            )
+
+        self.assertEqual(refreshed, 0)
+        evaluate.assert_called_once()
+        self.assertEqual(evaluate.call_args.args[0], item_id)
+        self.assertTrue(evaluate.call_args.kwargs["send_alerts"])
+        with helm_dashboard_module._inventory_alert_queue_lock:
+            self.assertNotIn(item_id, helm_dashboard_module._pending_inventory_alert_ids)
+
+    def test_inventory_payload_exposes_retry_state_and_fails_closed_after_book_error(self) -> None:
+        item_id = 62
+        now = datetime.now(UTC).replace(microsecond=0)
+        upsert_inventory(self.helm_db, item_id, "Stale after failed refresh", 4)
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
+                "VALUES(?,?,?,?)",
+                (item_id, '[{"price":"100","quantity":"4"}]', "[]", now.isoformat()),
+            )
+        save_inventory_refresh_state(
+            self.cache_db, item_id, "book", attempted_at=now, success=False,
+            error_type="RateLimited", retry_after_seconds=120,
+        )
+        paths = (str(self.helm_db), str(self.helm_db), str(self.cache_db), str(self.history_db))
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now if tz is None else now.astimezone(tz)
+
+        with patch.object(helm_dashboard_module, "datetime", FixedDateTime), patch.object(
+            helm_dashboard_module, "_paths", return_value=paths
+        ):
+            payload = helm_dashboard_module._inventory_payload()
+
+        item = next(row for row in payload["items"] if row["item_id"] == item_id)
+        self.assertEqual(item["book_status"], "stale")
+        self.assertEqual(item["book_age_seconds"], 0)
+        self.assertEqual(item["refresh_status"]["book"]["error_type"], "RateLimited")
+        self.assertEqual(
+            item["refresh_status"]["book"]["next_retry_at"],
+            (now + timedelta(seconds=120)).isoformat(),
+        )
+        self.assertEqual(payload["refresh_telemetry"]["batch_limit"], 4)
 
     def test_bid_sweep_uses_depth_and_never_invents_liquidity(self) -> None:
         levels = [{"price": "100", "quantity": "2"}, {"price": "80", "quantity": "3"}]

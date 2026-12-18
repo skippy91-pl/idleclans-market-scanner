@@ -1719,6 +1719,10 @@ test('inventory view exposes liquidation profiles, current bids and aggregate hi
   assert.ok(html.includes('.inventory-actions{display:flex;align-items:center;justify-content:space-between;'));
   assert.match(script, /function formatInventoryDecimal\(value,maxFractionDigits=2\)/);
   assert.match(script, /function formatInventoryTrend\(item\)/);
+  assert.match(script, /function formatInventoryRefreshStatus\(item\)/);
+  assert.match(script, /refresh_telemetry/);
+  assert.match(script, /ostatni przebieg/);
+  assert.match(script, /partia/);
   assert.match(script, /⚪ BRAK REKOMENDACJI/);
   assert.match(script, /Szczegóły danych rynkowych/);
   assert.match(html, /\.inventory-metrics\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
@@ -1809,6 +1813,18 @@ test('inventory card quantity editor preserves drafts across polling and handles
     signal_state: 'HOLD',
     net_average_gp: '10',
     book_status: 'fresh',
+    refresh_status: {
+      book: {
+        status: 'RETRY_WAIT', consecutive_failures: 2,
+        last_attempt_at: '2026-12-18T10:00:00+00:00',
+        next_retry_at: '2026-12-18T10:02:00+00:00', error_type: 'RateLimited',
+      },
+      history: {
+        status: 'OK', consecutive_failures: 0,
+        last_attempt_at: '2026-12-18T09:00:00+00:00',
+        next_retry_at: null, error_type: null,
+      },
+    },
     book_age_seconds: 30,
   }];
   let failWrite = false;
@@ -1883,6 +1899,12 @@ test('inventory card quantity editor preserves drafts across polling and handles
   assert.ok(findAll(inventoryRoot, node => node.textContent === 'Trend: ↑ +12%').length > 0);
   assert.ok(findAll(inventoryRoot, node => node.textContent === 'Pokrycie BID: 100%').length > 0);
   assert.ok(findClass(inventoryRoot, 'inventory-recommendation'));
+  const refreshStatus = findClass(inventoryRoot, 'inventory-refresh-status');
+  assert.match(refreshStatus.textContent, /Księga BID: oczekuje na retry/);
+  assert.match(refreshStatus.textContent, /ostatnia próba 2026-12-18 10:00:00 UTC/);
+  assert.match(refreshStatus.textContent, /następna próba 2026-12-18 10:02:00 UTC/);
+  assert.match(refreshStatus.textContent, /przyczyna RateLimited/);
+  assert.match(refreshStatus.textContent, /Historia: OK/);
   assert.ok(findClass(inventoryRoot, 'inventory-metrics'));
   assert.ok(findClass(inventoryRoot, 'inventory-details'));
   assert.ok(findClass(inventoryRoot, 'inventory-copy-actions'));

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import math
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,6 +19,11 @@ TAX_TTL_SECONDS = 3600
 TRADE_HISTORY_TTL_SECONDS = 21600
 TRADE_HISTORY_RETENTION_DAYS = 7
 TRADE_TREND_MIN_CHANGE_PCT = Decimal("5")
+INVENTORY_REFRESH_RETRY_DELAYS_SECONDS = (60, 120, 300, 600, 900)
+INVENTORY_REFRESH_ERROR_TYPES = {
+    "RateLimited", "ServerError", "HttpError", "Timeout", "ConnectionError",
+    "InvalidResponse", "DatabaseError", "ApiError", "RequestError", "UnknownError",
+}
 
 
 def decimal_value(value: object, field: str) -> Decimal:
@@ -136,8 +142,174 @@ def init_market_cache(db_path: str | Path) -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_inventory_trade_buckets_window
                 ON helm_inventory_trade_buckets(item_id, period, bucket_timestamp);
+            CREATE TABLE IF NOT EXISTS helm_inventory_refresh_state (
+                item_id INTEGER NOT NULL,
+                resource TEXT NOT NULL CHECK(resource IN ('book','history')),
+                status TEXT NOT NULL CHECK(status IN ('OK','RETRY_WAIT','IN_PROGRESS')),
+                consecutive_failures INTEGER NOT NULL DEFAULT 0 CHECK(consecutive_failures >= 0),
+                last_attempt_at TEXT NOT NULL,
+                next_retry_at TEXT NULL,
+                error_type TEXT NULL,
+                PRIMARY KEY(item_id, resource)
+            );
             """
         )
+        schema = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='helm_inventory_refresh_state'"
+        ).fetchone()
+        if schema is not None and "'IN_PROGRESS'" not in str(schema[0]):
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "ALTER TABLE helm_inventory_refresh_state "
+                "RENAME TO helm_inventory_refresh_state_legacy"
+            )
+            connection.execute(
+                "CREATE TABLE helm_inventory_refresh_state ("
+                "item_id INTEGER NOT NULL,"
+                "resource TEXT NOT NULL CHECK(resource IN ('book','history')),"
+                "status TEXT NOT NULL CHECK(status IN ('OK','RETRY_WAIT','IN_PROGRESS')),"
+                "consecutive_failures INTEGER NOT NULL DEFAULT 0 CHECK(consecutive_failures >= 0),"
+                "last_attempt_at TEXT NOT NULL,"
+                "next_retry_at TEXT NULL,"
+                "error_type TEXT NULL,"
+                "PRIMARY KEY(item_id, resource)"
+                ")"
+            )
+            connection.execute(
+                "INSERT INTO helm_inventory_refresh_state("
+                "item_id,resource,status,consecutive_failures,last_attempt_at,next_retry_at,error_type"
+                ") SELECT item_id,resource,status,consecutive_failures,last_attempt_at,"
+                "next_retry_at,error_type FROM helm_inventory_refresh_state_legacy"
+            )
+            connection.execute("DROP TABLE helm_inventory_refresh_state_legacy")
+
+
+def load_inventory_refresh_states(
+    db_path: str | Path,
+) -> dict[tuple[int, str], dict[str, Any]]:
+    """Read per-item retry metadata without modifying the shared market cache."""
+    with contextlib.closing(connect_read_only(db_path)) as connection:
+        rows = connection.execute(
+            "SELECT item_id,resource,status,consecutive_failures,last_attempt_at,"
+            "next_retry_at,error_type FROM helm_inventory_refresh_state"
+        ).fetchall()
+    return {
+        (int(row[0]), str(row[1])): {
+            "status": str(row[2]),
+            "consecutive_failures": int(row[3]),
+            "last_attempt_at": str(row[4]),
+            "next_retry_at": row[5],
+            "error_type": row[6],
+        }
+        for row in rows
+    }
+
+
+def mark_inventory_refresh_in_progress(
+    db_path: str | Path,
+    item_id: int,
+    resource: str,
+    *,
+    attempted_at: datetime,
+) -> dict[str, Any]:
+    """Publish an in-progress resource refresh while preserving its retry count."""
+    if resource not in {"book", "history"}:
+        raise ValueError("invalid inventory refresh resource")
+    if attempted_at.tzinfo is None:
+        raise ValueError("refresh attempt timestamp must be timezone-aware")
+    attempted = attempted_at.astimezone(UTC)
+    with _connection(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        previous = connection.execute(
+            "SELECT consecutive_failures FROM helm_inventory_refresh_state "
+            "WHERE item_id=? AND resource=?",
+            (item_id, resource),
+        ).fetchone()
+        failures = int(previous[0]) if previous is not None else 0
+        connection.execute(
+            "INSERT INTO helm_inventory_refresh_state("
+            "item_id,resource,status,consecutive_failures,last_attempt_at,next_retry_at,error_type"
+            ") VALUES(?,?,'IN_PROGRESS',?,?,NULL,NULL) "
+            "ON CONFLICT(item_id,resource) DO UPDATE SET "
+            "status='IN_PROGRESS',last_attempt_at=excluded.last_attempt_at,"
+            "next_retry_at=NULL,error_type=NULL",
+            (item_id, resource, failures, attempted.isoformat()),
+        )
+    return {
+        "status": "IN_PROGRESS",
+        "consecutive_failures": failures,
+        "last_attempt_at": attempted.isoformat(),
+        "next_retry_at": None,
+        "error_type": None,
+    }
+
+
+def save_inventory_refresh_state(
+    db_path: str | Path,
+    item_id: int,
+    resource: str,
+    *,
+    attempted_at: datetime,
+    success: bool,
+    error_type: str | None = None,
+    retry_after_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Persist a bounded retry schedule for one item and one market resource."""
+    if resource not in {"book", "history"}:
+        raise ValueError("invalid inventory refresh resource")
+    if attempted_at.tzinfo is None:
+        raise ValueError("refresh attempt timestamp must be timezone-aware")
+    attempted = attempted_at.astimezone(UTC)
+    with _connection(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        previous = connection.execute(
+            "SELECT consecutive_failures FROM helm_inventory_refresh_state "
+            "WHERE item_id=? AND resource=?",
+            (item_id, resource),
+        ).fetchone()
+        if success:
+            failures = 0
+            status = "OK"
+            next_retry_at = None
+            normalized_error = None
+        else:
+            failures = min(
+                int(previous[0] if previous is not None else 0) + 1,
+                len(INVENTORY_REFRESH_RETRY_DELAYS_SECONDS),
+            )
+            delay = float(INVENTORY_REFRESH_RETRY_DELAYS_SECONDS[failures - 1])
+            if retry_after_seconds is not None:
+                try:
+                    retry_after = float(retry_after_seconds)
+                except (TypeError, ValueError, OverflowError):
+                    retry_after = -1.0
+                if math.isfinite(retry_after) and retry_after >= 0:
+                    delay = max(delay, min(retry_after, 900.0))
+            status = "RETRY_WAIT"
+            next_retry_at = (attempted + timedelta(seconds=delay)).isoformat()
+            normalized_error = (
+                error_type if error_type in INVENTORY_REFRESH_ERROR_TYPES else "UnknownError"
+            )
+        connection.execute(
+            "INSERT INTO helm_inventory_refresh_state("
+            "item_id,resource,status,consecutive_failures,last_attempt_at,next_retry_at,error_type"
+            ") VALUES(?,?,?,?,?,?,?) ON CONFLICT(item_id,resource) DO UPDATE SET "
+            "status=excluded.status,consecutive_failures=excluded.consecutive_failures,"
+            "last_attempt_at=excluded.last_attempt_at,next_retry_at=excluded.next_retry_at,"
+            "error_type=excluded.error_type",
+            (
+                item_id, resource, status, failures, attempted.isoformat(),
+                next_retry_at, normalized_error,
+            ),
+        )
+    return {
+        "status": status,
+        "consecutive_failures": failures,
+        "last_attempt_at": attempted.isoformat(),
+        "next_retry_at": next_retry_at,
+        "error_type": normalized_error,
+    }
 
 
 def parse_trade_history(
@@ -194,10 +366,16 @@ def parse_trade_history(
         except (KeyError, TypeError, ValueError):
             invalid += 1
     rows = [buckets[key] for key in sorted(buckets)]
-    status = "MISSING" if not rows else "PARTIAL" if invalid else "OK"
+    status = (
+        "ERROR" if invalid and not rows
+        else "MISSING" if not rows
+        else "PARTIAL" if invalid
+        else "OK"
+    )
     return {"item_id": item_id, "period": period, "status": status,
             "fetched_at": received, "row_count": len(rows), "buckets": rows,
-            "invalid_row_count": invalid}
+            "invalid_row_count": invalid,
+            "error_type": "InvalidResponse" if status in {"PARTIAL", "ERROR"} else None}
 
 
 def save_trade_history(db_path: str | Path, result: dict[str, Any]) -> None:
@@ -234,9 +412,14 @@ def save_trade_history(db_path: str | Path, result: dict[str, Any]) -> None:
         connection.execute(
             "INSERT INTO helm_inventory_history_state(item_id,period,status,fetched_at,row_count,error_type) "
             "VALUES(?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET period=excluded.period,"
-            "status=excluded.status,fetched_at=excluded.fetched_at,row_count=excluded.row_count,"
+            "status=excluded.status,fetched_at=CASE WHEN excluded.status IN ('ERROR','PARTIAL') THEN "
+            "COALESCE(NULLIF(helm_inventory_history_state.fetched_at,''),'') "
+            "ELSE excluded.fetched_at END,row_count=CASE WHEN excluded.status IN ('ERROR','PARTIAL') THEN "
+            "helm_inventory_history_state.row_count ELSE excluded.row_count END,"
             "error_type=excluded.error_type",
-            (item_id, period, status, fetched_at, int(result.get("row_count", 0)),
+            (item_id, period, status,
+             "" if status in {"ERROR", "PARTIAL"} else fetched_at,
+             0 if status in {"ERROR", "PARTIAL"} else int(result.get("row_count", 0)),
              result.get("error_type")),
         )
 

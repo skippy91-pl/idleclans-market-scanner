@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import AsyncIterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
@@ -77,6 +78,9 @@ from tools.helm_inventory import (
     cached_tax,
     init_inventory,
     init_market_cache,
+    load_inventory_refresh_states,
+    mark_inventory_refresh_in_progress,
+    save_inventory_refresh_state,
     sell_inventory,
     undo_sale,
     upsert_inventory,
@@ -97,6 +101,16 @@ DEFAULT_HISTORY_PATH = str(DEFAULT_MARKET_HISTORY_DB_PATH)
 ANALYTICS_TIMEZONE = ZoneInfo("Europe/Warsaw")
 INVENTORY_BOOK_TTL_SECONDS = 300
 INVENTORY_REFRESH_INTERVAL_SECONDS = 60
+INVENTORY_REFRESH_BATCH_SIZE = 4
+INVENTORY_REFRESH_LAST_METRICS: dict[str, Any] = {
+    "last_run_at": None, "duration_seconds": None, "pending": 0,
+    "refreshed": 0, "skipped_backoff": 0, "failed": 0,
+    "batch_size": 0, "batch_limit": INVENTORY_REFRESH_BATCH_SIZE,
+}
+_inventory_market_refresh_lock = threading.Lock()
+_inventory_alert_queue_lock = threading.Lock()
+_pending_inventory_alerts: deque[int] = deque()
+_pending_inventory_alert_ids: set[int] = set()
 TAILSCALE_IPV4 = ipaddress.ip_network("100.64.0.0/10")
 TAILSCALE_IPV6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
@@ -1907,6 +1921,7 @@ def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
                     "SELECT item_id,bids_json,asks_json,captured_at FROM helm_inventory_books"
                 )
             }
+        refresh_states = load_inventory_refresh_states(cache_db)
     except sqlite3.Error as exc:
         raise HTTPException(status_code=503, detail="Inventory or market cache database is unavailable") from exc
     rows: list[dict[str, Any]] = []
@@ -1921,17 +1936,19 @@ def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
     catalog_by_id = {int(item["item_id"]): item for item in catalog}
     for row in items:
         cached_book = books.get(int(row["item_id"]))
+        book_data_valid = True
         try:
-            bids = json.loads(cached_book["bids_json"]) if cached_book else []
-            asks = json.loads(cached_book["asks_json"]) if cached_book else []
-        except (TypeError, json.JSONDecodeError):
+            raw_bids = json.loads(cached_book["bids_json"]) if cached_book else []
+            raw_asks = json.loads(cached_book["asks_json"]) if cached_book else []
+            bids = _cached_market_decimal_levels(raw_bids, "bid")
+            asks = _cached_market_decimal_levels(raw_asks, "ask")
+        except (TypeError, ValueError, json.JSONDecodeError):
             bids = []
             asks = []
-        if not isinstance(bids, list):
-            bids = []
-        if not isinstance(asks, list):
-            asks = []
+            book_data_valid = False
         book_captured_at = cached_book["captured_at"] if cached_book else None
+        book_refresh_state = refresh_states.get((int(row["item_id"]), "book"), {})
+        history_refresh_state = refresh_states.get((int(row["item_id"]), "history"), {})
         book_age_seconds: int | None = None
         book_status = "missing"
         if book_captured_at:
@@ -1948,6 +1965,10 @@ def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
                 )
             except (TypeError, ValueError):
                 book_status = "invalid"
+        if not book_data_valid:
+            book_status = "invalid"
+        if book_refresh_state.get("error_type") and book_status == "fresh":
+            book_status = "stale"
         history = inventory_load_trade_history(cache_db, int(row["item_id"]))
         catalog_row = catalog_by_id.get(int(row["item_id"]))
         catalog_known = catalog_row is not None and catalog_row["tradeable"] is not None
@@ -2026,6 +2047,22 @@ def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
                 "bids": bids, "book_status": book_status,
                 "book_captured_at": book_captured_at,
                 "book_age_seconds": book_age_seconds,
+                "refresh_status": {
+                    "book": {
+                        "status": book_refresh_state.get("status", "IDLE"),
+                        "consecutive_failures": book_refresh_state.get("consecutive_failures", 0),
+                        "last_attempt_at": book_refresh_state.get("last_attempt_at"),
+                        "next_retry_at": book_refresh_state.get("next_retry_at"),
+                        "error_type": book_refresh_state.get("error_type"),
+                    },
+                    "history": {
+                        "status": history_refresh_state.get("status", "IDLE"),
+                        "consecutive_failures": history_refresh_state.get("consecutive_failures", 0),
+                        "last_attempt_at": history_refresh_state.get("last_attempt_at"),
+                        "next_retry_at": history_refresh_state.get("next_retry_at"),
+                        "error_type": history_refresh_state.get("error_type"),
+                    },
+                },
                 "last_alert_at": row["last_alert_at"]}
         rows.append(item)
         if leader is None or (quick_value is not None and quick_value > Decimal(leader["net_now_gp"] or "-1")):
@@ -2071,7 +2108,8 @@ def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
                        "net_sales_receipts_gp": str(realized),
                        "realized_gp": str(realized),
                        "leader": leader, "slots": slots,
-                       "book_ttl_seconds": INVENTORY_BOOK_TTL_SECONDS})
+                       "book_ttl_seconds": INVENTORY_BOOK_TTL_SECONDS,
+                       "refresh_telemetry": dict(INVENTORY_REFRESH_LAST_METRICS)})
 
 
 @app.get("/api/inventory")
@@ -2606,13 +2644,35 @@ def _market_decimal_levels(payload: object, field: str) -> list[dict[str, str]]:
     result: list[dict[str, str]] = []
     for level in payload:
         if not isinstance(level, dict):
-            continue
+            raise ValueError("Order-book level must be an object")
         price = inventory_decimal(level.get("key"), "market price")
         quantity = inventory_decimal(level.get("value"), "market quantity")
         if price < 0 or quantity < 0 or quantity != quantity.to_integral_value():
-            continue
+            raise ValueError("Order-book level contains an invalid price or quantity")
         result.append({"price": str(price), "quantity": str(int(quantity))})
     return sorted(result, key=lambda row: inventory_decimal(row["price"], field), reverse=field == "bid")
+
+
+def _cached_market_decimal_levels(
+    payload: object, field: str
+) -> list[dict[str, str]]:
+    """Validate a normalized order-book side loaded from the persistent cache."""
+    if not isinstance(payload, list):
+        raise ValueError("Cached order-book side must be a list")
+    result: list[dict[str, str]] = []
+    for level in payload:
+        if not isinstance(level, dict):
+            raise ValueError("Cached order-book level must be an object")
+        price = inventory_decimal(level.get("price"), "cached market price")
+        quantity = inventory_decimal(level.get("quantity"), "cached market quantity")
+        if price < 0 or quantity < 0 or quantity != quantity.to_integral_value():
+            raise ValueError("Cached order-book level contains an invalid price or quantity")
+        result.append({"price": str(price), "quantity": str(int(quantity))})
+    return sorted(
+        result,
+        key=lambda row: inventory_decimal(row["price"], field),
+        reverse=field == "bid",
+    )
 
 
 def _inventory_book_is_stale(
@@ -2656,225 +2716,621 @@ def _inventory_tax_allows_alert(tax_info: dict[str, Any]) -> bool:
     return tax_info.get("source") == "api_cache" and bool(tax_info.get("fetched_at"))
 
 
+def _inventory_refresh_error_type(exc: Exception) -> str:
+    """Map transport and validation failures to a safe, stable UI category."""
+    if isinstance(exc, MarketApiError):
+        status = exc.status_code
+        if status == 429:
+            return "RateLimited"
+        if status is not None and 500 <= status <= 599:
+            return "ServerError"
+        if status is not None:
+            return "HttpError"
+        cause = exc.cause_type
+        if cause == "Timeout":
+            return "Timeout"
+        if cause == "ConnectionError":
+            return "ConnectionError"
+        if cause == "InvalidResponse":
+            return "InvalidResponse"
+        return "ApiError"
+    if isinstance(exc, requests.Timeout):
+        return "Timeout"
+    if isinstance(exc, requests.ConnectionError):
+        return "ConnectionError"
+    if isinstance(exc, sqlite3.Error):
+        return "DatabaseError"
+    if isinstance(exc, OSError):
+        return "RequestError"
+    if isinstance(exc, (TypeError, ValueError, KeyError)):
+        return "InvalidResponse"
+    return "RequestError"
+
+
+def _inventory_refresh_retry_due(
+    state: dict[str, Any],
+    *,
+    now: datetime,
+    force: bool,
+) -> bool:
+    if force or not state or not state.get("next_retry_at"):
+        return True
+    try:
+        retry_at = datetime.fromisoformat(
+            str(state["next_retry_at"]).replace("Z", "+00:00")
+        )
+        if retry_at.tzinfo is None:
+            return True
+        return now >= retry_at.astimezone(UTC)
+    except (TypeError, ValueError):
+        return True
+
+
+def _inventory_timestamp_order(value: object) -> float:
+    if not value:
+        return float("-inf")
+    try:
+        timestamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=UTC)
+        return timestamp.astimezone(UTC).timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return float("-inf")
+
+
+def _inventory_refresh_candidates(
+    active: list[Any],
+    books: dict[int, str],
+    history_states: dict[int, tuple[str, str]],
+    refresh_states: dict[tuple[int, str], dict[str, Any]],
+    *,
+    now: datetime,
+    force: bool,
+) -> tuple[list[dict[str, Any]], int]:
+    candidates: list[dict[str, Any]] = []
+    skipped_backoff = 0
+    for row in active:
+        item_id = int(row[0])
+        book_state = refresh_states.get((item_id, "book"), {})
+        history_refresh = refresh_states.get((item_id, "history"), {})
+        history_status, history_fetched_at = history_states.get(
+            item_id, ("MISSING", "")
+        )
+        book_needs_refresh = (
+            force
+            or book_state.get("status") == "IN_PROGRESS"
+            or bool(book_state.get("error_type"))
+            or _inventory_book_is_stale(books.get(item_id), now=now)
+        )
+        history_needs_refresh = (
+            force
+            or history_refresh.get("status") == "IN_PROGRESS"
+            or history_status in {"PARTIAL", "ERROR"}
+            or bool(history_refresh.get("error_type"))
+            or _inventory_history_is_stale(history_fetched_at, now=now)
+        )
+        resources: list[str] = []
+        stale_timestamps: list[object] = []
+        skipped_item = False
+        if book_needs_refresh:
+            if _inventory_refresh_retry_due(book_state, now=now, force=force):
+                resources.append("book")
+                stale_timestamps.append(books.get(item_id))
+            else:
+                skipped_item = True
+        if history_needs_refresh:
+            if _inventory_refresh_retry_due(history_refresh, now=now, force=force):
+                resources.append("history")
+                stale_timestamps.append(history_fetched_at)
+            else:
+                skipped_item = True
+        if resources:
+            candidates.append({
+                "item_id": item_id,
+                "alert_armed": bool(row[1]),
+                "resources": tuple(resources),
+                "oldest_timestamp": min(
+                    _inventory_timestamp_order(value) for value in stale_timestamps
+                ),
+            })
+        elif skipped_item:
+            skipped_backoff += 1
+    candidates.sort(
+        key=lambda item: (
+            -int(item["alert_armed"]),
+            item["oldest_timestamp"],
+            item["item_id"],
+        )
+    )
+    return candidates, skipped_backoff
+
+
+def _record_inventory_refresh_failure(
+    cache_db: str,
+    item_id: int,
+    resource: str,
+    *,
+    current: datetime,
+    exc: Exception,
+) -> None:
+    with contextlib.suppress(OSError, sqlite3.Error, ValueError):
+        save_inventory_refresh_state(
+            cache_db,
+            item_id,
+            resource,
+            attempted_at=current,
+            success=False,
+            error_type=_inventory_refresh_error_type(exc),
+            retry_after_seconds=(
+                exc.retry_after_seconds if isinstance(exc, MarketApiError) else None
+            ),
+        )
+
+
+def _mark_inventory_refresh_started(
+    cache_db: str,
+    item_id: int,
+    resource: str,
+    *,
+    attempted_at: datetime,
+) -> dict[str, Any]:
+    """Record an inventory refresh start without widening module import groups."""
+    return mark_inventory_refresh_in_progress(
+        cache_db,
+        item_id,
+        resource,
+        attempted_at=attempted_at,
+    )
+
+
+def _evaluate_inventory_item(
+    item_id: int,
+    *,
+    current: datetime,
+    session: requests.Session,
+    helm_db: str,
+    cache_db: str,
+    send_alerts: bool,
+) -> bool:
+    """Evaluate one cached inventory snapshot; return False while retryable data is incomplete."""
+    try:
+        with contextlib.closing(connect_read_only(cache_db)) as connection:
+            book = connection.execute(
+                "SELECT bids_json,asks_json,captured_at FROM helm_inventory_books "
+                "WHERE item_id=?",
+                (item_id,),
+            ).fetchone()
+            catalog = connection.execute(
+                "SELECT tradeable,discontinued FROM helm_item_catalog WHERE item_id=?",
+                (item_id,),
+            ).fetchone()
+        with contextlib.closing(connect_read_only(helm_db)) as connection:
+            item = connection.execute(
+                "SELECT item_name,quantity,signal_state,data_quality,alert_armed,last_alert_at "
+                "FROM player_inventory WHERE item_id=? AND quantity>0",
+                (item_id,),
+            ).fetchone()
+    except (OSError, sqlite3.Error):
+        return False
+
+    if item is None or (send_alerts and not bool(item[4])):
+        return True
+    if book is None:
+        return False
+
+    try:
+        bids = _cached_market_decimal_levels(json.loads(str(book[0])), "bid")
+        asks = _cached_market_decimal_levels(json.loads(str(book[1])), "ask")
+        captured_at = str(book[2])
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return False
+    if _inventory_book_is_stale(captured_at, now=current):
+        return False
+
+    history = inventory_load_trade_history(cache_db, item_id)
+    tax_info = cached_tax(cache_db, now=current)
+    advice = inventory_liquidation_advice(
+        quantity=int(item[1]),
+        bids=bids,
+        asks=asks,
+        history=history,
+        tax=tax_info["rate"],
+        profile="BALANCED",
+        book_status="fresh",
+        tax_status="OK" if tax_info["source"] == "api_cache" else (
+            "STALE" if tax_info["source"] == "stale_cache" else "MISSING"
+        ),
+        tradeable=catalog is not None and catalog[0] == 1 and catalog[1] != 1,
+        now=current,
+    )
+    retryable_history = (
+        history.get("status") in {"PARTIAL", "ERROR"}
+        or advice["data_status"] in {"STALE", "PARTIAL"}
+    )
+
+    should_alert = (
+        send_alerts
+        and bool(item[4])
+        and _inventory_tax_allows_alert(tax_info)
+        and advice["data_status"] == "OK"
+        and advice["recommendation"] in {"SELL_NOW", "REDUCE"}
+        and advice["quick_liquidation_covered_net_gp"] is not None
+    )
+    timestamp = current.isoformat()
+    last_alert = item[5]
+    alert_sent = False
+    if should_alert and last_alert:
+        try:
+            last_dt = datetime.fromisoformat(str(last_alert).replace("Z", "+00:00"))
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=UTC)
+            should_alert = (current - last_dt.astimezone(UTC)).total_seconds() >= 300
+        except ValueError:
+            should_alert = True
+    if should_alert:
+        webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+        if webhook:
+            with contextlib.suppress(ValueError, requests.RequestException):
+                url = validate_webhook_url(webhook)
+                response = session.post(
+                    url,
+                    json={
+                        "content": (
+                            f"SYGNAŁ SZYBKIEJ LIKWIDACJI: {item[0]} · widoczne wpływy netto "
+                            f"{advice['quick_liquidation_covered_net_gp']} GP · "
+                            f"pokryte {advice['covered_quantity']}/{item[1]} szt."
+                        )
+                    },
+                    timeout=10,
+                )
+                response.raise_for_status()
+                last_alert = timestamp
+                alert_sent = True
+
+    signal_state = {
+        "SELL_NOW": "SELL_NOW",
+        "REDUCE": "LIMIT_SELL",
+        "LIST": "LIMIT_SELL",
+        "HOLD": "HOLD",
+    }.get(advice["recommendation"], "HOLD")
+    data_quality = (
+        "OK" if advice["data_status"] == "OK"
+        else "LOW_CONFIDENCE" if advice["data_status"] in {"STALE", "PARTIAL"}
+        else "LOW_DATA"
+    )
+    with contextlib.suppress(sqlite3.Error), contextlib.closing(
+        sqlite3.connect(helm_db, timeout=5.0)
+    ) as connection:
+        connection.execute(
+            "UPDATE player_inventory SET signal_state=?,data_quality=?,alert_armed=?,"
+            "last_alert_at=?,updated_at=? WHERE item_id=?",
+            (
+                signal_state,
+                data_quality,
+                int(bool(item[4]) if not alert_sent else False),
+                last_alert,
+                timestamp,
+                item_id,
+            ),
+        )
+        connection.commit()
+
+    return not retryable_history
+
+
+def _queue_inventory_alerts(helm_db: str) -> None:
+    """Remember armed alerts before trying to enter the single-flight refresh worker."""
+    try:
+        with contextlib.closing(connect_read_only(helm_db)) as connection:
+            rows = connection.execute(
+                "SELECT item_id FROM player_inventory "
+                "WHERE quantity>0 AND alert_armed=1 ORDER BY item_id"
+            ).fetchall()
+    except (OSError, sqlite3.Error):
+        return
+
+    with _inventory_alert_queue_lock:
+        for row in rows:
+            item_id = int(row[0])
+            if item_id not in _pending_inventory_alert_ids:
+                _pending_inventory_alert_ids.add(item_id)
+                _pending_inventory_alerts.append(item_id)
+
+
+def _process_pending_inventory_alerts(
+    *,
+    current: datetime,
+    helm_db: str,
+    cache_db: str,
+) -> None:
+    """Evaluate a bounded FIFO batch of queued alerts without forcing another market GET."""
+    with _inventory_alert_queue_lock:
+        count = min(INVENTORY_REFRESH_BATCH_SIZE, len(_pending_inventory_alerts))
+        pending = [_pending_inventory_alerts.popleft() for _ in range(count)]
+    if not pending:
+        return
+
+    session = requests.Session()
+    try:
+        for item_id in pending:
+            try:
+                ready = _evaluate_inventory_item(
+                    item_id,
+                    current=current,
+                    session=session,
+                    helm_db=helm_db,
+                    cache_db=cache_db,
+                    send_alerts=True,
+                )
+            except (
+                MarketApiError, requests.RequestException, OSError, sqlite3.Error,
+                TypeError, ValueError,
+            ):
+                ready = False
+
+            with _inventory_alert_queue_lock:
+                if ready:
+                    _pending_inventory_alert_ids.discard(item_id)
+                else:
+                    _pending_inventory_alerts.append(item_id)
+    finally:
+        session.close()
+
+
+def _refresh_inventory_book(
+    item_id: int,
+    *,
+    current: datetime,
+    session: requests.Session,
+    limiter: SQLiteMarketCache,
+    helm_db: str,
+    cache_db: str,
+    send_alerts: bool,
+) -> bool:
+    try:
+        _mark_inventory_refresh_started(
+            cache_db, item_id, "book", attempted_at=current
+        )
+        payload = get_json(
+            session,
+            base_url=DEFAULT_BASE_URL,
+            path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
+            request_limiter=limiter,
+            retry_on_rate_limit=False,
+        )
+        if (
+            not isinstance(payload, dict)
+            or "highestBuyPricesWithVolume" not in payload
+            or "lowestSellPricesWithVolume" not in payload
+            or (
+                payload.get("itemId") is not None
+                and str(payload["itemId"]) != str(item_id)
+            )
+        ):
+            raise ValueError("Invalid comprehensive book payload")
+        bids = _market_decimal_levels(payload["highestBuyPricesWithVolume"], "bid")
+        asks = _market_decimal_levels(payload["lowestSellPricesWithVolume"], "ask")
+        timestamp = current.isoformat()
+        with contextlib.closing(sqlite3.connect(cache_db, timeout=5.0)) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
+                "VALUES(?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET "
+                "bids_json=excluded.bids_json,asks_json=excluded.asks_json,"
+                "captured_at=excluded.captured_at",
+                (item_id, json.dumps(bids), json.dumps(asks), timestamp),
+            )
+            connection.commit()
+    except (
+        MarketApiError, requests.RequestException, OSError, sqlite3.Error,
+        TypeError, ValueError,
+    ) as exc:
+        _record_inventory_refresh_failure(
+            cache_db, item_id, "book", current=current, exc=exc
+        )
+        return False
+
+    with contextlib.suppress(OSError, sqlite3.Error, ValueError):
+        save_inventory_refresh_state(
+            cache_db, item_id, "book", attempted_at=current, success=True
+        )
+
+    _evaluate_inventory_item(
+        item_id,
+        current=current,
+        session=session,
+        helm_db=helm_db,
+        cache_db=cache_db,
+        send_alerts=send_alerts,
+    )
+    return True
+
+def _refresh_inventory_history(
+    item_id: int,
+    *,
+    current: datetime,
+    session: requests.Session,
+    limiter: SQLiteMarketCache,
+    cache_db: str,
+) -> bool:
+    try:
+        _mark_inventory_refresh_started(
+            cache_db, item_id, "history", attempted_at=current
+        )
+        response = get_json(
+            session,
+            base_url=DEFAULT_BASE_URL,
+            path=f"/api/PlayerMarket/items/prices/history/{item_id}?period=1d",
+            request_limiter=limiter,
+            retry_on_rate_limit=False,
+        )
+        result = inventory_parse_trade_history(
+            response, item_id, period="1d", available_at=current
+        )
+        if result.get("status") == "PARTIAL":
+            inventory_save_trade_history(cache_db, result)
+            _record_inventory_refresh_failure(
+                cache_db,
+                item_id,
+                "history",
+                current=current,
+                exc=ValueError("Partial trade history payload"),
+            )
+            return False
+        if result.get("status") == "ERROR":
+            raise ValueError("Invalid trade history payload")
+        inventory_save_trade_history(cache_db, result)
+    except (
+        MarketApiError, requests.RequestException, OSError, sqlite3.Error,
+        TypeError, ValueError, KeyError,
+    ) as exc:
+        error_type = _inventory_refresh_error_type(exc)
+        with contextlib.suppress(OSError, sqlite3.Error, ValueError):
+            inventory_save_trade_history(
+                cache_db,
+                {
+                    "item_id": item_id,
+                    "period": "1d",
+                    "status": "ERROR",
+                    "fetched_at": current.isoformat(),
+                    "row_count": 0,
+                    "buckets": [],
+                    "error_type": error_type,
+                },
+            )
+        _record_inventory_refresh_failure(
+            cache_db, item_id, "history", current=current, exc=exc
+        )
+        return False
+    with contextlib.suppress(OSError, sqlite3.Error, ValueError):
+        save_inventory_refresh_state(
+            cache_db, item_id, "history", attempted_at=current, success=True
+        )
+    return True
+
+
 def _refresh_inventory_market_data(
     *,
     now: datetime | None = None,
     force: bool = False,
     send_alerts: bool = False,
 ) -> int:
-    """Refresh stale books and per-item history with paced background GETs only."""
+    """Refresh due inventory data and preserve scan alert requests across lock collisions."""
     helm_db, _, cache_db, _ = _paths()
+    if send_alerts:
+        _queue_inventory_alerts(helm_db)
+    if not _inventory_market_refresh_lock.acquire(blocking=False):
+        return 0
+
+    started = time.perf_counter()
     current = (now or datetime.now(UTC)).astimezone(UTC)
+    metrics: dict[str, Any] = {
+        "last_run_at": current.isoformat(),
+        "duration_seconds": 0.0,
+        "pending": 0,
+        "refreshed": 0,
+        "skipped_backoff": 0,
+        "failed": 0,
+        "batch_size": 0,
+        "batch_limit": INVENTORY_REFRESH_BATCH_SIZE,
+    }
+    updated = 0
     try:
-        with contextlib.closing(connect_read_only(helm_db)) as connection:
-            active = connection.execute(
-                "SELECT item_id FROM player_inventory WHERE quantity>0 ORDER BY item_id"
-            ).fetchall()
-        with contextlib.closing(connect_read_only(cache_db)) as connection:
-            cached = {
-                int(row[0]): str(row[1])
-                for row in connection.execute(
-                    "SELECT item_id,captured_at FROM helm_inventory_books"
-                )
-            }
-            history_states = {
-                int(row[0]): (str(row[1]), str(row[2]))
-                for row in connection.execute(
-                    "SELECT item_id,status,fetched_at FROM helm_inventory_history_state"
-                )
-            }
-    except (OSError, sqlite3.Error):
-        return 0
-
-    stale_ids = [
-        int(row[0])
-        for row in active
-        if _inventory_book_is_stale(cached.get(int(row[0])), now=current, force=force)
-    ]
-    stale_history_ids = [
-        int(row[0]) for row in active
-        if _inventory_history_is_stale(
-            history_states.get(int(row[0]), (None, None))[1],
-            now=current, force=force,
-        )
-    ]
-    if not stale_ids and not stale_history_ids:
-        return 0
-
-    session = requests.Session()
-    limiter = SQLiteMarketCache(cache_db)
-    try:
-        if stale_ids:
-            try:
-                metadata = get_json(
-                    session,
-                    base_url=DEFAULT_BASE_URL,
-                    path="/api/Items/metadata",
-                    request_limiter=limiter,
-                )
-                inventory_replace_item_catalog(cache_db, metadata)
-            except (MarketApiError, requests.RequestException, OSError, sqlite3.Error, ValueError):
-                # Catalog refresh is best-effort; an existing book can still be refreshed.
-                pass
-
-        updated = 0
-        for item_id in stale_ids:
-            try:
-                payload = get_json(
-                    session,
-                    base_url=DEFAULT_BASE_URL,
-                    path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
-                    request_limiter=limiter,
-                )
-                if (
-                    not isinstance(payload, dict)
-                    or "highestBuyPricesWithVolume" not in payload
-                    or "lowestSellPricesWithVolume" not in payload
-                ):
-                    continue
-                if payload.get("itemId") is not None and str(payload["itemId"]) != str(item_id):
-                    continue
-                bids = _market_decimal_levels(payload["highestBuyPricesWithVolume"], "bid")
-                asks = _market_decimal_levels(payload["lowestSellPricesWithVolume"], "ask")
-            except (
-                MarketApiError,
-                requests.RequestException,
-                OSError,
-                sqlite3.Error,
-                TypeError,
-                ValueError,
-            ):
-                # Preserve the last known good book and retry after the next interval.
-                continue
-
-            timestamp = current.isoformat()
-            try:
-                with contextlib.closing(sqlite3.connect(cache_db, timeout=5.0)) as connection:
-                    connection.execute(
-                        "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
-                        "VALUES(?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET "
-                        "bids_json=excluded.bids_json,asks_json=excluded.asks_json,"
-                        "captured_at=excluded.captured_at",
-                        (item_id, json.dumps(bids), json.dumps(asks), timestamp),
+        try:
+            with contextlib.closing(connect_read_only(helm_db)) as connection:
+                active = connection.execute(
+                    "SELECT item_id,alert_armed FROM player_inventory "
+                    "WHERE quantity>0 ORDER BY item_id"
+                ).fetchall()
+            with contextlib.closing(connect_read_only(cache_db)) as connection:
+                books = {
+                    int(row[0]): str(row[1])
+                    for row in connection.execute(
+                        "SELECT item_id,captured_at FROM helm_inventory_books"
                     )
-                    catalog = connection.execute(
-                        "SELECT tradeable,discontinued FROM helm_item_catalog WHERE item_id=?",
-                        (item_id,),
-                    ).fetchone()
-                    connection.commit()
-                with contextlib.closing(sqlite3.connect(helm_db, timeout=5.0)) as connection:
-                    item = connection.execute(
-                        "SELECT item_name,quantity,signal_state,data_quality,alert_armed,last_alert_at "
-                        "FROM player_inventory WHERE item_id=? AND quantity>0",
-                        (item_id,),
-                    ).fetchone()
-            except sqlite3.Error:
-                continue
-            if item is None:
-                updated += 1
-                continue
-
-            history = inventory_load_trade_history(cache_db, item_id)
-            tax_info = cached_tax(cache_db)
-            advice = inventory_liquidation_advice(
-                quantity=int(item[1]), bids=bids, asks=asks, history=history,
-                tax=tax_info["rate"], profile="BALANCED", book_status="fresh",
-                tax_status="OK" if tax_info["source"] == "api_cache" else (
-                    "STALE" if tax_info["source"] == "stale_cache" else "MISSING"
-                ), tradeable=catalog is not None and catalog[0] == 1 and catalog[1] != 1,
-                now=current,
-            )
-            should_alert = (
-                send_alerts
-                and bool(item[4])
-                and _inventory_tax_allows_alert(tax_info)
-                and advice["data_status"] == "OK"
-                and advice["recommendation"] in {"SELL_NOW", "REDUCE"}
-                and advice["quick_liquidation_covered_net_gp"] is not None
-            )
-            last_alert = item[5]
-            alert_sent = False
-            if should_alert and last_alert:
-                try:
-                    last_dt = datetime.fromisoformat(str(last_alert).replace("Z", "+00:00"))
-                    should_alert = (
-                        datetime.now(UTC) - last_dt.astimezone(UTC)
-                    ).total_seconds() >= 300
-                except ValueError:
-                    should_alert = True
-            if should_alert:
-                webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
-                if webhook:
-                    try:
-                        url = validate_webhook_url(webhook)
-                        variant = "SYGNAŁ SZYBKIEJ LIKWIDACJI"
-                        response = session.post(
-                            url,
-                            json={
-                                "content": (
-                                    f"{variant}: {item[0]} · widoczne wpływy netto "
-                                    f"{advice['quick_liquidation_covered_net_gp']} GP · "
-                                    f"pokryte {advice['covered_quantity']}/{item[1]} szt."
-                                )
-                            },
-                            timeout=10,
-                        )
-                        response.raise_for_status()
-                        last_alert = timestamp
-                        alert_sent = True
-                    except (ValueError, requests.RequestException):
-                        pass
-            signal_state = {"SELL_NOW": "SELL_NOW", "REDUCE": "LIMIT_SELL",
-                            "LIST": "LIMIT_SELL", "HOLD": "HOLD"}.get(
-                                advice["recommendation"], "HOLD"
-                            )
-            data_quality = "OK" if advice["data_status"] == "OK" else (
-                "LOW_CONFIDENCE" if advice["data_status"] in {"STALE", "PARTIAL"}
-                else "LOW_DATA"
-            )
-            with contextlib.closing(sqlite3.connect(helm_db, timeout=5.0)) as connection:
-                connection.execute(
-                    "UPDATE player_inventory SET signal_state=?,data_quality=?,alert_armed=?,"
-                    "last_alert_at=?,updated_at=? WHERE item_id=?",
-                    (
-                        signal_state,
-                        data_quality,
-                        int(bool(item[4]) if not alert_sent else False),
-                        last_alert,
-                        timestamp,
-                        item_id,
-                    ),
-                )
-                connection.commit()
-            updated += 1
-        for item_id in stale_history_ids:
-            try:
-                response = get_json(
-                    session,
-                    base_url=DEFAULT_BASE_URL,
-                    path=f"/api/PlayerMarket/items/prices/history/{item_id}?period=1d",
-                    request_limiter=limiter,
-                )
-                result = inventory_parse_trade_history(
-                    response, item_id, period="1d", available_at=current
-                )
-            except (
-                MarketApiError, requests.RequestException, OSError,
-                sqlite3.Error, TypeError, ValueError,
-            ) as exc:
-                result = {
-                    "item_id": item_id, "period": "1d", "status": "ERROR",
-                    "fetched_at": current.isoformat(), "row_count": 0,
-                    "buckets": [], "error_type": type(exc).__name__,
                 }
+                history_states = {
+                    int(row[0]): (str(row[1]), str(row[2]))
+                    for row in connection.execute(
+                        "SELECT item_id,status,fetched_at FROM helm_inventory_history_state"
+                    )
+                }
+            refresh_states = load_inventory_refresh_states(cache_db)
+        except (OSError, sqlite3.Error):
+            return 0
+
+        candidates, skipped_backoff = _inventory_refresh_candidates(
+            active,
+            books,
+            history_states,
+            refresh_states,
+            now=current,
+            force=force,
+        )
+        metrics["skipped_backoff"] = skipped_backoff
+        selected = candidates[:INVENTORY_REFRESH_BATCH_SIZE]
+        metrics["batch_size"] = len(selected)
+        metrics["pending"] = max(0, len(candidates) - len(selected))
+
+        if selected:
+            if any("book" in candidate["resources"] for candidate in selected):
+                with contextlib.suppress(
+                    MarketApiError, requests.RequestException, OSError,
+                    sqlite3.Error, ValueError, TypeError,
+                ), requests.Session() as metadata_session:
+                    metadata = get_json(
+                        metadata_session,
+                        base_url=DEFAULT_BASE_URL,
+                        path="/api/Items/metadata",
+                        request_limiter=SQLiteMarketCache(cache_db),
+                    )
+                    inventory_replace_item_catalog(cache_db, metadata)
+
+            session = requests.Session()
+            limiter = SQLiteMarketCache(cache_db)
             try:
-                inventory_save_trade_history(cache_db, result)
-            except (sqlite3.Error, OSError, ValueError):
-                continue
+                for candidate in selected:
+                    item_id = int(candidate["item_id"])
+                    resources = candidate["resources"]
+                    position_failed = False
+                    if "book" in resources:
+                        if _refresh_inventory_book(
+                            item_id,
+                            current=current,
+                            session=session,
+                            limiter=limiter,
+                            helm_db=helm_db,
+                            cache_db=cache_db,
+                            send_alerts=False,
+                        ):
+                            updated += 1
+                        else:
+                            position_failed = True
+                    if "history" in resources and not _refresh_inventory_history(
+                        item_id,
+                        current=current,
+                        session=session,
+                        limiter=limiter,
+                        cache_db=cache_db,
+                    ):
+                        position_failed = True
+                    if position_failed:
+                        metrics["failed"] += 1
+                    else:
+                        metrics["refreshed"] += 1
+            finally:
+                session.close()
+
+        _process_pending_inventory_alerts(
+            current=current,
+            helm_db=helm_db,
+            cache_db=cache_db,
+        )
         return updated
     finally:
-        session.close()
-
+        metrics["duration_seconds"] = round(time.perf_counter() - started, 3)
+        INVENTORY_REFRESH_LAST_METRICS.update(metrics)
+        _inventory_market_refresh_lock.release()
 
 async def _inventory_market_refresh_loop() -> None:
     """Keep active inventory books fresh without putting HTTP on dashboard GETs."""
@@ -2951,7 +3407,7 @@ def _run_scan(scanners: list[str]) -> dict[str, Any]:
             raise RuntimeError("Market Flipper scan failed; inspect scanner logs")
         outputs.append(scanned.stderr)
         completed_scanners.append("flipper")
-        _refresh_inventory_market_data(force=True, send_alerts=True)
+        _refresh_inventory_market_data(send_alerts=True)
     return {
         "status": "completed",
         "scanners": completed_scanners,

@@ -10,6 +10,7 @@ import requests
 from idleclans_market_flipper.api import (
     MAX_RETRY_AFTER_SECONDS,
     MarketApiError,
+    _retry_after_seconds,
     _retry_delay,
     capture_market_flipper_snapshot,
     get_json,
@@ -476,6 +477,69 @@ class MarketApiRetryTests(unittest.TestCase):
         response.headers = None
         self.assertEqual(_retry_delay(1, response), 0.5)
         self.assertEqual(_retry_delay(3), 2.0)
+
+    def test_get_json_preserves_retry_metadata_for_scheduler(self):
+        response = make_response(
+            {}, status_code=429, headers={"Retry-After": "120"}
+        )
+        response.raise_for_status.side_effect = requests.HTTPError(
+            "429", response=response
+        )
+        session = Mock()
+        session.get.return_value = response
+        with self.assertRaises(MarketApiError) as raised:
+            get_json(
+                session,
+                base_url="https://example.test",
+                path="/limited",
+                max_attempts=1,
+            )
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertEqual(raised.exception.retry_after_seconds, 120.0)
+        self.assertEqual(raised.exception.cause_type, "HTTPError")
+
+    def test_rate_limit_scheduler_can_disable_in_call_retries(self):
+        response = make_response(
+            {}, status_code=429, headers={"Retry-After": "120"}
+        )
+        response.raise_for_status.side_effect = requests.HTTPError(
+            "429", response=response
+        )
+        session = Mock()
+        session.get.return_value = response
+
+        with self.assertRaises(MarketApiError) as raised:
+            get_json(
+                session,
+                base_url="https://example.test",
+                path="/inventory",
+                retry_on_rate_limit=False,
+            )
+
+        self.assertEqual(session.get.call_count, 1)
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertEqual(raised.exception.retry_after_seconds, 120.0)
+
+    def test_retry_after_parses_http_dates_with_and_without_timezone(self):
+        headers = (
+            "Tue, 01 Jan 2030 00:00:00 GMT",
+            "Tue, 01 Jan 2030 00:00:00",
+        )
+        for value in headers:
+            with self.subTest(retry_after=value):
+                response = make_response(headers={"Retry-After": value})
+                self.assertGreater(_retry_after_seconds(response), 0)
+
+    def test_get_json_rejects_nonpositive_attempt_count(self):
+        session = Mock()
+        with self.assertRaisesRegex(ValueError, "max_attempts must be positive"):
+            get_json(
+                session,
+                base_url="https://example.test",
+                path="/zero-attempts",
+                max_attempts=0,
+            )
+        session.get.assert_not_called()
 
     def test_get_json_success_with_and_without_timing(self):
         session = Mock()
