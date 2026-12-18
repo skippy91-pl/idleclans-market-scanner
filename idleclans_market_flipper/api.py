@@ -61,9 +61,9 @@ def _retry_after_seconds(response: Any | None = None) -> float | None:
             delay = (retry_at.astimezone(UTC) - datetime.now(UTC)).total_seconds()
         except (TypeError, ValueError, OverflowError):
             return None
-    if not math.isfinite(delay):
+    if not math.isfinite(delay) or delay < 0:
         return None
-    return max(0.0, delay)
+    return delay
 
 
 def _retry_delay(attempt: int, response: Any | None = None) -> float:
