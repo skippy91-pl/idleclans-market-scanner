@@ -77,7 +77,6 @@ from tools.helm_inventory import (
     cached_tax,
     init_inventory,
     init_market_cache,
-    mark_inventory_refresh_in_progress,
     sell_inventory,
     undo_sale,
     upsert_inventory,
@@ -2865,6 +2864,24 @@ def _record_inventory_refresh_failure(
         )
 
 
+def _mark_inventory_refresh_started(
+    cache_db: str,
+    item_id: int,
+    resource: str,
+    *,
+    attempted_at: datetime,
+) -> dict[str, Any]:
+    """Record an inventory refresh start without widening module import groups."""
+    from tools.helm_inventory import mark_inventory_refresh_in_progress
+
+    return mark_inventory_refresh_in_progress(
+        cache_db,
+        item_id,
+        resource,
+        attempted_at=attempted_at,
+    )
+
+
 def _refresh_inventory_book(
     item_id: int,
     *,
@@ -2876,7 +2893,7 @@ def _refresh_inventory_book(
     send_alerts: bool,
 ) -> bool:
     try:
-        mark_inventory_refresh_in_progress(
+        _mark_inventory_refresh_started(
             cache_db, item_id, "book", attempted_at=current
         )
         payload = get_json(
@@ -3032,7 +3049,7 @@ def _refresh_inventory_history(
     cache_db: str,
 ) -> bool:
     try:
-        mark_inventory_refresh_in_progress(
+        _mark_inventory_refresh_started(
             cache_db, item_id, "history", attempted_at=current
         )
         response = get_json(
