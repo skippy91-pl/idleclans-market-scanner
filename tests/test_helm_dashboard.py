@@ -6288,6 +6288,7 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         self.assertEqual(skipped, 1)
 
     def test_refresh_telemetry_counts_positions_consistently(self) -> None:
+        refresh_worker = self.market_refresh_patch.temp_original
         self.market_refresh_patch.stop()
         try:
             for index in range(5):
@@ -6295,7 +6296,6 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
                     self.helm_db, 901100 + index,
                     f"Pending item {index}", 1,
                 )
-            refresh_worker = self.market_refresh_patch.temp_original
             with (
                 patch.object(helm_dashboard_module, "get_json", return_value=[]),
                 patch.object(helm_dashboard_module, "inventory_replace_item_catalog"),
