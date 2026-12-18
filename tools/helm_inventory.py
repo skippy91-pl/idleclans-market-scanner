@@ -145,7 +145,7 @@ def init_market_cache(db_path: str | Path) -> None:
             CREATE TABLE IF NOT EXISTS helm_inventory_refresh_state (
                 item_id INTEGER NOT NULL,
                 resource TEXT NOT NULL CHECK(resource IN ('book','history')),
-                status TEXT NOT NULL CHECK(status IN ('OK','RETRY_WAIT')),
+                status TEXT NOT NULL CHECK(status IN ('OK','RETRY_WAIT','IN_PROGRESS')),
                 consecutive_failures INTEGER NOT NULL DEFAULT 0 CHECK(consecutive_failures >= 0),
                 last_attempt_at TEXT NOT NULL,
                 next_retry_at TEXT NULL,
@@ -154,6 +154,35 @@ def init_market_cache(db_path: str | Path) -> None:
             );
             """
         )
+        schema = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='helm_inventory_refresh_state'"
+        ).fetchone()
+        if schema is not None and "'IN_PROGRESS'" not in str(schema[0]):
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "ALTER TABLE helm_inventory_refresh_state "
+                "RENAME TO helm_inventory_refresh_state_legacy"
+            )
+            connection.execute(
+                "CREATE TABLE helm_inventory_refresh_state ("
+                "item_id INTEGER NOT NULL,"
+                "resource TEXT NOT NULL CHECK(resource IN ('book','history')),"
+                "status TEXT NOT NULL CHECK(status IN ('OK','RETRY_WAIT','IN_PROGRESS')),"
+                "consecutive_failures INTEGER NOT NULL DEFAULT 0 CHECK(consecutive_failures >= 0),"
+                "last_attempt_at TEXT NOT NULL,"
+                "next_retry_at TEXT NULL,"
+                "error_type TEXT NULL,"
+                "PRIMARY KEY(item_id, resource)"
+                ")"
+            )
+            connection.execute(
+                "INSERT INTO helm_inventory_refresh_state("
+                "item_id,resource,status,consecutive_failures,last_attempt_at,next_retry_at,error_type"
+                ") SELECT item_id,resource,status,consecutive_failures,last_attempt_at,"
+                "next_retry_at,error_type FROM helm_inventory_refresh_state_legacy"
+            )
+            connection.execute("DROP TABLE helm_inventory_refresh_state_legacy")
 
 
 def load_inventory_refresh_states(
@@ -174,6 +203,45 @@ def load_inventory_refresh_states(
             "error_type": row[6],
         }
         for row in rows
+    }
+
+
+def mark_inventory_refresh_in_progress(
+    db_path: str | Path,
+    item_id: int,
+    resource: str,
+    *,
+    attempted_at: datetime,
+) -> dict[str, Any]:
+    """Publish an in-progress resource refresh while preserving its retry count."""
+    if resource not in {"book", "history"}:
+        raise ValueError("invalid inventory refresh resource")
+    if attempted_at.tzinfo is None:
+        raise ValueError("refresh attempt timestamp must be timezone-aware")
+    attempted = attempted_at.astimezone(UTC)
+    with _connection(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        previous = connection.execute(
+            "SELECT consecutive_failures FROM helm_inventory_refresh_state "
+            "WHERE item_id=? AND resource=?",
+            (item_id, resource),
+        ).fetchone()
+        failures = int(previous[0]) if previous is not None else 0
+        connection.execute(
+            "INSERT INTO helm_inventory_refresh_state("
+            "item_id,resource,status,consecutive_failures,last_attempt_at,next_retry_at,error_type"
+            ") VALUES(?,?,'IN_PROGRESS',?,?,NULL,NULL) "
+            "ON CONFLICT(item_id,resource) DO UPDATE SET "
+            "status='IN_PROGRESS',last_attempt_at=excluded.last_attempt_at,"
+            "next_retry_at=NULL,error_type=NULL",
+            (item_id, resource, failures, attempted.isoformat()),
+        )
+    return {
+        "status": "IN_PROGRESS",
+        "consecutive_failures": failures,
+        "last_attempt_at": attempted.isoformat(),
+        "next_retry_at": None,
+        "error_type": None,
     }
 
 
@@ -298,10 +366,16 @@ def parse_trade_history(
         except (KeyError, TypeError, ValueError):
             invalid += 1
     rows = [buckets[key] for key in sorted(buckets)]
-    status = "MISSING" if not rows else "PARTIAL" if invalid else "OK"
+    status = (
+        "ERROR" if invalid and not rows
+        else "MISSING" if not rows
+        else "PARTIAL" if invalid
+        else "OK"
+    )
     return {"item_id": item_id, "period": period, "status": status,
             "fetched_at": received, "row_count": len(rows), "buckets": rows,
-            "invalid_row_count": invalid}
+            "invalid_row_count": invalid,
+            "error_type": "InvalidResponse" if status == "ERROR" else None}
 
 
 def save_trade_history(db_path: str | Path, result: dict[str, Any]) -> None:

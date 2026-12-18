@@ -2972,10 +2972,10 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     inventoryTextStat(root,"Worker API",[
       "ostatni przebieg "+formatInventoryTimestamp(refresh.last_run_at),
       "partia "+(refresh.batch_size??"n/d")+"/"+(refresh.batch_limit??"n/d"),
-      "oczekujące "+(refresh.pending??"n/d"),
-      "odświeżone "+(refresh.refreshed??"n/d"),
-      "backoff "+(refresh.skipped_backoff??"n/d"),
-      "błędy "+(refresh.failed??"n/d"),
+      "oczekujące pozycje "+(refresh.pending??"n/d"),
+      "odświeżone pozycje "+(refresh.refreshed??"n/d"),
+      "backoff pozycji "+(refresh.skipped_backoff??"n/d"),
+      "błędne pozycje "+(refresh.failed??"n/d"),
       "czas "+(refresh.duration_seconds===null||refresh.duration_seconds===undefined?"n/d":formatInventoryDecimal(String(refresh.duration_seconds),2)+" s")
     ].join(" · "));
     const taxPercent=decimalPercentString(data.tax_rate);
@@ -3060,7 +3060,9 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
   function formatInventoryRefreshStatus(item){
     const formatResource=(label,state)=>{
       if(!state||!state.last_attempt_at)return label+": brak prób";
-      const status=state.status==="RETRY_WAIT"?"oczekuje na retry":"OK";
+      const status=state.status==="IN_PROGRESS"?"w trakcie"
+        :state.status==="RETRY_WAIT"?"oczekuje na retry"
+        :state.status==="OK"?"OK":"n/d";
       const next=state.next_retry_at?" · następna próba "+formatInventoryTimestamp(state.next_retry_at):"";
       const error=state.error_type?" · przyczyna "+state.error_type:"";
       return label+": "+status+" · ostatnia próba "+formatInventoryTimestamp(state.last_attempt_at)+next+error;

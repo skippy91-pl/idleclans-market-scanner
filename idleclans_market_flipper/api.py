@@ -82,6 +82,7 @@ def get_json(
     max_attempts: int = MAX_REQUEST_ATTEMPTS,
     timing: dict[str, str] | None = None,
     request_limiter: Any | None = None,
+    retry_on_rate_limit: bool = True,
 ) -> Any:
     """GET one endpoint with bounded retries; never sends writes or credentials.
 
@@ -118,9 +119,10 @@ def get_json(
             status = getattr(getattr(exc, "response", None), "status_code", None)
             if status is None and response is not None:
                 status = getattr(response, "status_code", None)
-            retryable = status in RETRYABLE_STATUSES or isinstance(
-                exc, (requests.Timeout, requests.ConnectionError)
-            )
+            retryable = (
+                status in RETRYABLE_STATUSES
+                and (status != 429 or retry_on_rate_limit)
+            ) or isinstance(exc, (requests.Timeout, requests.ConnectionError))
             if not retryable or attempt >= max_attempts:
                 error_response = response or getattr(exc, "response", None)
                 raise MarketApiError(

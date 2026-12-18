@@ -86,6 +86,9 @@ from tools.helm_inventory import liquidation_advice as inventory_liquidation_adv
 from tools.helm_inventory import (
     load_inventory_refresh_states as inventory_load_refresh_states,
 )
+from tools.helm_inventory import (
+    mark_inventory_refresh_in_progress as inventory_mark_refresh_in_progress,
+)
 from tools.helm_inventory import load_trade_history as inventory_load_trade_history
 from tools.helm_inventory import parse_trade_history as inventory_parse_trade_history
 from tools.helm_inventory import replace_item_catalog as inventory_replace_item_catalog
@@ -1935,16 +1938,16 @@ def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
     catalog_by_id = {int(item["item_id"]): item for item in catalog}
     for row in items:
         cached_book = books.get(int(row["item_id"]))
+        book_data_valid = True
         try:
-            bids = json.loads(cached_book["bids_json"]) if cached_book else []
-            asks = json.loads(cached_book["asks_json"]) if cached_book else []
-        except (TypeError, json.JSONDecodeError):
+            raw_bids = json.loads(cached_book["bids_json"]) if cached_book else []
+            raw_asks = json.loads(cached_book["asks_json"]) if cached_book else []
+            bids = _cached_market_decimal_levels(raw_bids, "bid")
+            asks = _cached_market_decimal_levels(raw_asks, "ask")
+        except (TypeError, ValueError, json.JSONDecodeError):
             bids = []
             asks = []
-        if not isinstance(bids, list):
-            bids = []
-        if not isinstance(asks, list):
-            asks = []
+            book_data_valid = False
         book_captured_at = cached_book["captured_at"] if cached_book else None
         book_refresh_state = refresh_states.get((int(row["item_id"]), "book"), {})
         history_refresh_state = refresh_states.get((int(row["item_id"]), "history"), {})
@@ -1964,6 +1967,8 @@ def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
                 )
             except (TypeError, ValueError):
                 book_status = "invalid"
+        if not book_data_valid:
+            book_status = "invalid"
         if book_refresh_state.get("error_type") and book_status == "fresh":
             book_status = "stale"
         history = inventory_load_trade_history(cache_db, int(row["item_id"]))
@@ -2641,13 +2646,35 @@ def _market_decimal_levels(payload: object, field: str) -> list[dict[str, str]]:
     result: list[dict[str, str]] = []
     for level in payload:
         if not isinstance(level, dict):
-            continue
+            raise ValueError("Order-book level must be an object")
         price = inventory_decimal(level.get("key"), "market price")
         quantity = inventory_decimal(level.get("value"), "market quantity")
         if price < 0 or quantity < 0 or quantity != quantity.to_integral_value():
-            continue
+            raise ValueError("Order-book level contains an invalid price or quantity")
         result.append({"price": str(price), "quantity": str(int(quantity))})
     return sorted(result, key=lambda row: inventory_decimal(row["price"], field), reverse=field == "bid")
+
+
+def _cached_market_decimal_levels(
+    payload: object, field: str
+) -> list[dict[str, str]]:
+    """Validate a normalized order-book side loaded from the persistent cache."""
+    if not isinstance(payload, list):
+        raise ValueError("Cached order-book side must be a list")
+    result: list[dict[str, str]] = []
+    for level in payload:
+        if not isinstance(level, dict):
+            raise ValueError("Cached order-book level must be an object")
+        price = inventory_decimal(level.get("price"), "cached market price")
+        quantity = inventory_decimal(level.get("quantity"), "cached market quantity")
+        if price < 0 or quantity < 0 or quantity != quantity.to_integral_value():
+            raise ValueError("Cached order-book level contains an invalid price or quantity")
+        result.append({"price": str(price), "quantity": str(int(quantity))})
+    return sorted(
+        result,
+        key=lambda row: inventory_decimal(row["price"], field),
+        reverse=field == "bid",
+    )
 
 
 def _inventory_book_is_stale(
@@ -2773,29 +2800,32 @@ def _inventory_refresh_candidates(
         )
         book_needs_refresh = (
             force
+            or book_state.get("status") == "IN_PROGRESS"
             or bool(book_state.get("error_type"))
             or _inventory_book_is_stale(books.get(item_id), now=now)
         )
         history_needs_refresh = (
             force
+            or history_refresh.get("status") == "IN_PROGRESS"
             or history_status == "ERROR"
             or bool(history_refresh.get("error_type"))
             or _inventory_history_is_stale(history_fetched_at, now=now)
         )
         resources: list[str] = []
         stale_timestamps: list[object] = []
+        skipped_item = False
         if book_needs_refresh:
             if _inventory_refresh_retry_due(book_state, now=now, force=force):
                 resources.append("book")
                 stale_timestamps.append(books.get(item_id))
             else:
-                skipped_backoff += 1
+                skipped_item = True
         if history_needs_refresh:
             if _inventory_refresh_retry_due(history_refresh, now=now, force=force):
                 resources.append("history")
                 stale_timestamps.append(history_fetched_at)
             else:
-                skipped_backoff += 1
+                skipped_item = True
         if resources:
             candidates.append({
                 "item_id": item_id,
@@ -2805,6 +2835,8 @@ def _inventory_refresh_candidates(
                     _inventory_timestamp_order(value) for value in stale_timestamps
                 ),
             })
+        elif skipped_item:
+            skipped_backoff += 1
     candidates.sort(
         key=lambda item: (
             -int(item["alert_armed"]),
@@ -2848,11 +2880,15 @@ def _refresh_inventory_book(
     send_alerts: bool,
 ) -> bool:
     try:
+        inventory_mark_refresh_in_progress(
+            cache_db, item_id, "book", attempted_at=current
+        )
         payload = get_json(
             session,
             base_url=DEFAULT_BASE_URL,
             path=f"/api/PlayerMarket/items/prices/latest/comprehensive/{item_id}",
             request_limiter=limiter,
+            retry_on_rate_limit=False,
         )
         if (
             not isinstance(payload, dict)
@@ -3000,11 +3036,15 @@ def _refresh_inventory_history(
     cache_db: str,
 ) -> bool:
     try:
+        inventory_mark_refresh_in_progress(
+            cache_db, item_id, "history", attempted_at=current
+        )
         response = get_json(
             session,
             base_url=DEFAULT_BASE_URL,
             path=f"/api/PlayerMarket/items/prices/history/{item_id}?period=1d",
             request_limiter=limiter,
+            retry_on_rate_limit=False,
         )
         result = inventory_parse_trade_history(
             response, item_id, period="1d", available_at=current
@@ -3099,9 +3139,7 @@ def _refresh_inventory_market_data(
         metrics["skipped_backoff"] = skipped_backoff
         selected = candidates[:INVENTORY_REFRESH_BATCH_SIZE]
         metrics["batch_size"] = len(selected)
-        metrics["pending"] = sum(
-            len(candidate["resources"]) for candidate in candidates[INVENTORY_REFRESH_BATCH_SIZE:]
-        )
+        metrics["pending"] = max(0, len(candidates) - len(selected))
         if not selected:
             return 0
 
@@ -3124,6 +3162,7 @@ def _refresh_inventory_market_data(
             for candidate in selected:
                 item_id = int(candidate["item_id"])
                 resources = candidate["resources"]
+                position_failed = False
                 if "book" in resources:
                     if _refresh_inventory_book(
                         item_id,
@@ -3135,20 +3174,21 @@ def _refresh_inventory_market_data(
                         send_alerts=send_alerts,
                     ):
                         updated += 1
-                        metrics["refreshed"] += 1
                     else:
-                        metrics["failed"] += 1
+                        position_failed = True
                 if "history" in resources:
-                    if _refresh_inventory_history(
+                    if not _refresh_inventory_history(
                         item_id,
                         current=current,
                         session=session,
                         limiter=limiter,
                         cache_db=cache_db,
                     ):
-                        metrics["refreshed"] += 1
-                    else:
-                        metrics["failed"] += 1
+                        position_failed = True
+                if position_failed:
+                    metrics["failed"] += 1
+                else:
+                    metrics["refreshed"] += 1
         finally:
             session.close()
         return updated

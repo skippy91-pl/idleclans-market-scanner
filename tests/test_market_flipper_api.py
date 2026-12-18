@@ -498,6 +498,28 @@ class MarketApiRetryTests(unittest.TestCase):
         self.assertEqual(raised.exception.retry_after_seconds, 120.0)
         self.assertEqual(raised.exception.cause_type, "HTTPError")
 
+    def test_rate_limit_scheduler_can_disable_in_call_retries(self):
+        response = make_response(
+            {}, status_code=429, headers={"Retry-After": "120"}
+        )
+        response.raise_for_status.side_effect = requests.HTTPError(
+            "429", response=response
+        )
+        session = Mock()
+        session.get.return_value = response
+
+        with self.assertRaises(MarketApiError) as raised:
+            get_json(
+                session,
+                base_url="https://example.test",
+                path="/inventory",
+                retry_on_rate_limit=False,
+            )
+
+        self.assertEqual(session.get.call_count, 1)
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertEqual(raised.exception.retry_after_seconds, 120.0)
+
     def test_retry_after_parses_http_dates_with_and_without_timezone(self):
         headers = (
             "Tue, 01 Jan 2030 00:00:00 GMT",
