@@ -77,6 +77,7 @@ from tools.helm_inventory import (
     cached_tax,
     init_inventory,
     init_market_cache,
+    mark_inventory_refresh_in_progress,
     sell_inventory,
     undo_sale,
     upsert_inventory,
@@ -90,7 +91,6 @@ from tools.helm_inventory import replace_item_catalog as inventory_replace_item_
 from tools.helm_inventory import save_inventory_refresh_state as inventory_save_refresh_state
 from tools.helm_inventory import save_trade_history as inventory_save_trade_history
 from tools.helm_inventory import seed_recipe_catalog as inventory_seed_recipe_catalog
-from tools.helm_inventory import mark_inventory_refresh_in_progress
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CACHE_PATH = str(DEFAULT_CACHE_DB_PATH)
