@@ -28,6 +28,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+import tools.helm_inventory as inventory_module
 from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, get_json
 from idleclans_market_flipper.crafting_depth import PathMode, evaluate_depth_path
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
@@ -55,7 +56,6 @@ from idleclans_market_flipper.journal import (
     reopen_helm_cycle,
     skip_helm_cycle,
 )
-import tools.helm_inventory as inventory_module
 from tools.helm_dashboard_storage import (
     ACCOUNT_DEFAULTS,
     DEFAULT_CACHE_DB_PATH,
