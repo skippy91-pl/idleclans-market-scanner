@@ -10,6 +10,7 @@ import requests
 from idleclans_market_flipper.api import (
     MAX_RETRY_AFTER_SECONDS,
     MarketApiError,
+    _retry_after_seconds,
     _retry_delay,
     capture_market_flipper_snapshot,
     get_json,
@@ -496,6 +497,28 @@ class MarketApiRetryTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 429)
         self.assertEqual(raised.exception.retry_after_seconds, 120.0)
         self.assertEqual(raised.exception.cause_type, "HTTPError")
+
+    def test_retry_after_parses_http_dates_with_and_without_timezone(self):
+        headers = (
+            "Tue, 01 Jan 2030 00:00:00 GMT",
+            "Tue, 01 Jan 2030 00:00:00",
+        )
+        for value in headers:
+            with self.subTest(retry_after=value):
+                response = make_response(headers={"Retry-After": value})
+                self.assertGreater(_retry_after_seconds(response), 0)
+
+    def test_get_json_with_zero_attempts_returns_bounded_api_error(self):
+        session = Mock()
+        with self.assertRaises(MarketApiError) as raised:
+            get_json(
+                session,
+                base_url="https://example.test",
+                path="/zero-attempts",
+                max_attempts=0,
+            )
+        session.get.assert_not_called()
+        self.assertIn("failed after 0 attempts", str(raised.exception))
 
     def test_get_json_success_with_and_without_timing(self):
         session = Mock()
