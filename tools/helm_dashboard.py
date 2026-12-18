@@ -2972,8 +2972,9 @@ def _refresh_inventory_book(
         else "LOW_CONFIDENCE" if advice["data_status"] in {"STALE", "PARTIAL"}
         else "LOW_DATA"
     )
-    with contextlib.suppress(sqlite3.Error):
-        with contextlib.closing(sqlite3.connect(helm_db, timeout=5.0)) as connection:
+    with contextlib.suppress(sqlite3.Error), contextlib.closing(
+        sqlite3.connect(helm_db, timeout=5.0)
+    ) as connection:
             connection.execute(
                 "UPDATE player_inventory SET signal_state=?,data_quality=?,alert_armed=?,"
                 "last_alert_at=?,updated_at=? WHERE item_id=?",
@@ -3108,8 +3109,7 @@ def _refresh_inventory_market_data(
             with contextlib.suppress(
                 MarketApiError, requests.RequestException, OSError,
                 sqlite3.Error, ValueError, TypeError,
-            ):
-                with requests.Session() as metadata_session:
+            ), requests.Session() as metadata_session:
                     metadata = get_json(
                         metadata_session,
                         base_url=DEFAULT_BASE_URL,
