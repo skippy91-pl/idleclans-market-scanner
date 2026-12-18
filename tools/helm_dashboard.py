@@ -2823,7 +2823,7 @@ def _record_inventory_refresh_failure(
     current: datetime,
     exc: Exception,
 ) -> None:
-    try:
+    with contextlib.suppress(OSError, sqlite3.Error, ValueError):
         inventory_save_refresh_state(
             cache_db,
             item_id,
@@ -2835,8 +2835,6 @@ def _record_inventory_refresh_failure(
                 exc.retry_after_seconds if isinstance(exc, MarketApiError) else None
             ),
         )
-    except (OSError, sqlite3.Error, ValueError):
-        pass
 
 
 def _refresh_inventory_book(
@@ -2888,12 +2886,10 @@ def _refresh_inventory_book(
         )
         return False
 
-    try:
+    with contextlib.suppress(OSError, sqlite3.Error, ValueError):
         inventory_save_refresh_state(
             cache_db, item_id, "book", attempted_at=current, success=True
         )
-    except (OSError, sqlite3.Error, ValueError):
-        pass
 
     try:
         with contextlib.closing(connect_read_only(cache_db)) as connection:
@@ -2949,7 +2945,7 @@ def _refresh_inventory_book(
     if should_alert:
         webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
         if webhook:
-            try:
+            with contextlib.suppress(ValueError, requests.RequestException):
                 url = validate_webhook_url(webhook)
                 response = session.post(
                     url,
@@ -2965,8 +2961,6 @@ def _refresh_inventory_book(
                 response.raise_for_status()
                 last_alert = timestamp
                 alert_sent = True
-            except (ValueError, requests.RequestException):
-                pass
     signal_state = {
         "SELL_NOW": "SELL_NOW",
         "REDUCE": "LIMIT_SELL",
@@ -2978,7 +2972,7 @@ def _refresh_inventory_book(
         else "LOW_CONFIDENCE" if advice["data_status"] in {"STALE", "PARTIAL"}
         else "LOW_DATA"
     )
-    try:
+    with contextlib.suppress(sqlite3.Error):
         with contextlib.closing(sqlite3.connect(helm_db, timeout=5.0)) as connection:
             connection.execute(
                 "UPDATE player_inventory SET signal_state=?,data_quality=?,alert_armed=?,"
@@ -2993,8 +2987,6 @@ def _refresh_inventory_book(
                 ),
             )
             connection.commit()
-    except sqlite3.Error:
-        pass
     return True
 
 
@@ -3024,7 +3016,7 @@ def _refresh_inventory_history(
         TypeError, ValueError, KeyError,
     ) as exc:
         error_type = _inventory_refresh_error_type(exc)
-        try:
+        with contextlib.suppress(OSError, sqlite3.Error, ValueError):
             inventory_save_trade_history(
                 cache_db,
                 {
@@ -3037,18 +3029,14 @@ def _refresh_inventory_history(
                     "error_type": error_type,
                 },
             )
-        except (OSError, sqlite3.Error, ValueError):
-            pass
         _record_inventory_refresh_failure(
             cache_db, item_id, "history", current=current, exc=exc
         )
         return False
-    try:
+    with contextlib.suppress(OSError, sqlite3.Error, ValueError):
         inventory_save_refresh_state(
             cache_db, item_id, "history", attempted_at=current, success=True
         )
-    except (OSError, sqlite3.Error, ValueError):
-        pass
     return True
 
 
@@ -3117,23 +3105,18 @@ def _refresh_inventory_market_data(
             return 0
 
         if any("book" in candidate["resources"] for candidate in selected):
-            try:
-                session_for_metadata = requests.Session()
-                try:
+            with contextlib.suppress(
+                MarketApiError, requests.RequestException, OSError,
+                sqlite3.Error, ValueError, TypeError,
+            ):
+                with requests.Session() as metadata_session:
                     metadata = get_json(
-                        session_for_metadata,
+                        metadata_session,
                         base_url=DEFAULT_BASE_URL,
                         path="/api/Items/metadata",
                         request_limiter=SQLiteMarketCache(cache_db),
                     )
                     inventory_replace_item_catalog(cache_db, metadata)
-                finally:
-                    session_for_metadata.close()
-            except (
-                MarketApiError, requests.RequestException, OSError,
-                sqlite3.Error, ValueError, TypeError,
-            ):
-                pass
 
         session = requests.Session()
         limiter = SQLiteMarketCache(cache_db)
