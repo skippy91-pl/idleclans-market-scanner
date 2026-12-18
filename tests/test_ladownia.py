@@ -49,8 +49,14 @@ class InventoryLedgerTests(unittest.TestCase):
         self.history_db = Path(self.temporary.name) / "market_history.db"
         init_inventory(self.helm_db)
         init_market_cache(self.cache_db)
+        with helm_dashboard_module._inventory_alert_queue_lock:
+            helm_dashboard_module._pending_inventory_alerts.clear()
+            helm_dashboard_module._pending_inventory_alert_ids.clear()
 
     def tearDown(self) -> None:
+        with helm_dashboard_module._inventory_alert_queue_lock:
+            helm_dashboard_module._pending_inventory_alerts.clear()
+            helm_dashboard_module._pending_inventory_alert_ids.clear()
         self.temporary.cleanup()
 
     def test_tax_normalization_validation_cache_ttl_and_fallback(self) -> None:
@@ -401,6 +407,89 @@ class InventoryLedgerTests(unittest.TestCase):
         self.assertEqual(state["status"], "OK")
         self.assertEqual(state["consecutive_failures"], 0)
 
+    def test_partial_history_is_retryable_and_preserves_last_good_snapshot(self) -> None:
+        item_id = 53
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        previous_at = now - timedelta(hours=1)
+        upsert_inventory(self.helm_db, item_id, "Partial history retry item", 5)
+        previous = parse_trade_history(
+            [{
+                "itemId": item_id,
+                "timestamp": previous_at.isoformat(),
+                "averagePrice": 105,
+                "tradeVolume": 50,
+                "lowesSellPrice": 100,
+                "highestSellPrice": 110,
+            }],
+            item_id,
+            available_at=previous_at,
+        )
+        save_trade_history(self.cache_db, previous)
+        last_good = load_trade_history(self.cache_db, item_id)
+        partial_payload = [
+            {
+                "itemId": item_id,
+                "timestamp": now.isoformat(),
+                "averagePrice": 110,
+                "tradeVolume": 60,
+                "lowesSellPrice": 105,
+                "highestSellPrice": 115,
+            },
+            {"itemId": item_id},
+        ]
+
+        with patch.object(helm_dashboard_module, "get_json", return_value=partial_payload):
+            refreshed = helm_dashboard_module._refresh_inventory_history(
+                item_id,
+                current=now,
+                session=unittest.mock.MagicMock(),
+                limiter=unittest.mock.MagicMock(),
+                cache_db=str(self.cache_db),
+            )
+
+        self.assertFalse(refreshed)
+        history = load_trade_history(self.cache_db, item_id)
+        self.assertEqual(history["status"], "PARTIAL")
+        self.assertEqual(history["error_type"], "InvalidResponse")
+        self.assertEqual(history["fetched_at"], last_good["fetched_at"])
+        self.assertEqual(history["row_count"], last_good["row_count"])
+        self.assertEqual(history["buckets"], last_good["buckets"])
+
+        retry_state = load_inventory_refresh_states(self.cache_db)[(item_id, "history")]
+        self.assertEqual(retry_state["status"], "RETRY_WAIT")
+        self.assertEqual(retry_state["error_type"], "InvalidResponse")
+        self.assertEqual(retry_state["consecutive_failures"], 1)
+        self.assertEqual(
+            retry_state["next_retry_at"],
+            (now + timedelta(seconds=60)).isoformat(),
+        )
+
+        books = {item_id: (now - timedelta(seconds=30)).isoformat()}
+        history_states = {item_id: ("PARTIAL", history["fetched_at"])}
+        refresh_states = {(item_id, "history"): retry_state}
+        candidates, skipped = helm_dashboard_module._inventory_refresh_candidates(
+            [(item_id, 1)],
+            books,
+            history_states,
+            refresh_states,
+            now=now + timedelta(seconds=30),
+            force=False,
+        )
+        self.assertEqual(candidates, [])
+        self.assertEqual(skipped, 1)
+
+        candidates, skipped = helm_dashboard_module._inventory_refresh_candidates(
+            [(item_id, 1)],
+            books,
+            history_states,
+            refresh_states,
+            now=now + timedelta(seconds=61),
+            force=False,
+        )
+        self.assertEqual(skipped, 0)
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["resources"], ("history",))
+
     def test_inventory_refresh_batch_prioritizes_armed_then_oldest_and_item_id(self) -> None:
         now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
         ages_hours = {1: 10, 2: 20, 3: 30, 4: 50, 5: 50, 6: 60, 7: 70}
@@ -516,6 +605,76 @@ class InventoryLedgerTests(unittest.TestCase):
         self.assertEqual(
             sum("/prices/latest/comprehensive/" in path for path in calls), 1
         )
+
+    def test_scan_alert_survives_refresh_lock_collision_without_forcing_market_get(self) -> None:
+        item_id = 63
+        now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        upsert_inventory(self.helm_db, item_id, "Queued alert item", 5)
+        previous_at = now - timedelta(hours=1)
+        history = parse_trade_history(
+            [{
+                "itemId": item_id,
+                "timestamp": previous_at.isoformat(),
+                "averagePrice": 105,
+                "tradeVolume": 50,
+                "lowesSellPrice": 100,
+                "highestSellPrice": 110,
+            }],
+            item_id,
+            available_at=previous_at,
+        )
+        save_trade_history(self.cache_db, history)
+        with sqlite3.connect(self.cache_db) as connection:
+            connection.execute(
+                "INSERT INTO helm_inventory_books(item_id,bids_json,asks_json,captured_at) "
+                "VALUES(?,?,?,?)",
+                (
+                    item_id,
+                    '[{"price":"100","quantity":"5"}]',
+                    '[{"price":"110","quantity":"5"}]',
+                    (now - timedelta(seconds=30)).isoformat(),
+                ),
+            )
+
+        paths = (
+            str(self.helm_db),
+            str(self.helm_db),
+            str(self.cache_db),
+            str(self.history_db),
+        )
+        self.assertTrue(helm_dashboard_module._inventory_market_refresh_lock.acquire(False))
+        try:
+            with patch.object(helm_dashboard_module, "_paths", return_value=paths):
+                skipped = helm_dashboard_module._refresh_inventory_market_data(
+                    now=now,
+                    send_alerts=True,
+                )
+        finally:
+            helm_dashboard_module._inventory_market_refresh_lock.release()
+
+        self.assertEqual(skipped, 0)
+        with helm_dashboard_module._inventory_alert_queue_lock:
+            self.assertIn(item_id, helm_dashboard_module._pending_inventory_alert_ids)
+
+        with (
+            patch.object(helm_dashboard_module, "_paths", return_value=paths),
+            patch.object(helm_dashboard_module, "_evaluate_inventory_item", return_value=True) as evaluate,
+            patch.object(
+                helm_dashboard_module,
+                "get_json",
+                side_effect=AssertionError("alert delivery must not force another market GET"),
+            ),
+        ):
+            refreshed = helm_dashboard_module._refresh_inventory_market_data(
+                now=now + timedelta(seconds=1),
+            )
+
+        self.assertEqual(refreshed, 0)
+        evaluate.assert_called_once()
+        self.assertEqual(evaluate.call_args.args[0], item_id)
+        self.assertTrue(evaluate.call_args.kwargs["send_alerts"])
+        with helm_dashboard_module._inventory_alert_queue_lock:
+            self.assertNotIn(item_id, helm_dashboard_module._pending_inventory_alert_ids)
 
     def test_inventory_payload_exposes_retry_state_and_fails_closed_after_book_error(self) -> None:
         item_id = 62

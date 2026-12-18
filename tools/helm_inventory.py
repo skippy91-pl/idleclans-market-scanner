@@ -375,7 +375,7 @@ def parse_trade_history(
     return {"item_id": item_id, "period": period, "status": status,
             "fetched_at": received, "row_count": len(rows), "buckets": rows,
             "invalid_row_count": invalid,
-            "error_type": "InvalidResponse" if status == "ERROR" else None}
+            "error_type": "InvalidResponse" if status in {"PARTIAL", "ERROR"} else None}
 
 
 def save_trade_history(db_path: str | Path, result: dict[str, Any]) -> None:
@@ -412,13 +412,15 @@ def save_trade_history(db_path: str | Path, result: dict[str, Any]) -> None:
         connection.execute(
             "INSERT INTO helm_inventory_history_state(item_id,period,status,fetched_at,row_count,error_type) "
             "VALUES(?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET period=excluded.period,"
-            "status=excluded.status,fetched_at=CASE WHEN excluded.status='ERROR' THEN "
+            "status=excluded.status,fetched_at=CASE WHEN excluded.status IN ('ERROR','PARTIAL') THEN "
             "COALESCE(NULLIF(helm_inventory_history_state.fetched_at,''),'') "
-            "ELSE excluded.fetched_at END,row_count=CASE WHEN excluded.status='ERROR' THEN "
+            "ELSE excluded.fetched_at END,row_count=CASE WHEN excluded.status IN ('ERROR','PARTIAL') THEN "
             "helm_inventory_history_state.row_count ELSE excluded.row_count END,"
             "error_type=excluded.error_type",
-            (item_id, period, status, "" if status == "ERROR" else fetched_at,
-             int(result.get("row_count", 0)), result.get("error_type")),
+            (item_id, period, status,
+             "" if status in {"ERROR", "PARTIAL"} else fetched_at,
+             0 if status in {"ERROR", "PARTIAL"} else int(result.get("row_count", 0)),
+             result.get("error_type")),
         )
 
 
