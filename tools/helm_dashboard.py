@@ -28,7 +28,6 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-import tools.helm_inventory as inventory_module
 from idleclans_market_flipper.api import DEFAULT_BASE_URL, MarketApiError, get_json
 from idleclans_market_flipper.crafting_depth import PathMode, evaluate_depth_path
 from idleclans_market_flipper.crafting_fast_scan import SQLiteMarketCache
@@ -76,21 +75,24 @@ from tools.helm_dashboard_storage import (
 from tools.helm_inventory import (
     TRADE_HISTORY_TTL_SECONDS,
     cached_tax,
-    decimal_value as inventory_decimal,
     init_inventory,
     init_market_cache,
-    liquidation_advice as inventory_liquidation_advice,
-    load_inventory_refresh_states as inventory_load_refresh_states,
-    load_trade_history as inventory_load_trade_history,
-    parse_trade_history as inventory_parse_trade_history,
-    replace_item_catalog as inventory_replace_item_catalog,
-    save_inventory_refresh_state as inventory_save_refresh_state,
-    save_trade_history as inventory_save_trade_history,
-    seed_recipe_catalog as inventory_seed_recipe_catalog,
+    mark_inventory_refresh_in_progress,
     sell_inventory,
     undo_sale,
     upsert_inventory,
 )
+from tools.helm_inventory import decimal_value as inventory_decimal
+from tools.helm_inventory import liquidation_advice as inventory_liquidation_advice
+from tools.helm_inventory import (
+    load_inventory_refresh_states as inventory_load_refresh_states,
+)
+from tools.helm_inventory import load_trade_history as inventory_load_trade_history
+from tools.helm_inventory import parse_trade_history as inventory_parse_trade_history
+from tools.helm_inventory import replace_item_catalog as inventory_replace_item_catalog
+from tools.helm_inventory import save_inventory_refresh_state as inventory_save_refresh_state
+from tools.helm_inventory import save_trade_history as inventory_save_trade_history
+from tools.helm_inventory import seed_recipe_catalog as inventory_seed_recipe_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CACHE_PATH = str(DEFAULT_CACHE_DB_PATH)
@@ -2874,7 +2876,7 @@ def _refresh_inventory_book(
     send_alerts: bool,
 ) -> bool:
     try:
-        inventory_module.mark_inventory_refresh_in_progress(
+        mark_inventory_refresh_in_progress(
             cache_db, item_id, "book", attempted_at=current
         )
         payload = get_json(
@@ -3030,7 +3032,7 @@ def _refresh_inventory_history(
     cache_db: str,
 ) -> bool:
     try:
-        inventory_module.mark_inventory_refresh_in_progress(
+        mark_inventory_refresh_in_progress(
             cache_db, item_id, "history", attempted_at=current
         )
         response = get_json(
