@@ -2970,6 +2970,8 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     inventoryTextStat(root,"Lider ładowni",data.leader?.item_name||"n/d");
     const refresh=data.refresh_telemetry||{};
     inventoryTextStat(root,"Worker API",[
+      "ostatni przebieg "+formatInventoryTimestamp(refresh.last_run_at),
+      "partia "+(refresh.batch_size??"n/d")+"/"+(refresh.batch_limit??"n/d"),
       "oczekujące "+(refresh.pending??"n/d"),
       "odświeżone "+(refresh.refreshed??"n/d"),
       "backoff "+(refresh.skipped_backoff??"n/d"),
