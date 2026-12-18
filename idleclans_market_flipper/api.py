@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import time
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import requests
@@ -26,15 +28,48 @@ MAX_RETRY_AFTER_SECONDS = 10.0
 class MarketApiError(RuntimeError):
     """Raised when a required market API response cannot be trusted."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        retry_after_seconds: float | None = None,
+        cause_type: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
+        self.cause_type = cause_type
+
+
+def _retry_after_seconds(response: Any | None = None) -> float | None:
+    if response is None:
+        return None
+    try:
+        value = response.headers.get("Retry-After")
+    except (AttributeError, TypeError):
+        return None
+    if value is None:
+        return None
+    try:
+        delay = float(value)
+    except (TypeError, ValueError, OverflowError):
+        try:
+            retry_at = parsedate_to_datetime(str(value))
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=UTC)
+            delay = (retry_at.astimezone(UTC) - datetime.now(UTC)).total_seconds()
+        except (TypeError, ValueError, OverflowError):
+            return None
+    if not math.isfinite(delay):
+        return None
+    return max(0.0, delay)
+
 
 def _retry_delay(attempt: int, response: Any | None = None) -> float:
-    if response is not None:
-        try:
-            delay = float(response.headers.get("Retry-After"))
-            if delay >= 0:
-                return min(delay, MAX_RETRY_AFTER_SECONDS)
-        except (AttributeError, TypeError, ValueError, OverflowError):
-            pass
+    delay = _retry_after_seconds(response)
+    if delay is not None:
+        return min(delay, MAX_RETRY_AFTER_SECONDS)
     return min(0.5 * (2 ** (attempt - 1)), 4.0)
 
 
@@ -67,7 +102,9 @@ def get_json(
             status_code = getattr(response, "status_code", 200)
             if isinstance(status_code, int) and status_code != 200:
                 raise MarketApiError(
-                    f"GET {path} returned HTTP {status_code}; expected HTTP 200."
+                    f"GET {path} returned HTTP {status_code}; expected HTTP 200.",
+                    status_code=status_code,
+                    cause_type="UnexpectedStatus",
                 )
             if timing is not None:
                 timing.update(
@@ -85,12 +122,20 @@ def get_json(
                 exc, (requests.Timeout, requests.ConnectionError)
             )
             if not retryable or attempt >= max_attempts:
+                error_response = response or getattr(exc, "response", None)
                 raise MarketApiError(
-                    f"GET {path} failed: {type(exc).__name__}: {exc}"
+                    f"GET {path} failed: {type(exc).__name__}: {exc}",
+                    status_code=status,
+                    retry_after_seconds=_retry_after_seconds(error_response),
+                    cause_type=type(exc).__name__,
                 ) from exc
             time.sleep(_retry_delay(attempt, response))
         except (ValueError, TypeError) as exc:
-            raise MarketApiError(f"GET {path} returned invalid JSON: {exc}") from exc
+            raise MarketApiError(
+                f"GET {path} returned invalid JSON: {exc}",
+                status_code=getattr(response, "status_code", None),
+                cause_type="InvalidResponse",
+            ) from exc
     raise MarketApiError(f"GET {path} failed after {max_attempts} attempts.")
 
 

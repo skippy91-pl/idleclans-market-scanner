@@ -477,6 +477,26 @@ class MarketApiRetryTests(unittest.TestCase):
         self.assertEqual(_retry_delay(1, response), 0.5)
         self.assertEqual(_retry_delay(3), 2.0)
 
+    def test_get_json_preserves_retry_metadata_for_scheduler(self):
+        response = make_response(
+            {}, status_code=429, headers={"Retry-After": "120"}
+        )
+        response.raise_for_status.side_effect = requests.HTTPError(
+            "429", response=response
+        )
+        session = Mock()
+        session.get.return_value = response
+        with self.assertRaises(MarketApiError) as raised:
+            get_json(
+                session,
+                base_url="https://example.test",
+                path="/limited",
+                max_attempts=1,
+            )
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertEqual(raised.exception.retry_after_seconds, 120.0)
+        self.assertEqual(raised.exception.cause_type, "HTTPError")
+
     def test_get_json_success_with_and_without_timing(self):
         session = Mock()
         session.get.return_value = make_response({"ok": True})

@@ -3370,9 +3370,11 @@ class HelmApiIntegrationTests(unittest.TestCase):
         with (
             patch("tools.helm_dashboard.subprocess.run", side_effect=fake_run),
             patch("tools.helm_dashboard.update_scan_run_metrics"),
+            patch("tools.helm_dashboard._refresh_inventory_market_data") as refresh_inventory,
         ):
             result = helm_dashboard_module._run_scan(["crafting", "flipper"])
 
+        refresh_inventory.assert_called_once_with(send_alerts=True)
         self.assertEqual(commands, [
             "run_crafting_alert.py",
             "market_flipper.py",

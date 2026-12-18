@@ -1,6 +1,6 @@
 > **Status:** AKTUALNY  
 > **Zakres:** Techniczny kontrakt prywatnego HTTP API dashboardu HELM.  
-> **Ostatnia merytoryczna zmiana:** 2026-12-15  
+> **Ostatnia merytoryczna zmiana:** 2026-12-18  
 > **Uwaga:** dokument jest autorytatywny wyłącznie w opisanym zakresie; bieżący status projektu znajduje się w [STATUS_PROJEKTU.md](../../STATUS_PROJEKTU.md).
 
 # HELM API — specyfikacja techniczna
@@ -20,7 +20,7 @@ Swagger UI, ReDoc oraz automatyczny endpoint OpenAPI są wyłączone przez `docs
 |---|---|---|
 | `HELM_DB_PATH` | Konfiguracja kont, zapisane skany, Ładownia | `helm_accounts`, `helm_scan_runs`, `player_inventory`, `player_inventory_sales` |
 | `HELM_JOURNAL_DB_PATH` | Ręczny Ledger | `helm_cycles`, `helm_buy_tranches` |
-| `IDLECLANS_CACHE_DB` | Cache rynku, katalog, księgi i podatek | `helm_market_settings`, `helm_item_catalog`, `helm_inventory_books` oraz wspólny cache |
+| `IDLECLANS_CACHE_DB` | Cache rynku, katalog, księgi, retry i podatek | `helm_market_settings`, `helm_item_catalog`, `helm_inventory_books`, `helm_inventory_history_state`, `helm_inventory_refresh_state` oraz wspólny cache |
 | `MARKET_HISTORY_DB_PATH` | Historia cen i percentyle P25–P85 | `price_history`; HELM czyta read-only |
 
 Bazy są odrębne. Nie należy traktować Ładowni jako części Ledgera ani odwrotnie. Analityka Skarbca i odczyt historii cen używają połączeń SQLite read-only. Inicjalizacja aplikacji tworzy/migruje tabele należące do HELM.
@@ -781,7 +781,7 @@ Wycena szybkiej likwidacji sumuje widoczne poziomy BID do ilości zapasu i pokaz
 
 Każda pozycja zawiera `recommended_action`: `SELL_NOW`, `LIST_AND_WAIT`, `HOLD` lub `INSUFFICIENT_DATA`, a także `recommended_quantity`, `decision_quality`, `reason_codes`, `trend_status`, `trend_change_pct` i `history_coverage_days`. Decyzja jest deterministyczną heurystyką profilu opartą o BID netto, bieżący ASK i średnią ważoną wolumenem z kubełków: nie jest prawdopodobieństwem ani prognozą sprzedaży. `bid_unit_net_gp` i `listing_quote_gross_gp` pozwalają porównać opcję szybkiej sprzedaży z aktualną konkurencją; `listing_quote_net_gp` jest jedynie wartością przy bieżącym ASK dla całego stanu, nie oczekiwanym wpływem. Kierunek trendu porównuje kubełki z ostatniej doby z wcześniejszymi kubełkami do 7 dni; po wdrożeniu cache zbiera okna `1d` przez kolejne odświeżenia, więc początkowo może zwracać `WARMING_UP`.
 
-Pojedynczy element zawiera m.in. `recommended_action`, `recommended_quantity`, `decision_quality`, `reason_codes`, `trend_status`, `trend_change_pct`, `history_coverage_days`, `recent_bucket_mean_gross_gp`, `prior_bucket_mean_gross_gp`, `bid_unit_net_gp`, `listing_quote_gross_gp`, `listing_quote_net_gp`, `coverage_ratio`, `covered_quantity`, `uncovered_quantity`, `quick_liquidation_covered_net_gp`, `history_status`, `liquidity_status`, zgodnościowe pole `recommendation`, `data_status`, `trade_volume_1d`, `stock_to_daily_volume`, `observed_competitive_ask_gp`, `history_fetched_at`, `limitations`, `book_status` oraz dane pozycji. Agregaty to `quick_liquidation_covered_net_gp`, `quick_liquidation_complete`, `estimated_patient_net_gp`, `stock_quantity`, `covered_quantity`, `unpriced_items` i `net_sales_receipts_gp`. Pole `realized_gp` pozostaje zgodnościowym aliasem wpływów netto ze sprzedaży; nie oznacza zysku. Pola P75, `patience_gp` i percentyle nie należą do nowego kontraktu.
+Pojedynczy element zawiera m.in. `recommended_action`, `recommended_quantity`, `decision_quality`, `reason_codes`, `trend_status`, `trend_change_pct`, `history_coverage_days`, `recent_bucket_mean_gross_gp`, `prior_bucket_mean_gross_gp`, `bid_unit_net_gp`, `listing_quote_gross_gp`, `listing_quote_net_gp`, `coverage_ratio`, `covered_quantity`, `uncovered_quantity`, `quick_liquidation_covered_net_gp`, `history_status`, `liquidity_status`, zgodnościowe pole `recommendation`, `data_status`, `trade_volume_1d`, `stock_to_daily_volume`, `observed_competitive_ask_gp`, `history_fetched_at`, `limitations`, `book_status`, `book_captured_at`, `book_age_seconds`, `refresh_status.book`, `refresh_status.history` oraz dane pozycji. Każdy stan zasobu w `refresh_status` zawiera `status`, `consecutive_failures`, `last_attempt_at`, `next_retry_at` i bezpieczny `error_type`; surowe wyjątki nie są zwracane. Odpowiedź zawiera również `refresh_telemetry` z `last_run_at`, `duration_seconds`, `pending`, `refreshed`, `skipped_backoff`, `failed`, `batch_size` i `batch_limit`. Agregaty to `quick_liquidation_covered_net_gp`, `quick_liquidation_complete`, `estimated_patient_net_gp`, `stock_quantity`, `covered_quantity`, `unpriced_items` i `net_sales_receipts_gp`. Pole `realized_gp` pozostaje zgodnościowym aliasem wpływów netto ze sprzedaży; nie oznacza zysku. Pola P75, `patience_gp` i percentyle nie należą do nowego kontraktu.
 
 **Przykładowy kształt**
 
@@ -850,7 +850,7 @@ Pojedynczy element zawiera m.in. `recommended_action`, `recommended_quantity`, `
 Historia jest odświeżana w tle maksymalnie co 6 godzin; błędna odpowiedź nie usuwa ostatnich kompletnych wierszy, ale jej status nie pozwala traktować ich jako aktualnej referencji. `items=[]` jest poprawną pustą Ładownią; sumy wycen wynoszą `"0"`. Jeśli brakuje świeżej księgi lub podatku, szybka wycena nie jest uznawana za kompletne znane saldo. `net_sales_receipts_gp` zawiera wyłącznie znane ręcznie zarejestrowane wpływy netto i nie jest COGS, ROI ani PnL.
 
 **Statusy:** 200; 503 — baza HELM lub cache niedostępne; 500 — nieoczekiwany błąd.  
-**SQLite:** read-only `player_inventory`, `player_inventory_sales`, `helm_item_catalog`, `helm_inventory_books`, rezerwacje Ledgera; historia jest czytana z osobnego cache `helm_inventory_trade_buckets` i `helm_inventory_history_state`. Odczyt endpointu nie wykonuje zapytań do zewnętrznego API; worker cache używa wyłącznie GET.
+**SQLite:** read-only `player_inventory`, `player_inventory_sales`, `helm_item_catalog`, `helm_inventory_books`, `helm_inventory_history_state`, `helm_inventory_refresh_state` i rezerwacje Ledgera. Odczyt endpointu nie wykonuje zapytań do zewnętrznego API. Osobny worker wykonuje wyłącznie GET i używa wspólnego limitera 45 żądań / 60 s. Worker sprawdza cache co 60 s, zachowuje TTL księgi 300 s i historii 6 h oraz przetwarza maksymalnie 4 pozycje na przebieg. Kolejka preferuje uzbrojone alerty, następnie najstarsze dane i `item_id`. Błędy księgi/historii są ponawiane po 1, 2, 5, 10 i maksymalnie 15 minutach; `Retry-After` dla 429 może wydłużyć opóźnienie do limitu 15 minut. Udany odczyt zeruje licznik błędów. Błędna próba nie przesuwa czasu ostatniej poprawnej migawki, a dane pozostają fail-closed.
 
 ### `POST /api/inventory/upsert`
 

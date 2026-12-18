@@ -327,7 +327,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     .inventory-metric{display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
     .inventory-metric-label{color:var(--muted);font-size:11px;line-height:1.3;overflow-wrap:anywhere}
     .inventory-metric strong{display:block;color:var(--text);font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-    .inventory-trend-row,.inventory-book-status{color:var(--muted);font-size:12px;line-height:1.4}
+    .inventory-trend-row,.inventory-book-status,.inventory-refresh-status{color:var(--muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
     .inventory-details{min-width:0;border:1px solid var(--border);border-radius:10px;background:rgba(167,186,204,.035)}
     .inventory-details>summary{display:flex;align-items:center;min-height:44px;padding:7px 10px;color:var(--action);font-size:12px;font-weight:800;cursor:pointer;list-style:none}
     .inventory-details>summary::-webkit-details-marker{display:none}
@@ -2968,6 +2968,14 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     inventoryStat(root,"Znane wpływy netto ze sprzedaży",data.net_sales_receipts_gp);
     inventoryTextStat(root,"Pokrycie księgi BID",data.covered_quantity+" / "+data.stock_quantity+" szt.");
     inventoryTextStat(root,"Lider ładowni",data.leader?.item_name||"n/d");
+    const refresh=data.refresh_telemetry||{};
+    inventoryTextStat(root,"Worker API",[
+      "oczekujące "+(refresh.pending??"n/d"),
+      "odświeżone "+(refresh.refreshed??"n/d"),
+      "backoff "+(refresh.skipped_backoff??"n/d"),
+      "błędy "+(refresh.failed??"n/d"),
+      "czas "+(refresh.duration_seconds===null||refresh.duration_seconds===undefined?"n/d":formatInventoryDecimal(String(refresh.duration_seconds),2)+" s")
+    ].join(" · "));
     const taxPercent=decimalPercentString(data.tax_rate);
     const taxLabel=data.tax_source==="fallback"?"fallback 5% · "+(data.tax_source_reason||"brak danych"):data.tax_source==="stale_cache"?"ostatnia znana stawka · cache nieaktualny":"API";
     const taxFetched=data.tax_fetched_at?" · pobrano "+data.tax_fetched_at.replace("T"," ").replace("+00:00"," UTC"):"";
@@ -3043,6 +3051,20 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
     const label=labels[item?.book_status]||"Status księgi BID nieznany";
     const age=formatInventoryBookAge(item?.book_age_seconds);
     return label+(age?" · "+age:"");
+  }
+  function formatInventoryTimestamp(value){
+    return value?String(value).replace("T"," ").replace("+00:00"," UTC").replace("Z"," UTC"):"n/d";
+  }
+  function formatInventoryRefreshStatus(item){
+    const formatResource=(label,state)=>{
+      if(!state||!state.last_attempt_at)return label+": brak prób";
+      const status=state.status==="RETRY_WAIT"?"oczekuje na retry":"OK";
+      const next=state.next_retry_at?" · następna próba "+formatInventoryTimestamp(state.next_retry_at):"";
+      const error=state.error_type?" · przyczyna "+state.error_type:"";
+      return label+": "+status+" · ostatnia próba "+formatInventoryTimestamp(state.last_attempt_at)+next+error;
+    };
+    const refresh=item?.refresh_status||{};
+    return formatResource("Księga BID",refresh.book)+" | "+formatResource("Historia",refresh.history);
   }
   function formatInventoryDataStatus(value){
     const labels={OK:"aktualne",PARTIAL:"częściowe",MISSING:"brak",ERROR:"błąd odczytu",STALE:"nieaktualne"};
@@ -3128,6 +3150,7 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
 
       add(left,"div","inventory-trend-row",formatInventoryTrend(item));
       add(left,"div","inventory-book-status",formatInventoryBookStatus(item));
+      add(left,"div","inventory-refresh-status",formatInventoryRefreshStatus(item));
       const details=add(left,"details","inventory-details");
       add(details,"summary","","Szczegóły danych rynkowych");
       const detailGrid=add(details,"div","inventory-details-grid");
@@ -3147,6 +3170,12 @@ p,.small,.muted,.sub{color:var(--muted)}.muted{font-size:12px}h1,h2{color:var(--
       detail("Próbki historii",formatInventoryDecimal(item.history_sample_count,0));
       detail("Wiek księgi BID",item.book_age_seconds===null||item.book_age_seconds===undefined
         ?"n/d":formatInventoryDecimal(item.book_age_seconds,0)+" s");
+      detail("Ostatnia próba księgi BID",formatInventoryTimestamp(item.refresh_status?.book?.last_attempt_at));
+      detail("Następny retry księgi BID",formatInventoryTimestamp(item.refresh_status?.book?.next_retry_at));
+      detail("Przyczyna błędu księgi BID",item.refresh_status?.book?.error_type);
+      detail("Ostatnia próba historii",formatInventoryTimestamp(item.refresh_status?.history?.last_attempt_at));
+      detail("Następny retry historii",formatInventoryTimestamp(item.refresh_status?.history?.next_retry_at));
+      detail("Przyczyna błędu historii",item.refresh_status?.history?.error_type);
       detail("Wartość pokrytej części · dokładnie",formatInventoryGp(item.quick_liquidation_covered_net_gp));
       const reasons=(item.reason_codes||[]).map(inventoryReasonLabel).filter(Boolean);
       detail("Uzasadnienie systemowe",reasons.length?reasons.join(" "):inventoryReasonText(item));
