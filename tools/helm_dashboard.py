@@ -55,6 +55,7 @@ from idleclans_market_flipper.journal import (
     reopen_helm_cycle,
     skip_helm_cycle,
 )
+from tools import helm_inventory
 from tools.helm_dashboard_storage import (
     ACCOUNT_DEFAULTS,
     DEFAULT_CACHE_DB_PATH,
@@ -81,7 +82,6 @@ from tools.helm_inventory import (
     liquidation_advice as inventory_liquidation_advice,
     load_inventory_refresh_states as inventory_load_refresh_states,
     load_trade_history as inventory_load_trade_history,
-    mark_inventory_refresh_in_progress as inventory_mark_refresh_in_progress,
     parse_trade_history as inventory_parse_trade_history,
     replace_item_catalog as inventory_replace_item_catalog,
     save_inventory_refresh_state as inventory_save_refresh_state,
@@ -2874,7 +2874,7 @@ def _refresh_inventory_book(
     send_alerts: bool,
 ) -> bool:
     try:
-        inventory_mark_refresh_in_progress(
+        helm_inventory.mark_inventory_refresh_in_progress(
             cache_db, item_id, "book", attempted_at=current
         )
         payload = get_json(
@@ -3030,7 +3030,7 @@ def _refresh_inventory_history(
     cache_db: str,
 ) -> bool:
     try:
-        inventory_mark_refresh_in_progress(
+        helm_inventory.mark_inventory_refresh_in_progress(
             cache_db, item_id, "history", attempted_at=current
         )
         response = get_json(
