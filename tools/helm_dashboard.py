@@ -84,11 +84,11 @@ from tools.helm_inventory import (
 )
 from tools.helm_inventory import decimal_value as inventory_decimal
 from tools.helm_inventory import liquidation_advice as inventory_liquidation_advice
-from tools.helm_inventory import load_inventory_refresh_states as inventory_load_refresh_states
+from tools.helm_inventory import load_inventory_refresh_states
 from tools.helm_inventory import load_trade_history as inventory_load_trade_history
 from tools.helm_inventory import parse_trade_history as inventory_parse_trade_history
 from tools.helm_inventory import replace_item_catalog as inventory_replace_item_catalog
-from tools.helm_inventory import save_inventory_refresh_state as inventory_save_refresh_state
+from tools.helm_inventory import save_inventory_refresh_state
 from tools.helm_inventory import save_trade_history as inventory_save_trade_history
 from tools.helm_inventory import seed_recipe_catalog as inventory_seed_recipe_catalog
 
@@ -1917,7 +1917,7 @@ def _inventory_payload(*, profile: str = "BALANCED") -> dict[str, Any]:
                     "SELECT item_id,bids_json,asks_json,captured_at FROM helm_inventory_books"
                 )
             }
-        refresh_states = inventory_load_refresh_states(cache_db)
+        refresh_states = load_inventory_refresh_states(cache_db)
     except sqlite3.Error as exc:
         raise HTTPException(status_code=503, detail="Inventory or market cache database is unavailable") from exc
     rows: list[dict[str, Any]] = []
@@ -2850,7 +2850,7 @@ def _record_inventory_refresh_failure(
     exc: Exception,
 ) -> None:
     with contextlib.suppress(OSError, sqlite3.Error, ValueError):
-        inventory_save_refresh_state(
+        save_inventory_refresh_state(
             cache_db,
             item_id,
             resource,
@@ -2933,7 +2933,7 @@ def _refresh_inventory_book(
         return False
 
     with contextlib.suppress(OSError, sqlite3.Error, ValueError):
-        inventory_save_refresh_state(
+        save_inventory_refresh_state(
             cache_db, item_id, "book", attempted_at=current, success=True
         )
 
@@ -3085,7 +3085,7 @@ def _refresh_inventory_history(
         )
         return False
     with contextlib.suppress(OSError, sqlite3.Error, ValueError):
-        inventory_save_refresh_state(
+        save_inventory_refresh_state(
             cache_db, item_id, "history", attempted_at=current, success=True
         )
     return True
@@ -3134,7 +3134,7 @@ def _refresh_inventory_market_data(
                         "SELECT item_id,status,fetched_at FROM helm_inventory_history_state"
                     )
                 }
-            refresh_states = inventory_load_refresh_states(cache_db)
+            refresh_states = load_inventory_refresh_states(cache_db)
         except (OSError, sqlite3.Error):
             return 0
 
