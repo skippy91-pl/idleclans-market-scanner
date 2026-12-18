@@ -1721,6 +1721,8 @@ test('inventory view exposes liquidation profiles, current bids and aggregate hi
   assert.match(script, /function formatInventoryTrend\(item\)/);
   assert.match(script, /function formatInventoryRefreshStatus\(item\)/);
   assert.match(script, /refresh_telemetry/);
+  assert.match(script, /ostatni przebieg/);
+  assert.match(script, /partia/);
   assert.match(script, /⚪ BRAK REKOMENDACJI/);
   assert.match(script, /Szczegóły danych rynkowych/);
   assert.match(html, /\.inventory-metrics\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
