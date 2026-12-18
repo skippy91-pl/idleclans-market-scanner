@@ -13,8 +13,8 @@ from typing import Any
 from unittest.mock import patch
 
 import tools.helm_dashboard as helm_dashboard_module
-import tools.helm_inventory as inventory_module
 from tools.helm_dashboard_storage import connect_read_only, market_history_status
+import tools.helm_inventory as inventory_module
 from tools.helm_inventory import (
     cached_tax,
     decide,
@@ -24,8 +24,8 @@ from tools.helm_inventory import (
     liquidation_advice,
     load_inventory_refresh_states,
     load_trade_history,
-    save_inventory_refresh_state,
     normalize_tax,
+    save_inventory_refresh_state,
     parse_trade_history,
     percentiles,
     recipe_catalog,
