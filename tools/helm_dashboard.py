@@ -55,7 +55,7 @@ from idleclans_market_flipper.journal import (
     reopen_helm_cycle,
     skip_helm_cycle,
 )
-from tools import helm_inventory
+import tools.helm_inventory as inventory_module
 from tools.helm_dashboard_storage import (
     ACCOUNT_DEFAULTS,
     DEFAULT_CACHE_DB_PATH,
@@ -2874,7 +2874,7 @@ def _refresh_inventory_book(
     send_alerts: bool,
 ) -> bool:
     try:
-        helm_inventory.mark_inventory_refresh_in_progress(
+        inventory_module.mark_inventory_refresh_in_progress(
             cache_db, item_id, "book", attempted_at=current
         )
         payload = get_json(
@@ -3030,7 +3030,7 @@ def _refresh_inventory_history(
     cache_db: str,
 ) -> bool:
     try:
-        helm_inventory.mark_inventory_refresh_in_progress(
+        inventory_module.mark_inventory_refresh_in_progress(
             cache_db, item_id, "history", attempted_at=current
         )
         response = get_json(
