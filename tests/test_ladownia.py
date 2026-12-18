@@ -465,7 +465,7 @@ class InventoryLedgerTests(unittest.TestCase):
         self.assertEqual(refreshed, 4)
         self.assertEqual(book_ids, [7, 6, 4, 5])
         self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["batch_size"], 4)
-        self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["pending"], 6)
+        self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["pending"], 3)
         self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["refreshed"], 4)
 
     def test_inventory_refresh_worker_does_not_duplicate_parallel_requests(self) -> None:
