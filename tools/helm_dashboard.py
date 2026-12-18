@@ -3186,15 +3186,14 @@ def _refresh_inventory_market_data(
                         updated += 1
                     else:
                         position_failed = True
-                if "history" in resources:
-                    if not _refresh_inventory_history(
-                        item_id,
-                        current=current,
-                        session=session,
-                        limiter=limiter,
-                        cache_db=cache_db,
-                    ):
-                        position_failed = True
+                if "history" in resources and not _refresh_inventory_history(
+                    item_id,
+                    current=current,
+                    session=session,
+                    limiter=limiter,
+                    cache_db=cache_db,
+                ):
+                    position_failed = True
                 if position_failed:
                     metrics["failed"] += 1
                 else:
