@@ -6135,7 +6135,7 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
         )
         self.assertEqual(item["book_status"], "invalid")
         self.assertNotIn(item["recommended_action"], {"SELL_NOW", "LIST_AND_WAIT"})
-        self.assertEqual(item["covered_quantity"], 0)
+        self.assertIsNone(item["covered_quantity"])
 
     def test_invalid_book_refresh_preserves_last_good_snapshot(self) -> None:
         item_id = 901003
@@ -6200,7 +6200,15 @@ class HelmInventoryAggregateApiTests(unittest.TestCase):
             ).fetchone()[0]
 
         observed_status: list[str] = []
-        def inspect_progress(**kwargs: Any) -> list[object]:
+        def inspect_progress(
+            session: object,
+            *,
+            base_url: str,
+            path: str,
+            request_limiter: object,
+            retry_on_rate_limit: bool,
+        ) -> list[object]:
+            self.assertFalse(retry_on_rate_limit)
             with sqlite3.connect(self.cache_db) as connection:
                 row = connection.execute(
                     "SELECT status FROM helm_inventory_refresh_state "

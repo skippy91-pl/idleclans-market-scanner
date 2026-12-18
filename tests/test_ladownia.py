@@ -170,7 +170,7 @@ class InventoryLedgerTests(unittest.TestCase):
         calls: list[str] = []
 
         def fake_get_json(session: object, *, base_url: str, path: str,
-                          request_limiter: object) -> object:
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
             calls.append(path)
             if path == "/api/Items/metadata":
                 return [{"id": 17, "name": "Pine plank", "tradeable": True, "discontinued": False}]
@@ -229,7 +229,7 @@ class InventoryLedgerTests(unittest.TestCase):
             )
 
         def fake_get_json(session: object, *, base_url: str, path: str,
-                          request_limiter: object) -> object:
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
             if path == "/api/Items/metadata":
                 return [{"id": 18, "name": "Spruce plank", "tradeable": True, "discontinued": False}]
             raise OSError("simulated market API outage")
@@ -377,7 +377,7 @@ class InventoryLedgerTests(unittest.TestCase):
         calls: list[str] = []
 
         def fake_get_json(session: object, *, base_url: str, path: str,
-                          request_limiter: object) -> object:
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
             calls.append(path)
             return [{
                 "itemId": item_id, "timestamp": now.isoformat(),
@@ -431,7 +431,7 @@ class InventoryLedgerTests(unittest.TestCase):
         calls: list[str] = []
 
         def fake_get_json(session: object, *, base_url: str, path: str,
-                          request_limiter: object) -> object:
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
             calls.append(path)
             if path == "/api/Items/metadata":
                 return [
@@ -466,7 +466,7 @@ class InventoryLedgerTests(unittest.TestCase):
         self.assertEqual(book_ids, [7, 6, 4, 5])
         self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["batch_size"], 4)
         self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["pending"], 6)
-        self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["refreshed"], 8)
+        self.assertEqual(helm_dashboard_module.INVENTORY_REFRESH_LAST_METRICS["refreshed"], 4)
 
     def test_inventory_refresh_worker_does_not_duplicate_parallel_requests(self) -> None:
         upsert_inventory(self.helm_db, 61, "Single flight item", 5)
@@ -477,7 +477,7 @@ class InventoryLedgerTests(unittest.TestCase):
         results: list[int] = []
 
         def fake_get_json(session: object, *, base_url: str, path: str,
-                          request_limiter: object) -> object:
+                          request_limiter: object, retry_on_rate_limit: bool = True) -> object:
             calls.append(path)
             if path == "/api/Items/metadata":
                 return [{"id": 61, "name": "Single flight item", "tradeable": True, "discontinued": False}]
