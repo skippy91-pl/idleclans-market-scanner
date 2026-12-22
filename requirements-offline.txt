@@ -1,5 +1,5 @@
 # Optional dependencies for local/offline history analysis only.
 # Not installed on the production VPS by requirements.txt.
-polars>=1.0,<2
+polars>=2.2.0,<3
 # Starlette's TestClient uses this transport to avoid the deprecated legacy path.
 httpx2>=2.18.1,<3
